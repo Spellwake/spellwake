@@ -2559,6 +2559,265 @@ mod tests {
     }
 
     #[test]
+    fn lane_b_wave_b4_prevention_redirection_retarget_and_next_time_lower_and_validate() {
+        let mut members = vec![
+            "Angel".to_string(),
+            "Cleric".to_string(),
+            "Dinosaur".to_string(),
+            "Eternal".to_string(),
+            "Faerie".to_string(),
+            "Fox".to_string(),
+            "Hero".to_string(),
+            "Human".to_string(),
+            "Inkling".to_string(),
+            "Rogue".to_string(),
+            "Sliver".to_string(),
+            "Soldier".to_string(),
+            "Spirit".to_string(),
+            "Vedalken".to_string(),
+            "Wizard".to_string(),
+        ];
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("lane-b-w4-test-vocab".to_string(), [0u8; 32], members)
+                .expect("lane b w4 vocab");
+
+        let cases = [
+            // Damage prevention targets (compound targeting, MatchingPermanentOrPlayer, ReplacePrevious)
+            (
+                "Noble Vestige",
+                "Creature \u{2014} Spirit",
+                Some("{2}{W}"),
+                Some(("1", "2")),
+                "Flying\n{T}: Prevent the next 1 damage that would be dealt to target player or planeswalker this turn.",
+            ),
+            (
+                "Wandering Mage",
+                "Creature \u{2014} Human Cleric Wizard",
+                Some("{W}{U}{B}"),
+                Some(("0", "3")),
+                "{W}, Pay 1 life: Prevent the next 2 damage that would be dealt to target creature this turn.\n{U}: Prevent the next 1 damage that would be dealt to target Cleric or Wizard creature this turn.\n{B}, Put a -1/-1 counter on a creature you control: Prevent the next 2 damage that would be dealt to target player or planeswalker this turn.",
+            ),
+            (
+                "Kitsune Palliator",
+                "Creature \u{2014} Fox Cleric",
+                Some("{2}{W}"),
+                Some(("0", "2")),
+                "{T}: Prevent the next 1 damage that would be dealt to each creature and each player this turn.",
+            ),
+            (
+                "Orim's Touch",
+                "Instant",
+                Some("{W}"),
+                None,
+                "Kicker {1}\nPrevent the next 2 damage that would be dealt to any target this turn. If this spell was kicked, prevent the next 4 damage that would be dealt to that permanent or player this turn instead.",
+            ),
+            // Divided multi-target damage prevention shields
+            (
+                "Angel of Salvation",
+                "Creature \u{2014} Angel",
+                Some("{6}{W}{W}"),
+                Some(("5", "5")),
+                "Flash; convoke\nFlying\nWhen this creature enters, prevent the next 5 damage that would be dealt this turn to any number of targets, divided as you choose.",
+            ),
+            (
+                "Serra's Hymn",
+                "Enchantment",
+                Some("{W}"),
+                None,
+                "At the beginning of your upkeep, you may put a verse counter on this enchantment.\nSacrifice this enchantment: Prevent the next X damage that would be dealt this turn to any number of targets, divided as you choose, where X is the number of verse counters on this enchantment.",
+            ),
+            (
+                "Embolden",
+                "Instant",
+                Some("{2}{W}"),
+                None,
+                "Prevent the next 4 damage that would be dealt this turn to any number of targets, divided as you choose.\nFlashback {1}{W}",
+            ),
+            (
+                "Remedy",
+                "Instant",
+                Some("{1}{W}"),
+                None,
+                "Prevent the next 5 damage that would be dealt this turn to any number of targets, divided as you choose.",
+            ),
+            // Chosen damage source shields
+            (
+                "Healing Grace",
+                "Instant",
+                Some("{W}"),
+                None,
+                "Prevent the next 3 damage that would be dealt to any target this turn by a source of your choice. You gain 3 life.",
+            ),
+            (
+                "Kithkin Armor",
+                "Enchantment \u{2014} Aura",
+                Some("{W}"),
+                None,
+                "Enchant creature\nEnchanted creature can't be blocked by creatures with power 3 or greater.\nSacrifice this Aura: The next time a source of your choice would deal damage to enchanted creature this turn, prevent that damage.",
+            ),
+            // Damage prevention followup loops & delayed triggers
+            (
+                "Test of Faith",
+                "Instant",
+                Some("{1}{W}"),
+                None,
+                "Prevent the next 3 damage that would be dealt to target creature this turn. For each 1 damage prevented this way, put a +1/+1 counter on that creature.",
+            ),
+            (
+                "Temper",
+                "Instant",
+                Some("{X}{1}{W}"),
+                None,
+                "Prevent the next X damage that would be dealt to target creature this turn. For each 1 damage prevented this way, put a +1/+1 counter on that creature.",
+            ),
+            (
+                "Brace for Impact",
+                "Instant",
+                Some("{4}{W}"),
+                None,
+                "Prevent all damage that would be dealt to target multicolored creature this turn. For each 1 damage prevented this way, put a +1/+1 counter on that creature.",
+            ),
+            (
+                "Inkshield",
+                "Instant",
+                Some("{3}{W}{B}"),
+                None,
+                "Prevent all combat damage that would be dealt to you this turn. For each 1 damage prevented this way, create a 2/1 white and black Inkling creature token with flying.",
+            ),
+            (
+                "Immortal Coil",
+                "Artifact",
+                Some("{2}{B}{B}"),
+                None,
+                "{T}, Exile two cards from your graveyard: Draw a card.\nIf damage would be dealt to you, prevent that damage. Exile a card from your graveyard for each 1 damage prevented this way.\nWhen there are no cards in your graveyard, you lose the game.",
+            ),
+            (
+                "Refraction Trap",
+                "Instant \u{2014} Trap",
+                Some("{3}{W}"),
+                None,
+                "If an opponent cast a red instant or sorcery spell this turn, you may pay {W} rather than pay this spell's mana cost.\nPrevent the next 3 damage that a source of your choice would deal to you and/or permanents you control this turn. If damage is prevented this way, Refraction Trap deals that much damage to any target.",
+            ),
+            // PreventAllBut & PreventHalf static replacements
+            (
+                "Temple Altisaur",
+                "Creature \u{2014} Dinosaur",
+                Some("{4}{W}"),
+                Some(("3", "4")),
+                "If a source would deal damage to another Dinosaur you control, prevent all but 1 of that damage.",
+            ),
+            (
+                "Hyperion, Supreme Hero",
+                "Legendary Creature \u{2014} Eternal Hero",
+                Some("{3}{W}{W}"),
+                Some(("4", "4")),
+                "Flash\nFlying\nIf a source would deal damage to you or a Hero you control, prevent all but 1 of that damage.",
+            ),
+            (
+                "Forcefield",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "{1}: The next time an unblocked creature of your choice would deal combat damage to you this turn, prevent all but 1 of that damage.",
+            ),
+            (
+                "Gisela, Blade of Goldnight",
+                "Legendary Creature \u{2014} Angel",
+                Some("{4}{R}{W}{W}"),
+                Some(("5", "5")),
+                "Flying, first strike\nIf a source would deal damage to an opponent or a permanent an opponent controls, that source deals double that damage to that player or permanent instead.\nIf a source would deal damage to you or a permanent you control, prevent half that damage, rounded up.",
+            ),
+            (
+                "Ghosts of the Innocent",
+                "Creature \u{2014} Spirit",
+                Some("{5}{W}{W}"),
+                Some(("4", "5")),
+                "If a source would deal damage to a permanent or player, it deals half that damage, rounded down, to that permanent or player instead.",
+            ),
+            // Bound damage redirection
+            (
+                "Gideon's Sacrifice",
+                "Instant",
+                Some("{W}"),
+                None,
+                "Choose a creature or planeswalker you control. All damage that would be dealt this turn to you and permanents you control is dealt to the chosen permanent instead (if it's still on the battlefield).",
+            ),
+            (
+                "Heroic Sacrifice",
+                "Instant",
+                Some("{1}{W}"),
+                None,
+                "Choose target creature you control. Until end of turn, all damage that would be dealt to you and creatures you control is dealt to the chosen creature instead (if it's still on the battlefield). When that creature dies this turn, put its counters on up to one target creature you control and draw a card.",
+            ),
+            // Copy-and-retarget & self-stack retarget
+            (
+                "Frontline Heroism",
+                "Enchantment",
+                Some("{2}{R}"),
+                None,
+                "When this enchantment enters, create a 1/1 red Soldier creature token with haste.\nWhenever you cast a spell that targets only a single creature you control, create a 1/1 red Soldier creature token with haste, then copy that spell. The copy targets that token.",
+            ),
+            (
+                "Ivy, Gleeful Spellthief",
+                "Legendary Creature \u{2014} Faerie Rogue",
+                Some("{G}{U}"),
+                Some(("2", "1")),
+                "Flying\nWhenever a player casts a spell that targets only a single creature other than Ivy, you may copy that spell. The copy targets Ivy.",
+            ),
+            (
+                "Beamsplitter Mage",
+                "Creature \u{2014} Vedalken Wizard",
+                Some("{U}{R}"),
+                Some(("2", "2")),
+                "Whenever you cast an instant or sorcery spell that targets only this creature, if you control one or more other creatures that spell could target, choose one of those creatures. Copy that spell. The copy targets the chosen creature.",
+            ),
+            // Next-time draw replacements
+            (
+                "Words of Waste",
+                "Enchantment",
+                Some("{2}{B}"),
+                None,
+                "{1}: The next time you would draw a card this turn, each opponent discards a card instead.",
+            ),
+            (
+                "Words of Wind",
+                "Enchantment",
+                Some("{2}{U}"),
+                None,
+                "{1}: The next time you would draw a card this turn, each player returns a permanent they control to its owner's hand instead.",
+            ),
+            (
+                "Words of War",
+                "Enchantment",
+                Some("{2}{R}"),
+                None,
+                "{1}: The next time you would draw a card this turn, this enchantment deals 2 damage to any target instead.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B4 failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
     #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn v2_lowering_corpus_coverage_audit() {
         let (inventory, vocabulary, _registry) =

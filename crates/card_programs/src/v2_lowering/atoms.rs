@@ -3581,7 +3581,7 @@ fn is_plain_single_type_filter(f: &v2::ObjectFilter, expected: ast::CardTypeMask
         && !f.is_ability
 }
 
-fn subject_is_targeting(subj: &v2::SubjectRef) -> bool {
+pub(crate) fn subject_is_targeting(subj: &v2::SubjectRef) -> bool {
     match subj {
         v2::SubjectRef::AnyTarget
         | v2::SubjectRef::AnyTargetCounted { .. }

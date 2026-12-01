@@ -431,6 +431,7 @@ struct PreventFollowupContext {
     rule_controller: SeatId,
     target_recipient: DamageRecipient,
     damage_source_controller: SeatId,
+    bound_target: Option<TargetRef>,
     prevented: RulesInteger,
 }
 
@@ -523,6 +524,7 @@ impl EffectWindow {
                             body: *body,
                         },
                     ),
+                    target: ctx.bound_target,
                     prevented: ctx.prevented,
                 });
             }
@@ -994,6 +996,7 @@ impl EffectWindow {
                             | crate::characteristics::StaticDamageOp::PreventUpToExpr(_)
                             | crate::characteristics::StaticDamageOp::PreventAndFollowup { .. }
                             | crate::characteristics::StaticDamageOp::PreventAtMost(_)
+                            | crate::characteristics::StaticDamageOp::PreventAllBut(_)
                             | crate::characteristics::StaticDamageOp::PreventHalf { .. }
                     ) && !component.can_prevent_damage()
                     {
@@ -1017,6 +1020,11 @@ impl EffectWindow {
                     }
                     if let crate::characteristics::StaticDamageOp::PreventAtMost(max) = op
                         && component.remaining() > &RulesInteger::from(i64::from(*max))
+                    {
+                        continue;
+                    }
+                    if let crate::characteristics::StaticDamageOp::PreventAllBut(remaining) = op
+                        && component.remaining() <= &RulesInteger::from(i64::from(*remaining))
                     {
                         continue;
                     }
@@ -1263,6 +1271,7 @@ impl EffectWindow {
                                 | crate::characteristics::StaticDamageOp::PreventUpToExpr(_)
                                 | crate::characteristics::StaticDamageOp::PreventAndFollowup { .. }
                                 | crate::characteristics::StaticDamageOp::PreventAtMost(_)
+                                | crate::characteristics::StaticDamageOp::PreventAllBut(_)
                                 | crate::characteristics::StaticDamageOp::PreventHalf { .. }
                         ) && !component.can_prevent_damage()
                         {
@@ -1286,6 +1295,11 @@ impl EffectWindow {
                         }
                         if let crate::characteristics::StaticDamageOp::PreventAtMost(max) = op
                             && component.remaining() > &RulesInteger::from(i64::from(*max))
+                        {
+                            continue;
+                        }
+                        if let crate::characteristics::StaticDamageOp::PreventAllBut(remaining) = op
+                            && component.remaining() <= &RulesInteger::from(i64::from(*remaining))
                         {
                             continue;
                         }
@@ -1371,6 +1385,7 @@ impl EffectWindow {
                     source: source_filter,
                     source_chosen_color,
                     source_chosen_type,
+                    source_chosen_object,
                     source_is_target,
                     half_round_down,
                     recipient,
@@ -1456,6 +1471,17 @@ impl EffectWindow {
                                 _ => false,
                             };
                             if !target_match {
+                                continue;
+                            }
+                        }
+                        if *source_chosen_object {
+                            let chosen_match = match &attempt.source {
+                                crate::damage::DamageSource::Object { object, .. } => {
+                                    active.resolved_objects.contains(&object.id())
+                                }
+                                _ => false,
+                            };
+                            if !chosen_match {
                                 continue;
                             }
                         }
@@ -2213,6 +2239,7 @@ impl EffectWindow {
                                 rule_controller: rule_ctrl,
                                 target_recipient,
                                 damage_source_controller: damage_source_ctrl,
+                                bound_target: None,
                                 prevented,
                             },
                         );
@@ -2236,6 +2263,19 @@ impl EffectWindow {
                         } else {
                             rem
                         };
+                        let allocations = work.batch.limit_damage(application, eligible, leave)?;
+                        prevented_total =
+                            prevented_total.plus(&Self::allocations_total(&allocations));
+                        Some(RulesOccurrence::StaticDamagePrevented {
+                            source,
+                            batch,
+                            recipient: target_recipient,
+                            stage: work.batch.stage(),
+                            allocations,
+                        })
+                    }
+                    crate::characteristics::StaticDamageOp::PreventAllBut(remaining) => {
+                        let leave = RulesInteger::from(i64::from(remaining));
                         let allocations = work.batch.limit_damage(application, eligible, leave)?;
                         prevented_total =
                             prevented_total.plus(&Self::allocations_total(&allocations));
@@ -2345,6 +2385,7 @@ impl EffectWindow {
                                     body: *body,
                                 },
                             ),
+                            target: None,
                             prevented: replaced,
                         });
                         None
@@ -2788,6 +2829,7 @@ impl EffectWindow {
                                 rule_controller: rule_ctrl,
                                 target_recipient,
                                 damage_source_controller: damage_source_ctrl,
+                                bound_target: None,
                                 prevented,
                             },
                         );
@@ -2811,6 +2853,19 @@ impl EffectWindow {
                         } else {
                             rem
                         };
+                        let allocations = work.batch.limit_damage(application, eligible, leave)?;
+                        prevented_total =
+                            prevented_total.plus(&Self::allocations_total(&allocations));
+                        source_obj.map(|source| RulesOccurrence::StaticDamagePrevented {
+                            source,
+                            batch,
+                            recipient: target_recipient,
+                            stage: work.batch.stage(),
+                            allocations,
+                        })
+                    }
+                    crate::characteristics::StaticDamageOp::PreventAllBut(remaining) => {
+                        let leave = RulesInteger::from(i64::from(remaining));
                         let allocations = work.batch.limit_damage(application, eligible, leave)?;
                         prevented_total =
                             prevented_total.plus(&Self::allocations_total(&allocations));
@@ -2914,6 +2969,7 @@ impl EffectWindow {
                                     body: *body,
                                 },
                             ),
+                            target: None,
                             prevented: replaced,
                         });
                         None
@@ -2933,7 +2989,23 @@ impl EffectWindow {
                     .ok_or(DamageError::InapplicableEffect)?
                     .remaining()
                     .clone();
-                let (source_obj, shield_amount, half_round_down) = self
+                let damage_source_ctrl = work
+                    .batch
+                    .component(attempt)
+                    .ok_or(DamageError::InapplicableEffect)?
+                    .attempt()
+                    .source
+                    .controller();
+                let (
+                    source_obj,
+                    source_damage,
+                    source_entry,
+                    rule_ctrl,
+                    bound_target,
+                    shield_amount,
+                    half_round_down,
+                    followup,
+                ) = self
                     .temporary_rules
                     .iter()
                     .find_map(|active| {
@@ -2943,6 +3015,7 @@ impl EffectWindow {
                         let crate::program::TemporaryRuleKind::PreventDamageShield {
                             amount,
                             half_round_down,
+                            followup,
                             ..
                         } = &active.rule
                         else {
@@ -2955,7 +3028,16 @@ impl EffectWindow {
                             Some(_) => return None,
                             None => None,
                         };
-                        Some((active.source_object, resolved, *half_round_down))
+                        Some((
+                            active.source_object,
+                            active.source_damage.clone(),
+                            active.source_entry,
+                            active.controller,
+                            active.target,
+                            resolved,
+                            *half_round_down,
+                            followup.as_deref().cloned(),
+                        ))
                     })
                     .ok_or(DamageError::InapplicableEffect)?;
                 let prevented = match shield_amount {
@@ -2965,8 +3047,32 @@ impl EffectWindow {
                 };
                 let leave = rem.minus(&prevented);
                 let allocations = work.batch.limit_damage(application, eligible, leave)?;
-                prevented_total = prevented_total.plus(&Self::allocations_total(&allocations));
+                let actual_prevented = Self::allocations_total(&allocations);
+                prevented_total = prevented_total.plus(&actual_prevented);
                 let stage = work.batch.stage();
+                if let Some(f) = followup
+                    && actual_prevented.is_positive()
+                {
+                    Self::queue_damage_prevent_followup(
+                        self.window.cards(),
+                        &self.programs,
+                        &before.view().evaluated,
+                        &mut work.followups,
+                        f,
+                        PreventFollowupContext {
+                            batch,
+                            source_object: source_obj,
+                            source_damage,
+                            source_entry,
+                            ability_id: crate::characteristics::StaticAbilityId(rule_id),
+                            rule_controller: rule_ctrl,
+                            target_recipient,
+                            damage_source_controller: damage_source_ctrl,
+                            bound_target,
+                            prevented: actual_prevented,
+                        },
+                    );
+                }
                 if let Some(active) = self
                     .temporary_rules
                     .iter_mut()

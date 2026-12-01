@@ -456,6 +456,8 @@ pub enum StaticDamageOp {
     },
     /// Prevent all damage from an attempt if its remaining amount is at most `max`.
     PreventAtMost(u8),
+    /// Prevent all but the specified amount of damage from an attempt (CR 615.1, e.g. Temple Altisaur, Forcefield).
+    PreventAllBut(u8),
     /// Prevent half of an attempt's remaining damage (rounded up when `round_up` is true).
     PreventHalf {
         round_up: bool,

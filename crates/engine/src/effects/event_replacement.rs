@@ -131,7 +131,8 @@ fn is_supported_inline_damage_recipients(recipients: &crate::toolbox::DamageTarg
             is_supported_inline_object_query(objects)
                 && is_supported_inline_player_selector(players)
         }
-        crate::toolbox::DamageTargetQuery::BoundTargets(_) => true,
+        crate::toolbox::DamageTargetQuery::BoundTargets(_)
+        | crate::toolbox::DamageTargetQuery::Targets => true,
         crate::toolbox::DamageTargetQuery::Relative(rel) => matches!(
             rel.as_ref(),
             crate::program::DamageRecipientsRef::AbilitySource
@@ -161,7 +162,15 @@ fn is_supported_inline_damage_recipients(recipients: &crate::toolbox::DamageTarg
 }
 
 pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> bool {
-    if body.target != BodyTarget::None || body.instructions.is_empty() {
+    if body.instructions.is_empty()
+        || !matches!(
+            body.target,
+            BodyTarget::None
+                | BodyTarget::AnyTarget(_)
+                | BodyTarget::Player { .. }
+                | BodyTarget::Object { .. }
+        )
+    {
         return false;
     }
     body.instructions.iter().all(|ins| match ins {
@@ -179,6 +188,10 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
         ),
         Instruction::ForEach { query, body, .. } => {
             is_supported_inline_object_query(query) && is_inline_replacement_body_supported(body)
+        }
+        Instruction::ForEachPlayerQuery { selector, body, .. } => {
+            is_supported_inline_player_selector(selector)
+                && is_inline_replacement_body_supported(body)
         }
         Instruction::PromptChoice(spec) => {
             is_supported_inline_player_selector(&spec.chooser)
@@ -374,6 +387,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
 #[derive(Default)]
 struct InlineReplacementEnv {
     subject: Option<ObjectId>,
+    target: Option<TargetRef>,
     bindings: BTreeMap<crate::toolbox::BindingId, Vec<ObjectId>>,
     player_bindings: BTreeMap<crate::toolbox::BindingId, Vec<SeatId>>,
     int_bindings: BTreeMap<crate::toolbox::BindingId, RulesInteger>,
@@ -826,10 +840,30 @@ impl EffectWindow {
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        self.execute_inline_replacement_body_with_target(
+            rep,
+            subject,
+            None,
+            event_amount,
+            cause,
+            append,
+        )
+    }
+
+    pub(super) fn execute_inline_replacement_body_with_target(
+        &mut self,
+        rep: &EventBodyReplacement,
+        subject: Option<ObjectId>,
+        target: Option<TargetRef>,
+        event_amount: Option<RulesInteger>,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
         let key = (rep.source, rep.ability);
         if !self.active_event_replacements.insert(key) {
             return Ok(());
         }
+        let mut resolved_target = target;
         for active in &mut self.temporary_rules {
             if !active.consumed
                 && active.source_object == rep.source
@@ -842,12 +876,21 @@ impl EffectWindow {
                     } if ab.id() == rep.ability
                 )
             {
+                if resolved_target.is_none() {
+                    resolved_target = active.target;
+                }
                 active.consumed = true;
                 break;
             }
         }
-        let result =
-            self.run_inline_replacement_body(rep, subject, event_amount.as_ref(), cause, append);
+        let result = self.run_inline_replacement_body(
+            rep,
+            subject,
+            resolved_target,
+            event_amount.as_ref(),
+            cause,
+            append,
+        );
         self.active_event_replacements.remove(&key);
         result
     }
@@ -2043,12 +2086,14 @@ impl EffectWindow {
         &mut self,
         rep: &EventBodyReplacement,
         subject: Option<ObjectId>,
+        target: Option<TargetRef>,
         event_amount: Option<&RulesInteger>,
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let mut inline_env = InlineReplacementEnv {
             subject,
+            target,
             ..InlineReplacementEnv::default()
         };
         let mut steps = 0usize;
@@ -2138,6 +2183,33 @@ impl EffectWindow {
                             inline_env.bindings.insert(bind_item, prev_val);
                         } else {
                             inline_env.bindings.remove(&bind_item);
+                        }
+                        if self.won_by_effect.is_some() || *steps >= 256 {
+                            break;
+                        }
+                    }
+                }
+                Instruction::ForEachPlayerQuery {
+                    selector,
+                    bind_player,
+                    body,
+                } => {
+                    let seats = self.resolve_inline_players_env(&selector, rep, inline_env)?;
+                    for seat in seats {
+                        let prev = inline_env.player_bindings.insert(bind_player, vec![seat]);
+                        self.run_inline_replacement_instructions(
+                            &body.instructions,
+                            rep,
+                            event_amount,
+                            cause.clone(),
+                            append,
+                            inline_env,
+                            steps,
+                        )?;
+                        if let Some(prev_val) = prev {
+                            inline_env.player_bindings.insert(bind_player, prev_val);
+                        } else {
+                            inline_env.player_bindings.remove(&bind_player);
                         }
                         if self.won_by_effect.is_some() || *steps >= 256 {
                             break;
@@ -3931,6 +4003,11 @@ impl EffectWindow {
                     self.eval_inline_object_query(objects, rep, event_amount, inline_env)?;
                 player_recipients = self.resolve_inline_players_env(players, rep, inline_env)?;
             }
+            crate::toolbox::DamageTargetQuery::Targets => match inline_env.target {
+                Some(TargetRef::Object(id)) => object_recipients.push(id),
+                Some(TargetRef::Player(seat)) => player_recipients.push(seat),
+                _ => {}
+            },
             crate::toolbox::DamageTargetQuery::BoundTargets(binding) => {
                 if let Some(objs) = inline_env.bindings.get(binding) {
                     object_recipients.extend(objs.iter().copied());

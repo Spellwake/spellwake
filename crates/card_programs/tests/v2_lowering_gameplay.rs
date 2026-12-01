@@ -22951,5 +22951,105 @@ fn lane_a_wave3_turn_event_query_lowering_and_gameplay() {
     );
 }
 
+#[test]
+fn lane_b_wave_b4_test_of_faith_prevents_damage_and_adds_plus_one_counters() {
+    let vocab = test_vocab();
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let test_of_faith = compile_card(
+        &vocab,
+        "Test of Faith",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "Prevent the next 3 damage that would be dealt to target creature this turn. For each 1 damage prevented this way, put a +1/+1 counter on that creature.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: test_of_faith,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::White, 2), (ALICE, ManaType::Red, 1)],
+        10,
+    );
+    let bear_id = object(&game, 1).id();
+    let faith_id = object(&game, 2).id();
+    let bolt_id = object(&game, 3).id();
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: faith_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "Test of Faith must prevent lethal damage to Grizzly Bears"
+    );
+    assert_eq!(
+        game.execution()
+            .counters_of_kind(bear_id, spellwake_engine::effects::CounterKind::PlusOne),
+        3.into(),
+        "Test of Faith must put three +1/+1 counters on the creature for 3 prevented damage"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

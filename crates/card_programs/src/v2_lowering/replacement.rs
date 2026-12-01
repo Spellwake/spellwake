@@ -177,11 +177,14 @@ pub(crate) fn lower_temporary_replacement(
                         source: None,
                         source_chosen_color: false,
                         source_chosen_type: false,
+                        source_chosen_object: false,
                         source_is_target: false,
                         half_round_down: false,
                         recipient,
                         combat_only: false,
                         one_shot: false,
+                        divided: false,
+                        followup: None,
                     },
                     duration,
                 ),
@@ -488,11 +491,14 @@ pub(crate) fn lower_temporary_replacement(
                         source: src_flt,
                         source_chosen_color: false,
                         source_chosen_type: false,
+                        source_chosen_object: false,
                         source_is_target: false,
                         half_round_down: false,
                         recipient,
                         combat_only,
                         one_shot: true,
+                        divided: false,
+                        followup: None,
                     },
                     duration,
                 ),
@@ -4475,7 +4481,64 @@ fn lower_damage_replacement_rule(
                     }
                 }
 
-                let mut body = lower_effect_body(rider, ctx)?;
+                let folded_rider: Vec<v2::Effect> = rider
+                    .iter()
+                    .flat_map(|eff| {
+                        if let v2::Effect::ForEach {
+                            over:
+                                v2::ForEachDomain::Count(expr)
+                                | v2::ForEachDomain::EachUnitOfValue(expr),
+                            body: loop_body,
+                        } = eff
+                            && matches!(
+                                expr,
+                                v2::ValueExpr::PriorActionCount(
+                                    v2::PriorActionKind::DamagePreventedThisWay
+                                )
+                            )
+                            && let [
+                                v2::Effect::ZoneOp {
+                                    actor,
+                                    op,
+                                    subject,
+                                    from,
+                                    to,
+                                    modifiers,
+                                    except,
+                                    count,
+                                },
+                            ] = loop_body.as_slice()
+                            && count
+                                .as_ref()
+                                .is_none_or(|cs| lower_value_const(&cs.count) == Some(1))
+                        {
+                            let scaled_cs = match count {
+                                Some(cs) => {
+                                    let mut cloned = cs.clone();
+                                    cloned.count = expr.clone();
+                                    cloned
+                                }
+                                None => v2::CountSpec {
+                                    count: expr.clone(),
+                                    up_to: false,
+                                    any_number: false,
+                                },
+                            };
+                            return vec![v2::Effect::ZoneOp {
+                                actor: *actor,
+                                op: op.clone(),
+                                subject: subject.clone(),
+                                from: from.clone(),
+                                to: to.clone(),
+                                modifiers: modifiers.clone(),
+                                except: except.clone(),
+                                count: Some(scaled_cs),
+                            }];
+                        }
+                        vec![eff.clone()]
+                    })
+                    .collect();
+                let mut body = lower_effect_body(&folded_rider, ctx)?;
                 normalize_inline_replacement_body(&mut body);
                 if body.target != BodyTarget::None {
                     return Err(LoweringError::Unsupported(
@@ -4519,22 +4582,25 @@ fn lower_damage_replacement_rule(
             target,
             remaining,
         } => {
-            if *remaining != 0 {
-                return Err(LoweringError::Unsupported(
-                    "v2:replacement-damage-prevent-all-but",
-                ));
-            }
             let (src_flt, src_ctrl) = lower_damage_source_filter(source.as_ref(), ctx)?;
             let recipient = match target {
                 Some(t) => lower_damage_recipient(t, ctx)?,
                 None => StaticDamageRecipient::Any,
+            };
+            let op = if *remaining == 0 {
+                StaticDamageOp::PreventAll
+            } else {
+                let rem_u8 = u8::try_from(*remaining).map_err(|_| {
+                    LoweringError::Unsupported("v2:replacement-damage-prevent-all-but")
+                })?;
+                StaticDamageOp::PreventAllBut(rem_u8)
             };
             Ok(StaticDamageRule::ModifyDamage {
                 source: src_flt,
                 source_controller: src_ctrl,
                 recipient,
                 kind: StaticDamageKind::Any,
-                op: StaticDamageOp::PreventAll,
+                op,
             })
         }
         v2::DamageReplacement::PreventFixed {
@@ -4547,7 +4613,21 @@ fn lower_damage_replacement_rule(
                 Some(t) => lower_damage_recipient(t, ctx)?,
                 None => StaticDamageRecipient::Any,
             };
-            let op = if let Some(n) = lower_value_const(amount) {
+            let op = if let v2::ValueExpr::Div {
+                expr,
+                denom: 2,
+                rounding,
+            } = amount
+                && matches!(
+                    expr.as_ref(),
+                    v2::ValueExpr::PriorActionCount(
+                        v2::PriorActionKind::ThatMany | v2::PriorActionKind::DealtDamageThisWay
+                    )
+                ) {
+                StaticDamageOp::PreventHalf {
+                    round_up: *rounding == spellwake_oracle_compiler::ast::Rounding::Up,
+                }
+            } else if let Some(n) = lower_value_const(amount) {
                 if n <= 0 {
                     return Err(LoweringError::Unsupported(
                         "v2:replacement-prevent-fixed-nonpositive",
@@ -7968,6 +8048,43 @@ fn lower_damage_redirect_target(
         v2::SubjectRef::Player(
             v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController,
         ) => Ok(DamageRedirectTarget::DamageSourceController),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ChosenObject
+            | v2::AnaphoraRef::SameTarget
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject
+            | v2::AnaphoraRef::It,
+        ) => {
+            if let Some(bid) = ctx.last_moved_binding {
+                Ok(DamageRedirectTarget::BoundTarget(bid))
+            } else if ctx.has_object_target {
+                Ok(DamageRedirectTarget::TargetObject)
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:replacement-damage-redirect-target",
+                ))
+            }
+        }
+        v2::SubjectRef::Group(f)
+            if f.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ChosenThisWay)
+                        | v2::FilterPredicate::AlreadyChosen
+                )
+            }) =>
+        {
+            if let Some(bid) = ctx.last_moved_binding {
+                Ok(DamageRedirectTarget::BoundTarget(bid))
+            } else if ctx.has_object_target {
+                Ok(DamageRedirectTarget::TargetObject)
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:replacement-damage-redirect-target",
+                ))
+            }
+        }
         _ => Err(LoweringError::Unsupported(
             "v2:replacement-damage-redirect-target",
         )),

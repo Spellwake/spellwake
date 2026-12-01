@@ -123,6 +123,7 @@ pub enum StackOpKind {
         ability_mode: bool,
         copy_controller: Option<PlayerSelector>,
         exceptions: Option<Box<crate::program::CopyExceptions>>,
+        forced_target: Option<Box<crate::toolbox::ObjectQuery>>,
     },
     /// Change targets of a targeted stack object.
     /// When `single_target_only` is true, only applies if the stack object has a single target.
@@ -312,6 +313,7 @@ impl StackOpSpec {
                 ability_mode: false,
                 copy_controller: None,
                 exceptions: None,
+                forced_target: None,
             },
         }
     }
@@ -328,6 +330,7 @@ impl StackOpSpec {
                 ability_mode: true,
                 copy_controller: None,
                 exceptions: None,
+                forced_target: None,
             },
         }
     }
@@ -360,6 +363,7 @@ impl StackOpSpec {
                 ability_mode: false,
                 copy_controller,
                 exceptions: None,
+                forced_target: None,
             },
         }
     }
