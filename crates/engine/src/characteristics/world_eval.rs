@@ -3429,6 +3429,19 @@ fn matches_world_clause_with_loop(
                         .count(),
                 ))
             }
+            FilterStatKind::ObjectControllerLandCount => {
+                let seat = p.controller.unwrap_or(p.owner);
+                let count = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(seat)
+                            && o.has_type(CardType::Land)
+                    })
+                    .count();
+                Some(RulesInteger::from_usize(count))
+            }
             stat => eval_object_stat(p, stat, || object_mana_value(ctx, p)),
         };
         let rhs_val: Option<RulesInteger> = match bound.value {
@@ -4149,21 +4162,11 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .and_then(|s| s.mana_by_type.get(mt))
                 .cloned()
                 .unwrap_or_else(|| 0.into()),
-            SourceStateExpr::SnowManaSpentToCast => ctx
+            SourceStateExpr::ManaSpentFromTrait(trait_kind) => ctx
                 .state
                 .cast_summaries
                 .get(&ctx.source)
-                .map_or_else(|| 0.into(), |s| s.snow_mana.clone()),
-            SourceStateExpr::TreasureManaSpentToCast => ctx
-                .state
-                .cast_summaries
-                .get(&ctx.source)
-                .map_or_else(|| 0.into(), |s| s.treasure_mana.clone()),
-            SourceStateExpr::CreatureManaSpentToCast => ctx
-                .state
-                .cast_summaries
-                .get(&ctx.source)
-                .map_or_else(|| 0.into(), |s| s.creature_mana.clone()),
+                .map_or_else(|| 0.into(), |s| s.mana_spent_from(*trait_kind)),
             SourceStateExpr::CastFromOutsideHand => i64::from(
                 ctx.state
                     .cast_summaries
@@ -4629,21 +4632,14 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .and_then(|s| s.mana_by_type.get(mt))
                 .cloned()
                 .unwrap_or_else(|| 0.into()),
-            EventValueKind::SnowManaSpentToCast => ctx
+            EventValueKind::ManaSpentFromTrait {
+                source,
+                triggering_spell: false,
+            } => ctx
                 .state
                 .cast_summaries
                 .get(&ctx.source)
-                .map_or_else(|| 0.into(), |s| s.snow_mana.clone()),
-            EventValueKind::TreasureManaSpentToCast => ctx
-                .state
-                .cast_summaries
-                .get(&ctx.source)
-                .map_or_else(|| 0.into(), |s| s.treasure_mana.clone()),
-            EventValueKind::CreatureManaSpentToCast => ctx
-                .state
-                .cast_summaries
-                .get(&ctx.source)
-                .map_or_else(|| 0.into(), |s| s.creature_mana.clone()),
+                .map_or_else(|| 0.into(), |s| s.mana_spent_from(*source)),
             EventValueKind::CastFromOutsideHand => i64::from(
                 ctx.state
                     .cast_summaries
@@ -4760,18 +4756,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .trigger_subject
                 .and_then(|id| ctx.state.cast_summaries.get(&id))
                 .map_or_else(|| 0.into(), |s| s.total_mana.clone()),
-            EventValueKind::TriggeringSpellTreasureManaSpent => ctx
+            EventValueKind::ManaSpentFromTrait {
+                source,
+                triggering_spell: true,
+            } => ctx
                 .trigger_subject
                 .and_then(|id| ctx.state.cast_summaries.get(&id))
-                .map_or_else(|| 0.into(), |s| s.treasure_mana.clone()),
-            EventValueKind::TriggeringSpellSnowManaSpent => ctx
-                .trigger_subject
-                .and_then(|id| ctx.state.cast_summaries.get(&id))
-                .map_or_else(|| 0.into(), |s| s.snow_mana.clone()),
-            EventValueKind::TriggeringSpellCreatureManaSpent => ctx
-                .trigger_subject
-                .and_then(|id| ctx.state.cast_summaries.get(&id))
-                .map_or_else(|| 0.into(), |s| s.creature_mana.clone()),
+                .map_or_else(|| 0.into(), |s| s.mana_spent_from(*source)),
             EventValueKind::AdditionalCostPaid => i64::from(
                 ctx.state
                     .cast_summaries
@@ -8352,7 +8343,8 @@ pub(crate) fn eval_object_stat(
             .power_toughness
             .as_ref()
             .map(|pt| pt.derived.power.plus(&pt.derived.toughness)),
-        FilterStatKind::ObjectControllerGraveyardSize => None,
+        FilterStatKind::ObjectControllerGraveyardSize
+        | FilterStatKind::ObjectControllerLandCount => None,
     }
 }
 
@@ -8804,6 +8796,12 @@ fn eval_world_turn_event_query(
                 .get(&seat)
                 .copied()
                 .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
+            TurnEventMetric::CardsCycled => ctx
+                .state
+                .cards_cycled_this_turn
+                .get(&seat)
+                .copied()
+                .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
             TurnEventMetric::DamageDealtToPlayer {
                 combat_only,
                 noncombat_only,
@@ -8916,6 +8914,20 @@ fn eval_world_turn_event_query(
                         rec.owner == seat
                             && (from_zones.is_empty()
                                 || rec.from_zone.is_some_and(|fz| from_zones.contains(&fz)))
+                            && filter.as_deref().is_none_or(|flt| {
+                                matches_zone_move_record(*flt, rec, seat, &opponents)
+                            })
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            TurnEventMetric::GraveyardDepartures { filter } => {
+                let count = ctx
+                    .state
+                    .cards_left_graveyard_records_this_turn
+                    .iter()
+                    .filter(|rec| {
+                        rec.owner == seat
                             && filter.as_deref().is_none_or(|flt| {
                                 matches_zone_move_record(*flt, rec, seat, &opponents)
                             })

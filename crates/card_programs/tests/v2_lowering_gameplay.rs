@@ -24847,5 +24847,141 @@ fn wave_c8_well_of_lost_dreams_bounded_optional_pay_x_draws_x_cards() {
     );
 }
 
+#[test]
+fn lane_a_wave_a8_bat_colony_cave_mana_creates_bat_tokens() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], vec!["Bat".to_string()])
+            .expect("vocab"),
+    );
+    let bat_colony = compile_card(
+        &vocab,
+        "Bat Colony",
+        "Enchantment",
+        Some("{2}{W}"),
+        None,
+        "When this enchantment enters, create a 1/1 black Bat creature token with flying for each mana from a Cave spent to cast it.",
+    );
+    let cave1 = compile_card(
+        &vocab,
+        "Hidden Courtyard",
+        "Land — Cave",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+    let cave2 = compile_card(
+        &vocab,
+        "Captivating Cave",
+        "Land — Cave",
+        None,
+        None,
+        "{T}: Add {C}.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bat_colony,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: cave1,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: cave2,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains,
+            },
+        ],
+        &[],
+        10,
+    );
+    let mana_id = |g: &GameState, card: u64| {
+        let id = object(g, card).id();
+        g.execution().copiable_program(id).expect("program").mana[0].id
+    };
+    let after_c1 = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&game, 2).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id(&game, 2)),
+        },
+    )
+    .into_state();
+    let after_c2 = advance(
+        &after_c1,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&after_c1, 3).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id(&after_c1, 3)),
+        },
+    )
+    .into_state();
+    let after_p = advance(
+        &after_c2,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&after_c2, 4).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id(&after_c2, 4)),
+        },
+    )
+    .into_state();
+    let cast = advance(
+        &after_p,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&after_p, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let entered = resolve_top(&cast);
+    let mut after_etb = resolve_top(&entered);
+    if let Some(pending) = after_etb.pending_decision()
+        && let spellwake_engine::game::RuleFrame::TimestampOrder(order) = pending.frame()
+    {
+        let ids = order.members().iter().map(|m| m.member).collect();
+        after_etb = reply(&after_etb, DecisionReply::TimestampOrder(ids));
+    }
+    let bat_tokens = after_etb
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| {
+            o.zone() == ObjectZone::Battlefield && o.controller() == Some(ALICE) && o.is_token()
+        })
+        .count();
+    assert_eq!(
+        bat_tokens, 2,
+        "Bat Colony should create exactly 2 Bat tokens for 2 Cave mana spent to cast it"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

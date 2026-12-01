@@ -207,6 +207,18 @@ pub enum SourceZoneKind {
     Library,
 }
 
+/// Tracked source trait for mana provenance queries ("mana from a Cave/Desert/Treasure/artifact/creature/snow/basic land spent to cast").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ManaSourceTrait {
+    Snow,
+    Treasure,
+    Creature,
+    Artifact,
+    Cave,
+    Desert,
+    BasicLand,
+}
+
 /// Source-permanent state or turn-history scalar read by [`ValueExpr::SourceState`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceStateExpr {
@@ -256,12 +268,8 @@ pub enum SourceStateExpr {
     ColorsSpentToCast,
     /// Amount of a specific mana type spent to cast the ability source.
     ManaTypeSpentToCast(crate::mana::ManaType),
-    /// Amount of mana from snow sources spent to cast the ability source.
-    SnowManaSpentToCast,
-    /// Amount of mana from Treasure sources spent to cast the ability source.
-    TreasureManaSpentToCast,
-    /// Amount of mana produced by creatures spent to cast the ability source.
-    CreatureManaSpentToCast,
+    /// Amount of mana produced by sources matching a tracked source trait spent to cast the ability source.
+    ManaSpentFromTrait(ManaSourceTrait),
     /// `1` if the ability source was cast from anywhere other than its caster's hand.
     CastFromOutsideHand,
     /// `1` if the ability source was cast from exile.
@@ -685,9 +693,10 @@ pub enum EventValueKind {
     ManaSpentToCast,
     ColorsSpentToCast,
     ManaTypeSpentToCast(crate::mana::ManaType),
-    SnowManaSpentToCast,
-    TreasureManaSpentToCast,
-    CreatureManaSpentToCast,
+    ManaSpentFromTrait {
+        source: ManaSourceTrait,
+        triggering_spell: bool,
+    },
     CastFromOutsideHand,
     CastFromExile,
     GiftPromised,
@@ -711,12 +720,7 @@ pub enum EventValueKind {
     LastNonlandDiscarded,
     /// Total mana spent to cast the spell that caused this triggered ability to trigger.
     TriggeringSpellManaSpent,
-    /// Amount of mana produced by a Treasure spent to cast the triggering spell.
-    TriggeringSpellTreasureManaSpent,
-    /// Amount of snow mana spent to cast the triggering spell.
-    TriggeringSpellSnowManaSpent,
-    /// Amount of mana produced by a creature spent to cast the triggering spell.
-    TriggeringSpellCreatureManaSpent,
+
     /// `1` if an optional additional cost (kicker, bargain, buyback, entwine, etc.) was paid when casting this spell.
     AdditionalCostPaid,
     /// Total damage prevented during the current resolution (e.g. "if damage is prevented this way").
@@ -782,6 +786,8 @@ pub enum TurnEventMetric {
     CardsDrawn,
     /// Number of cards discarded by the player this turn.
     CardsDiscarded,
+    /// Number of cards cycled by the player this turn.
+    CardsCycled,
     /// Total damage dealt to the player this turn, optionally filtered by combat/noncombat and source.
     DamageDealtToPlayer {
         combat_only: bool,
@@ -805,6 +811,8 @@ pub enum TurnEventMetric {
         filter: Option<Box<ObjectFilter>>,
         from_zones: Vec<SourceZoneKind>,
     },
+    /// Number of cards that left the player's graveyard this turn matching `filter`.
+    GraveyardDepartures { filter: Option<Box<ObjectFilter>> },
     /// Number of counters of `kind` (`None` = any) placed by the player this turn on permanents matching `filter`.
     CountersPlaced {
         kind: Option<CounterKind>,
@@ -914,6 +922,7 @@ impl TurnEventQuery {
             | TurnEventMetric::GraveyardArrivals {
                 filter: Some(flt), ..
             }
+            | TurnEventMetric::GraveyardDepartures { filter: Some(flt) }
             | TurnEventMetric::CountersPlaced {
                 filter: Some(flt), ..
             }
@@ -941,6 +950,7 @@ impl TurnEventQuery {
             }
             TurnEventMetric::SpellsCast { filter, .. }
             | TurnEventMetric::GraveyardArrivals { filter, .. }
+            | TurnEventMetric::GraveyardDepartures { filter }
             | TurnEventMetric::CountersPlaced { filter, .. }
             | TurnEventMetric::TokensCreated { filter }
             | TurnEventMetric::PermanentsSacrificed { filter }
@@ -1652,9 +1662,10 @@ impl ValueExpr {
                     | EventValueKind::ManaSpentToCast
                     | EventValueKind::ColorsSpentToCast
                     | EventValueKind::ManaTypeSpentToCast(_)
-                    | EventValueKind::SnowManaSpentToCast
-                    | EventValueKind::TreasureManaSpentToCast
-                    | EventValueKind::CreatureManaSpentToCast
+                    | EventValueKind::ManaSpentFromTrait {
+                        triggering_spell: false,
+                        ..
+                    }
                     | EventValueKind::CastFromOutsideHand
                     | EventValueKind::CastFromExile
                     | EventValueKind::CastFromGraveyard
@@ -1978,9 +1989,10 @@ impl ValueExpr {
                 | EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
                 | EventValueKind::ManaTypeSpentToCast(_)
-                | EventValueKind::SnowManaSpentToCast
-                | EventValueKind::TreasureManaSpentToCast
-                | EventValueKind::CreatureManaSpentToCast
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: false,
+                    ..
+                }
                 | EventValueKind::CastFromOutsideHand
                 | EventValueKind::CastFromExile
                 | EventValueKind::CastFromGraveyard
@@ -1992,9 +2004,10 @@ impl ValueExpr {
                 | EventValueKind::PaidAlternative
                 | EventValueKind::KickerCount(_)
                 | EventValueKind::TriggeringSpellManaSpent
-                | EventValueKind::TriggeringSpellTreasureManaSpent
-                | EventValueKind::TriggeringSpellSnowManaSpent
-                | EventValueKind::TriggeringSpellCreatureManaSpent
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: true,
+                    ..
+                }
                 | EventValueKind::DistinctCardTypesCastThisTurn
                 | EventValueKind::DistinctCardTypesSacrificedThisTurn
                 | EventValueKind::AdditionalCostPaid => true,
@@ -3831,9 +3844,10 @@ impl ValueExpr {
                 | EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
                 | EventValueKind::ManaTypeSpentToCast(_)
-                | EventValueKind::SnowManaSpentToCast
-                | EventValueKind::TreasureManaSpentToCast
-                | EventValueKind::CreatureManaSpentToCast
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: false,
+                    ..
+                }
                 | EventValueKind::CastFromOutsideHand
                 | EventValueKind::CastFromExile
                 | EventValueKind::GiftPromised
@@ -3848,9 +3862,10 @@ impl ValueExpr {
                 | EventValueKind::WinningVoteOption
                 | EventValueKind::LastNonlandDiscarded
                 | EventValueKind::TriggeringSpellManaSpent
-                | EventValueKind::TriggeringSpellTreasureManaSpent
-                | EventValueKind::TriggeringSpellSnowManaSpent
-                | EventValueKind::TriggeringSpellCreatureManaSpent
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: true,
+                    ..
+                }
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
                 | EventValueKind::DamageDealtThisResolution
@@ -4135,9 +4150,10 @@ impl ValueExpr {
                 | EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
                 | EventValueKind::ManaTypeSpentToCast(_)
-                | EventValueKind::SnowManaSpentToCast
-                | EventValueKind::TreasureManaSpentToCast
-                | EventValueKind::CreatureManaSpentToCast
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: false,
+                    ..
+                }
                 | EventValueKind::CastFromOutsideHand
                 | EventValueKind::CastFromExile
                 | EventValueKind::GiftPromised
@@ -4152,9 +4168,10 @@ impl ValueExpr {
                 | EventValueKind::WinningVoteOption
                 | EventValueKind::LastNonlandDiscarded
                 | EventValueKind::TriggeringSpellManaSpent
-                | EventValueKind::TriggeringSpellTreasureManaSpent
-                | EventValueKind::TriggeringSpellSnowManaSpent
-                | EventValueKind::TriggeringSpellCreatureManaSpent
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: true,
+                    ..
+                }
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
                 | EventValueKind::DamageDealtThisResolution

@@ -5598,10 +5598,24 @@ fn lower_grant_keywords_into_program(
         }
     }
 
-    let selector = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
+    let mut selector = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
     if selector.zone_scope != SelectorZoneScope::Battlefield {
         let cond = lower_opt_static_cond(condition, ctx)?;
         return lower_non_battlefield_keyword_grants(selector, keywords, cond, program, ctx);
+    }
+    let mut condition = condition;
+    if selector.extra_filter.is_none()
+        && let Some(c) = condition
+        && let Some((op, count)) = super::filter::extract_controller_land_threshold(c)
+    {
+        let mut extra = spellwake_engine::program::ObjectClause::any();
+        extra.dynamic_stat_bound = Some(spellwake_engine::program::DynamicStatBound {
+            stat: spellwake_engine::program::FilterStatKind::ObjectControllerLandCount,
+            op,
+            value: spellwake_engine::program::DynamicBoundValue::Const(count),
+        });
+        selector.extra_filter = Some(ObjectFilter::Clause(extra));
+        condition = None;
     }
 
     let mut parts = Vec::new();
@@ -7934,6 +7948,7 @@ fn lower_cost_modifier_into_program(
     }
 
     let mut self_target_filter: Option<v2::ObjectFilter> = None;
+    let mut self_from_graveyard = false;
     let is_self_cost_mod = if self_spell {
         let bare_self_spell = *subject == v2::ObjectFilter::default()
             || is_bare_any_spell(subject)
@@ -7961,7 +7976,22 @@ fn lower_cost_modifier_into_program(
                     self_target_filter = Some(tf.as_ref().clone());
                 }
             }
-            if self_target_filter.is_none() {
+            if self_target_filter.is_none()
+                && stripped.predicates.is_empty()
+                && stripped.zones.len() == 1
+                && stripped.zones[0].zone == v2::ZoneKind::Graveyard
+                && matches!(
+                    stripped.zones[0].owner,
+                    v2::ZoneOwner::You | v2::ZoneOwner::Default
+                )
+            {
+                let mut rest = stripped.clone();
+                rest.zones.clear();
+                if rest == v2::ObjectFilter::default() || is_bare_any_spell(&rest) {
+                    self_from_graveyard = true;
+                }
+            }
+            if self_target_filter.is_none() && !self_from_graveyard {
                 return Err(LoweringError::Unsupported(
                     "v2:static-self-cost-modifier-filtered",
                 ));
@@ -7976,6 +8006,22 @@ fn lower_cost_modifier_into_program(
         false
     };
 
+    let merged_graveyard_cond: Option<v2::ConditionExpr> = if self_from_graveyard {
+        let gy_cond = v2::ConditionExpr::CastFromZone {
+            subject: Box::new(v2::SubjectRef::SelfObject),
+            zone: v2::ZoneRef {
+                zone: v2::ZoneKind::Graveyard,
+                owner: v2::ZoneOwner::You,
+            },
+        };
+        Some(match condition {
+            Some(c) => v2::ConditionExpr::And(Box::new(c.clone()), Box::new(gy_cond)),
+            None => gy_cond,
+        })
+    } else {
+        None
+    };
+    let condition = merged_graveyard_cond.as_ref().or(condition);
     if is_self_cost_mod {
         if !less {
             if self_target_filter.is_none()
@@ -8065,8 +8111,13 @@ fn lower_cost_modifier_into_program(
             }
             return Err(LoweringError::Unsupported("v2:static-self-cost-increase"));
         }
-        if let Ok(generic_u8) = lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")
-        {
+        let generic_opt = lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")
+            .ok()
+            .or_else(|| {
+                (scale.is_some() && matches!(delta.symbols.as_slice(), [v2::ManaSymbol::VariableX]))
+                    .then_some(1)
+            });
+        if let Some(generic_u8) = generic_opt {
             if let Some(tf) = self_target_filter {
                 if scale.is_some() || condition.is_some() || generic_u8 == 0 {
                     return Err(LoweringError::Unsupported(
@@ -8134,6 +8185,26 @@ fn lower_cost_modifier_into_program(
                     program
                         .cast_reductions
                         .push(CastReduction::Dynamic(Box::new(ve)));
+                    return Ok(());
+                }
+                (Some(scale_expr), Some(cond)) => {
+                    if generic_u8 == 0 {
+                        return Err(LoweringError::Unsupported("v2:static-cost-discount-zero"));
+                    }
+                    let ve = lower_cost_scale_value_expr(scale_expr, ctx)?;
+                    if !ve.is_world_evaluable() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-self-cost-scale-nonworld",
+                        ));
+                    }
+                    let rc = lower_resolution_condition(cond, ctx)?;
+                    program.cast_reductions.push(CastReduction::ManaDiscount {
+                        mana: ManaCost::generic(RulesInteger::from(i64::from(generic_u8))),
+                        condition: Some(Box::new(rc)),
+                        if_targets: None,
+                        scale: Some(Box::new(ve)),
+                        colored_only: false,
+                    });
                     return Ok(());
                 }
                 _ => {

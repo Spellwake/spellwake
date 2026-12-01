@@ -573,9 +573,7 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
             SourceStateExpr::ManaSpentToCast
                 | SourceStateExpr::ColorsSpentToCast
                 | SourceStateExpr::ManaTypeSpentToCast(_)
-                | SourceStateExpr::SnowManaSpentToCast
-                | SourceStateExpr::TreasureManaSpentToCast
-                | SourceStateExpr::CreatureManaSpentToCast
+                | SourceStateExpr::ManaSpentFromTrait(_)
                 | SourceStateExpr::CastFromOutsideHand
                 | SourceStateExpr::CastFromExile
                 | SourceStateExpr::CastFromGraveyard
@@ -600,9 +598,10 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
                 | EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
                 | EventValueKind::ManaTypeSpentToCast(_)
-                | EventValueKind::SnowManaSpentToCast
-                | EventValueKind::TreasureManaSpentToCast
-                | EventValueKind::CreatureManaSpentToCast
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: false,
+                    ..
+                }
                 | EventValueKind::CastFromOutsideHand
                 | EventValueKind::CastFromExile
                 | EventValueKind::GiftPromised

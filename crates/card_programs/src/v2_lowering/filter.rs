@@ -4249,6 +4249,17 @@ fn apply_predicates_to_clause(
                     value: spellwake_engine::program::DynamicBoundValue::Const(count),
                 });
             }
+            v2::FilterPredicate::ControlledByPlayerMatching(cond)
+                if clause.dynamic_stat_bound.is_none()
+                    && extract_controller_land_threshold(cond).is_some() =>
+            {
+                let (op, count) = extract_controller_land_threshold(cond).expect("guarded above");
+                clause.dynamic_stat_bound = Some(spellwake_engine::program::DynamicStatBound {
+                    stat: spellwake_engine::program::FilterStatKind::ObjectControllerLandCount,
+                    op,
+                    value: spellwake_engine::program::DynamicBoundValue::Const(count),
+                });
+            }
             v2::FilterPredicate::DealtDamageBy { .. }
             | v2::FilterPredicate::PutCountersOnThisTurn { .. }
             | v2::FilterPredicate::CrewedBy(_)
@@ -10211,6 +10222,16 @@ pub(crate) fn lower_filter_to_permanent_selector(
                 );
                 sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
             }
+            v2::FilterPredicate::ManaValueOfChosenQuality => {
+                sel.extra_flags = sel
+                    .extra_flags
+                    .union(ObjectFilterFlags::MANA_VALUE_OF_CHOSEN_QUALITY);
+            }
+            v2::FilterPredicate::ManaValueOtherThanChosen => {
+                sel.extra_flags = sel
+                    .extra_flags
+                    .union(ObjectFilterFlags::MANA_VALUE_OTHER_THAN_CHOSEN);
+            }
             v2::FilterPredicate::PutCountersOnThisTurn {
                 by: None | Some(v2::PlayerRef::You),
                 kind: None | Some(v2::CounterKind::Any),
@@ -11012,6 +11033,35 @@ fn lower_subject_to_relation_ref(
             zone: v2::ZoneKind::Library,
             owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
         }) => Some(RelationReference::ControllerTopLibraryCard),
+        _ => None,
+    }
+}
+
+pub(crate) fn extract_controller_land_threshold(
+    cond: &v2::ConditionExpr,
+) -> Option<(spellwake_engine::program::Comparison, i16)> {
+    use spellwake_engine::program::Comparison;
+    match cond {
+        v2::ConditionExpr::Controls {
+            player:
+                v2::PlayerRef::ThatPlayer | v2::PlayerRef::ItsController | v2::PlayerRef::EachPlayer,
+            filter,
+            min_count,
+        } if super::value::is_plain_land_filter(filter) => {
+            Some((Comparison::GreaterOrEqual, i16::try_from(*min_count).ok()?))
+        }
+        v2::ConditionExpr::Not(inner) => match inner.as_ref() {
+            v2::ConditionExpr::Controls {
+                player:
+                    v2::PlayerRef::ThatPlayer | v2::PlayerRef::ItsController | v2::PlayerRef::EachPlayer,
+                filter,
+                min_count,
+            } if super::value::is_plain_land_filter(filter) && *min_count >= 1 => Some((
+                Comparison::LessOrEqual,
+                i16::try_from(min_count.saturating_sub(1)).ok()?,
+            )),
+            _ => None,
+        },
         _ => None,
     }
 }

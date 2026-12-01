@@ -183,6 +183,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) creatures_entered_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) permanents_left_battlefield_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) cards_discarded_this_turn: BTreeMap<SeatId, u16>,
+    pub(crate) cards_cycled_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) permanents_sacrificed_this_turn: BTreeMap<SeatId, u16>,
     pub(crate) cards_drawn_this_turn_counts: BTreeMap<SeatId, u16>,
     pub(crate) descended_this_turn: BTreeSet<SeatId>,
@@ -259,6 +260,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) cards_exiled_this_turn: u32,
     /// Filtered graveyard-arrival records this turn.
     pub(crate) cards_put_into_graveyard_this_turn: Vec<ZoneMoveTurnRecord>,
+    pub(crate) cards_left_graveyard_records_this_turn: Vec<ZoneMoveTurnRecord>,
     /// Filtered sacrifice records per player this turn.
     pub(crate) sacrificed_this_turn: BTreeMap<SeatId, Vec<ZoneMoveTurnRecord>>,
     /// Whether any definition in this game queries per-source damage-dealt turn provenance.
@@ -571,6 +573,7 @@ impl Default for CharacteristicState {
             creatures_entered_this_turn: BTreeMap::new(),
             permanents_left_battlefield_this_turn: BTreeMap::new(),
             cards_discarded_this_turn: BTreeMap::new(),
+            cards_cycled_this_turn: BTreeMap::new(),
             permanents_sacrificed_this_turn: BTreeMap::new(),
             cards_drawn_this_turn_counts: BTreeMap::new(),
             descended_this_turn: BTreeSet::new(),
@@ -621,6 +624,7 @@ impl Default for CharacteristicState {
             spells_cast_last_turn: BTreeMap::new(),
             cards_exiled_this_turn: 0,
             cards_put_into_graveyard_this_turn: Vec::new(),
+            cards_left_graveyard_records_this_turn: Vec::new(),
             sacrificed_this_turn: BTreeMap::new(),
             track_damage_dealt_by: false,
             damage_dealt_this_turn_by: BTreeMap::new(),

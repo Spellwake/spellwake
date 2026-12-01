@@ -1751,9 +1751,7 @@ struct SacrificedManaSource {
     tapped: bool,
     was_land: bool,
     was_artifact: bool,
-    was_snow: bool,
-    was_treasure: bool,
-    was_creature: bool,
+    source_traits: Vec<crate::program::ManaSourceTrait>,
     names: spellwake_contracts::names::ObjectNames,
     spend_effect: Option<crate::mana::ManaSpendEffect>,
     source_appearance: Option<Box<crate::occurrence::SupportedAppearance>>,
@@ -4639,6 +4637,7 @@ impl EffectWindow {
             .permanents_left_battlefield_this_turn
             .clear();
         next.characteristics.cards_discarded_this_turn.clear();
+        next.characteristics.cards_cycled_this_turn.clear();
         next.characteristics.permanents_sacrificed_this_turn.clear();
         next.characteristics.cards_drawn_this_turn_counts.clear();
         next.characteristics.descended_this_turn.clear();
@@ -4652,6 +4651,9 @@ impl EffectWindow {
         next.characteristics.spells_cast_from_hand_this_turn.clear();
         next.characteristics.lands_played_this_turn.clear();
         next.characteristics.cards_left_graveyard_this_turn.clear();
+        next.characteristics
+            .cards_left_graveyard_records_this_turn
+            .clear();
         next.characteristics
             .nonland_permanents_left_battlefield_this_turn
             .clear();
@@ -13862,6 +13864,19 @@ impl EffectWindow {
                     Some(RulesInteger::from_usize(
                         self.window.cards().graveyard(seat).len(),
                     ))
+                }
+                crate::program::FilterStatKind::ObjectControllerLandCount => {
+                    let seat = p.controller.unwrap_or(p.owner);
+                    let count = evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(seat)
+                                && o.has_type(CardType::Land)
+                        })
+                        .count();
+                    Some(RulesInteger::from_usize(count))
                 }
                 stat => eval_object_stat(p, stat, || obj_mv(id, p)),
             };

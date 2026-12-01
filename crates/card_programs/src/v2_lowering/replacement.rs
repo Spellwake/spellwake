@@ -5715,6 +5715,45 @@ fn try_lower_not_cast_enters_zone_replacement(
     )))
 }
 
+fn rewrite_first_time_each_turn_for_event(
+    cond: &v2::ConditionExpr,
+    event: &v2::TriggerEvent,
+) -> v2::ConditionExpr {
+    match cond {
+        v2::ConditionExpr::Flag(v2::ConditionFlag::FirstTimeEachTurn) => match event {
+            v2::TriggerEvent::NthCardDrawn { player, .. } => {
+                v2::ConditionExpr::Not(Box::new(v2::ConditionExpr::PlayerTurnEvent {
+                    player: *player,
+                    event: v2::TurnEventKind::CardDrawn,
+                    filter: None,
+                    min_count: 1,
+                }))
+            }
+            v2::TriggerEvent::PlayerObjectEvent {
+                player,
+                kind: v2::PlayerObjectTriggerKind::CreatesTokens,
+                ..
+            } => v2::ConditionExpr::Not(Box::new(v2::ConditionExpr::PlayerCheck {
+                player: *player,
+                kind: v2::PlayerConditionKind::CreatedTokenThisTurn,
+            })),
+            _ => cond.clone(),
+        },
+        v2::ConditionExpr::And(a, b) => v2::ConditionExpr::And(
+            Box::new(rewrite_first_time_each_turn_for_event(a, event)),
+            Box::new(rewrite_first_time_each_turn_for_event(b, event)),
+        ),
+        v2::ConditionExpr::Or(a, b) => v2::ConditionExpr::Or(
+            Box::new(rewrite_first_time_each_turn_for_event(a, event)),
+            Box::new(rewrite_first_time_each_turn_for_event(b, event)),
+        ),
+        v2::ConditionExpr::Not(inner) => v2::ConditionExpr::Not(Box::new(
+            rewrite_first_time_each_turn_for_event(inner, event),
+        )),
+        _ => cond.clone(),
+    }
+}
+
 fn lower_event_instead_into_program(
     event: &v2::TriggerEvent,
     instead: &[v2::Effect],
@@ -5746,7 +5785,8 @@ fn lower_event_instead_into_program(
         return Ok(());
     }
 
-    let static_cond = match condition {
+    let rewritten_cond = condition.map(|c| rewrite_first_time_each_turn_for_event(c, event));
+    let static_cond = match rewritten_cond.as_ref() {
         Some(c) => Some(lower_static_source_condition(c, ctx)?),
         None => None,
     };

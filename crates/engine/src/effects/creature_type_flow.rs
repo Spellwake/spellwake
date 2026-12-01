@@ -1122,9 +1122,7 @@ impl EffectWindow {
                     SourceStateExpr::ManaSpentToCast
                     | SourceStateExpr::ColorsSpentToCast
                     | SourceStateExpr::ManaTypeSpentToCast(_)
-                    | SourceStateExpr::SnowManaSpentToCast
-                    | SourceStateExpr::TreasureManaSpentToCast
-                    | SourceStateExpr::CreatureManaSpentToCast
+                    | SourceStateExpr::ManaSpentFromTrait(_)
                     | SourceStateExpr::CastFromOutsideHand
                     | SourceStateExpr::CastFromExile
                     | SourceStateExpr::CastFromGraveyard
@@ -1157,14 +1155,8 @@ impl EffectWindow {
                                 .and_then(|s| s.mana_by_type.get(mt))
                                 .cloned()
                                 .unwrap_or_else(|| 0.into()),
-                            SourceStateExpr::SnowManaSpentToCast => {
-                                summary.map_or_else(|| 0.into(), |s| s.snow_mana.clone())
-                            }
-                            SourceStateExpr::TreasureManaSpentToCast => {
-                                summary.map_or_else(|| 0.into(), |s| s.treasure_mana.clone())
-                            }
-                            SourceStateExpr::CreatureManaSpentToCast => {
-                                summary.map_or_else(|| 0.into(), |s| s.creature_mana.clone())
+                            SourceStateExpr::ManaSpentFromTrait(trait_kind) => {
+                                summary.map_or_else(|| 0.into(), |s| s.mana_spent_from(*trait_kind))
                             }
                             SourceStateExpr::CastFromOutsideHand => {
                                 i64::from(summary.is_some_and(|s| s.cast_from_outside_hand)).into()
@@ -4602,9 +4594,10 @@ impl EffectWindow {
                 EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
                 | EventValueKind::ManaTypeSpentToCast(_)
-                | EventValueKind::SnowManaSpentToCast
-                | EventValueKind::TreasureManaSpentToCast
-                | EventValueKind::CreatureManaSpentToCast
+                | EventValueKind::ManaSpentFromTrait {
+                    triggering_spell: false,
+                    ..
+                }
                 | EventValueKind::CastFromOutsideHand
                 | EventValueKind::CastFromExile
                 | EventValueKind::GiftPromised
@@ -4636,15 +4629,10 @@ impl EffectWindow {
                             .and_then(|s| s.mana_by_type.get(mt))
                             .cloned()
                             .unwrap_or_else(|| 0.into()),
-                        EventValueKind::SnowManaSpentToCast => {
-                            summary.map_or_else(|| 0.into(), |s| s.snow_mana.clone())
-                        }
-                        EventValueKind::TreasureManaSpentToCast => {
-                            summary.map_or_else(|| 0.into(), |s| s.treasure_mana.clone())
-                        }
-                        EventValueKind::CreatureManaSpentToCast => {
-                            summary.map_or_else(|| 0.into(), |s| s.creature_mana.clone())
-                        }
+                        EventValueKind::ManaSpentFromTrait {
+                            source,
+                            triggering_spell: false,
+                        } => summary.map_or_else(|| 0.into(), |s| s.mana_spent_from(*source)),
                         EventValueKind::CastFromOutsideHand => {
                             i64::from(summary.is_some_and(|s| s.cast_from_outside_hand)).into()
                         }
@@ -4728,9 +4716,10 @@ impl EffectWindow {
                         .unwrap_or_else(|| 0.into());
                     Ok(total)
                 }
-                EventValueKind::TriggeringSpellTreasureManaSpent
-                | EventValueKind::TriggeringSpellSnowManaSpent
-                | EventValueKind::TriggeringSpellCreatureManaSpent => {
+                EventValueKind::ManaSpentFromTrait {
+                    source,
+                    triggering_spell: true,
+                } => {
                     let summary = cursor
                         .and_then(|c| self.execution_bindings(c.entry))
                         .and_then(|b| b.trigger.as_ref())
@@ -4749,19 +4738,7 @@ impl EffectWindow {
                                 }),
                             _ => None,
                         });
-                    let val = match kind {
-                        EventValueKind::TriggeringSpellTreasureManaSpent => {
-                            summary.map_or_else(|| 0.into(), |s| s.treasure_mana.clone())
-                        }
-                        EventValueKind::TriggeringSpellSnowManaSpent => {
-                            summary.map_or_else(|| 0.into(), |s| s.snow_mana.clone())
-                        }
-                        EventValueKind::TriggeringSpellCreatureManaSpent => {
-                            summary.map_or_else(|| 0.into(), |s| s.creature_mana.clone())
-                        }
-                        _ => 0.into(),
-                    };
-                    Ok(val)
+                    Ok(summary.map_or_else(|| 0.into(), |s| s.mana_spent_from(*source)))
                 }
                 EventValueKind::MatchedOccurrences => {
                     self.resolution_trigger_count_at(controller, cursor)
@@ -5323,6 +5300,12 @@ impl EffectWindow {
                     .get(&seat)
                     .copied()
                     .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
+                TurnEventMetric::CardsCycled => self
+                    .characteristics
+                    .cards_cycled_this_turn
+                    .get(&seat)
+                    .copied()
+                    .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
                 TurnEventMetric::DamageDealtToPlayer {
                     combat_only,
                     noncombat_only,
@@ -5461,6 +5444,20 @@ impl EffectWindow {
                             rec.owner == seat
                                 && (from_zones.is_empty()
                                     || rec.from_zone.is_some_and(|fz| from_zones.contains(&fz)))
+                                && filter.as_deref().is_none_or(|flt| {
+                                    matches_zone_move_record(*flt, rec, seat, &opponents)
+                                })
+                        })
+                        .count();
+                    RulesInteger::from_usize(count)
+                }
+                TurnEventMetric::GraveyardDepartures { filter } => {
+                    let count = self
+                        .characteristics
+                        .cards_left_graveyard_records_this_turn
+                        .iter()
+                        .filter(|rec| {
+                            rec.owner == seat
                                 && filter.as_deref().is_none_or(|flt| {
                                     matches_zone_move_record(*flt, rec, seat, &opponents)
                                 })

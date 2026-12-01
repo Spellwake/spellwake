@@ -656,13 +656,12 @@ pub(crate) fn lower_value_expr(
                 .map_err(|_| LoweringError::Unsupported("v2:value:speed-other-player"))?;
             Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerSpeed(rp)))
         }
-        v2::ValueExpr::SnowManaSpent => {
-            Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
-                EventValueKind::TriggeringSpellSnowManaSpent
-            } else {
-                EventValueKind::SnowManaSpentToCast
-            }))
-        }
+        v2::ValueExpr::SnowManaSpent => Ok(EngineValueExpr::EventValue(
+            EventValueKind::ManaSpentFromTrait {
+                source: spellwake_engine::program::ManaSourceTrait::Snow,
+                triggering_spell: ctx.trigger_is_spell_cast,
+            },
+        )),
         v2::ValueExpr::DistinctManaValues(zone) => {
             if zone.zone == v2::ZoneKind::Graveyard {
                 let single_player = match zone.owner {
@@ -1428,11 +1427,21 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::MatchingChosenColorsCount(_)
         | v2::ValueExpr::KeywordNumericValue { .. }
         | v2::ValueExpr::ManaColorsSpentThisWay(_)
-        | v2::ValueExpr::OpponentsDealtDamageThisWay { .. }
         | v2::ValueExpr::DevotionToChosenColor
         | v2::ValueExpr::MinimumDeckSize
         | v2::ValueExpr::ManaByPlayerThisWay { .. } => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::OpponentsDealtDamageThisWay { combat_only } => {
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::DamageDealtToPlayer {
+                    combat_only: *combat_only,
+                    noncombat_only: false,
+                    source_filter: None,
+                },
+                AffectedPlayers::EachOpponent,
+                TurnEventAggregate::CountAtLeast(1),
+            ))))
         }
         v2::ValueExpr::EnergyTurnCount {
             player,
@@ -2257,7 +2266,7 @@ fn lower_prior_action_count(
     }
 }
 
-fn is_plain_land_filter(f: &v2::ObjectFilter) -> bool {
+pub(crate) fn is_plain_land_filter(f: &v2::ObjectFilter) -> bool {
     let is_land = (f.all_types == ast::CardTypeMask::LAND && f.any_types.is_empty())
         || (f.any_types == ast::CardTypeMask::LAND && f.all_types.is_empty());
     let zone_ok =
@@ -2687,6 +2696,63 @@ fn lower_count_players_with_condition(
                     threshold,
                 },
             )))
+        }
+        (
+            opponents_only,
+            v2::ConditionExpr::PlayerCheck {
+                player: v2::PlayerRef::ThatPlayer,
+                kind: v2::PlayerConditionKind::DealtDamageThisTurn { combat_only },
+            },
+        ) => {
+            let players = if opponents_only {
+                AffectedPlayers::EachOpponent
+            } else {
+                AffectedPlayers::EachPlayer
+            };
+            Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::DamageDealtToPlayer {
+                    combat_only: *combat_only,
+                    noncombat_only: false,
+                    source_filter: None,
+                },
+                players,
+                TurnEventAggregate::CountAtLeast(1),
+            ))))
+        }
+        (opponents_only, v2::ConditionExpr::SubjectMatches { subject, filter })
+            if matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+            ) && filter.predicates.len() == 1 =>
+        {
+            let metric = match &filter.predicates[0] {
+                v2::FilterPredicate::TappedLandForManaThisTurn => {
+                    Some(TurnEventMetric::TappedLandForMana)
+                }
+                v2::FilterPredicate::VotedSameChoiceAsYou => {
+                    Some(TurnEventMetric::VotedRelativeToController { same_choice: true })
+                }
+                v2::FilterPredicate::VotedDifferentChoiceFromYou => {
+                    Some(TurnEventMetric::VotedRelativeToController { same_choice: false })
+                }
+                _ => None,
+            };
+            if let Some(metric) = metric {
+                let players = if opponents_only {
+                    AffectedPlayers::EachOpponent
+                } else {
+                    AffectedPlayers::EachPlayer
+                };
+                Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    metric,
+                    players,
+                    TurnEventAggregate::CountAtLeast(1),
+                ))))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:count-players-with-condition",
+                ))
+            }
         }
         (
             opponents_only,
@@ -4148,6 +4214,51 @@ fn lower_event_count_this_turn(
     }
 }
 
+/// Map a clean source filter (no extra predicates/zones/controllers) to a tracked engine [`ManaSourceTrait`].
+pub(crate) fn extract_mana_source_trait_from_clean_filter(
+    filter: &v2::ObjectFilter,
+) -> Option<spellwake_engine::program::ManaSourceTrait> {
+    use spellwake_engine::program::ManaSourceTrait;
+    let types = filter.all_types.union(filter.any_types);
+    if filter.subtypes.len() == 1 && filter.required_supertypes.is_empty() {
+        let sub = &filter.subtypes[0];
+        if sub.eq_ignore_ascii_case("treasure")
+            && (types.is_empty() || types == ast::CardTypeMask::ARTIFACT)
+        {
+            return Some(ManaSourceTrait::Treasure);
+        }
+        if sub.eq_ignore_ascii_case("cave")
+            && (types.is_empty() || types == ast::CardTypeMask::LAND)
+        {
+            return Some(ManaSourceTrait::Cave);
+        }
+        if sub.eq_ignore_ascii_case("desert")
+            && (types.is_empty() || types == ast::CardTypeMask::LAND)
+        {
+            return Some(ManaSourceTrait::Desert);
+        }
+    }
+    if filter.subtypes.is_empty() {
+        if filter.required_supertypes == ast::SupertypeMask::SNOW && types.is_empty() {
+            return Some(ManaSourceTrait::Snow);
+        }
+        if filter.required_supertypes == ast::SupertypeMask::BASIC
+            && types == ast::CardTypeMask::LAND
+        {
+            return Some(ManaSourceTrait::BasicLand);
+        }
+        if filter.required_supertypes.is_empty() {
+            if types == ast::CardTypeMask::CREATURE {
+                return Some(ManaSourceTrait::Creature);
+            }
+            if types == ast::CardTypeMask::ARTIFACT {
+                return Some(ManaSourceTrait::Artifact);
+            }
+        }
+    }
+    None
+}
+
 fn lower_mana_spent_from_filter(
     filter: &v2::ObjectFilter,
     ctx: &LowerCtx<'_>,
@@ -4185,37 +4296,13 @@ fn lower_mana_spent_from_filter(
         ));
     }
 
-    let types = filter.all_types.union(filter.any_types);
-    if filter.subtypes.len() == 1
-        && filter.subtypes[0].eq_ignore_ascii_case("treasure")
-        && filter.required_supertypes.is_empty()
-        && (types.is_empty() || types == ast::CardTypeMask::ARTIFACT)
-    {
-        return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
-            EventValueKind::TriggeringSpellTreasureManaSpent
-        } else {
-            EventValueKind::TreasureManaSpentToCast
-        }));
-    }
-    if filter.subtypes.is_empty()
-        && filter.required_supertypes == ast::SupertypeMask::SNOW
-        && types.is_empty()
-    {
-        return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
-            EventValueKind::TriggeringSpellSnowManaSpent
-        } else {
-            EventValueKind::SnowManaSpentToCast
-        }));
-    }
-    if filter.subtypes.is_empty()
-        && filter.required_supertypes.is_empty()
-        && types == ast::CardTypeMask::CREATURE
-    {
-        return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
-            EventValueKind::TriggeringSpellCreatureManaSpent
-        } else {
-            EventValueKind::CreatureManaSpentToCast
-        }));
+    if let Some(source) = extract_mana_source_trait_from_clean_filter(filter) {
+        return Ok(EngineValueExpr::EventValue(
+            EventValueKind::ManaSpentFromTrait {
+                source,
+                triggering_spell: ctx.trigger_is_spell_cast,
+            },
+        ));
     }
 
     Err(LoweringError::Unsupported(

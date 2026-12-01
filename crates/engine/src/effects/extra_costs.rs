@@ -1155,7 +1155,16 @@ impl EffectWindow {
                         .floating_mana
                         .source_traits
                         .get(&(actor, mana_type))
-                        .map_or_else(|| 0.into(), |traits| traits.snow.clone());
+                        .map_or_else(
+                            || 0.into(),
+                            |traits| {
+                                traits
+                                    .counts
+                                    .get(&crate::program::ManaSourceTrait::Snow)
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into())
+                            },
+                        );
                     let available_snow = snow_in_pool.min(available_unrestricted);
                     if available_snow.is_positive() {
                         let take = needed.clone().min(available_snow);

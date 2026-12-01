@@ -4975,4 +4975,174 @@ mod tests {
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a8_mana_source_traits_and_lowering_sweep() {
+        let vocab = CreatureTypeVocabulary::new(
+            "test-vocab".to_string(),
+            [0u8; 32],
+            vec![
+                "Bat".to_string(),
+                "Bird".to_string(),
+                "Elf".to_string(),
+                "Hedgehog".to_string(),
+                "Horror".to_string(),
+                "Human".to_string(),
+                "Moonfolk".to_string(),
+                "Noble".to_string(),
+                "Phoenix".to_string(),
+                "Pirate".to_string(),
+                "Siren".to_string(),
+                "Wizard".to_string(),
+                "Zombie".to_string(),
+            ],
+        )
+        .expect("vocab");
+        let cases = &[
+            // ManaSourceTrait consolidation (Desert, Cave, Artifact)
+            (
+                "Cataclysmic Prospecting",
+                "Sorcery",
+                Some("{X}{R}{R}"),
+                None,
+                "Cataclysmic Prospecting deals X damage to each creature. For each mana from a Desert spent to cast this spell, create a tapped Treasure token.",
+            ),
+            (
+                "Bat Colony",
+                "Enchantment",
+                Some("{2}{W}"),
+                None,
+                "When this enchantment enters, create a 1/1 black Bat creature token with flying for each mana from a Cave spent to cast it.",
+            ),
+            (
+                "Coin of Mastery",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "Each creature you control enters with an additional +1/+1 counter on it for each mana from an artifact source spent to cast it.
+{T}: Create a Treasure token.",
+            ),
+            (
+                "Shadow the Hedgehog",
+                "Legendary Creature — Hedgehog",
+                Some("{2}{B}{R}"),
+                Some(("4", "2")),
+                "Haste
+Chaos Control — Each spell you cast has split second if mana from an artifact was spent to cast it.",
+            ),
+            // TurnEventMetric::GraveyardDepartures & CardsCycled + FilterStatKind::ObjectControllerLandCount
+            (
+                "Syrix, Carrier of the Flame",
+                "Legendary Creature — Phoenix",
+                Some("{1}{B}{R}"),
+                Some(("3", "3")),
+                "Flying, haste
+At the beginning of each end step, if a creature card left your graveyard this turn, target Phoenix you control deals damage equal to its power to any target.",
+            ),
+            (
+                "Spellpyre Phoenix",
+                "Creature — Phoenix",
+                Some("{3}{R}{R}"),
+                Some(("4", "2")),
+                "Flying\nWhen this creature enters, you may return target instant or sorcery card with a cycling ability from your graveyard to your hand.\nAt the beginning of each end step, if you cycled two or more cards this turn, return this card from your graveyard to your hand.",
+            ),
+            (
+                "Sheltering Prayers",
+                "Enchantment",
+                Some("{W}"),
+                None,
+                "Basic lands each player controls have shroud as long as that player controls three or fewer lands.",
+            ),
+            // Pure lowering wins
+            (
+                "Fastbond",
+                "Enchantment",
+                Some("{G}"),
+                None,
+                "You may play any number of lands on each of your turns.
+Whenever you play a land, if it wasn't the first land you played this turn, this enchantment deals 1 damage to you.",
+            ),
+            (
+                "Wonderscape Sage",
+                "Creature — Moonfolk Wizard",
+                Some("{1}{U}"),
+                Some(("1", "3")),
+                "Flying
+{T}, Return a land you control to its owner's hand: Draw a card. Then discard a card unless that land had a nonbasic land type.",
+            ),
+            (
+                "Hordewing Skaab",
+                "Creature — Zombie Horror",
+                Some("{4}{U}"),
+                Some(("3", "3")),
+                "Flying
+Other Zombies you control have flying.
+Whenever one or more Zombies you control deal combat damage to one or more of your opponents, you may draw cards equal to the number of opponents dealt damage this way. If you do, discard that many cards.",
+            ),
+            (
+                "Malcolm, Keen-Eyed Navigator",
+                "Legendary Creature — Siren Pirate",
+                Some("{2}{U}"),
+                Some(("2", "2")),
+                "Flying
+Whenever one or more Pirates you control deal damage to your opponents, you create a Treasure token for each opponent dealt damage.",
+            ),
+            (
+                "Visions of Dominance",
+                "Sorcery",
+                Some("{2}{G}"),
+                None,
+                "Put a +1/+1 counter on target creature, then double the number of +1/+1 counters on it.\nFlashback {8}{G}{G}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone.",
+            ),
+            (
+                "Visions of Ruin",
+                "Sorcery",
+                Some("{3}{R}"),
+                None,
+                "Each opponent sacrifices an artifact. For each artifact sacrificed this way, you create a Treasure token.\nFlashback {8}{R}{R}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone.",
+            ),
+            (
+                "Visions of Duplicity",
+                "Sorcery",
+                Some("{2}{U}"),
+                None,
+                "Exchange control of two target creatures you don't control.\nFlashback {8}{U}{U}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone.",
+            ),
+            (
+                "Visions of Dread",
+                "Sorcery",
+                Some("{2}{B}"),
+                None,
+                "Target opponent puts a creature card of their choice from their graveyard onto the battlefield under your control.\nFlashback {8}{B}{B}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone.",
+            ),
+            (
+                "Visions of Glory",
+                "Sorcery",
+                Some("{4}{W}"),
+                None,
+                "Create a 1/1 white Human creature token for each creature you control.
+Flashback {8}{W}{W}. This spell costs {X} less to cast this way, where X is the greatest mana value of a commander you own on the battlefield or in the command zone.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A8 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

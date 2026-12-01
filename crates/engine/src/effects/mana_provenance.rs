@@ -9,20 +9,60 @@ struct Lot {
     source: Box<SupportedAppearance>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct ManaSourceTraitCounts {
-    pub(super) snow: RulesInteger,
-    pub(super) treasure: RulesInteger,
-    pub(super) creature: RulesInteger,
+    pub(super) counts: BTreeMap<crate::program::ManaSourceTrait, RulesInteger>,
 }
-impl Default for ManaSourceTraitCounts {
-    fn default() -> Self {
-        Self {
-            snow: 0.into(),
-            treasure: 0.into(),
-            creature: 0.into(),
-        }
+
+impl ManaSourceTraitCounts {
+    pub(super) fn is_empty(&self) -> bool {
+        !self.counts.values().any(RulesInteger::is_positive)
     }
+}
+
+pub(super) fn mana_source_traits_for_evaluated(
+    obj: &crate::characteristics::ObjectCharacteristics,
+) -> Vec<crate::program::ManaSourceTrait> {
+    use crate::program::ManaSourceTrait;
+    let mut traits = Vec::new();
+    if obj
+        .current_supertypes
+        .contains(&crate::program::Supertype::Snow)
+    {
+        traits.push(ManaSourceTrait::Snow);
+    }
+    if obj
+        .current_artifact_subtypes
+        .contains(&crate::program::ArtifactSubtype::Treasure)
+    {
+        traits.push(ManaSourceTrait::Treasure);
+    }
+    if obj.is_creature() {
+        traits.push(ManaSourceTrait::Creature);
+    }
+    if obj.has_type(CardType::Artifact) {
+        traits.push(ManaSourceTrait::Artifact);
+    }
+    if obj
+        .current_land_subtypes
+        .contains(&crate::land::LandType::Cave)
+    {
+        traits.push(ManaSourceTrait::Cave);
+    }
+    if obj
+        .current_land_subtypes
+        .contains(&crate::land::LandType::Desert)
+    {
+        traits.push(ManaSourceTrait::Desert);
+    }
+    if obj.has_type(CardType::Land)
+        && obj
+            .current_supertypes
+            .contains(&crate::program::Supertype::Basic)
+    {
+        traits.push(ManaSourceTrait::BasicLand);
+    }
+    traits
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,39 +228,39 @@ impl EffectWindow {
                         .get(&key)
                         .cloned()
                         .unwrap_or_else(|| RulesInteger::from(0));
-                    let keep_snow = counts.snow.clone().min(kept_cap.clone());
-                    let keep_treasure = counts.treasure.clone().min(kept_cap.clone());
-                    let keep_creature = counts.creature.clone().min(kept_cap);
-                    if keep_snow.is_positive()
-                        || keep_treasure.is_positive()
-                        || keep_creature.is_positive()
-                    {
-                        let kept_entry = self.floating_mana.source_traits.entry(key).or_default();
-                        kept_entry.snow = kept_entry.snow.plus(&keep_snow);
-                        kept_entry.treasure = kept_entry.treasure.plus(&keep_treasure);
-                        kept_entry.creature = kept_entry.creature.plus(&keep_creature);
-                    }
-                    let move_snow = counts.snow.minus(&keep_snow);
-                    let move_treasure = counts.treasure.minus(&keep_treasure);
-                    let move_creature = counts.creature.minus(&keep_creature);
-                    if move_snow.is_positive()
-                        || move_treasure.is_positive()
-                        || move_creature.is_positive()
-                    {
-                        let dest_entry = self
-                            .floating_mana
-                            .source_traits
-                            .entry((key.0, target))
-                            .or_default();
-                        dest_entry.snow = dest_entry.snow.plus(&move_snow);
-                        dest_entry.treasure = dest_entry.treasure.plus(&move_treasure);
-                        dest_entry.creature = dest_entry.creature.plus(&move_creature);
+                    for (trait_kind, amount) in counts.counts {
+                        let keep = amount.clone().min(kept_cap.clone());
+                        if keep.is_positive() {
+                            let kept_entry =
+                                self.floating_mana.source_traits.entry(key).or_default();
+                            let slot = kept_entry
+                                .counts
+                                .entry(trait_kind)
+                                .or_insert_with(|| 0.into());
+                            *slot = slot.plus(&keep);
+                        }
+                        let moved = amount.minus(&keep);
+                        if moved.is_positive() {
+                            let dest_entry = self
+                                .floating_mana
+                                .source_traits
+                                .entry((key.0, target))
+                                .or_default();
+                            let slot = dest_entry
+                                .counts
+                                .entry(trait_kind)
+                                .or_insert_with(|| 0.into());
+                            *slot = slot.plus(&moved);
+                        }
                     }
                 } else {
                     let entry = self.floating_mana.source_traits.entry(key).or_default();
-                    entry.snow = entry.snow.plus(&counts.snow);
-                    entry.treasure = entry.treasure.plus(&counts.treasure);
-                    entry.creature = entry.creature.plus(&counts.creature);
+                    for (trait_kind, amount) in counts.counts {
+                        if amount.is_positive() {
+                            let slot = entry.counts.entry(trait_kind).or_insert_with(|| 0.into());
+                            *slot = slot.plus(&amount);
+                        }
+                    }
                 }
             }
         }
@@ -228,12 +268,11 @@ impl EffectWindow {
             let Some(remaining) = self.mana.get(key) else {
                 return false;
             };
-            counts.snow = counts.snow.clone().min(remaining.clone());
-            counts.treasure = counts.treasure.clone().min(remaining.clone());
-            counts.creature = counts.creature.clone().min(remaining.clone());
-            counts.snow.is_positive()
-                || counts.treasure.is_positive()
-                || counts.creature.is_positive()
+            counts.counts.retain(|_, val| {
+                *val = val.clone().min(remaining.clone());
+                val.is_positive()
+            });
+            !counts.is_empty()
         });
     }
 
@@ -241,11 +280,9 @@ impl EffectWindow {
         &mut self,
         owner: SeatId,
         produced: &BTreeMap<ManaType, RulesInteger>,
-        is_snow: bool,
-        is_treasure: bool,
-        is_creature: bool,
+        traits: &[crate::program::ManaSourceTrait],
     ) {
-        if !is_snow && !is_treasure && !is_creature {
+        if traits.is_empty() {
             return;
         }
         for (&mana_type, amount) in produced.iter().filter(|(_, amount)| amount.is_positive()) {
@@ -254,14 +291,9 @@ impl EffectWindow {
                 .source_traits
                 .entry((owner, mana_type))
                 .or_default();
-            if is_snow {
-                entry.snow = entry.snow.plus(amount);
-            }
-            if is_treasure {
-                entry.treasure = entry.treasure.plus(amount);
-            }
-            if is_creature {
-                entry.creature = entry.creature.plus(amount);
+            for &trait_kind in traits {
+                let slot = entry.counts.entry(trait_kind).or_insert_with(|| 0.into());
+                *slot = slot.plus(amount);
             }
         }
     }
@@ -270,39 +302,29 @@ impl EffectWindow {
         &mut self,
         player: SeatId,
         spend: &[ManaSpend],
-    ) -> (RulesInteger, RulesInteger, RulesInteger) {
-        let mut snow = RulesInteger::from(0);
-        let mut treasure = RulesInteger::from(0);
-        let mut creature = RulesInteger::from(0);
+    ) -> BTreeMap<crate::program::ManaSourceTrait, RulesInteger> {
+        let mut consumed: BTreeMap<crate::program::ManaSourceTrait, RulesInteger> = BTreeMap::new();
         for unit in spend.iter().filter(|u| u.amount.is_positive()) {
             if let Some(entry) = self
                 .floating_mana
                 .source_traits
                 .get_mut(&(player, unit.mana_type))
             {
-                let take_snow = entry.snow.clone().min(unit.amount.clone());
-                if take_snow.is_positive() {
-                    entry.snow = entry.snow.minus(&take_snow);
-                    snow = snow.plus(&take_snow);
+                for (&trait_kind, available) in entry.counts.iter_mut() {
+                    let take = available.clone().min(unit.amount.clone());
+                    if take.is_positive() {
+                        *available = available.minus(&take);
+                        let slot = consumed.entry(trait_kind).or_insert_with(|| 0.into());
+                        *slot = slot.plus(&take);
+                    }
                 }
-                let take_treasure = entry.treasure.clone().min(unit.amount.clone());
-                if take_treasure.is_positive() {
-                    entry.treasure = entry.treasure.minus(&take_treasure);
-                    treasure = treasure.plus(&take_treasure);
-                }
-                let take_creature = entry.creature.clone().min(unit.amount.clone());
-                if take_creature.is_positive() {
-                    entry.creature = entry.creature.minus(&take_creature);
-                    creature = creature.plus(&take_creature);
-                }
+                entry.counts.retain(|_, v| v.is_positive());
             }
         }
-        self.floating_mana.source_traits.retain(|_, counts| {
-            counts.snow.is_positive()
-                || counts.treasure.is_positive()
-                || counts.creature.is_positive()
-        });
-        (snow, treasure, creature)
+        self.floating_mana
+            .source_traits
+            .retain(|_, counts| !counts.is_empty());
+        consumed
     }
 
     /// Mana carrying additional effects. These units can pay any ordinary mana cost.
