@@ -1140,7 +1140,7 @@ export function MatchTable({
         const labelChip: CSSProperties = {
           position: "absolute",
           fontSize: 11,
-          fontFamily: "monospace",
+          fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
           padding: "2px 7px",
           borderRadius: 4,
           background: "rgba(9, 12, 18, 0.86)",
@@ -1287,7 +1287,7 @@ export function MatchTable({
                   left: 12,
                   bottom: 4,
                   fontSize: 10,
-                  fontFamily: "monospace",
+                  fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
                   color: "#f2ce76",
                   background: "rgba(9, 12, 18, 0.78)",
                   padding: "1px 5px",

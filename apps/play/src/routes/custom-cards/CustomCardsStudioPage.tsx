@@ -1635,7 +1635,7 @@ export function CustomCardsStudioPage({
 
         {playPopoverOpen && source.isPatron && (
           <div className={s.playPopover} role="dialog" aria-label="Play with card options">
-            <div style={{ fontFamily: 'Baskerville, Georgia, serif', fontSize: "17px", color: "#f6ebd4" }}>
+            <div style={{ fontFamily: '"Lora", Georgia, serif', fontSize: "17px", color: "#f6ebd4" }}>
               Play in Open Play
             </div>
             <div style={{ fontSize: "12.5px", color: "#b7afa0", lineHeight: 1.4 }}>

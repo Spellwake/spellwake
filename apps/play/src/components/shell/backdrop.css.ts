@@ -107,7 +107,7 @@ export const credit = style({
   display: "inline-flex",
   alignItems: "center",
   gap: "8PX",
-  fontFamily: '"Albert Sans", system-ui, sans-serif',
+  fontFamily: shellTokens.sans,
   fontSize: "15PX",
   fontWeight: 500,
   lineHeight: 1,

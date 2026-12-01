@@ -352,7 +352,7 @@ function renderInlineSymbol(token: string, x: number, y: number, size: number, s
     const label = escapeXml(token.replace(/[{}]/g, ""));
     return `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)})">
       <circle cx="${(size / 2).toFixed(1)}" cy="${(size / 2).toFixed(1)}" r="${(size / 2).toFixed(1)}" fill="#cac5c0" stroke="#181512" stroke-width="1.8"/>
-      <text x="${(size / 2).toFixed(1)}" y="${(size * 0.72).toFixed(1)}" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="${(size * 0.62).toFixed(1)}" fill="#14110f">${label}</text>
+      <text x="${(size / 2).toFixed(1)}" y="${(size * 0.72).toFixed(1)}" text-anchor="middle" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${(size * 0.62).toFixed(1)}" fill="#14110f">${label}</text>
     </g>`;
   }
   const inner = rawSvg
@@ -508,7 +508,7 @@ function renderWrappedRichLines(
       } else {
         const fontStyle = line.italic ? ' font-style="italic"' : "";
         out.push(
-          `<text x="${cursorX.toFixed(1)}" y="${baselineY.toFixed(1)}" font-family="Baskerville, Georgia, 'Times New Roman', serif" font-size="${fontSize.toFixed(1)}" fill="${fill}"${fontStyle} xml:space="preserve">${escapeXml(seg.value)}</text>`,
+          `<text x="${cursorX.toFixed(1)}" y="${baselineY.toFixed(1)}" font-family="'Lora', Georgia, serif" font-size="${fontSize.toFixed(1)}" fill="${fill}"${fontStyle} xml:space="preserve">${escapeXml(seg.value)}</text>`,
         );
         cursorX += estimateTextWidth(seg.value, fontSize);
         if (seg.value.endsWith(" ")) {
@@ -597,7 +597,7 @@ function renderArtWindow(
     <circle cx="${midX}" cy="${midY}" r="${Math.min(w, h) * 0.31}" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.24" stroke-width="2"/>
     <circle cx="${midX}" cy="${midY}" r="${Math.min(w, h) * 0.22}" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.16" stroke-width="1.5" stroke-dasharray="8 8"/>
     <path d="M ${midX} ${midY - 96} L ${midX + 68} ${midY} L ${midX} ${midY + 96} L ${midX - 68} ${midY} Z" fill="none" stroke="${palette.accentGlow}" stroke-opacity="0.34" stroke-width="2.5"/>
-    <text x="${midX}" y="${midY + 140}" text-anchor="middle" font-family="Baskerville, Georgia, serif" font-size="24" letter-spacing="4" fill="${palette.accentGlow}" opacity="0.52">SPELLWAKE ATELIER</text>
+    <text x="${midX}" y="${midY + 140}" text-anchor="middle" font-family="'Lora', Georgia, serif" font-size="24" letter-spacing="4" fill="${palette.accentGlow}" opacity="0.52">SPELLWAKE ATELIER</text>
   </g>`;
 }
 
@@ -735,7 +735,7 @@ function renderPlaneswalkerRules(
           : `M ${boxX + 6} ${badgeCy - 24} L ${boxX + 82} ${badgeCy - 24} L ${boxX + 82} ${badgeCy + 24} L ${boxX + 6} ${badgeCy + 24} Z`;
       parts.push(`<path d="${badgePath}" fill="#181a1f" stroke="#d8caa8" stroke-width="3"/>`);
       parts.push(
-        `<text x="${boxX + 44}" y="${(badgeCy + 10).toFixed(1)}" text-anchor="middle" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="29" fill="#f8f2e4">${escapeXml(badge)}</text>`,
+        `<text x="${boxX + 44}" y="${(badgeCy + 10).toFixed(1)}" text-anchor="middle" font-family="'Lora', Georgia, serif" font-weight="700" font-size="29" fill="#f8f2e4">${escapeXml(badge)}</text>`,
       );
       const wrapped = wrapParagraph(body, boxW - 122, 26);
       parts.push(renderWrappedRichLines(wrapped, boxX + 104, y + 40, 26, 32, palette.boxInk));
@@ -770,7 +770,7 @@ function renderSagaBody(
     `<rect x="${leftX}" y="${topY}" width="${leftW}" height="${totalH}" rx="10" fill="${palette.boxFill}" stroke="${palette.pinlineStart}" stroke-width="4"/>`,
   );
   chapterParts.push(
-    `<text x="${leftX + 22}" y="${topY + 42}" font-family="Baskerville, Georgia, serif" font-style="italic" font-size="22" fill="#463e34">(As this Saga enters and after your draw step, add a lore counter.)</text>`,
+    `<text x="${leftX + 22}" y="${topY + 42}" font-family="'Lora', Georgia, serif" font-style="italic" font-size="22" fill="#463e34">(As this Saga enters and after your draw step, add a lore counter.)</text>`,
   );
 
   const rowStart = topY + 86;
@@ -793,7 +793,7 @@ function renderSagaBody(
       `<polygon points="${leftX + 42},${hexCy - 28} ${leftX + 68},${hexCy - 14} ${leftX + 68},${hexCy + 14} ${leftX + 42},${hexCy + 28} ${leftX + 16},${hexCy + 14} ${leftX + 16},${hexCy - 14}" fill="#24201a" stroke="#d8c08a" stroke-width="2.6"/>`,
     );
     chapterParts.push(
-      `<text x="${leftX + 42}" y="${hexCy + 9}" text-anchor="middle" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="22" fill="#f7edd6">${escapeXml(chapLabel)}</text>`,
+      `<text x="${leftX + 42}" y="${hexCy + 9}" text-anchor="middle" font-family="'Lora', Georgia, serif" font-weight="700" font-size="22" fill="#f7edd6">${escapeXml(chapLabel)}</text>`,
     );
     const wrapped = wrapParagraph(body, leftW - 100, 25);
     chapterParts.push(renderWrappedRichLines(wrapped, leftX + 84, y + 48, 25, 31, palette.boxInk));
@@ -854,7 +854,7 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
       ${renderSagaBody(face, palette, clipId)}
       <rect x="76" y="${typeY}" width="910" height="74" rx="18" fill="${palette.titleFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
       ${hasIndicator ? renderColorIndicatorDot(face.colorIndicator, 114, typeY + 37, 17) : ""}
-      <text x="${typeX}" y="${typeY + 49}" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${palette.titleInk}">${escapeXml(face.typeLine)}</text>
+      <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${palette.titleInk}">${escapeXml(face.typeLine)}</text>
       ${renderRarityEmblem(rarity, 946, typeY + 37)}
     `;
   } else if (isSplit && input.secondaryFace) {
@@ -866,22 +866,22 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
       <g>
         <rect x="76" y="168" width="445" height="1182" rx="16" fill="${leftPal.frameTop}" stroke="${leftPal.pinlineStart}" stroke-width="5"/>
         <rect x="92" y="186" width="413" height="68" rx="14" fill="${leftPal.titleFill}" stroke="${leftPal.titleStroke}" stroke-width="3"/>
-        <text x="108" y="231" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="30" fill="${leftPal.titleInk}">${escapeXml(left.name)}</text>
+        <text x="108" y="231" font-family="'Lora', Georgia, serif" font-weight="700" font-size="30" fill="${leftPal.titleInk}">${escapeXml(left.name)}</text>
         ${renderManaCostBar(left.manaCost, 492, 220, 30, 4).svg}
         ${renderArtWindow(left.artUrl, 96, 266, 405, 420, left.cropX ?? 0, left.cropY ?? 0, left.zoom ?? 1, leftPal, `${clipId}-l`)}
         <rect x="92" y="698" width="413" height="58" rx="12" fill="${leftPal.titleFill}" stroke="${leftPal.titleStroke}" stroke-width="3"/>
-        <text x="108" y="736" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="25" fill="${leftPal.titleInk}">${escapeXml(left.typeLine)}</text>
+        <text x="108" y="736" font-family="'Lora', Georgia, serif" font-weight="700" font-size="25" fill="${leftPal.titleInk}">${escapeXml(left.typeLine)}</text>
         <rect x="96" y="766" width="405" height="564" rx="8" fill="${leftPal.boxFill}" stroke="${leftPal.pinlineEnd}" stroke-width="3"/>
         ${renderRulesBoxContent(left, 96, 766, 405, 564, leftPal.boxInk)}
       </g>
       <g>
         <rect x="541" y="168" width="445" height="1182" rx="16" fill="${rightPal.frameTop}" stroke="${rightPal.pinlineStart}" stroke-width="5"/>
         <rect x="557" y="186" width="413" height="68" rx="14" fill="${rightPal.titleFill}" stroke="${rightPal.titleStroke}" stroke-width="3"/>
-        <text x="573" y="231" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="30" fill="${rightPal.titleInk}">${escapeXml(right.name)}</text>
+        <text x="573" y="231" font-family="'Lora', Georgia, serif" font-weight="700" font-size="30" fill="${rightPal.titleInk}">${escapeXml(right.name)}</text>
         ${renderManaCostBar(right.manaCost, 957, 220, 30, 4).svg}
         ${renderArtWindow(right.artUrl ?? left.artUrl, 561, 266, 405, 420, right.cropX ?? 0, right.cropY ?? 0, right.zoom ?? 1, rightPal, `${clipId}-r`)}
         <rect x="557" y="698" width="413" height="58" rx="12" fill="${rightPal.titleFill}" stroke="${rightPal.titleStroke}" stroke-width="3"/>
-        <text x="573" y="736" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="25" fill="${rightPal.titleInk}">${escapeXml(right.typeLine)}</text>
+        <text x="573" y="736" font-family="'Lora', Georgia, serif" font-weight="700" font-size="25" fill="${rightPal.titleInk}">${escapeXml(right.typeLine)}</text>
         <rect x="561" y="766" width="405" height="564" rx="8" fill="${rightPal.boxFill}" stroke="${rightPal.pinlineEnd}" stroke-width="3"/>
         ${renderRulesBoxContent(right, 561, 766, 405, 564, rightPal.boxInk)}
       </g>
@@ -899,9 +899,9 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
       rulesAreaSvg = `
         <rect x="84" y="${rulesY}" width="440" height="${rulesH}" rx="8" fill="${palette.boxAltFill}" stroke="url(#${pinGradId})" stroke-width="4.5"/>
         <rect x="88" y="${rulesY + 4}" width="432" height="58" fill="${palette.frameTop}" fill-opacity="0.92"/>
-        <text x="104" y="${rulesY + 42}" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="27" fill="#f7f0e2">${escapeXml(adv.name)}</text>
+        <text x="104" y="${rulesY + 42}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="27" fill="#f7f0e2">${escapeXml(adv.name)}</text>
         ${advMana.svg}
-        <text x="104" y="${rulesY + 92}" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="23" fill="${palette.boxInk}">${escapeXml(adv.typeLine)}</text>
+        <text x="104" y="${rulesY + 92}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="23" fill="${palette.boxInk}">${escapeXml(adv.typeLine)}</text>
         <line x1="98" y1="${rulesY + 104}" x2="510" y2="${rulesY + 104}" stroke="${palette.pinlineEnd}" stroke-width="2"/>
         ${renderRulesBoxContent(adv, 88, rulesY + 108, 432, rulesH - 114, palette.boxInk)}
         <rect x="534" y="${rulesY}" width="444" height="${rulesH}" rx="8" fill="${palette.boxFill}" stroke="url(#${pinGradId})" stroke-width="4.5"/>
@@ -919,7 +919,7 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
       <rect x="84" y="${artY}" width="894" height="${artH}" fill="none" stroke="url(#${pinGradId})" stroke-width="5"/>
       <rect x="76" y="${typeY}" width="910" height="74" rx="18" fill="${palette.titleFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
       ${hasIndicator ? renderColorIndicatorDot(face.colorIndicator, 114, typeY + 37, 17) : ""}
-      <text x="${typeX}" y="${typeY + 49}" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${palette.titleInk}">${escapeXml(face.typeLine)}</text>
+      <text x="${typeX}" y="${typeY + 49}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${typeSize}" fill="${palette.titleInk}">${escapeXml(face.typeLine)}</text>
       ${renderRarityEmblem(rarity, 946, typeY + 37)}
       ${rulesAreaSvg}
     `;
@@ -931,17 +931,17 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
     badgeSvg = `<g>
       <rect x="790" y="1302" width="198" height="90" rx="18" fill="${palette.ptFill}" stroke="url(#${pinGradId})" stroke-width="5.5"/>
       <rect x="798" y="1310" width="182" height="74" rx="12" fill="none" stroke="#181512" stroke-opacity="0.24" stroke-width="2"/>
-      <text x="889" y="1364" text-anchor="middle" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="50" fill="${palette.ptInk}">${escapeXml(ptText)}</text>
+      <text x="889" y="1364" text-anchor="middle" font-family="'Lora', Georgia, serif" font-weight="700" font-size="50" fill="${palette.ptInk}">${escapeXml(ptText)}</text>
     </g>`;
   } else if (loyaltyPresent) {
     badgeSvg = `<g>
       <path d="M 834 1300 L 964 1300 L 976 1350 L 899 1404 L 822 1350 Z" fill="#17191f" stroke="#d8c394" stroke-width="5"/>
-      <text x="899" y="1366" text-anchor="middle" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="48" fill="#f8f2e4">${escapeXml(face.loyalty!.trim())}</text>
+      <text x="899" y="1366" text-anchor="middle" font-family="'Lora', Georgia, serif" font-weight="700" font-size="48" fill="#f8f2e4">${escapeXml(face.loyalty!.trim())}</text>
     </g>`;
   } else if (defensePresent) {
     badgeSvg = `<g>
       <polygon points="899,1294 976,1322 958,1398 840,1398 822,1322" fill="#1c2028" stroke="#d8c394" stroke-width="5"/>
-      <text x="899" y="1368" text-anchor="middle" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="46" fill="#f8f2e4">${escapeXml(face.defense!.trim())}</text>
+      <text x="899" y="1368" text-anchor="middle" font-family="'Lora', Georgia, serif" font-weight="700" font-size="46" fill="#f8f2e4">${escapeXml(face.defense!.trim())}</text>
     </g>`;
   }
 
@@ -992,11 +992,11 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
       ? `<!-- Header Name + Mana Cost Bar -->
   <rect x="76" y="70" width="910" height="86" rx="20" fill="${palette.titleFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
   ${renderDfcBadge(layout, faceIndex)}
-  <text x="${titleX}" y="128" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="${titleSize}" fill="${palette.titleInk}">${escapeXml(face.name || "Untitled Card")}</text>
+  <text x="${titleX}" y="128" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${titleSize}" fill="${palette.titleInk}">${escapeXml(face.name || "Untitled Card")}</text>
   ${manaBar.svg}`
       : `<!-- Split Card Top Banner -->
   <rect x="76" y="70" width="910" height="82" rx="18" fill="${palette.titleFill}" stroke="url(#${pinGradId})" stroke-width="5"/>
-  <text x="531" y="124" text-anchor="middle" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="38" fill="${palette.titleInk}">${escapeXml(face.name)} // ${escapeXml(input.secondaryFace?.name ?? "")}</text>`
+  <text x="531" y="124" text-anchor="middle" font-family="'Lora', Georgia, serif" font-weight="700" font-size="38" fill="${palette.titleInk}">${escapeXml(face.name)} // ${escapeXml(input.secondaryFace?.name ?? "")}</text>`
   }
 
   ${mainBodySvg}
@@ -1005,7 +1005,7 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
 
   <!-- Collector Footer -->
   <text x="78" y="1410" font-family="'Segoe UI', system-ui, sans-serif" font-size="22" font-weight="600" letter-spacing="1.2" fill="#d5cfc5">${escapeXml(noteLine)}</text>
-  <text x="78" y="1442" font-family="Baskerville, Georgia, serif" font-size="23" fill="#b4ada2">${escapeXml(artistCredit)}</text>
+  <text x="78" y="1442" font-family="'Lora', Georgia, serif" font-size="23" fill="#b4ada2">${escapeXml(artistCredit)}</text>
   <text x="984" y="1442" text-anchor="end" font-family="'Segoe UI', system-ui, sans-serif" font-size="20" letter-spacing="1.4" fill="#8b8478">SPELLWAKE</text>
 </svg>`;
 }
@@ -1117,13 +1117,13 @@ function renderStackTriggerSvg(input: StackTriggerFrameInput): string {
 
   <!-- Name Band -->
   <rect x="64" y="66" width="934" height="106" rx="18" fill="#181c24" stroke="url(#${pinGradId})" stroke-width="4.5"/>
-  <text x="102" y="138" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="${titleSize}" fill="#faf5ec">${escapeXml(input.name)}</text>
+  <text x="102" y="138" font-family="'Lora', Georgia, serif" font-weight="700" font-size="${titleSize}" fill="#faf5ec">${escapeXml(input.name)}</text>
 
   ${artSvg}
 
   <!-- Type Label Band -->
   <rect x="64" y="${typeY}" width="934" height="90" rx="16" fill="#1e2430" stroke="url(#${pinGradId})" stroke-width="4"/>
-  <text x="102" y="${typeY + 60}" font-family="Baskerville, Georgia, serif" font-weight="700" font-size="46" fill="#f7f1e5">${escapeXml(input.typeLabel)}</text>
+  <text x="102" y="${typeY + 60}" font-family="'Lora', Georgia, serif" font-weight="700" font-size="46" fill="#f7f1e5">${escapeXml(input.typeLabel)}</text>
 
   <!-- Effect Rules Band -->
   <rect x="64" y="${rulesY}" width="934" height="${rulesH}" rx="14" fill="#141820" stroke="url(#${pinGradId})" stroke-opacity="0.78" stroke-width="4"/>

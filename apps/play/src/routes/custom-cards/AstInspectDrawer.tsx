@@ -168,7 +168,7 @@ export function AstInspectDrawer({
             style={{
               fontSize: "11px",
               color: "#857f74",
-              fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+              fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
               marginTop: "4px",
             }}
           >

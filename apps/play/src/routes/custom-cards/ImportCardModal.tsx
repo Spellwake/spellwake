@@ -483,7 +483,7 @@ export function ImportCardModal({
                 <div style={{ fontSize: "11px", color: "#d4b57c", textTransform: "uppercase", letterSpacing: "0.06em" }}>
                   {staged.sourceLabel}
                 </div>
-                <div style={{ fontSize: "18px", fontFamily: 'Baskerville, Georgia, serif', color: "#f8eed9" }}>
+                <div style={{ fontSize: "18px", fontFamily: '"Lora", Georgia, serif', color: "#f8eed9" }}>
                   {staged.faces.map((f) => f.name).join(" // ")}
                 </div>
                 <div style={{ fontSize: "12.5px", color: "#bfb7a8" }}>

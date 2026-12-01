@@ -11,8 +11,8 @@ import {
  *
  * Typography is consolidated to exactly 3 families:
  * - display: Lora (titles, navigation, deck & card headings)
- * - ui: Inter (controls, labels, body copy)
- * - mono: JetBrains Mono (tabular numbers, mana counts, ratings, keycaps)
+ * - ui: Figtree (controls, labels, body copy)
+ * - mono: IBM Plex Mono (tabular numbers, mana counts, ratings, keycaps)
  *
  * Surfaces use saturated, luminous smoked-obsidian frosted glass over artwork
  * and the 3D tabletop, stepping cleanly to opaque high-contrast surfaces when
@@ -155,9 +155,9 @@ createGlobalTheme(":root", obsidianVars, {
     tealFocus: "0 0 0 2px #5ec7c4, 0 0 24px rgba(94, 199, 196, 0.52)",
   },
   font: {
-    ui: '"Inter", system-ui, -apple-system, sans-serif',
+    ui: '"Figtree", system-ui, -apple-system, sans-serif',
     display: '"Lora", Georgia, serif',
-    mono: '"JetBrains Mono", ui-monospace, monospace',
+    mono: '"IBM Plex Mono", ui-monospace, monospace',
   },
   radius: {
     sm: "10px",

@@ -399,7 +399,7 @@ export const panelHeader = style({
   paddingBottom: "8px",
   marginBottom: "8px",
   borderBottom: "1px solid rgba(215, 183, 124, 0.24)",
-  font: '20px "Lora", Baskerville, Georgia, serif',
+  font: '20px "Lora", Georgia, serif',
 });
 export const panelClose = style({
   appearance: "none",

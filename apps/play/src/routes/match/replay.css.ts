@@ -168,7 +168,7 @@ export const verifyFail = style({
 });
 export const verifyHash = style({
   margin: 0,
-  fontFamily: "monospace",
+  fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
   fontSize: "11px",
   wordBreak: "break-all",
   color: t.color.ink,

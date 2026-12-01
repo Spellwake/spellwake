@@ -12,7 +12,7 @@ import { touch, TOUCH_TARGET } from "../../components/shell/glass.css";
  * Account entry: clean Prebreak-inspired inset panel built with Spellwake's
  * unified smoked-obsidian surface & warm-ivory primary CTA system.
  */
-const sans = '"Inter", system-ui, -apple-system, sans-serif';
+const sans = '"Figtree", system-ui, -apple-system, sans-serif';
 const heading = "Lora, Georgia, serif";
 const fontUrl = (file: string): string =>
   `url("${import.meta.env.BASE_URL}fonts/${file}") format("woff2")`;

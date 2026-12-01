@@ -1,7 +1,7 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 
-const serif = 'Baskerville, "Times New Roman", Georgia, serif';
+const serif = '"Lora", Georgia, serif';
 const sans =
   'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
@@ -447,7 +447,7 @@ export const manaInput = style({
   border: "1px solid rgba(130, 122, 108, 0.36)",
   background: "rgba(9, 13, 19, 0.88)",
   color: "#f5efe3",
-  fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+  fontFamily: '"IBM Plex Mono", ui-monospace, monospace',
   fontSize: "13px",
   outline: "none",
   selectors: {

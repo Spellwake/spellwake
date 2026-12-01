@@ -26,7 +26,7 @@ export const shellTokens = {
   stagePadInline: "40px",
   compactBar: "80px",
   serif: '"Lora", Georgia, serif',
-  sans: '"Inter", system-ui, -apple-system, sans-serif',
+  sans: '"Figtree", system-ui, -apple-system, sans-serif',
 } as const;
 
 globalStyle("html, body, #root", { height: "100%", margin: 0 });

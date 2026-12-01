@@ -17,7 +17,7 @@ import {
  * Calibrated for Spellwake's design-pixel scale (apps/play maps px -> rem at
  * ~0.77x on 1440px desktop), keeping every button, input, and label generous
  * and crisp rather than cramped. Consolidated to exactly 3 font families:
- * Lora (display), Inter (UI), and JetBrains Mono (numeric/keycaps).
+ * Lora (display), Figtree (UI), and IBM Plex Mono (numeric/keycaps).
  */
 export const controlTokens = createGlobalTheme(":root", {
   color: {
@@ -42,9 +42,9 @@ export const controlTokens = createGlobalTheme(":root", {
     primaryFill: "#efe9d8",
   },
   font: {
-    face: '"Inter", system-ui, -apple-system, sans-serif',
+    face: '"Figtree", system-ui, -apple-system, sans-serif',
     display: '"Lora", Georgia, serif',
-    mono: '"JetBrains Mono", ui-monospace, monospace',
+    mono: '"IBM Plex Mono", ui-monospace, monospace',
     size: "19px",
     small: "17px",
     hint: "15px",

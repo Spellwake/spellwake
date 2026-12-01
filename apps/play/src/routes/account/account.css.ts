@@ -5,7 +5,7 @@ import { shellTokens } from "../../components/shell/shell.css";
 
 const STACKED = "settings (inline-size < 46rem)";
 const rule = "rgba(185, 166, 125, 0.22)";
-const sans = '"Inter", system-ui, -apple-system, sans-serif';
+const sans = '"Figtree", system-ui, -apple-system, sans-serif';
 const muted = "rgba(232, 222, 200, 0.68)";
 const focus = {
   outline: `2px solid ${t.color.focus}`,

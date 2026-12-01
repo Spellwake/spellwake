@@ -8,7 +8,7 @@ import { shellTokens } from "../../components/shell/shell.css";
  */
 const STACKED = "settings (inline-size < 46rem)";
 const rule = "#a698774c";
-const sans = '"Inter", system-ui, -apple-system, sans-serif';
+const sans = '"Figtree", system-ui, -apple-system, sans-serif';
 const gold = "#e9c983";
 
 /** Slightly wider section rail so longer policy titles stay on one line. */
