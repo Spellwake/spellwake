@@ -7440,7 +7440,7 @@ fn sync_ctx_target_flags(acc: &BodyAcc, ctx: &mut LowerCtx<'_>) {
 }
 
 #[derive(Clone)]
-struct CtxFlowSnapshot {
+pub(crate) struct CtxFlowSnapshot {
     next_binding_slot: u16,
     has_object_target: bool,
     has_spell_target: bool,
@@ -7457,7 +7457,7 @@ struct CtxFlowSnapshot {
 }
 
 impl CtxFlowSnapshot {
-    fn capture(ctx: &LowerCtx<'_>) -> Self {
+    pub(crate) fn capture(ctx: &LowerCtx<'_>) -> Self {
         Self {
             next_binding_slot: ctx.next_binding_slot,
             has_object_target: ctx.has_object_target,
@@ -7475,7 +7475,7 @@ impl CtxFlowSnapshot {
         }
     }
 
-    fn restore(&self, ctx: &mut LowerCtx<'_>) {
+    pub(crate) fn restore(&self, ctx: &mut LowerCtx<'_>) {
         ctx.next_binding_slot = self.next_binding_slot;
         ctx.has_object_target = self.has_object_target;
         ctx.has_spell_target = self.has_spell_target;

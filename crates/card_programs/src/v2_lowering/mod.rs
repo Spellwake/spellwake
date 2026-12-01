@@ -1259,6 +1259,131 @@ mod tests {
     }
 
     #[test]
+    fn wave33_multiple_distinct_targets_cards_lower_and_validate() {
+        let mut members = vec![
+            "Angel".to_string(),
+            "Beast".to_string(),
+            "Dwarf".to_string(),
+            "Elemental".to_string(),
+            "Elf".to_string(),
+            "Fish".to_string(),
+            "Goblin".to_string(),
+            "Human".to_string(),
+            "Noble".to_string(),
+            "Soldier".to_string(),
+            "Warrior".to_string(),
+        ];
+        members.sort();
+        let vocab = CreatureTypeVocabulary::new(
+            "v2-lowering-w33-test-vocab".to_string(),
+            [0u8; 32],
+            members,
+        )
+        .expect("w33 vocab");
+
+        // 1. Fight with Fire: kicker widens target creature (5 dmg) to divided 10 dmg among any number of targets
+        let fwf = test_card(
+            "Fight with Fire",
+            "Sorcery",
+            Some("{2}{R}"),
+            None,
+            "Kicker {5}{R}\nFight with Fire deals 5 damage to target creature. If this spell was kicked, it deals 10 damage divided as you choose among any number of targets instead.",
+        );
+        let fwf_prog = compile_v2_with_reason(&fwf, &vocab).expect("Fight with Fire");
+        assert!(fwf_prog.validate(&vocab).is_ok());
+
+        // 2. Into the Flood Maw: gift widens target creature an opponent controls to target nonland permanent an opponent controls
+        let flood_maw = test_card(
+            "Into the Flood Maw",
+            "Instant",
+            Some("{U}"),
+            None,
+            "Gift a tapped Fish\nReturn target creature an opponent controls to its owner's hand. If the gift was promised, instead return target nonland permanent an opponent controls to its owner's hand.",
+        );
+        let flood_maw_prog =
+            compile_v2_with_reason(&flood_maw, &vocab).expect("Into the Flood Maw");
+        assert!(flood_maw_prog.validate(&vocab).is_ok());
+
+        // 3. Long River's Pull: gift widens target creature spell to target spell
+        let pull = test_card(
+            "Long River's Pull",
+            "Instant",
+            Some("{U}{U}"),
+            None,
+            "Gift a card\nCounter target creature spell. If the gift was promised, instead counter target spell.",
+        );
+        let pull_prog = compile_v2_with_reason(&pull, &vocab).expect("Long River's Pull");
+        assert!(pull_prog.validate(&vocab).is_ok());
+
+        // 4. Cruel Alliance: teamwork widens target creature MV<=3 to any creature + gain 3 life
+        let cruel = test_card(
+            "Cruel Alliance",
+            "Sorcery",
+            Some("{1}{B}"),
+            None,
+            "Teamwork 2\nExile target creature with mana value 3 or less. If this spell was cast using teamwork, instead exile target creature and you gain 3 life.",
+        );
+        let cruel_prog = compile_v2_with_reason(&cruel, &vocab).expect("Cruel Alliance");
+        assert!(cruel_prog.validate(&vocab).is_ok());
+
+        // 5. Too Evil to Stay Dead: teamwork widens gy creature MV<=4 to any gy creature + shared return to battlefield
+        let too_evil = test_card(
+            "Too Evil to Stay Dead",
+            "Sorcery",
+            Some("{3}{B}"),
+            None,
+            "Teamwork 4\nChoose target creature card in your graveyard with mana value 4 or less. If this spell was cast using teamwork, instead choose target creature card in your graveyard. Return the chosen card to the battlefield.",
+        );
+        let too_evil_prog =
+            compile_v2_with_reason(&too_evil, &vocab).expect("Too Evil to Stay Dead");
+        assert!(too_evil_prog.validate(&vocab).is_ok());
+
+        // 6. Magma Opus: divided 4 damage among any number of targets + tap two target permanents + token + draw 2
+        let opus = test_card(
+            "Magma Opus",
+            "Instant",
+            Some("{6}{U}{R}"),
+            None,
+            "Magma Opus deals 4 damage divided as you choose among any number of targets. Tap two target permanents. Create a 4/4 blue and red Elemental creature token. Draw two cards.\n{U/R}{U/R}, Discard this card: Create a Treasure token.",
+        );
+        let opus_prog = compile_v2_with_reason(&opus, &vocab).expect("Magma Opus");
+        assert!(opus_prog.validate(&vocab).is_ok());
+
+        // 7. Razia, Boros Archangel: two-target RedirectNext with distinct filters (creature you control -> another creature)
+        let razia = test_card(
+            "Razia, Boros Archangel",
+            "Legendary Creature \u{2014} Angel",
+            Some("{4}{R}{R}{W}{W}"),
+            Some(("6", "3")),
+            "Flying, vigilance, haste\n{T}: The next 3 damage that would be dealt to target creature you control this turn is dealt to another target creature instead.",
+        );
+        let razia_prog = compile_v2_with_reason(&razia, &vocab).expect("Razia, Boros Archangel");
+        assert!(razia_prog.validate(&vocab).is_ok());
+
+        // 8-9. Kor Dirge / Kor Chant: two-target RedirectAll with distinct filters
+        let kor_dirge = test_card(
+            "Kor Dirge",
+            "Instant",
+            Some("{2}{B}"),
+            None,
+            "All damage that would be dealt this turn to target creature you control by a source of your choice is dealt to another target creature instead.",
+        );
+        let kor_dirge_prog = compile_v2_with_reason(&kor_dirge, &vocab).expect("Kor Dirge");
+        assert!(kor_dirge_prog.validate(&vocab).is_ok());
+
+        // 9. Kor Chant: identical two-target RedirectAll with distinct filters
+        let kor_chant = test_card(
+            "Kor Chant",
+            "Instant",
+            Some("{2}{W}"),
+            None,
+            "All damage that would be dealt this turn to target creature you control by a source of your choice is dealt to another target creature instead.",
+        );
+        let kor_chant_prog = compile_v2_with_reason(&kor_chant, &vocab).expect("Kor Chant");
+        assert!(kor_chant_prog.validate(&vocab).is_ok());
+    }
+
+    #[test]
     #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn v2_lowering_corpus_coverage_audit() {
         let (inventory, vocabulary, _registry) =

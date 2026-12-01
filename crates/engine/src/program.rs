@@ -5637,6 +5637,28 @@ impl ExecutableBody {
                                     zone: TargetZone::Battlefield,
                                     ..
                                 } => Some(OperandFamily::DamageRecipient),
+                                BodyTarget::MultiTarget(spec)
+                                    if spec.division_slot.as_ref().is_some_and(|(idx, _)| {
+                                        spec.slots.get(usize::from(*idx)).is_some_and(|slot| {
+                                            matches!(
+                                                slot.kind,
+                                                SingleTargetKind::AnyTarget(
+                                                    AnyTargetKind::Any
+                                                        | AnyTargetKind::CreatureOrPlayer
+                                                        | AnyTargetKind::PlayerOrPlaneswalker
+                                                        | AnyTargetKind::OpponentOrPlaneswalker
+                                                ) | SingleTargetKind::Object {
+                                                    zone: TargetZone::Battlefield,
+                                                    ..
+                                                } | SingleTargetKind::Player { .. }
+                                                    | SingleTargetKind::PlayerFiltered(_)
+                                                    | SingleTargetKind::PermanentOrPlayer { .. }
+                                            )
+                                        })
+                                    }) =>
+                                {
+                                    None
+                                }
                                 _ => return Err(DefinitionError::OperandFamily),
                             }
                         }

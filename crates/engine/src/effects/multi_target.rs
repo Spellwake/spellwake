@@ -203,7 +203,7 @@ impl EffectWindow {
             TargetBound::ChosenX => chosen_x.and_then(RulesInteger::to_usize).unwrap_or(0),
             TargetBound::KickerCount { base } => usize::from(*base).saturating_add(kicker_count),
             TargetBound::Dynamic(expr) => {
-                let val = self.eval_announcement_value_expr(expr, actor, chosen_x)?;
+                let val = self.eval_announcement_value_expr(expr, actor, chosen_x, kicker_count)?;
                 val.max(0.into()).to_usize().unwrap_or(0)
             }
             TargetBound::AnyNumber => {
@@ -221,6 +221,7 @@ impl EffectWindow {
         expr: &crate::program::ValueExpr,
         actor: SeatId,
         chosen_x: Option<&RulesInteger>,
+        kicker_count: usize,
     ) -> Result<RulesInteger, EffectError> {
         use crate::program::{EventValueKind, ValueExpr};
         match expr {
@@ -228,12 +229,32 @@ impl EffectWindow {
             ValueExpr::EventValue(EventValueKind::ChosenX) => {
                 Ok(chosen_x.cloned().unwrap_or_else(|| 0.into()))
             }
+            ValueExpr::EventValue(EventValueKind::KickerCount(_)) => Ok(RulesInteger::from(
+                i64::try_from(kicker_count).unwrap_or(i64::MAX),
+            )),
             ValueExpr::Add(a, b) => Ok(self
-                .eval_announcement_value_expr(a, actor, chosen_x)?
-                .plus(&self.eval_announcement_value_expr(b, actor, chosen_x)?)),
+                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count)?
+                .plus(&self.eval_announcement_value_expr(b, actor, chosen_x, kicker_count)?)),
             ValueExpr::Sub(a, b) => Ok(self
-                .eval_announcement_value_expr(a, actor, chosen_x)?
-                .minus(&self.eval_announcement_value_expr(b, actor, chosen_x)?)),
+                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count)?
+                .minus(&self.eval_announcement_value_expr(b, actor, chosen_x, kicker_count)?)),
+            ValueExpr::Conditional {
+                left,
+                comparison,
+                right,
+                then_value,
+                else_value,
+            } => {
+                let lhs = self.eval_announcement_value_expr(left, actor, chosen_x, kicker_count)?;
+                let rhs =
+                    self.eval_announcement_value_expr(right, actor, chosen_x, kicker_count)?;
+                let cond = comparison.evaluate(&lhs, &rhs);
+                if cond {
+                    self.eval_announcement_value_expr(then_value, actor, chosen_x, kicker_count)
+                } else {
+                    self.eval_announcement_value_expr(else_value, actor, chosen_x, kicker_count)
+                }
+            }
             _ => self.resolve_value_expr(actor, expr),
         }
     }
@@ -876,7 +897,7 @@ impl EffectWindow {
         for constraint in constraints {
             match constraint {
                 TargetRelationConstraint::MaxTotalPower(expr) => {
-                    let limit = self.eval_announcement_value_expr(expr, actor, chosen_x)?;
+                    let limit = self.eval_announcement_value_expr(expr, actor, chosen_x, 0)?;
                     let mut total: RulesInteger = 0.into();
                     for &t in targets {
                         if let Some(power) = Self::target_power_live(t, evaluated) {
@@ -888,7 +909,7 @@ impl EffectWindow {
                     }
                 }
                 TargetRelationConstraint::MinTotalPower(expr) => {
-                    let limit = self.eval_announcement_value_expr(expr, actor, chosen_x)?;
+                    let limit = self.eval_announcement_value_expr(expr, actor, chosen_x, 0)?;
                     let mut total: RulesInteger = 0.into();
                     for &t in targets {
                         if let Some(power) = Self::target_power_live(t, evaluated) {
@@ -1279,7 +1300,7 @@ impl EffectWindow {
         let clauses = self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count)?;
         let division_total = if let Some((div_slot, expr)) = &spec.division_slot {
             let total = self
-                .eval_announcement_value_expr(expr, actor, chosen_x)?
+                .eval_announcement_value_expr(expr, actor, chosen_x, kicker_count)?
                 .max(0.into())
                 .to_usize()
                 .and_then(|n| u16::try_from(n).ok())
@@ -1573,18 +1594,27 @@ impl EffectWindow {
         }
 
         let mut division_map = BTreeMap::new();
-        if let Some((_, total_expr)) = &spec.division_slot {
+        if let Some((div_slot_idx, total_expr)) = &spec.division_slot {
             let total_int = self
-                .eval_announcement_value_expr(total_expr, actor, chosen_x)?
+                .eval_announcement_value_expr(total_expr, actor, chosen_x, kicker_count)?
                 .max(0.into());
             let total = total_int
                 .to_usize()
                 .and_then(|n| u16::try_from(n).ok())
                 .ok_or(EffectError::InvalidCastResource)?;
+            let unkicked_single_target = kicker_count == 0
+                && division_choice_ids.len() == 1
+                && target_division.is_empty()
+                && spec
+                    .slots
+                    .get(usize::from(*div_slot_idx))
+                    .is_some_and(|s| s.kicker_widened_max.is_some());
             if division_choice_ids.is_empty() {
                 if !target_division.is_empty() {
                     return Err(EffectError::InvalidCastResource);
                 }
+            } else if unkicked_single_target {
+                division_map.insert(division_choice_ids[0], total);
             } else {
                 let sum: usize = target_division.iter().map(|&s| usize::from(s)).sum();
                 if target_division.len() != division_choice_ids.len()

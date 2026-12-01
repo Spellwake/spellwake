@@ -1957,7 +1957,7 @@ impl EffectWindow {
             {
                 return Err(EffectError::UnexpectedTarget);
             }
-            let kicker_count: usize = current_spell
+            let mut kicker_count: usize = current_spell
                 .printed_text
                 .additional_cast_costs
                 .iter()
@@ -1977,6 +1977,14 @@ impl EffectWindow {
                     }
                 })
                 .sum();
+            if current_spell.printed_text.teamwork.is_some()
+                && payment
+                    .objects
+                    .iter()
+                    .any(|r| matches!(r, crate::mana::CastResource::TapCreatureForSpell(_)))
+            {
+                kicker_count = kicker_count.saturating_add(1);
+            }
             let protection =
                 protection::ProtectionSource::from(current_spell).with_controller(actor);
             let source_ctx = TargetSourceContext {

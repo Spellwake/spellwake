@@ -1811,7 +1811,8 @@ impl EffectWindow {
             crate::characteristics::DamageRedirectTarget::TargetAny => {
                 target.and_then(target_recipient)
             }
-            crate::characteristics::DamageRedirectTarget::SecondTargetObject => {
+            crate::characteristics::DamageRedirectTarget::SecondTargetObject
+            | crate::characteristics::DamageRedirectTarget::BoundTarget(_) => {
                 second_target.and_then(target_recipient)
             }
             crate::characteristics::DamageRedirectTarget::DamageSourceController => {

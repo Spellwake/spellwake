@@ -1168,6 +1168,7 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
             amount,
             source,
             from,
+            to,
             ..
         } => {
             if let Some(v) = amount {
@@ -1177,6 +1178,9 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
                 collect_object_filter_bindings(f, out);
             }
             collect_damage_recipient_bindings(from, out);
+            if let crate::characteristics::DamageRedirectTarget::BoundTarget(id) = to {
+                out.insert(*id);
+            }
         }
         TemporaryRuleKind::TemporaryStatic {
             condition: Some(c), ..

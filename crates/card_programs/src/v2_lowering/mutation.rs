@@ -1343,6 +1343,42 @@ pub(crate) fn lower_object_mutation(
                     ctx,
                 );
             }
+            if (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+                && matches!(subject, v2::SubjectRef::TargetObject { .. })
+                && matches!(
+                    host_subject.as_ref(),
+                    v2::SubjectRef::TargetObject {
+                        count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                        ..
+                    }
+                )
+            {
+                let (bt1, tc1) = atoms::lower_subject_to_target(subject, ctx)?;
+                let (bt2, tc2) = atoms::lower_subject_to_target(host_subject, ctx)?;
+                if let (Some(k1), Some(k2)) = (
+                    SingleTargetKind::from_body_target(&bt1),
+                    SingleTargetKind::from_body_target(&bt2),
+                ) {
+                    let (min1, max1) = atoms::lower_target_count_bounds(tc1)?;
+                    let (min2, max2) = atoms::lower_target_count_bounds(tc2)?;
+                    let equip_id = ctx.alloc_binding()?;
+                    let host_id = ctx.alloc_binding()?;
+                    acc.register_multi_slot(TargetSlotSpec::new(k1, min1, max1, equip_id))?;
+                    acc.register_multi_slot(TargetSlotSpec::new(k2, min2, max2, host_id))?;
+                    ctx.has_object_target = true;
+                    emit_object_mutation(
+                        ObjectQuery::Bound(equip_id),
+                        EngineObjectMutation::Attach(AttachOp::ToObject {
+                            host: Box::new(ObjectQuery::Bound(host_id)),
+                            ability: None,
+                        }),
+                        acc,
+                        ctx,
+                    )?;
+                    ctx.last_moved_binding = Some(host_id);
+                    return Ok(());
+                }
+            }
             if !acc.target_set
                 && matches!(
                     subject,

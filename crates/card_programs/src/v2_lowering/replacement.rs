@@ -210,6 +210,55 @@ pub(crate) fn lower_temporary_replacement(
                     StaticDamageRecipient::TargetObject,
                     DamageRedirectTarget::SecondTargetObject,
                 )
+            } else if let (
+                v2::SubjectRef::TargetObject {
+                    count: v2::TargetCount::Exact(1),
+                    ..
+                },
+                v2::SubjectRef::TargetObject {
+                    count: v2::TargetCount::Exact(1),
+                    another: to_another,
+                    ..
+                },
+            ) = (from, to)
+                && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+            {
+                let (bt1, _) = crate::v2_lowering::atoms::lower_subject_to_target(from, ctx)?;
+                let (bt2, _) = crate::v2_lowering::atoms::lower_subject_to_target(to, ctx)?;
+                let Some(k1) = spellwake_engine::program::SingleTargetKind::from_body_target(&bt1)
+                else {
+                    return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
+                };
+                let Some(k2) = spellwake_engine::program::SingleTargetKind::from_body_target(&bt2)
+                else {
+                    return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
+                };
+                let s1 = ctx.alloc_binding()?;
+                let s2 = ctx.alloc_binding()?;
+                let idx0 =
+                    acc.register_multi_slot(spellwake_engine::program::TargetSlotSpec::new(
+                        k1,
+                        spellwake_engine::program::TargetBound::Fixed(1),
+                        spellwake_engine::program::TargetBound::Fixed(1),
+                        s1,
+                    ))?;
+                let mut slot2 = spellwake_engine::program::TargetSlotSpec::new(
+                    k2,
+                    spellwake_engine::program::TargetBound::Fixed(1),
+                    spellwake_engine::program::TargetBound::Fixed(1),
+                    s2,
+                );
+                if *to_another {
+                    slot2 = slot2.with_relation(
+                        spellwake_engine::program::TargetSlotRelation::DistinctFromSlot(idx0),
+                    );
+                }
+                acc.register_multi_slot(slot2)?;
+                ctx.has_object_target = true;
+                (
+                    StaticDamageRecipient::BoundTarget(s1),
+                    DamageRedirectTarget::BoundTarget(s2),
+                )
             } else {
                 register_damage_subject_target(from, acc, ctx)?;
                 register_damage_subject_target(to, acc, ctx)?;
@@ -331,6 +380,55 @@ pub(crate) fn lower_temporary_replacement(
                 (
                     StaticDamageRecipient::TargetObject,
                     DamageRedirectTarget::SecondTargetObject,
+                )
+            } else if let (
+                v2::SubjectRef::TargetObject {
+                    count: v2::TargetCount::Exact(1),
+                    ..
+                },
+                v2::SubjectRef::TargetObject {
+                    count: v2::TargetCount::Exact(1),
+                    another: to_another,
+                    ..
+                },
+            ) = (from, to)
+                && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+            {
+                let (bt1, _) = crate::v2_lowering::atoms::lower_subject_to_target(from, ctx)?;
+                let (bt2, _) = crate::v2_lowering::atoms::lower_subject_to_target(to, ctx)?;
+                let Some(k1) = spellwake_engine::program::SingleTargetKind::from_body_target(&bt1)
+                else {
+                    return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
+                };
+                let Some(k2) = spellwake_engine::program::SingleTargetKind::from_body_target(&bt2)
+                else {
+                    return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
+                };
+                let s1 = ctx.alloc_binding()?;
+                let s2 = ctx.alloc_binding()?;
+                let idx0 =
+                    acc.register_multi_slot(spellwake_engine::program::TargetSlotSpec::new(
+                        k1,
+                        spellwake_engine::program::TargetBound::Fixed(1),
+                        spellwake_engine::program::TargetBound::Fixed(1),
+                        s1,
+                    ))?;
+                let mut slot2 = spellwake_engine::program::TargetSlotSpec::new(
+                    k2,
+                    spellwake_engine::program::TargetBound::Fixed(1),
+                    spellwake_engine::program::TargetBound::Fixed(1),
+                    s2,
+                );
+                if *to_another {
+                    slot2 = slot2.with_relation(
+                        spellwake_engine::program::TargetSlotRelation::DistinctFromSlot(idx0),
+                    );
+                }
+                acc.register_multi_slot(slot2)?;
+                ctx.has_object_target = true;
+                (
+                    StaticDamageRecipient::BoundTarget(s1),
+                    DamageRedirectTarget::BoundTarget(s2),
                 )
             } else {
                 register_damage_subject_target(from, acc, ctx)?;
