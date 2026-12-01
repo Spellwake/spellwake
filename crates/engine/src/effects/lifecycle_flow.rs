@@ -1188,6 +1188,13 @@ impl EffectWindow {
             .collect();
         for id in stun_candidates {
             excluded.insert(id);
+            if next.permanent_counter_removal_prevented(
+                &before.view().evaluated,
+                id,
+                CounterKind::Stun,
+            ) {
+                continue;
+            }
             let prev = next.counters_of_kind(id, CounterKind::Stun);
             let after = prev.minus(&1.into());
             if let Some(map) = next
@@ -1246,6 +1253,9 @@ impl EffectWindow {
             if self.window.cards().get(id).and_then(GameObject::tapped) == Some(true)
                 && self.counters_of_kind(id, CounterKind::Stun).is_positive()
             {
+                if self.permanent_counter_removal_prevented(&evaluated, id, CounterKind::Stun) {
+                    continue;
+                }
                 let prev = self.counters_of_kind(id, CounterKind::Stun);
                 let after = prev.minus(&1.into());
                 if let Some(map) = self

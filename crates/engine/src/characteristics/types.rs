@@ -899,8 +899,12 @@ pub enum BlockingRestriction {
     CannotAttackPlayer(SeatId),
     /// Attacker cannot be blocked by creatures with greater power (CR 701.52c Ring-bearer level 1).
     CannotBeBlockedByGreaterPower,
-    /// All defending creatures matching `filter` able to block this attacker must do so (CR 509.1c).
-    MustBeBlockedByAllMatching(crate::program::ObjectFilter),
+    /// Defending creatures matching `filter` able to block this attacker must do so:
+    /// all of them when `all` is true, or at least one of them when `all` is false (CR 509.1c).
+    MustBeBlockedByMatching {
+        filter: crate::program::ObjectFilter,
+        all: bool,
+    },
     /// Blocker cannot block more than `n` creatures each combat (CR 509.1b).
     CannotBlockMoreThan(u8),
     /// Attacker cannot be blocked by more than `n` creatures (CR 509.1b).
@@ -911,8 +915,12 @@ pub enum BlockingRestriction {
     CannotBeRegenerated,
     /// Blocker must block each attacking creature this turn if able (CR 509.1c, Blaze of Glory).
     MustBlockAllAttackers,
-    /// Creature cannot attack its owner or planeswalkers/battles controlled by its owner.
-    CannotAttackOwner,
+    /// Compositional attack restriction: cannot attack owner, during extra turns, or a player already attacked this turn.
+    CannotAttackRestricted {
+        owner: bool,
+        during_extra_turns: bool,
+        already_attacked_this_turn: bool,
+    },
     /// Attacker must be blocked by two or more creatures if able (CR 509.1c).
     MustBeBlockedByTwoOrMore,
     /// Creature cannot be tapped to pay a Vehicle's crew cost.
@@ -2017,7 +2025,7 @@ impl ResolvedPartsSpec {
                 | BlockingRestriction::OnlyBlockedByMatching(filter)
                 | BlockingRestriction::CanBlockOnlyMatching(filter)
                 | BlockingRestriction::CannotAttackUnlessDefenderControls(filter)
-                | BlockingRestriction::MustBeBlockedByAllMatching(filter),
+                | BlockingRestriction::MustBeBlockedByMatching { filter, .. },
             ) = part
             {
                 filter
@@ -3082,10 +3090,13 @@ pub struct ObjectCharacteristics {
     pub cannot_be_targeted_by_opponent_spells_of_colors: crate::program::ColorMask,
     /// Source Aura object IDs that grant "can't be enchanted by other Auras" to this permanent (Anti-Magic Aura).
     pub cannot_be_enchanted_by_other_auras: BTreeSet<ObjectId>,
+    pub cannot_be_enchanted: bool,
+    pub cannot_be_equipped: bool,
     /// Source Aura object IDs whose protection effect explicitly does not remove them from this permanent (CR 702.16n: Ward cycle).
     pub protection_exempt_attachments: BTreeSet<ObjectId>,
     /// Seats that may target this permanent as though it did not have hexproof.
     pub hexproof_ignored_by: BTreeSet<SeatId>,
+    pub shroud_ignored_by: BTreeSet<SeatId>,
     /// Sum of surviving printed and granted toxic values (CR 702.164b).
     pub toxic_value: Option<RulesInteger>,
     /// Surviving grants keyed by the exact continuous effect, independent of printed definitions.

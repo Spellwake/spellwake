@@ -472,48 +472,64 @@ impl EffectWindow {
         {
             return Err(EffectError::ActivationConditionNotMet);
         }
-        if current.suppressed_activations.is_some() || self.temporary_rules.iter().any(|active| {
-            if active.consumed {
-                return false;
-            }
-            if let crate::program::TemporaryRuleKind::CantActivateAbilities { .. } = &active.rule {
-                active.resolved_players.contains(&actor)
-            } else if let Some(crate::characteristics::StaticContinuousAbility::Restriction {
-                rule:
-                    crate::characteristics::StaticRestriction::PreventMatchingActivations(selector)
-                    | crate::characteristics::StaticRestriction::PreventMatchingNonManaActivations(
+        if current.suppressed_activations.is_some()
+            || self.temporary_rules.iter().any(|active| {
+                if active.consumed {
+                    return false;
+                }
+                if let crate::program::TemporaryRuleKind::CantActivateAbilities { .. } =
+                    &active.rule
+                {
+                    active.resolved_players.contains(&actor)
+                } else if let Some(crate::characteristics::StaticContinuousAbility::Restriction {
+                    rule,
+                    ..
+                }) = self.active_temporary_static(active, &evaluated)
+                {
+                    let matching_selector = match rule {
+                    crate::characteristics::StaticRestriction::PreventMatchingActivations {
                         selector,
-                    ),
-                ..
-            }) = self.active_temporary_static(active, &evaluated)
-            {
-                crate::characteristics::selector_matches_permanent(
-                    self.window.cards(),
-                    &evaluated,
-                    active.source_object.unwrap_or(ObjectId::SENTINEL),
-                    active.controller,
-                    selector,
-                    source,
-                    &self.name_rules,
-                )
-            } else {
-                false
-            }
-        }) || evaluated.objects.values().any(|permanent| {
-            if permanent.zone != ObjectZone::Battlefield {
-                return false;
-            }
-            let Some(perm_ctrl) = permanent.controller else {
-                return false;
-            };
-            Self::permanent_has_restriction(permanent, |rule| {
-                if let crate::characteristics::StaticRestriction::PreventMatchingActivations(
+                        tap_cost_only,
+                    } if !*tap_cost_only || selected.source_cost.taps_source() => Some(selector),
+                    crate::characteristics::StaticRestriction::PreventMatchingNonManaActivations(
                         selector,
-                    )
-                    | crate::characteristics::StaticRestriction::PreventMatchingNonManaActivations(
+                    ) => Some(selector),
+                    _ => None,
+                };
+                    matching_selector.is_some_and(|selector| {
+                        crate::characteristics::selector_matches_permanent(
+                            self.window.cards(),
+                            &evaluated,
+                            active.source_object.unwrap_or(ObjectId::SENTINEL),
+                            active.controller,
+                            selector,
+                            source,
+                            &self.name_rules,
+                        )
+                    })
+                } else {
+                    false
+                }
+            })
+            || evaluated.objects.values().any(|permanent| {
+                if permanent.zone != ObjectZone::Battlefield {
+                    return false;
+                }
+                let Some(perm_ctrl) = permanent.controller else {
+                    return false;
+                };
+                Self::permanent_has_restriction(permanent, |rule| {
+                    let matching_selector = match rule {
+                    crate::characteristics::StaticRestriction::PreventMatchingActivations {
                         selector,
-                    ) = rule
-                    {
+                        tap_cost_only,
+                    } if !*tap_cost_only || selected.source_cost.taps_source() => Some(selector),
+                    crate::characteristics::StaticRestriction::PreventMatchingNonManaActivations(
+                        selector,
+                    ) => Some(selector),
+                    _ => None,
+                };
+                    matching_selector.is_some_and(|selector| {
                         crate::characteristics::selector_matches_permanent(
                             self.window.cards(),
                             &evaluated,
@@ -523,11 +539,10 @@ impl EffectWindow {
                             source,
                             &self.name_rules,
                         )
-                    } else {
-                        false
-                    }
+                    })
+                })
             })
-        }) {
+        {
             return Err(EffectError::ActivationConditionNotMet);
         }
         let mut uses_extra_loyalty = false;

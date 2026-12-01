@@ -3449,7 +3449,10 @@ fn lower_apply_rule_mutation(
         v2::RuleRestrictionKind::AllAbleMustBlockSelf(obj_filter) => {
             let ef = filter::lower_object_filter(obj_filter, ctx)?;
             vec![ResolvedPartSpec::BlockingRestriction(
-                BlockingRestriction::MustBeBlockedByAllMatching(ef),
+                BlockingRestriction::MustBeBlockedByMatching {
+                    filter: ef,
+                    all: true,
+                },
             )]
         }
         v2::RuleRestrictionKind::CantPhaseIn => {
@@ -3517,19 +3520,31 @@ fn lower_apply_rule_mutation(
             return Err(LoweringError::Unsupported("v2:rule-cant-become-suspected"));
         }
         v2::RuleRestrictionKind::CantAttackPlayerAlreadyAttackedThisTurn => {
-            return Err(LoweringError::Unsupported(
-                "v2:rule-cant-attack-player-already-attacked-this-turn",
-            ));
+            vec![ResolvedPartSpec::BlockingRestriction(
+                BlockingRestriction::CannotAttackRestricted {
+                    owner: false,
+                    during_extra_turns: false,
+                    already_attacked_this_turn: true,
+                },
+            )]
         }
         v2::RuleRestrictionKind::CantAttackDuringExtraTurns => {
-            return Err(LoweringError::Unsupported(
-                "v2:rule-cant-attack-during-extra-turns",
-            ));
+            vec![ResolvedPartSpec::BlockingRestriction(
+                BlockingRestriction::CannotAttackRestricted {
+                    owner: false,
+                    during_extra_turns: true,
+                    already_attacked_this_turn: false,
+                },
+            )]
         }
-        v2::RuleRestrictionKind::MustBeBlockedByFilter(_) => {
-            return Err(LoweringError::Unsupported(
-                "v2:rule-must-be-blocked-by-filter",
-            ));
+        v2::RuleRestrictionKind::MustBeBlockedByFilter(flt) => {
+            let ef = filter::lower_object_filter(flt, ctx)?;
+            vec![ResolvedPartSpec::BlockingRestriction(
+                BlockingRestriction::MustBeBlockedByMatching {
+                    filter: ef,
+                    all: false,
+                },
+            )]
         }
         v2::RuleRestrictionKind::CountersCantBeRemoved(_) => {
             return Err(LoweringError::Unsupported(

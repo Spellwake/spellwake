@@ -441,12 +441,22 @@ impl EffectWindow {
             let old = self.counters_of_kind(object, kind);
             let multiplied =
                 effect_counter_multiplier(&before.view().evaluated, object).times(&amount);
-            let added = self.apply_static_counter_modifiers(
+            let mut added = self.apply_static_counter_modifiers(
                 &before.view().evaluated,
                 object,
                 kind,
                 multiplied,
             );
+            if let Some(max) =
+                self.permanent_counter_max_cap(&before.view().evaluated, object, kind)
+            {
+                let room = RulesInteger::from(i64::from(max)).minus(&old);
+                if !room.is_positive() {
+                    added = 0.into();
+                } else if added > room {
+                    added = room;
+                }
+            }
             if !added.is_positive() {
                 continue;
             }

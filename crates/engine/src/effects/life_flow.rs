@@ -69,6 +69,22 @@ impl EffectWindow {
         &self,
         current: &crate::characteristics::EvaluatedCharacteristics,
     ) -> BTreeSet<SeatId> {
+        self.life_change_restricted_players(current, false)
+    }
+
+    /// Players for whom damage currently doesn't cause life loss (Archon of Coronation, Platinum Emperion).
+    pub(super) fn damage_doesnt_cause_life_loss_players(
+        &self,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> BTreeSet<SeatId> {
+        self.life_change_restricted_players(current, true)
+    }
+
+    fn life_change_restricted_players(
+        &self,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+        include_damage_only: bool,
+    ) -> BTreeSet<SeatId> {
         let mut frozen = BTreeSet::new();
         for active in &self.temporary_rules {
             if let Some(ability) = self.active_temporary_static(active, current)
@@ -76,9 +92,11 @@ impl EffectWindow {
                     ability,
                     crate::characteristics::StaticContinuousAbility::Restriction {
                         rule:
-                            crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange,
+                            crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange {
+                                damage_only,
+                            },
                         ..
-                    }
+                    } if include_damage_only || !*damage_only
                 )
             {
                 frozen.insert(active.controller);
@@ -93,7 +111,9 @@ impl EffectWindow {
                 && Self::permanent_has_restriction(source, |rule| {
                     matches!(
                         rule,
-                        crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange
+                        crate::characteristics::StaticRestriction::ControllerLifeTotalCantChange {
+                            damage_only,
+                        } if include_damage_only || !*damage_only
                     )
                 })
             {

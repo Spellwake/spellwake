@@ -1901,6 +1901,7 @@ impl EffectWindow {
         }
         let prohibited = self.life_gain_prohibitions(&before.view().evaluated)?;
         let frozen_life = self.life_total_cant_change_players(&before.view().evaluated);
+        let no_damage_loss = self.damage_doesnt_cause_life_loss_players(&before.view().evaluated);
         gains
             .retain(|(_, player), _| !prohibited.contains(player) && !frozen_life.contains(player));
         // Enforce StaticRestriction::ControllerLifeTotalCantChange and StaticDamageRule::MinimumLifeTotal.
@@ -1908,7 +1909,7 @@ impl EffectWindow {
             if !loss.is_positive() {
                 continue;
             }
-            if frozen_life.contains(&player) {
+            if no_damage_loss.contains(&player) {
                 *loss = 0.into();
                 continue;
             }

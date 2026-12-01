@@ -4038,6 +4038,13 @@ impl EffectWindow {
                 if remaining.as_ref().is_some_and(|r| !r.is_positive()) {
                     break;
                 }
+                if self.permanent_counter_removal_prevented(
+                    &before_snapshot.view().evaluated,
+                    object,
+                    ck,
+                ) {
+                    continue;
+                }
                 let current_count = self.counters_of_kind(object, ck);
                 if !current_count.is_positive() {
                     continue;

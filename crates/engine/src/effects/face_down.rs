@@ -85,11 +85,13 @@ impl EffectWindow {
         let revision = self.next_revision(expected)?;
         self.ensure_resolution_or_idle()?;
         self.window.validate_action_actor(actor)?;
-        let current = self
-            .current_characteristics(object)?
-            .ok_or(EffectError::UnknownObject)?;
+        let evaluated = self.evaluated_characteristics()?;
+        let current = evaluated.get(object).ok_or(EffectError::UnknownObject)?;
         if current.zone != ObjectZone::Battlefield || current.controller != Some(actor) {
             return Err(EffectError::NotAbilitySource);
+        }
+        if self.transform_or_face_up_prohibited(&evaluated, object, true) {
+            return Err(EffectError::ActivationConditionNotMet);
         }
         let prospective = self
             .face_up_preview(object)?

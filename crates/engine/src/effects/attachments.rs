@@ -357,18 +357,27 @@ impl EffectWindow {
                     .get(host_id)
                     .is_some_and(|view| view.protection_exempt_attachments.contains(&attachment.object))
         );
-        let blocked_other_aura = matches!(
-            self.attachment_kind(attachment.object),
-            Some(AttachmentKind::Aura(_))
-        ) && matches!(
-            host,
-            TargetRef::Object(host_id)
-                if evaluated.get(host_id).is_some_and(|view| {
-                    view.cannot_be_enchanted_by_other_auras
-                        .iter()
-                        .any(|&exempt_src| exempt_src != attachment.object)
-                })
-        );
+        let blocked_other_aura = match self.attachment_kind(attachment.object) {
+            Some(AttachmentKind::Aura(_)) => matches!(
+                host,
+                TargetRef::Object(host_id)
+                    if evaluated.get(host_id).is_some_and(|view| {
+                        view.cannot_be_enchanted
+                            || view
+                                .cannot_be_enchanted_by_other_auras
+                                .iter()
+                                .any(|&exempt_src| exempt_src != attachment.object)
+                    })
+            ),
+            Some(AttachmentKind::Equipment) => matches!(
+                host,
+                TargetRef::Object(host_id)
+                    if evaluated
+                        .get(host_id)
+                        .is_some_and(|view| view.cannot_be_equipped)
+            ),
+            _ => false,
+        };
         if attachment.has_type(CardType::Battle)
             || blocked_other_aura
             || (!exempt_from_protection

@@ -19517,5 +19517,377 @@ As this creature enters, remove all counters from all permanents. This creature 
     );
 }
 
+#[test]
+fn wave31_generalized_static_rule_restrictions_gameplay() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave31-test".to_owned(),
+            [0u8; 32],
+            [
+                "Archon",
+                "Bird",
+                "Cat",
+                "Dalek",
+                "Demon",
+                "Dog",
+                "Eldrazi",
+                "Goblin",
+                "Human",
+                "Nightmare",
+                "Orc",
+                "Pirate",
+                "Sphinx",
+                "Toy",
+                "Warrior",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        )
+        .expect("vocab"),
+    );
+
+    // 1. Verify Wave 31 cards compile and lower cleanly.
+    let _serra_bestiary = compile_card(
+        &vocab,
+        "Serra Bestiary",
+        "Enchantment — Aura",
+        Some("{W}{W}"),
+        None,
+        "Enchant creature
+At the beginning of your upkeep, sacrifice this Aura unless you pay {W}{W}.
+Enchanted creature can't attack or block, and its activated abilities with {T} in their costs can't be activated.",
+    );
+    let _bound_by_moonsilver = compile_card(
+        &vocab,
+        "Bound by Moonsilver",
+        "Enchantment — Aura",
+        Some("{2}{W}"),
+        None,
+        "Enchant creature
+Enchanted creature can't attack, block, or transform.
+Sacrifice another permanent: Attach this Aura to target creature. Activate only as a sorcery and only once each turn.",
+    );
+    let _unable_to_scream = compile_card(
+        &vocab,
+        "Unable to Scream",
+        "Enchantment — Aura",
+        Some("{U}"),
+        None,
+        "Enchant creature
+Enchanted creature loses all abilities and is a Toy artifact creature with base power and toughness 0/2 in addition to its other types.
+As long as enchanted creature is face down, it can't be turned face up.",
+    );
+    let _karlov_watchdog = compile_card(
+        &vocab,
+        "Karlov Watchdog",
+        "Creature — Dog",
+        Some("{3}{W}"),
+        Some(("3", "2")),
+        "Vigilance
+Permanents your opponents control can't be turned face up during your turn.
+Whenever you attack with three or more creatures, creatures you control get +1/+1 until end of turn.",
+    );
+    let _fear_of_sleep = compile_card(
+        &vocab,
+        "Fear of Sleep Paralysis",
+        "Enchantment Creature — Nightmare",
+        Some("{4}{U}{U}"),
+        Some(("6", "6")),
+        "Flying
+Eerie — Whenever this creature or another enchantment you control enters and whenever you fully unlock a Room, tap up to one target creature and put a stun counter on it.
+Stun counters can't be removed from permanents your opponents control.",
+    );
+    let _airtight_alibi = compile_card(
+        &vocab,
+        "Airtight Alibi",
+        "Enchantment — Aura",
+        Some("{2}{G}"),
+        None,
+        "Flash
+Enchant creature
+When this Aura enters, untap enchanted creature. It gains hexproof until end of turn. If it's suspected, it's no longer suspected.
+Enchanted creature gets +2/+2 and can't become suspected.",
+    );
+    let _nacatl = compile_card(
+        &vocab,
+        "Nacatl War-Pride",
+        "Creature — Cat Warrior",
+        Some("{3}{G}{G}{G}"),
+        Some(("3", "3")),
+        "This creature must be blocked by exactly one creature if able.
+Whenever this creature attacks, create X tokens that are copies of it and that are tapped and attacking, where X is the number of creatures defending player controls. Exile the tokens at the beginning of the next end step.",
+    );
+    let _medomai = compile_card(
+        &vocab,
+        "Medomai the Ageless",
+        "Legendary Creature — Sphinx",
+        Some("{4}{W}{U}"),
+        Some(("4", "4")),
+        "Flying
+Whenever Medomai deals combat damage to a player, take an extra turn after this one.
+Medomai can't attack during extra turns.",
+    );
+    let _port_razer = compile_card(
+        &vocab,
+        "Port Razer",
+        "Creature — Orc Pirate",
+        Some("{3}{R}{R}"),
+        Some(("4", "4")),
+        "Whenever this creature deals combat damage to a player, untap each creature you control. After this phase, there is an additional combat phase.
+This creature can't attack a player it has already attacked this turn.",
+    );
+    let _bloodthirster = compile_card(
+        &vocab,
+        "Bloodthirster",
+        "Creature — Demon",
+        Some("{5}{R}"),
+        Some(("6", "6")),
+        "Flying, trample
+Whenever this creature deals combat damage to a player, untap it. After this phase, there is an additional combat phase.
+This creature can't attack a player it has already attacked this turn.",
+    );
+    let _slayers_cleaver = compile_card(
+        &vocab,
+        "Slayer's Cleaver",
+        "Artifact — Equipment",
+        Some("{3}"),
+        None,
+        "Equipped creature gets +3/+1 and must be blocked by an Eldrazi if able.
+Equip {4}",
+    );
+
+    // 2. Katabatic Winds: blocks {T} activated abilities on flying creatures, allows non-tap abilities.
+    let game_winds = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Katabatic Winds",
+                    "Enchantment",
+                    Some("{2}{G}"),
+                    None,
+                    "Phasing
+Creatures with flying can't attack or block, and their activated abilities with {T} in their costs can't be activated.",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Dual-Ability Bird",
+                    "Creature — Bird",
+                    Some("{1}{U}"),
+                    Some(("1", "1")),
+                    "Flying
+{T}: You gain 2 life.
+{1}: You gain 1 life.",
+                ),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+    let bird_id = object(&game_winds, 2).id();
+    let bird_chars = game_winds
+        .execution()
+        .current_characteristics(bird_id)
+        .expect("chars")
+        .expect("bird");
+    let tap_ability_id = bird_chars
+        .printed_text
+        .activated
+        .iter()
+        .find(|ab| ab.source_cost.taps_source())
+        .expect("tap ability")
+        .id;
+    let nontap_ability_id = bird_chars
+        .printed_text
+        .activated
+        .iter()
+        .find(|ab| !ab.source_cost.taps_source())
+        .expect("non-tap ability")
+        .id;
+    let tap_res = game_winds.advance(GameInput {
+        basis: game_winds.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: bird_id,
+            ability: tap_ability_id,
+            payment: None,
+        },
+    });
+    assert!(
+        tap_res.is_err(),
+        "Katabatic Winds must block {{T}} activated abilities on flying creatures"
+    );
+    let nontap_game = advance(
+        &game_winds,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: bird_id,
+            ability: nontap_ability_id,
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    let after_nontap = resolve_top(&nontap_game);
+    assert_eq!(
+        life(&after_nontap, ALICE),
+        21.into(),
+        "Non-tap activated ability on flying creature must still resolve under Katabatic Winds"
+    );
+
+    // 3. Archon of Coronation: while you're the monarch, damage doesn't cause you to lose life.
+    let game_archon = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Archon of Coronation",
+                    "Creature — Archon",
+                    Some("{4}{W}{W}"),
+                    Some(("5", "5")),
+                    "Flying
+When this creature enters, you become the monarch.
+As long as you're the monarch, damage doesn't cause you to lose life.",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Lightning Bolt",
+                    "Instant",
+                    Some("{R}"),
+                    None,
+                    "Lightning Bolt deals 3 damage to any target.",
+                ),
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Colourless, 4),
+            (BOB, ManaType::Red, 1),
+        ],
+    );
+    let cast_archon = advance(
+        &game_archon,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_archon, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let after_archon = resolve_top(&cast_archon);
+    let after_monarch = resolve_top(&after_archon);
+    let pass_to_bob = advance(&after_monarch, ALICE, GameCommand::Pass).into_state();
+    let bolt_alice = advance(
+        &pass_to_bob,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&pass_to_bob, 2).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let after_bolt = resolve_top(&bolt_alice);
+    assert_eq!(
+        life(&after_bolt, ALICE),
+        20.into(),
+        "Archon of Coronation must prevent damage from causing life loss while you are the monarch"
+    );
+
+    // 4. Goblin Brawler: can't be equipped.
+    let game_brawler = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Goblin Brawler",
+                    "Creature — Goblin Warrior",
+                    Some("{2}{R}"),
+                    Some(("2", "2")),
+                    "First strike
+This creature can't be equipped.",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Short Sword",
+                    "Artifact — Equipment",
+                    Some("{1}"),
+                    None,
+                    "Equipped creature gets +1/+1.
+Equip {1}",
+                ),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+    let brawler_id = object(&game_brawler, 1).id();
+    let sword_id = object(&game_brawler, 2).id();
+    let equip_ability_id = game_brawler
+        .execution()
+        .current_characteristics(sword_id)
+        .expect("chars")
+        .expect("sword")
+        .printed_text
+        .activated
+        .first()
+        .expect("equip ability")
+        .id;
+    let equip_activated = advance(
+        &game_brawler,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: sword_id,
+            ability: equip_ability_id,
+            target: TargetRef::Object(brawler_id),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    let after_equip = resolve_top(&equip_activated);
+    assert!(
+        after_equip
+            .execution()
+            .current_characteristics(sword_id)
+            .expect("chars")
+            .expect("sword")
+            .attached_to
+            .is_none(),
+        "Goblin Brawler must not become equipped by Short Sword"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

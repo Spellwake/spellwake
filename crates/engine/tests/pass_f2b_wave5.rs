@@ -217,11 +217,14 @@ fn ignore_opponents_hexproof_bypasses_hexproof_and_hexproof_from() {
     let mut spotlight = Program::artifact(Some(ManaCost::free()), vec![]);
     spotlight.continuous = Some(StaticContinuousAbility::Restriction {
         id: StaticAbilityId(1),
-        rule: StaticRestriction::IgnoreOpponentsHexproof(Box::new(PermanentSelector {
-            controller: ControllerSelector::Opponents,
-            required_types: BTreeSet::from([CardType::Creature]),
-            ..PermanentSelector::default()
-        })),
+        rule: StaticRestriction::IgnoreOpponentsHexproof {
+            selector: Box::new(PermanentSelector {
+                controller: ControllerSelector::Opponents,
+                required_types: BTreeSet::from([CardType::Creature]),
+                ..PermanentSelector::default()
+            }),
+            include_shroud: false,
+        },
     });
 
     let game = world(
