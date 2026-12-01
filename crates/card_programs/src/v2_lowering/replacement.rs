@@ -1061,6 +1061,14 @@ fn lower_enters_tapped(
 }
 
 fn invert_resolution_condition(mut rc: ResolutionCondition) -> ResolutionCondition {
+    if rc.comparison == Comparison::IsPrime {
+        rc.right = if rc.right == EngineValueExpr::literal(0) {
+            EngineValueExpr::literal(1)
+        } else {
+            EngineValueExpr::literal(0)
+        };
+        return rc;
+    }
     rc.comparison = match rc.comparison {
         Comparison::Equal => Comparison::NotEqual,
         Comparison::NotEqual => Comparison::Equal,
@@ -1068,6 +1076,7 @@ fn invert_resolution_condition(mut rc: ResolutionCondition) -> ResolutionConditi
         Comparison::LessOrEqual => Comparison::Greater,
         Comparison::Greater => Comparison::LessOrEqual,
         Comparison::GreaterOrEqual => Comparison::Less,
+        Comparison::IsPrime => Comparison::IsPrime,
     };
     rc
 }

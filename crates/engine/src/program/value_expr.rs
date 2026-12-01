@@ -336,6 +336,15 @@ pub enum TrackedPlayerStat {
     TurnedPermanentFaceUpThisTurn,
     DealtNoncombatDamageThisTurn,
     UnlockedDoors,
+    /// Number of distinct sources that dealt damage this turn matching the given source/recipient constraints.
+    TurnDamageSourceCount {
+        source_types: CardTypeMask,
+        source_controlled_by_player: bool,
+        recipient_is_player: bool,
+        combat_only: bool,
+    },
+    /// Total number of spells with the current source's card name cast by the player this game (CR 601.2i).
+    SpellsCastWithSourceNameThisGame,
 }
 
 /// Player-level scalar statistic read by [`ValueExpr::PlayerStat`].

@@ -27,14 +27,7 @@ fn colors_to_mask(colors: &BTreeSet<Color>) -> ColorMask {
 }
 
 fn compare_values(lhs: &RulesInteger, op: Comparison, rhs: &RulesInteger) -> bool {
-    match op {
-        Comparison::Equal => lhs == rhs,
-        Comparison::NotEqual => lhs != rhs,
-        Comparison::Less => lhs < rhs,
-        Comparison::LessOrEqual => lhs <= rhs,
-        Comparison::Greater => lhs > rhs,
-        Comparison::GreaterOrEqual => lhs >= rhs,
-    }
+    op.evaluate(lhs, rhs)
 }
 
 pub(in crate::effects) fn snapshot_stat(

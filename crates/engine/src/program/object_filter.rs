@@ -149,6 +149,12 @@ impl SupertypeMask {
         self.0 == 0
     }
 
+    /// Whether this mask contains every bit set in `other`.
+    #[must_use]
+    pub const fn contains_all(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+
     /// Whether `supertypes` contains every bit in this mask.
     #[must_use]
     pub fn matches_all(self, supertypes: &BTreeSet<Supertype>) -> bool {
@@ -1483,21 +1489,37 @@ pub struct BoundObjectRelation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ObjectTurnHistory {
     /// Counters were put on this object this turn (`times_counters_put_on_object_this_turn == 1`
-    /// when `exact_once`, else `>= 1`; additionally requires `kind` count `>= 1` when `Some`).
+    /// when `exact_once`, else `>= 1`; additionally requires `kind` count `>= 1` when `Some`,
+    /// and placed by the resolving controller when `by_controller` is true).
     CountersPutThisTurn {
         kind: Option<crate::effects::CounterKind>,
         exact_once: bool,
+        by_controller: bool,
     },
     /// Object was tapped this turn (`times_tapped_this_turn == 1` when `exact_once`, else `>= 1`).
     TappedThisTurn { exact_once: bool },
     /// Object was regenerated at least once this turn.
     RegeneratedThisTurn,
-    /// Object was dealt damage this turn by a source matching `(card_types, subtype, controlled_by_you, combat_only)`.
+    /// Object was dealt damage this turn by a source matching `(card_types, subtype, controlled_by_you, combat_filter)`.
+    /// `combat_filter == Some(true)` requires combat damage; `Some(false)` requires noncombat damage; `None` accepts any.
     DealtDamageBy {
         card_types: CardTypeMask,
         subtype: Option<CreatureTypeId>,
         controlled_by_you: bool,
-        combat_only: bool,
+        combat_filter: Option<bool>,
+    },
+    /// Object blocked or was blocked this turn by a creature matching `(required_supertypes, subtype)`.
+    BlockedOrBlockedByThisTurn {
+        required_supertypes: SupertypeMask,
+        subtype: Option<CreatureTypeId>,
+    },
+    /// Object is in its owner's graveyard with cards above it (CR 404.2) matching `card_types`.
+    /// When `directly_above` is true, tests the single card immediately above this card;
+    /// otherwise requires at least `min_count` matching cards above it.
+    CardsAboveInGraveyard {
+        card_types: CardTypeMask,
+        min_count: u8,
+        directly_above: bool,
     },
 }
 
@@ -3204,7 +3226,7 @@ impl ObjectFilter {
                     super::Comparison::GreaterOrEqual => PowerFilter::AtLeast(signed),
                     super::Comparison::Less => PowerFilter::AtMost(value.saturating_sub(1)),
                     super::Comparison::Greater => PowerFilter::AtLeast(signed.saturating_add(1)),
-                    super::Comparison::NotEqual => clause.power,
+                    super::Comparison::NotEqual | super::Comparison::IsPrime => clause.power,
                 },
                 other => other,
             };
@@ -3223,7 +3245,7 @@ impl ObjectFilter {
                     super::Comparison::Greater => {
                         ToughnessFilter::AtLeast(signed.saturating_add(1))
                     }
-                    super::Comparison::NotEqual => clause.toughness,
+                    super::Comparison::NotEqual | super::Comparison::IsPrime => clause.toughness,
                 },
                 other => other,
             };
@@ -3267,7 +3289,7 @@ impl ObjectFilter {
                     super::Comparison::GreaterOrEqual => ManaValueFilter::AtLeast(value),
                     super::Comparison::Less => ManaValueFilter::AtMost(value.saturating_sub(1)),
                     super::Comparison::Greater => ManaValueFilter::AtLeast(value.saturating_add(1)),
-                    super::Comparison::NotEqual => clause.mana_value,
+                    super::Comparison::NotEqual | super::Comparison::IsPrime => clause.mana_value,
                 },
                 other => other,
             };
@@ -3459,7 +3481,7 @@ impl ObjectFilter {
                 super::Comparison::GreaterOrEqual => {
                     PowerFilter::AtLeast(i16::try_from(target_power).unwrap_or(i16::MAX))
                 }
-                super::Comparison::NotEqual => pf,
+                super::Comparison::NotEqual | super::Comparison::IsPrime => pf,
             }
         };
         let bind_toughness = |tf: ToughnessFilter| -> ToughnessFilter {
@@ -3495,7 +3517,7 @@ impl ObjectFilter {
                 super::Comparison::GreaterOrEqual => {
                     ToughnessFilter::AtLeast(i16::try_from(target_power).unwrap_or(i16::MAX))
                 }
-                super::Comparison::NotEqual => tf,
+                super::Comparison::NotEqual | super::Comparison::IsPrime => tf,
             }
         };
         let bind_mv = |mf: ManaValueFilter| -> ManaValueFilter {
@@ -3531,7 +3553,7 @@ impl ObjectFilter {
                 super::Comparison::GreaterOrEqual => {
                     ManaValueFilter::AtLeast(u32::try_from(target_power.max(0)).unwrap_or(u32::MAX))
                 }
-                super::Comparison::NotEqual => mf,
+                super::Comparison::NotEqual | super::Comparison::IsPrime => mf,
             }
         };
         self.map_clauses(|mut c| {

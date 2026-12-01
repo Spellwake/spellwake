@@ -95,6 +95,18 @@ pub(crate) struct CastSpellTurnRecord {
 }
 
 /// Compact per-event turn history record for filtered graveyard-arrival and sacrifice queries.
+/// Snapshot of one declared blocker/attacker pair this turn, preserving both creatures'
+/// evaluated supertypes and creature subtypes at block declaration (CR 608.2h).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TurnBlockRecord {
+    pub blocker: ObjectId,
+    pub attacker: ObjectId,
+    pub blocker_supertypes: crate::program::SupertypeMask,
+    pub blocker_subtypes: BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>,
+    pub attacker_supertypes: crate::program::SupertypeMask,
+    pub attacker_subtypes: BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>,
+}
+
 /// Snapshot of one positive damage event dealt this turn, preserving the source's
 /// evaluated characteristics at the moment damage was dealt (CR 608.2h / 700.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -413,6 +425,10 @@ pub(crate) struct CharacteristicState {
     /// Blocker -> set of attacking creatures blocked by that blocker during the current turn
     /// (`BLOCKED_BY_TARGET_THIS_TURN`, Glyph of Doom, Triton Tactics, Glyph of Reincarnation).
     pub(crate) blocked_by_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
+    /// Detailed per-pair turn block snapshots preserving supertypes and subtypes at block declaration.
+    pub(crate) turn_block_records: Vec<TurnBlockRecord>,
+    /// Game-scoped `(seat, card_name) -> count` of spells cast by each player this game (Approach of the Second Sun).
+    pub(crate) spells_cast_names_this_game: BTreeMap<(SeatId, String), u16>,
     /// Graveyard object incarnations put into a graveyard during the current combat phase
     /// (`NOT_PUT_INTO_GY_THIS_COMBAT`, Storrev).
     pub(crate) put_into_gy_this_combat: BTreeSet<ObjectId>,
@@ -669,6 +685,8 @@ impl Default for CharacteristicState {
             players_who_lost_game: BTreeSet::new(),
             attacked_by_objects_this_turn: BTreeMap::new(),
             blocked_by_this_turn: BTreeMap::new(),
+            turn_block_records: Vec::new(),
+            spells_cast_names_this_game: BTreeMap::new(),
             put_into_gy_this_combat: BTreeSet::new(),
             paradigm_resolved_names: BTreeSet::new(),
             active_player_seat: None,
@@ -1499,6 +1517,7 @@ impl CharacteristicState {
         self.dealt_combat_damage_objects_this_turn.clear();
         self.attacked_by_objects_this_turn.clear();
         self.blocked_by_this_turn.clear();
+        self.turn_block_records.clear();
         self.put_into_gy_this_combat.clear();
         self.last_cast_spell_colors = crate::program::ColorMask::EMPTY;
         // Keep game-scoped `dealt_damage_by_source_this_game`, `most_recent_spell_colors`,

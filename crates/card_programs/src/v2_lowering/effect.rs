@@ -12718,6 +12718,7 @@ fn lower_branch_condition(
             | Comparison::GreaterOrEqual
             | Comparison::Equal
             | Comparison::NotEqual => Some(((**left).clone(), (**right).clone())),
+            Comparison::IsPrime => None,
         },
         EngineConditionExpr::Resolution(rc) => match rc.comparison {
             Comparison::Less | Comparison::LessOrEqual => Some((rc.right.clone(), rc.left.clone())),
@@ -12725,6 +12726,7 @@ fn lower_branch_condition(
             | Comparison::GreaterOrEqual
             | Comparison::Equal
             | Comparison::NotEqual => Some((rc.left.clone(), rc.right.clone())),
+            Comparison::IsPrime => None,
         },
         _ => None,
     };

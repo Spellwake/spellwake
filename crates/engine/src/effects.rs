@@ -12511,6 +12511,8 @@ impl EffectWindow {
             controller,
             Some(&self.characteristics),
             self.combat.as_ref(),
+            Some(self.window.cards()),
+            Some(&evaluated.objects),
         ) {
             return false;
         }
@@ -12780,6 +12782,39 @@ impl EffectWindow {
                     })
             });
             if !blocked_by_target {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::BLOCKED_OR_BLOCKED_BY_TARGET_THIS_TURN)
+        {
+            let target_ids: Vec<ObjectId> = resolving_target_id()
+                .into_iter()
+                .chain(self.window.resolving().into_iter().flat_map(|entry| {
+                    entry
+                        .targets()
+                        .targets()
+                        .iter()
+                        .filter_map(|t| match t.choice().target {
+                            TargetRef::Object(tid) => Some(tid),
+                            _ => None,
+                        })
+                }))
+                .collect();
+            let interacted = target_ids.iter().any(|&tid| {
+                self.characteristics.was_blocked_by_this_turn(id, tid)
+                    || self.characteristics.was_blocked_by_this_turn(tid, id)
+                    || self.combat.as_ref().is_some_and(|combat| {
+                        combat
+                            .blocker(tid)
+                            .is_some_and(|b| b.attackers().contains(&id))
+                            || combat
+                                .blocker(id)
+                                .is_some_and(|b| b.attackers().contains(&tid))
+                    })
+            });
+            if !interacted {
                 return false;
             }
         }
