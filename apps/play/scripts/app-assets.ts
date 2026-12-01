@@ -4,6 +4,11 @@
  */
 export const appAssets = [
   "coin.svg",
+  "favicon-32x32.png",
+  "apple-touch-icon.png",
+  "icon-192.png",
+  "icon-512.png",
+  "og-image.png",
   "models/deck-box-leather.glb",
   // What the deck box paints its faces from; without them every box is blank.
   "materials/leather-color.jpg",
