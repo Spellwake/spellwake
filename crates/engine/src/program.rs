@@ -9715,7 +9715,8 @@ impl ExecutableBody {
                     StaticContinuousAbility::EventReplacement { .. }
                     | StaticContinuousAbility::ManaReplacement { .. }
                     | StaticContinuousAbility::ZoneEntryProhibition { .. }
-                    | StaticContinuousAbility::PlayerKeywordGrant { .. } => true,
+                    | StaticContinuousAbility::PlayerKeywordGrant { .. }
+                    | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. } => true,
                     StaticContinuousAbility::ControlChangeProhibition { selector, .. } => {
                         selector_allowed(selector)
                     }
@@ -10073,6 +10074,9 @@ pub struct SpellDefinition {
     pub cost: ManaCost,
     /// True when this spell has no printed mana cost (CR 118.6, unpayable except via alternative costs).
     pub uncastable_mana_cost: bool,
+    /// When non-empty, mana spent to pay for `{X}` in this spell's mana cost must be one of these
+    /// mana types (e.g. Consume Spirit, Drain Life, Soul Burn).
+    pub x_mana_allowed_types: BTreeSet<crate::mana::ManaType>,
     pub body: ExecutableBody,
 }
 // ProgramKind carries SpellDefinition and PermanentDefinition inline as the top-level program payload.
@@ -11612,6 +11616,7 @@ impl Program {
             ProgramKind::Spell(SpellDefinition {
                 cost,
                 uncastable_mana_cost: false,
+                x_mana_allowed_types: BTreeSet::new(),
                 body,
                 modes: None,
             }),
@@ -11625,6 +11630,7 @@ impl Program {
             ProgramKind::Spell(SpellDefinition {
                 cost,
                 uncastable_mana_cost: false,
+                x_mana_allowed_types: BTreeSet::new(),
                 body,
                 modes: None,
             }),

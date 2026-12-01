@@ -301,6 +301,12 @@ impl EffectWindow {
                     .copied()
                     .chain(self.entry_color_choices.get(&source).copied())
                     .collect(),
+                SpecialColorYield::EntryChosenColorOnly { .. } => self
+                    .entry_color_choices
+                    .get(&source)
+                    .copied()
+                    .into_iter()
+                    .collect(),
                 SpecialColorYield::OpponentsLandColors => {
                     let opponents = self
                         .combat_rules

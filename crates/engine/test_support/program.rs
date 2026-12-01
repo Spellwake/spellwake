@@ -8097,6 +8097,7 @@ pub fn decode_for_owner(
                 .transpose()?,
             cost: casting_cost.native()?,
             uncastable_mana_cost: false,
+            x_mana_allowed_types: Default::default(),
             body: body.native(vocabulary)?,
         }),
     };
@@ -10259,6 +10260,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         }
         StaticContinuousAbility::ManaReplacement { id, rule } => {
             return json!({"tag":"ManaReplacement","id":id.0,"rule":format!("{rule:?}")});
+        }
+        StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { id } => {
+            return json!({"tag":"IgnoreOpponentsPlayerHexproof","id":id.0});
         }
     };
     let parts = parts.0.iter().map(|part| match part {
@@ -13525,6 +13529,9 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             }
             SpecialColorYield::EntryChosenColor { fixed } => {
                 json!({"tag":"EntryChosenColor","fixed":format!("{fixed:?}")})
+            }
+            SpecialColorYield::EntryChosenColorOnly { amount } => {
+                json!({"tag":"EntryChosenColorOnly","amount":amount})
             }
             SpecialColorYield::HybridFilter { colors } => {
                 json!({"tag":"HybridFilter","colors":colors.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>()})

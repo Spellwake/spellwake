@@ -1412,7 +1412,11 @@ pub(crate) fn lower_object_mutation(
             )
         }
         v2::ObjectMutation::AttachTo(host_subject) => {
-            require_instant_duration(duration, "v2:attach-to-unexpected-duration")?;
+            if !matches!(duration, v2::Duration::Instant | v2::Duration::Permanent) {
+                return Err(LoweringError::Unsupported(
+                    "v2:attach-to-unexpected-duration",
+                ));
+            }
             if (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
                 && !matches!(subject, v2::SubjectRef::TargetObject { .. })
                 && let Some((permanent, opponents_only, tc)) =
@@ -2773,6 +2777,26 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::AdjustLoyaltyInline(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-adjust-loyalty-inline",
         )),
+        v2::PlayerMutation::NoteCharacteristic(v2::NoteKind::LifeTotal) => {
+            require_instant_duration(duration, "v2:note-characteristic-duration")?;
+            let life_expr = value::lower_value_expr(
+                &v2::ValueExpr::PlayerStat {
+                    player,
+                    stat: ast::PlayerStatKind::LifeTotal,
+                },
+                ctx,
+            )?;
+            acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                        ObjectQuery::Source,
+                    )),
+                    name: "noted_life_total".to_string(),
+                }),
+                op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(life_expr)),
+            });
+            Ok(())
+        }
         v2::PlayerMutation::NoteCharacteristic(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-note-characteristic",
         )),
@@ -7167,7 +7191,8 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         | StaticContinuousAbility::EventReplacement { .. }
         | StaticContinuousAbility::ManaReplacement { .. }
         | StaticContinuousAbility::PlayerKeywordGrant { .. }
-        | StaticContinuousAbility::ControlChangeProhibition { .. } => true,
+        | StaticContinuousAbility::ControlChangeProhibition { .. }
+        | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. }

@@ -2203,12 +2203,40 @@ fn lower_face_v2_inner(
 
     // 1. Lower spell effects for Instant/Sorcery faces (or reject spell effects on permanents).
     let mut spell_exec_effects: Vec<v2::Effect> = Vec::new();
+    let mut spell_x_mana_allowed: BTreeSet<spellwake_engine::mana::ManaType> = BTreeSet::new();
     if is_spell {
         let mut spell_restrictions: Vec<v2::ActivationRestriction> = Vec::new();
         let mut spell_x_non_zero = false;
         for eff in &compiled.spell_effects {
             if let v2::Effect::Restriction(rs) = eff {
                 spell_restrictions.extend(rs.iter().cloned());
+            } else if let v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation: v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendOnlyColorOnX(mask)),
+                duration: v2::Duration::Instant,
+            } = eff
+                && !mask.is_empty()
+            {
+                for color in super::atoms::lower_color_set(*mask) {
+                    let mt = match color {
+                        spellwake_engine::characteristics::Color::White => {
+                            spellwake_engine::mana::ManaType::White
+                        }
+                        spellwake_engine::characteristics::Color::Blue => {
+                            spellwake_engine::mana::ManaType::Blue
+                        }
+                        spellwake_engine::characteristics::Color::Black => {
+                            spellwake_engine::mana::ManaType::Black
+                        }
+                        spellwake_engine::characteristics::Color::Red => {
+                            spellwake_engine::mana::ManaType::Red
+                        }
+                        spellwake_engine::characteristics::Color::Green => {
+                            spellwake_engine::mana::ManaType::Green
+                        }
+                    };
+                    spell_x_mana_allowed.insert(mt);
+                }
             } else if matches!(
                 eff,
                 v2::Effect::MutatePlayer {
@@ -2392,6 +2420,7 @@ fn lower_face_v2_inner(
             if let ProgramKind::Spell(spell) = &mut program.kind {
                 spell.body = body;
                 spell.modes = modes;
+                spell.x_mana_allowed_types = spell_x_mana_allowed;
             }
         }
     } else if !compiled.spell_effects.is_empty() {

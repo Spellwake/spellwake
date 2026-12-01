@@ -4745,4 +4745,234 @@ mod tests {
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_b_wave_b7_tail_lower_and_validate() {
+        let mut members = vec![
+            "Angel".to_string(),
+            "Construct".to_string(),
+            "Demon".to_string(),
+            "Elemental".to_string(),
+            "Giant".to_string(),
+            "Hero".to_string(),
+            "Horror".to_string(),
+            "Human".to_string(),
+            "Hydra".to_string(),
+            "Ninja".to_string(),
+            "Ogre".to_string(),
+            "Ooze".to_string(),
+            "Phoenix".to_string(),
+            "Rat".to_string(),
+            "Shaman".to_string(),
+            "Shapeshifter".to_string(),
+            "Sphinx".to_string(),
+            "Spider".to_string(),
+            "Spirit".to_string(),
+            "Squirrel".to_string(),
+            "Symbiote".to_string(),
+            "Warlock".to_string(),
+            "Wizard".to_string(),
+            "Zombie".to_string(),
+        ];
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("lane-b-w7-test-vocab".to_string(), [0u8; 32], members)
+                .expect("lane b w7 vocab");
+
+        let cases = &[
+            // Mana rules
+            (
+                "Consume Spirit",
+                "Sorcery",
+                Some("{X}{1}{B}"),
+                None,
+                "Spend only black mana on X.\nConsume Spirit deals X damage to any target and you gain X life.",
+            ),
+            (
+                "Throne of Eldraine",
+                "Legendary Artifact",
+                Some("{5}"),
+                None,
+                "As Throne of Eldraine enters, choose a color.\n{T}: Add four mana of the chosen color. Spend this mana only to cast monocolored spells of that color.\n{3}, {T}: Draw two cards. Spend only mana of the chosen color to activate this ability.",
+            ),
+            (
+                "Cavern of Souls",
+                "Land",
+                None,
+                None,
+                "As this land enters, choose a creature type.\n{T}: Add {C}.\n{T}: Add one mana of any color. Spend this mana only to cast a creature spell of the chosen type, and that spell can't be countered.",
+            ),
+            (
+                "Séance Board",
+                "Artifact",
+                Some("{2}"),
+                None,
+                "Morbid — At the beginning of each end step, if a creature died this turn, put a soul counter on this artifact.\n{T}: Add X mana of any one color, where X is the number of soul counters on this artifact. Spend this mana only to cast instant, sorcery, Demon, and Spirit spells.",
+            ),
+            (
+                "Niko Defies Destiny",
+                "Enchantment — Saga",
+                Some("{1}{W}{U}"),
+                None,
+                "I — You gain 2 life for each foretold card you own in exile.\nII — Add {W}{U}. Spend this mana only to foretell cards or cast spells that have foretell.\nIII — Return target card with foretell from your graveyard to your hand.",
+            ),
+            // Static subject selectors
+            (
+                "Kaya, Bane of the Dead (static)",
+                "Enchantment",
+                Some("{3}{W/B}{W/B}{W/B}"),
+                None,
+                "Your opponents and permanents your opponents control with hexproof can be the targets of spells and abilities you control as though they didn't have hexproof.",
+            ),
+            (
+                "Abuelo's Awakening",
+                "Sorcery",
+                Some("{X}{3}{W}"),
+                None,
+                "Return target artifact or non-Aura enchantment card from your graveyard to the battlefield with X additional +1/+1 counters on it. It's a 1/1 Spirit creature with flying in addition to its other types.",
+            ),
+            (
+                "Become Anonymous",
+                "Instant",
+                Some("{2}{U}{U}"),
+                None,
+                "Exile target nontoken creature you own and the top two cards of your library in a face-down pile, shuffle that pile, then cloak those cards. They enter tapped.",
+            ),
+            (
+                "Perennation",
+                "Sorcery",
+                Some("{3}{W}{B}{G}"),
+                None,
+                "Return target permanent card from your graveyard to the battlefield with a hexproof counter and an indestructible counter on it.",
+            ),
+            // Retarget non-target subject (copy + choose new targets)
+            (
+                "Bill Potts",
+                "Legendary Creature — Human",
+                Some("{3}{R}"),
+                Some(("3", "2")),
+                "Whenever you cast an instant or sorcery spell that targets only Bill Potts or activate an ability that targets only Bill Potts, copy that spell or ability. You may choose new targets for the copy. This ability triggers only once each turn.",
+            ),
+            (
+                "Pit Automaton",
+                "Artifact Creature — Construct",
+                Some("{2}"),
+                Some(("0", "4")),
+                "Defender\n{T}: Add {C}{C}. Spend this mana only to activate abilities.\n{2}, {T}: When you next activate an exhaust ability that isn't a mana ability this turn, copy it. You may choose new targets for the copy.",
+            ),
+            (
+                "Split Decision",
+                "Instant",
+                Some("{1}{U}"),
+                None,
+                "Will of the council — Choose target instant or sorcery spell. Starting with you, each player votes for denial or duplication. If denial gets more votes, counter the spell. If duplication gets more votes or the vote is tied, copy the spell. You may choose new targets for the copy.",
+            ),
+            (
+                "Repeated Reverberation",
+                "Instant",
+                Some("{2}{R}{R}"),
+                None,
+                "When you next cast an instant spell, cast a sorcery spell, or activate a loyalty ability this turn, copy that spell or ability twice. You may choose new targets for the copies.",
+            ),
+            (
+                "Sunken Palace",
+                "Land — Cave",
+                None,
+                None,
+                "This land enters tapped.\n{T}: Add {U}.\n{1}{U}, {T}, Exile seven cards from your graveyard: Add {U}. When you spend this mana to cast a spell or activate an ability, copy that spell or ability. You may choose new targets for the copy.",
+            ),
+            (
+                "Jaya's Phoenix",
+                "Creature — Phoenix",
+                Some("{3}{R}{R}"),
+                Some(("3", "3")),
+                "Flying, haste\nWhenever this creature deals combat damage to a player or planeswalker, copy the next loyalty ability you activate this turn when you activate it. You may choose new targets for the copy.\nWhenever you cast a planeswalker spell, you may return this card from your graveyard to the battlefield.",
+            ),
+            // As-enters replacement effects
+            (
+                "Gift of Doom",
+                "Enchantment — Aura",
+                Some("{4}{B}"),
+                None,
+                "Enchant creature\nEnchanted creature has deathtouch and indestructible.\nMorph—Sacrifice another creature.\nAs this Aura is turned face up, you may attach it to a creature.",
+            ),
+            (
+                "Molten Sentry",
+                "Creature — Elemental",
+                Some("{3}{R}"),
+                Some(("0", "0")),
+                "As this creature enters, flip a coin. If the coin comes up heads, this creature enters as a 5/2 creature with haste. If it comes up tails, this creature enters as a 2/5 creature with defender.",
+            ),
+            (
+                "Sigarda's Splendor",
+                "Enchantment",
+                Some("{2}{W}{W}"),
+                None,
+                "As this enchantment enters, note your life total.\nAt the beginning of your upkeep, draw a card if your life total is greater than or equal to the last noted life total for this enchantment. Then note your life total.\nWhenever you cast a white spell, you gain 1 life.",
+            ),
+            (
+                "Neverwinter Hydra",
+                "Creature — Hydra",
+                Some("{X}{X}{G}{G}"),
+                Some(("0", "0")),
+                "As this creature enters, roll X d6. It enters with a number of +1/+1 counters on it equal to the total of those results.\nTrample\nWard {4}",
+            ),
+            // Temp-static-unsupported batch
+            (
+                "Osteomancer Adept",
+                "Creature — Squirrel Warlock",
+                Some("{1}{B}"),
+                Some(("2", "2")),
+                "Deathtouch\n{T}: Until end of turn, you may cast creature spells from your graveyard by foraging in addition to paying their other costs. If you cast a spell this way, that creature enters with a finality counter on it.",
+            ),
+            (
+                "Gwenom, Remorseless",
+                "Legendary Creature — Symbiote Spider Hero",
+                Some("{3}{B}{B}"),
+                Some(("4", "4")),
+                "Deathtouch, lifelink\nWhenever Gwenom attacks, until end of turn, you may look at the top card of your library any time and you may play cards from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost.",
+            ),
+            (
+                "Nashi, Moon Sage's Scion",
+                "Legendary Creature — Rat Ninja",
+                Some("{1}{B}{B}"),
+                Some(("3", "2")),
+                "Ninjutsu {3}{B}\nWhenever Nashi deals combat damage to a player, exile the top card of each player's library. Until end of turn, you may play one of those cards. If you cast a spell this way, pay life equal to its mana value rather than paying its mana cost.",
+            ),
+            (
+                "Sphinx of Forgotten Lore",
+                "Creature — Sphinx",
+                Some("{2}{U}{U}"),
+                Some(("3", "3")),
+                "Flash\nFlying\nWhenever this creature attacks, target instant or sorcery card in your graveyard gains flashback until end of turn. The flashback cost is equal to that card's mana cost.",
+            ),
+            (
+                "Ethereal Valkyrie",
+                "Creature — Spirit Angel",
+                Some("{4}{W}{U}"),
+                Some(("4", "4")),
+                "Flying\nWhenever this creature enters or attacks, draw a card, then exile a card from your hand face down. It becomes foretold. Its foretell cost is its mana cost reduced by {2}.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B7 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

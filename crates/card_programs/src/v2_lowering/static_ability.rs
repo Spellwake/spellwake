@@ -4204,7 +4204,8 @@ fn temporary_static_allowed_in_context(
         StaticContinuousAbility::EventReplacement { .. }
         | StaticContinuousAbility::ManaReplacement { .. }
         | StaticContinuousAbility::ZoneEntryProhibition { .. }
-        | StaticContinuousAbility::PlayerKeywordGrant { .. } => true,
+        | StaticContinuousAbility::PlayerKeywordGrant { .. }
+        | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. } => true,
         StaticContinuousAbility::ControlChangeProhibition { selector, .. } => {
             selector_allowed_in_temp_static(selector, is_spell_body)
         }
@@ -7453,7 +7454,8 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::ManaReplacement { .. }
         | StaticContinuousAbility::ZoneEntryProhibition { .. }
         | StaticContinuousAbility::PlayerKeywordGrant { .. }
-        | StaticContinuousAbility::ControlChangeProhibition { .. } => true,
+        | StaticContinuousAbility::ControlChangeProhibition { .. }
+        | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. } => false,
@@ -9247,8 +9249,62 @@ fn lower_rule_restriction_into_program(
             )
         }
         v2::RuleRestrictionKind::CanBeTargetedWithoutHexproof => {
-            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
             let cond = lower_opt_static_cond(condition, ctx)?;
+            if matches!(
+                subject,
+                Some(v2::SubjectRef::Player(
+                    v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent,
+                ))
+            ) {
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::IgnoreOpponentsPlayerHexproof {
+                        id: ctx.alloc_static_id(),
+                    },
+                    cond,
+                );
+            }
+            if let Some(v2::SubjectRef::Compound(parts)) = subject {
+                let mut include_opponents_player = false;
+                let mut perm_parts = Vec::new();
+                for part in parts {
+                    if matches!(
+                        part,
+                        v2::SubjectRef::Player(
+                            v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent,
+                        )
+                    ) {
+                        include_opponents_player = true;
+                    } else {
+                        perm_parts.push(part);
+                    }
+                }
+                if include_opponents_player && !perm_parts.is_empty() {
+                    push_static_ability(
+                        program,
+                        StaticContinuousAbility::IgnoreOpponentsPlayerHexproof {
+                            id: ctx.alloc_static_id(),
+                        },
+                        cond.clone(),
+                    )?;
+                    for part in perm_parts {
+                        let sel = lower_subject_to_permanent_selector(part, ctx)?;
+                        push_static_ability(
+                            program,
+                            StaticContinuousAbility::Restriction {
+                                id: ctx.alloc_static_id(),
+                                rule: StaticRestriction::IgnoreOpponentsHexproof {
+                                    selector: Box::new(sel),
+                                    include_shroud: false,
+                                },
+                            },
+                            cond.clone(),
+                        )?;
+                    }
+                    return Ok(());
+                }
+            }
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
             push_static_ability(
                 program,
                 StaticContinuousAbility::Restriction {
@@ -9358,8 +9414,48 @@ fn lower_rule_restriction_into_program(
             shroud,
         } => {
             if *by == v2::PlayerRef::You && *hexproof && !*shroud {
-                let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
                 let cond = lower_opt_static_cond(condition, ctx)?;
+                if let Some(v2::SubjectRef::Compound(parts)) = subject {
+                    let mut include_opponents_player = false;
+                    let mut perm_parts = Vec::new();
+                    for part in parts {
+                        if matches!(
+                            part,
+                            v2::SubjectRef::Player(
+                                v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent,
+                            )
+                        ) {
+                            include_opponents_player = true;
+                        } else {
+                            perm_parts.push(part);
+                        }
+                    }
+                    if include_opponents_player && !perm_parts.is_empty() {
+                        push_static_ability(
+                            program,
+                            StaticContinuousAbility::IgnoreOpponentsPlayerHexproof {
+                                id: ctx.alloc_static_id(),
+                            },
+                            cond.clone(),
+                        )?;
+                        for part in perm_parts {
+                            let sel = lower_subject_to_permanent_selector(part, ctx)?;
+                            push_static_ability(
+                                program,
+                                StaticContinuousAbility::Restriction {
+                                    id: ctx.alloc_static_id(),
+                                    rule: StaticRestriction::IgnoreOpponentsHexproof {
+                                        selector: Box::new(sel),
+                                        include_shroud: false,
+                                    },
+                                },
+                                cond.clone(),
+                            )?;
+                        }
+                        return Ok(());
+                    }
+                }
+                let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
                 push_static_ability(
                     program,
                     StaticContinuousAbility::Restriction {
@@ -12073,7 +12169,7 @@ fn lower_zone_cast_permission_into_program(
     }
 }
 
-fn is_pay_life_equal_to_mv_cost(costs: &[v2::Cost]) -> bool {
+pub(crate) fn is_pay_life_equal_to_mv_cost(costs: &[v2::Cost]) -> bool {
     matches!(
         costs,
         [v2::Cost::PayLife(v2::ValueExpr::ObjectStat {

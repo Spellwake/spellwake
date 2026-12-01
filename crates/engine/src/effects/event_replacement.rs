@@ -180,7 +180,13 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
         | Instruction::OptionalSequence { .. }
         | Instruction::DrawCards(_)
         | Instruction::AdjustLife(_)
-        | Instruction::MutatePlayer(_) => true,
+        | Instruction::MutatePlayer(_)
+        | Instruction::UpdateStateTrack { .. } => true,
+        Instruction::RepeatLoop(spec) => {
+            spec.continue_if.is_none()
+                && spec.optional_repeat_by.is_none()
+                && is_inline_replacement_body_supported(&spec.body)
+        }
         Instruction::BindEnv { value, .. } => !matches!(
             value.as_ref(),
             crate::toolbox::ExecValue::ObjectSnapshots(_)
@@ -291,6 +297,10 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                     )) | crate::toolbox::ObjectMutation::Orientation(
                         crate::toolbox::OrientationOp::TurnFaceDown
                     ) | crate::toolbox::ObjectMutation::Regenerate
+                        | crate::toolbox::ObjectMutation::Attach(
+                            crate::toolbox::AttachOp::ToObject { ability: None, .. }
+                                | crate::toolbox::AttachOp::ToPlayer { .. }
+                        )
                 )
         }
         Instruction::ApplyContinuous(spec) => {
@@ -351,6 +361,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                             matches!(
                                 part,
                                 crate::characteristics::ResolvedPartSpec::Abilities(_)
+                                    | crate::characteristics::ResolvedPartSpec::Type(_)
                                     | crate::characteristics::ResolvedPartSpec::SetPT(_)
                                     | crate::characteristics::ResolvedPartSpec::ModifyPT(_)
                                     | crate::characteristics::ResolvedPartSpec::Color(_)
@@ -2897,6 +2908,71 @@ impl EffectWindow {
                             }
                             inline_env.last_action_count = Some(turned);
                         }
+                        crate::toolbox::ObjectMutation::Attach(
+                            crate::toolbox::AttachOp::ToObject {
+                                host,
+                                ability: None,
+                            },
+                        ) => {
+                            let hosts =
+                                self.eval_inline_object_query(host, rep, event_amount, inline_env)?;
+                            let mut attached_count = 0usize;
+                            if let Some(&host_id) = hosts.first() {
+                                let before = self.rules_snapshot(None)?;
+                                let mut changes = Vec::new();
+                                for id in targets {
+                                    if let Some(occ) = self.attach_if_legal(
+                                        synthetic_entry,
+                                        id,
+                                        TargetRef::Object(host_id),
+                                    )? {
+                                        changes.push(occ);
+                                        attached_count += 1;
+                                    }
+                                }
+                                if !changes.is_empty() {
+                                    self.emit_from(
+                                        cause.clone(),
+                                        &before,
+                                        None,
+                                        append,
+                                        |_, _, _| Ok(changes),
+                                    )?;
+                                }
+                            }
+                            inline_env.last_action_count = Some(attached_count);
+                        }
+                        crate::toolbox::ObjectMutation::Attach(
+                            crate::toolbox::AttachOp::ToPlayer { player },
+                        ) => {
+                            let players =
+                                self.resolve_inline_players_env(player, rep, inline_env)?;
+                            let mut attached_count = 0usize;
+                            if let Some(&seat) = players.first() {
+                                let before = self.rules_snapshot(None)?;
+                                let mut changes = Vec::new();
+                                for id in targets {
+                                    if let Some(occ) = self.attach_if_legal(
+                                        synthetic_entry,
+                                        id,
+                                        TargetRef::Player(seat),
+                                    )? {
+                                        changes.push(occ);
+                                        attached_count += 1;
+                                    }
+                                }
+                                if !changes.is_empty() {
+                                    self.emit_from(
+                                        cause.clone(),
+                                        &before,
+                                        None,
+                                        append,
+                                        |_, _, _| Ok(changes),
+                                    )?;
+                                }
+                            }
+                            inline_env.last_action_count = Some(attached_count);
+                        }
                         _ => {}
                     }
                 }
@@ -3088,6 +3164,30 @@ impl EffectWindow {
                                         crate::characteristics::ResolvedPartSpec::Abilities(ab) => {
                                             parts_vec.push(crate::characteristics::ResolvedPart::Abilities(ab.clone()));
                                         }
+                                        crate::characteristics::ResolvedPartSpec::Type(change) => {
+                                            parts_vec.push(crate::characteristics::ResolvedPart::Type(
+                                                crate::characteristics::TypeChange {
+                                                    land_subtypes: change.land_subtypes.clone(),
+                                                    supertypes: change.supertypes.clone(),
+                                                    types: change.types.clone(),
+                                                    subtypes: match &change.subtypes {
+                                                        crate::characteristics::SubtypeOperation::Keep => {
+                                                            crate::characteristics::SubtypeOperation::Keep
+                                                        }
+                                                        crate::characteristics::SubtypeOperation::Add(
+                                                            crate::characteristics::InstructionSubtypeOperand::Literal(s),
+                                                        ) => crate::characteristics::SubtypeOperation::Add(s.clone()),
+                                                        crate::characteristics::SubtypeOperation::Set(
+                                                            crate::characteristics::InstructionSubtypeOperand::Literal(s),
+                                                        ) => crate::characteristics::SubtypeOperation::Set(s.clone()),
+                                                        crate::characteristics::SubtypeOperation::Remove(s) => {
+                                                            crate::characteristics::SubtypeOperation::Remove(s.clone())
+                                                        }
+                                                        _ => crate::characteristics::SubtypeOperation::Keep,
+                                                    },
+                                                },
+                                            ));
+                                        }
                                         crate::characteristics::ResolvedPartSpec::SetPT(pt) => {
                                             parts_vec.push(crate::characteristics::ResolvedPart::SetPT(pt.clone()));
                                         }
@@ -3148,6 +3248,60 @@ impl EffectWindow {
                         cause.clone(),
                         append,
                     )?;
+                }
+                Instruction::UpdateStateTrack { key, op } => {
+                    let resolved_keys =
+                        self.eval_state_track_keys(rep.controller, None, &key, None)?;
+                    match op {
+                        crate::toolbox::StateTrackOp::SetInt(expr) => {
+                            let v = self.resolve_inline_value_expr(rep, &expr, event_amount)?;
+                            for k in resolved_keys {
+                                self.state_tracks
+                                    .set(k, crate::toolbox::StateTrackValue::Int(v.clone()));
+                            }
+                        }
+                        crate::toolbox::StateTrackOp::AddInt(expr) => {
+                            let delta = self.resolve_inline_value_expr(rep, &expr, event_amount)?;
+                            for k in resolved_keys {
+                                self.state_tracks.add_int(k, &delta);
+                            }
+                        }
+                        crate::toolbox::StateTrackOp::SetBool(b) => {
+                            for k in resolved_keys {
+                                self.state_tracks
+                                    .set(k, crate::toolbox::StateTrackValue::Bool(b));
+                            }
+                        }
+                        crate::toolbox::StateTrackOp::Clear => {
+                            for k in resolved_keys {
+                                self.state_tracks.clear(&k);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Instruction::RepeatLoop(spec) => {
+                    let count = if let Some(ref c) = spec.count {
+                        self.resolve_inline_value_expr(rep, c, event_amount)?
+                            .to_usize()
+                            .unwrap_or(0)
+                    } else {
+                        1
+                    };
+                    for _ in 0..count {
+                        self.run_inline_replacement_instructions(
+                            &spec.body.instructions,
+                            rep,
+                            event_amount,
+                            cause.clone(),
+                            append,
+                            inline_env,
+                            steps,
+                        )?;
+                        if self.won_by_effect.is_some() || *steps >= 256 {
+                            break;
+                        }
+                    }
                 }
                 Instruction::ZoneOp(spec) => {
                     let candidates =

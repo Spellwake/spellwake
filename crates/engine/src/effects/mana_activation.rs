@@ -364,6 +364,14 @@ impl EffectWindow {
                     (None, None) => ManaOutput::Fixed(BTreeMap::new()),
                 }
             }
+            ManaOutput::SpecialColor(SpecialColorYield::EntryChosenColorOnly { amount }) => {
+                match self.entry_color_choices.get(&source).copied() {
+                    Some(chosen) => {
+                        ManaOutput::Fixed(BTreeMap::from([(chosen, i64::from(amount).into())]))
+                    }
+                    None => ManaOutput::Fixed(BTreeMap::new()),
+                }
+            }
             other => other,
         };
         if matches!(
@@ -1454,7 +1462,10 @@ impl EffectWindow {
                         append,
                     ))
                 }
-                SpecialColorYield::EntryChosenColor { .. } => Err(EffectError::InconsistentProgram),
+                SpecialColorYield::EntryChosenColor { .. }
+                | SpecialColorYield::EntryChosenColorOnly { .. } => {
+                    Err(EffectError::InconsistentProgram)
+                }
             },
             ManaOutput::Dynamic(kind) => match kind {
                 DynamicManaYield::GreatestCreaturePower => {

@@ -6422,7 +6422,8 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::ManaReplacement { .. }
         | super::StaticContinuousAbility::ZoneEntryProhibition { .. }
         | super::StaticContinuousAbility::PlayerKeywordGrant { .. }
-        | super::StaticContinuousAbility::ControlChangeProhibition { .. } => {}
+        | super::StaticContinuousAbility::ControlChangeProhibition { .. }
+        | super::StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. } => {}
     }
     ability.validate(vocabulary)
 }

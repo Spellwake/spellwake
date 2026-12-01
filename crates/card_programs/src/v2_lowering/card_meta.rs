@@ -131,6 +131,7 @@ pub(crate) fn build_base_program(
             ProgramKind::Spell(SpellDefinition {
                 cost,
                 uncastable_mana_cost,
+                x_mana_allowed_types: BTreeSet::new(),
                 body: ExecutableBody::new(BodyTarget::None, Vec::new()),
                 modes: None,
             }),
