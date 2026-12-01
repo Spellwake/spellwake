@@ -1431,6 +1431,9 @@ fn lower_as_enters(
                         | v2::CharacteristicKind::NumberInRange { .. }
                         | v2::CharacteristicKind::NumberAtLeast(_)
                         | v2::CharacteristicKind::NumberAtMost(_) => {
+                            if try_lower_as_enters_body(&effects[i..], program, ctx)? {
+                                return Ok(());
+                            }
                             return Err(LoweringError::Unsupported(
                                 "v2:replacement-as-enters-choose-characteristic",
                             ));
@@ -5557,6 +5560,12 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
         | Instruction::DrawCards(_)
         | Instruction::AdjustLife(_)
         | Instruction::MutatePlayer(_) => true,
+        Instruction::BindEnv { value, .. } => !matches!(
+            value.as_ref(),
+            spellwake_engine::toolbox::ExecValue::ObjectSnapshots(_)
+                | spellwake_engine::toolbox::ExecValue::Piles(_)
+                | spellwake_engine::toolbox::ExecValue::Targets(_)
+        ),
         Instruction::ForEach { query, body, .. } => {
             is_supported_inline_object_query(query) && is_supported_inline_replacement_body(body)
         }
@@ -5578,7 +5587,9 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
                     PromptDomain::Options { .. }
                     | PromptDomain::Number { .. }
                     | PromptDomain::Color { .. }
-                    | PromptDomain::CardType { .. } => true,
+                    | PromptDomain::CardType { .. }
+                    | PromptDomain::Subtype { .. }
+                    | PromptDomain::CardName { .. } => true,
                     _ => false,
                 }
         }
@@ -5642,42 +5653,52 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
                 && matches!(
                     &spec.op,
                     ObjectMutation::Counters(
-                        CounterOp::Add { .. }
-                            | CounterOp::Remove { kind: Some(_), .. }
-                            | CounterOp::Clear { kind: Some(_) }
+                        CounterOp::Add { .. } | CounterOp::Remove { .. } | CounterOp::Clear { .. }
                     ) | ObjectMutation::TapState(TapStateOp::Set(_))
+                        | ObjectMutation::Orientation(
+                            spellwake_engine::toolbox::OrientationOp::TurnFaceDown
+                        )
                         | ObjectMutation::Regenerate
                 )
         }
         Instruction::SearchLibrary { .. } => true,
-        Instruction::ApplyContinuous(spec) => match &spec.payload {
-            ContinuousPayload::TemporaryRule(rule) => {
-                matches!(
-                    rule.as_ref(),
-                    Trk::DamageCantBePrevented | Trk::ZoneCastPermission { .. }
-                ) || matches!(
-                    rule.as_ref(),
-                    Trk::TemporaryStatic {
-                        ability,
-                        condition: None,
-                        ..
-                    } if matches!(
-                        ability.as_ref(),
-                        Sca::DrawRule { .. } | Sca::EventReplacement { .. }
+        Instruction::ApplyContinuous(spec) => {
+            if let Some(emblem_players) = &spec.as_emblem {
+                return is_supported_inline_player_selector(emblem_players)
+                    && matches!(
+                        &spec.payload,
+                        ContinuousPayload::Emblem(_) | ContinuousPayload::Static(_)
+                    );
+            }
+            match &spec.payload {
+                ContinuousPayload::TemporaryRule(rule) => {
+                    matches!(
+                        rule.as_ref(),
+                        Trk::DamageCantBePrevented | Trk::ZoneCastPermission { .. }
+                    ) || matches!(
+                        rule.as_ref(),
+                        Trk::TemporaryStatic {
+                            ability,
+                            condition: None,
+                            ..
+                        } if matches!(
+                            ability.as_ref(),
+                            Sca::DrawRule { .. } | Sca::EventReplacement { .. }
+                        )
                     )
-                )
+                }
+                ContinuousPayload::PlayPermission { player, .. } => {
+                    spec.condition.is_none()
+                        && spec.as_emblem.is_none()
+                        && is_supported_inline_player_selector(player)
+                        && spec
+                            .selector
+                            .as_ref()
+                            .is_some_and(is_supported_inline_object_query)
+                }
+                _ => false,
             }
-            ContinuousPayload::PlayPermission { player, .. } => {
-                spec.condition.is_none()
-                    && spec.as_emblem.is_none()
-                    && is_supported_inline_player_selector(player)
-                    && spec
-                        .selector
-                        .as_ref()
-                        .is_some_and(is_supported_inline_object_query)
-            }
-            _ => false,
-        },
+        }
         Instruction::CreateTokens { creations } => creations.iter().all(|c| {
             matches!(
                 c.base_size,

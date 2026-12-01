@@ -169,6 +169,12 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
         | Instruction::DrawCards(_)
         | Instruction::AdjustLife(_)
         | Instruction::MutatePlayer(_) => true,
+        Instruction::BindEnv { value, .. } => !matches!(
+            value.as_ref(),
+            crate::toolbox::ExecValue::ObjectSnapshots(_)
+                | crate::toolbox::ExecValue::Piles(_)
+                | crate::toolbox::ExecValue::Targets(_)
+        ),
         Instruction::ForEach { query, body, .. } => {
             is_supported_inline_object_query(query) && is_inline_replacement_body_supported(body)
         }
@@ -188,7 +194,9 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                     crate::toolbox::PromptDomain::Options { .. }
                     | crate::toolbox::PromptDomain::Number { .. }
                     | crate::toolbox::PromptDomain::Color { .. }
-                    | crate::toolbox::PromptDomain::CardType { .. } => true,
+                    | crate::toolbox::PromptDomain::CardType { .. }
+                    | crate::toolbox::PromptDomain::Subtype { .. }
+                    | crate::toolbox::PromptDomain::CardName { .. } => true,
                     _ => false,
                 }
         }
@@ -256,45 +264,57 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                     &spec.op,
                     crate::toolbox::ObjectMutation::Counters(
                         crate::toolbox::CounterOp::Add { .. }
-                            | crate::toolbox::CounterOp::Remove { kind: Some(_), .. }
-                            | crate::toolbox::CounterOp::Clear { kind: Some(_) }
+                            | crate::toolbox::CounterOp::Remove { .. }
+                            | crate::toolbox::CounterOp::Clear { .. }
                     ) | crate::toolbox::ObjectMutation::TapState(crate::toolbox::TapStateOp::Set(
                         _
-                    ))
-                )
-        }
-        Instruction::ApplyContinuous(spec) => match &spec.payload {
-            crate::toolbox::ContinuousPayload::TemporaryRule(rule) => {
-                matches!(
-                    rule.as_ref(),
-                    crate::program::TemporaryRuleKind::DamageCantBePrevented
-                ) || matches!(
-                    rule.as_ref(),
-                    crate::program::TemporaryRuleKind::TemporaryStatic {
-                        ability,
-                        condition: None,
-                        one_shot: false,
-                    } if matches!(
-                        ability.as_ref(),
-                        StaticContinuousAbility::DrawRule {
-                            rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
-                            ..
-                        }
+                    )) | crate::toolbox::ObjectMutation::Orientation(
+                        crate::toolbox::OrientationOp::TurnFaceDown
                     )
                 )
+        }
+        Instruction::ApplyContinuous(spec) => {
+            if let Some(emblem_players) = &spec.as_emblem {
+                return is_supported_inline_player_selector(emblem_players)
+                    && matches!(
+                        &spec.payload,
+                        crate::toolbox::ContinuousPayload::Emblem(_)
+                            | crate::toolbox::ContinuousPayload::Static(_)
+                    );
             }
-            crate::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
-                spec.condition.is_none()
-                    && spec.as_emblem.is_none()
-                    && !spec.one_shot
-                    && is_supported_inline_player_selector(player)
-                    && spec
-                        .selector
-                        .as_ref()
-                        .is_some_and(is_supported_inline_object_query)
+            match &spec.payload {
+                crate::toolbox::ContinuousPayload::TemporaryRule(rule) => {
+                    matches!(
+                        rule.as_ref(),
+                        crate::program::TemporaryRuleKind::DamageCantBePrevented
+                    ) || matches!(
+                        rule.as_ref(),
+                        crate::program::TemporaryRuleKind::TemporaryStatic {
+                            ability,
+                            condition: None,
+                            one_shot: false,
+                        } if matches!(
+                            ability.as_ref(),
+                            StaticContinuousAbility::DrawRule {
+                                rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
+                                ..
+                            }
+                        )
+                    )
+                }
+                crate::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
+                    spec.condition.is_none()
+                        && spec.as_emblem.is_none()
+                        && !spec.one_shot
+                        && is_supported_inline_player_selector(player)
+                        && spec
+                            .selector
+                            .as_ref()
+                            .is_some_and(is_supported_inline_object_query)
+                }
+                _ => false,
             }
-            _ => false,
-        },
+        }
         Instruction::CreateTokens { creations } => creations.iter().all(|c| {
             matches!(
                 c.base_size,
@@ -1457,6 +1477,9 @@ impl EffectWindow {
                     Ok(0.into())
                 }
             }
+            ValueExpr::EventValue(EventValueKind::LastActionSucceeded) => Ok(RulesInteger::from(
+                i64::from(inline_env.last_action_count.is_some_and(|c| c > 0)),
+            )),
             ValueExpr::ObjectMatches {
                 subject: subject @ (MatchObjectRef::RevealedTop | MatchObjectRef::MovedLibraryCard),
                 filter,
@@ -2009,7 +2032,11 @@ impl EffectWindow {
             _ => 0,
         };
         let mut pc = 0usize;
+        let mut optional_end: Option<usize> = None;
         while pc < instructions.len() && *steps < 256 && self.won_by_effect.is_none() {
+            if optional_end.is_some_and(|end| pc >= end) {
+                optional_end = None;
+            }
             *steps += 1;
             let instruction = instructions[pc].clone();
             match instruction {
@@ -2017,7 +2044,27 @@ impl EffectWindow {
                     pc = destination;
                     continue;
                 }
-                Instruction::OptionalSequence { .. } => {}
+                Instruction::OptionalSequence {
+                    instructions: count,
+                    ..
+                } => {
+                    optional_end = Some(pc.saturating_add(1).saturating_add(count));
+                }
+                Instruction::BindEnv { binding, value } => match *value {
+                    crate::toolbox::ExecValue::Bool(b) => {
+                        inline_env.bool_bindings.insert(binding, b);
+                    }
+                    crate::toolbox::ExecValue::Int(n) => {
+                        inline_env.int_bindings.insert(binding, n);
+                    }
+                    crate::toolbox::ExecValue::Objects(objs) => {
+                        inline_env.bindings.insert(binding, objs);
+                    }
+                    crate::toolbox::ExecValue::Players(seats) => {
+                        inline_env.player_bindings.insert(binding, seats);
+                    }
+                    _ => {}
+                },
                 Instruction::ForEach {
                     query,
                     bind_item,
@@ -2066,6 +2113,15 @@ impl EffectWindow {
                             .max(0.into())
                             .to_usize()
                             .unwrap_or(candidates.len());
+                        if let Some(end_pc) = optional_end
+                            && (candidates.len() < min_n || (min_n == 0 && candidates.is_empty()))
+                        {
+                            inline_env.last_moved.clear();
+                            inline_env.last_action_count = Some(0);
+                            pc = end_pc;
+                            optional_end = None;
+                            continue;
+                        }
                         let take_n = if min_n > 0 {
                             min_n.min(max_n)
                         } else if spec.auto_resolve_trivial {
@@ -2103,6 +2159,14 @@ impl EffectWindow {
                             self.resolve_inline_players_env(selector, rep, inline_env)?;
                         let take_n = usize::from((*min).max(1).min(*max)).min(candidates.len());
                         let chosen = candidates[..take_n].to_vec();
+                        if let Some(src) = rep.source
+                            && let Some(&seat) = chosen.first()
+                        {
+                            self.characteristics
+                                .entry_player_choices
+                                .entry(src)
+                                .or_insert(seat);
+                        }
                         inline_env.player_bindings.insert(spec.bind_to, chosen);
                     }
                     crate::toolbox::PromptDomain::Options {
@@ -2135,12 +2199,83 @@ impl EffectWindow {
                             self.resolve_inline_value_expr_env(rep, min, event_amount, inline_env)?;
                         let max_v =
                             self.resolve_inline_value_expr_env(rep, max, event_amount, inline_env)?;
-                        inline_env
-                            .int_bindings
-                            .insert(spec.bind_to, min_v.min(max_v));
+                        let chosen = min_v.min(max_v);
+                        if let Some(src) = rep.source
+                            && let Some(n) = chosen.to_usize().and_then(|v| u32::try_from(v).ok())
+                        {
+                            self.characteristics.entry_chosen_numbers.insert(src, n);
+                        }
+                        inline_env.int_bindings.insert(spec.bind_to, chosen);
                     }
-                    crate::toolbox::PromptDomain::Color { .. }
-                    | crate::toolbox::PromptDomain::CardType { .. } => {}
+                    crate::toolbox::PromptDomain::Color { allowed } => {
+                        let chosen = crate::characteristics::Color::ALL
+                            .into_iter()
+                            .find(|c| allowed.is_empty() || allowed.contains(*c))
+                            .unwrap_or(crate::characteristics::Color::White);
+                        if let Some(src) = rep.source {
+                            self.characteristics.entry_color_choices.insert(src, chosen);
+                        }
+                    }
+                    crate::toolbox::PromptDomain::CardType { .. } => {}
+                    crate::toolbox::PromptDomain::Subtype {
+                        kind, excluding, ..
+                    } => match kind {
+                        crate::toolbox::SubtypeChoiceKind::Creature => {
+                            if let Some(src) = rep.source
+                                && let Some(ct) = self
+                                    .creature_vocabulary
+                                    .members()
+                                    .iter()
+                                    .filter_map(|m| self.creature_vocabulary.resolve_label(m))
+                                    .find(|id| !excluding.contains(id))
+                            {
+                                if self
+                                    .window
+                                    .cards()
+                                    .get(src)
+                                    .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                                {
+                                    self.entry_creature_type_choices.insert(src, ct);
+                                } else {
+                                    self.resolution_entry_choices
+                                        .insert(src, crate::land::EntryChoice::CreatureType(ct));
+                                }
+                            }
+                        }
+                        crate::toolbox::SubtypeChoiceKind::BasicLand
+                        | crate::toolbox::SubtypeChoiceKind::Planeswalker => {
+                            if let Some(src) = rep.source {
+                                self.characteristics.entry_option_choices.insert(src, 0);
+                            }
+                        }
+                    },
+                    crate::toolbox::PromptDomain::CardName { nonland_only } => {
+                        if let Some(src) = rep.source {
+                            let chosen_name = inline_env
+                                .revealed
+                                .iter()
+                                .filter_map(|id| self.window.cards().get(*id))
+                                .filter_map(|card| card.card_id())
+                                .filter_map(|cid| self.programs.get(&cid))
+                                .find(|prog| !*nonland_only || !prog.has_type(CardType::Land))
+                                .and_then(|prog| {
+                                    prog.names.iter().next().map(|n| n.as_str().to_owned())
+                                })
+                                .or_else(|| {
+                                    self.programs
+                                        .values()
+                                        .filter(|prog| {
+                                            !*nonland_only || !prog.has_type(CardType::Land)
+                                        })
+                                        .find_map(|prog| {
+                                            prog.names.iter().next().map(|n| n.as_str().to_owned())
+                                        })
+                                });
+                            if let Some(name) = chosen_name {
+                                self.characteristics.named_cards.insert(src, name);
+                            }
+                        }
+                    }
                     _ => return Err(EffectError::InconsistentProgram),
                 },
                 Instruction::DealDamage(spec) => {
@@ -2469,6 +2604,7 @@ impl EffectWindow {
                             if val.is_positive() {
                                 self.inline_put_permanent_counters(
                                     &targets,
+                                    rep.source,
                                     *kind,
                                     &val,
                                     cause.clone(),
@@ -2564,10 +2700,7 @@ impl EffectWindow {
                             }
                         }
                         crate::toolbox::ObjectMutation::Counters(
-                            crate::toolbox::CounterOp::Remove {
-                                kind: Some(kind),
-                                amount,
-                            },
+                            crate::toolbox::CounterOp::Remove { kind, amount },
                         ) => {
                             let val = self
                                 .resolve_inline_value_expr_env(
@@ -2577,72 +2710,145 @@ impl EffectWindow {
                                     inline_env,
                                 )?
                                 .max(0.into());
-                            if val.is_positive() {
+                            let removed = if val.is_positive() {
                                 self.inline_remove_permanent_counters(
                                     &targets,
                                     *kind,
                                     Some(&val),
                                     cause.clone(),
                                     append,
-                                )?;
-                            }
+                                )?
+                            } else {
+                                0
+                            };
+                            inline_env.last_action_count = Some(removed);
                         }
                         crate::toolbox::ObjectMutation::Counters(
-                            crate::toolbox::CounterOp::Clear { kind: Some(kind) },
+                            crate::toolbox::CounterOp::Clear { kind },
                         ) => {
-                            self.inline_remove_permanent_counters(
+                            let removed = self.inline_remove_permanent_counters(
                                 &targets,
                                 *kind,
                                 None,
                                 cause.clone(),
                                 append,
                             )?;
+                            inline_env.last_action_count = Some(removed);
+                        }
+                        crate::toolbox::ObjectMutation::Orientation(
+                            crate::toolbox::OrientationOp::TurnFaceDown,
+                        ) => {
+                            let mut turned = 0usize;
+                            for id in targets {
+                                let Some(card) = self.window.cards().get(id).cloned() else {
+                                    continue;
+                                };
+                                if card.zone() != ObjectZone::Battlefield
+                                    || card.face_down().is_some()
+                                    || card.is_token()
+                                {
+                                    continue;
+                                }
+                                if card
+                                    .card_id()
+                                    .and_then(|cid| self.programs.get(&cid))
+                                    .is_some_and(|p| p.back_face().is_some())
+                                {
+                                    continue;
+                                }
+                                self.window.set_orientation(
+                                    id,
+                                    Some(crate::face_down::FaceDownKind::Morph),
+                                )?;
+                                turned += 1;
+                            }
+                            inline_env.last_action_count = Some(turned);
                         }
                         _ => {}
                     }
                 }
-                Instruction::ApplyContinuous(spec) => match &spec.payload {
-                    crate::toolbox::ContinuousPayload::TemporaryRule(rule) => match rule.as_ref() {
-                        crate::program::TemporaryRuleKind::DamageCantBePrevented => {
-                            self.damage_state.prevention_disallowed_this_turn = true;
+                Instruction::ApplyContinuous(spec) => {
+                    if let Some(emblem_players) = &spec.as_emblem {
+                        let definition = match &spec.payload {
+                            crate::toolbox::ContinuousPayload::Emblem(def) => (**def).clone(),
+                            crate::toolbox::ContinuousPayload::Static(rule) => {
+                                let label = spec
+                                    .emblem_label
+                                    .clone()
+                                    .unwrap_or_else(|| "Emblem".to_owned());
+                                crate::emblem::EmblemDefinition::Authored {
+                                    label,
+                                    continuous: vec![(**rule).clone()],
+                                    triggered: Vec::new(),
+                                }
+                            }
+                            _ => return Err(EffectError::InconsistentProgram),
+                        };
+                        let seats =
+                            self.resolve_inline_players_env(emblem_players, rep, inline_env)?;
+                        if !seats.is_empty() {
+                            let before = self.rules_snapshot(None)?;
+                            let mut created = Vec::new();
+                            for seat in seats {
+                                let emblem = self
+                                    .characteristics
+                                    .create_emblem(seat, definition.clone())?;
+                                created.push(RulesOccurrence::EmblemCreated { emblem });
+                            }
+                            self.emit_from(cause.clone(), &before, None, append, |_, _, _| {
+                                Ok(created)
+                            })?;
                         }
-                        crate::program::TemporaryRuleKind::TemporaryStatic {
-                            ability,
-                            condition: None,
-                            one_shot: false,
-                        } if matches!(
+                        pc += 1;
+                        continue;
+                    }
+                    match &spec.payload {
+                        crate::toolbox::ContinuousPayload::TemporaryRule(rule) => {
+                            match rule.as_ref() {
+                                crate::program::TemporaryRuleKind::DamageCantBePrevented => {
+                                    self.damage_state.prevention_disallowed_this_turn = true;
+                                }
+                                crate::program::TemporaryRuleKind::TemporaryStatic {
+                                    ability,
+                                    condition: None,
+                                    one_shot: false,
+                                } if matches!(
                             ability.as_ref(),
                             StaticContinuousAbility::DrawRule {
                                 rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
                                 ..
                             }
                         ) =>
-                        {
-                            self.characteristics
-                                .no_max_hand_size_players
-                                .insert(rep.controller);
-                        }
-                        _ => {}
-                    },
-                    crate::toolbox::ContinuousPayload::PlayPermission {
-                        player,
-                        cast_only,
-                        free,
-                        any_color,
-                        impulse_duration,
-                    } => {
-                        let grantee = self
-                            .resolve_inline_players(player, rep)?
-                            .into_iter()
-                            .next()
-                            .unwrap_or(rep.controller);
-                        let locked_objects = match &spec.selector {
-                            Some(query) => {
-                                self.eval_inline_object_query(query, rep, event_amount, inline_env)?
+                                {
+                                    self.characteristics
+                                        .no_max_hand_size_players
+                                        .insert(rep.controller);
+                                }
+                                _ => {}
                             }
-                            None => Vec::new(),
-                        };
-                        let fallback_duration = match spec.duration {
+                        }
+                        crate::toolbox::ContinuousPayload::PlayPermission {
+                            player,
+                            cast_only,
+                            free,
+                            any_color,
+                            impulse_duration,
+                        } => {
+                            let grantee = self
+                                .resolve_inline_players(player, rep)?
+                                .into_iter()
+                                .next()
+                                .unwrap_or(rep.controller);
+                            let locked_objects = match &spec.selector {
+                                Some(query) => self.eval_inline_object_query(
+                                    query,
+                                    rep,
+                                    event_amount,
+                                    inline_env,
+                                )?,
+                                None => Vec::new(),
+                            };
+                            let fallback_duration = match spec.duration {
                             crate::characteristics::ResolvedDuration::UntilEndOfTurn
                             | crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
                                 CardPlayDuration::ThroughTurn
@@ -2663,71 +2869,72 @@ impl EffectWindow {
                             }
                             _ => CardPlayDuration::WhileInZone,
                         };
-                        for obj in locked_objects {
-                            let Some(card) = self.window.cards().get(obj) else {
-                                continue;
-                            };
-                            if card.card_id().is_none() {
-                                continue;
-                            }
-                            let zone = match card.zone() {
-                                ObjectZone::Exile => CardPlayZone::Exile,
-                                ObjectZone::Graveyard(_) => CardPlayZone::Graveyard,
-                                ObjectZone::Hand(_) => CardPlayZone::Hand,
-                                _ => continue,
-                            };
-                            if *cast_only
-                                && self
-                                    .copiable_program(obj)
-                                    .is_some_and(|program| program.has_type(CardType::Land))
-                            {
-                                continue;
-                            }
-                            let permission = (obj, grantee);
-                            if let Some(imp_dur) = *impulse_duration {
-                                if imp_dur
-                                    == crate::program::ImpulsePlayDuration::UntilNextFromSource
-                                    && zone == CardPlayZone::Exile
-                                    && let Some(source) = rep.source
-                                {
-                                    self.exile_play_until_next.insert(source, permission);
-                                    if *free {
-                                        self.free_exiled_cards.insert(permission);
-                                    }
+                            for obj in locked_objects {
+                                let Some(card) = self.window.cards().get(obj) else {
+                                    continue;
+                                };
+                                if card.card_id().is_none() {
                                     continue;
                                 }
-                                let play_duration =
-                                    self.map_impulse_play_duration(imp_dur, grantee);
-                                self.card_play_permissions.insert(CardPlayPermission {
-                                    zone,
-                                    object: obj,
-                                    player: grantee,
-                                    duration: play_duration,
-                                    any_color: *any_color,
-                                    free: *free,
-                                    cast_only: *cast_only,
-                                });
-                                if *free && zone == CardPlayZone::Exile {
-                                    self.free_exiled_cards.insert(permission);
+                                let zone = match card.zone() {
+                                    ObjectZone::Exile => CardPlayZone::Exile,
+                                    ObjectZone::Graveyard(_) => CardPlayZone::Graveyard,
+                                    ObjectZone::Hand(_) => CardPlayZone::Hand,
+                                    _ => continue,
+                                };
+                                if *cast_only
+                                    && self
+                                        .copiable_program(obj)
+                                        .is_some_and(|program| program.has_type(CardType::Land))
+                                {
+                                    continue;
                                 }
-                            } else {
-                                self.card_play_permissions.insert(CardPlayPermission {
-                                    zone,
-                                    object: obj,
-                                    player: grantee,
-                                    duration: fallback_duration,
-                                    any_color: *any_color,
-                                    free: *free,
-                                    cast_only: *cast_only,
-                                });
-                                if *free && zone == CardPlayZone::Exile {
-                                    self.free_exiled_cards.insert(permission);
+                                let permission = (obj, grantee);
+                                if let Some(imp_dur) = *impulse_duration {
+                                    if imp_dur
+                                        == crate::program::ImpulsePlayDuration::UntilNextFromSource
+                                        && zone == CardPlayZone::Exile
+                                        && let Some(source) = rep.source
+                                    {
+                                        self.exile_play_until_next.insert(source, permission);
+                                        if *free {
+                                            self.free_exiled_cards.insert(permission);
+                                        }
+                                        continue;
+                                    }
+                                    let play_duration =
+                                        self.map_impulse_play_duration(imp_dur, grantee);
+                                    self.card_play_permissions.insert(CardPlayPermission {
+                                        zone,
+                                        object: obj,
+                                        player: grantee,
+                                        duration: play_duration,
+                                        any_color: *any_color,
+                                        free: *free,
+                                        cast_only: *cast_only,
+                                    });
+                                    if *free && zone == CardPlayZone::Exile {
+                                        self.free_exiled_cards.insert(permission);
+                                    }
+                                } else {
+                                    self.card_play_permissions.insert(CardPlayPermission {
+                                        zone,
+                                        object: obj,
+                                        player: grantee,
+                                        duration: fallback_duration,
+                                        any_color: *any_color,
+                                        free: *free,
+                                        cast_only: *cast_only,
+                                    });
+                                    if *free && zone == CardPlayZone::Exile {
+                                        self.free_exiled_cards.insert(permission);
+                                    }
                                 }
                             }
                         }
+                        _ => {}
                     }
-                    _ => {}
-                },
+                }
                 Instruction::CreateTokens { creations } => {
                     self.inline_create_tokens(
                         &creations,
@@ -2753,6 +2960,16 @@ impl EffectWindow {
                                 .max(0.into())
                                 .to_usize()
                                 .unwrap_or(candidates.len());
+                            if let Some(end_pc) = optional_end
+                                && (candidates.len() < min_n
+                                    || (min_n == 0 && candidates.is_empty()))
+                            {
+                                inline_env.last_moved.clear();
+                                inline_env.last_action_count = Some(0);
+                                pc = end_pc;
+                                optional_end = None;
+                                continue;
+                            }
                             let take_n = if min_n > 0 { min_n.min(max_n) } else { max_n }
                                 .min(candidates.len());
                             (candidates[..take_n].to_vec(), candidates[take_n..].to_vec())
@@ -2859,6 +3076,7 @@ impl EffectWindow {
                                         if cval.is_positive() {
                                             self.inline_put_permanent_counters(
                                                 &[moved],
+                                                None,
                                                 *ckind,
                                                 &cval,
                                                 cause.clone(),
@@ -3108,6 +3326,13 @@ impl EffectWindow {
                             .bool_bindings
                             .insert(binding, !result_ids.is_empty());
                     }
+                    if let Some(end_pc) = optional_end
+                        && result_ids.is_empty()
+                    {
+                        pc = end_pc;
+                        optional_end = None;
+                        continue;
+                    }
                 }
                 _ => return Err(EffectError::InconsistentProgram),
             }
@@ -3222,16 +3447,17 @@ impl EffectWindow {
     fn inline_remove_permanent_counters(
         &mut self,
         objects: &[ObjectId],
-        kind: CounterKind,
+        kind: Option<CounterKind>,
         amount: Option<&RulesInteger>,
         cause: EventCause,
         append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
+    ) -> Result<usize, EffectError> {
         if objects.is_empty() || amount.is_some_and(|a| !a.is_positive()) {
-            return Ok(());
+            return Ok(0);
         }
         let before = self.rules_snapshot(None)?;
         let mut events = Vec::new();
+        let mut total_removed = 0usize;
         for &object in objects {
             if !self
                 .window
@@ -3241,86 +3467,98 @@ impl EffectWindow {
             {
                 continue;
             }
-            let current_count = self.counters_of_kind(object, kind);
-            if !current_count.is_positive() {
-                continue;
-            }
-            let to_remove = match amount {
-                Some(cap) if cap < &current_count => cap.clone(),
-                _ => current_count.clone(),
+            let kinds: Vec<CounterKind> = match kind {
+                Some(k) => vec![k],
+                None => self
+                    .characteristics
+                    .present_permanent_counter_kinds(object)
+                    .into_iter()
+                    .collect(),
             };
-            if !to_remove.is_positive() {
-                continue;
-            }
-            match kind {
-                CounterKind::PlusOne | CounterKind::MinusOne => {
-                    let prev = self.characteristics.counters(object);
-                    let delta = PowerToughnessCounters {
-                        plus_one: if kind == CounterKind::PlusOne {
-                            to_remove.clone()
-                        } else {
-                            0.into()
-                        },
-                        minus_one: if kind == CounterKind::MinusOne {
-                            to_remove.clone()
-                        } else {
-                            0.into()
-                        },
-                    };
-                    let after = self
-                        .characteristics
-                        .take_power_toughness_counters(object, &delta)
-                        .map_err(|_| EffectError::InconsistentProgram)?;
-                    events.push(RulesOccurrence::PermanentCounterChanged {
-                        object,
-                        kind,
-                        before: if kind == CounterKind::PlusOne {
-                            prev.plus_one
-                        } else {
-                            prev.minus_one
-                        },
-                        after: if kind == CounterKind::PlusOne {
-                            after.plus_one
-                        } else {
-                            after.minus_one
-                        },
-                    });
+            for kind in kinds {
+                let current_count = self.counters_of_kind(object, kind);
+                if !current_count.is_positive() {
+                    continue;
                 }
-                other => {
-                    let after = current_count.minus(&to_remove);
-                    if let Some(map) = self.characteristics.named_permanent_counters_mut(other) {
-                        if after.is_positive() {
-                            map.insert(object, after.clone());
-                        } else {
-                            map.remove(&object);
-                            if other.keyword_counter_ability().is_some() {
-                                self.characteristics
-                                    .clear_keyword_counter_grant(object, other);
-                            }
-                        }
-                        events.push(match other {
-                            CounterKind::Loyalty => RulesOccurrence::LoyaltyCountersChanged {
-                                object,
-                                before: current_count,
-                                after,
+                let to_remove = match amount {
+                    Some(cap) if cap < &current_count => cap.clone(),
+                    _ => current_count.clone(),
+                };
+                if !to_remove.is_positive() {
+                    continue;
+                }
+                total_removed = total_removed.saturating_add(to_remove.to_usize().unwrap_or(0));
+                match kind {
+                    CounterKind::PlusOne | CounterKind::MinusOne => {
+                        let prev = self.characteristics.counters(object);
+                        let delta = PowerToughnessCounters {
+                            plus_one: if kind == CounterKind::PlusOne {
+                                to_remove.clone()
+                            } else {
+                                0.into()
                             },
-                            CounterKind::Charge => RulesOccurrence::ChargeCountersChanged {
-                                object,
-                                before: current_count,
-                                after,
+                            minus_one: if kind == CounterKind::MinusOne {
+                                to_remove.clone()
+                            } else {
+                                0.into()
                             },
-                            CounterKind::Suspect => RulesOccurrence::SuspectCountersChanged {
-                                object,
-                                before: current_count,
-                                after,
+                        };
+                        let after = self
+                            .characteristics
+                            .take_power_toughness_counters(object, &delta)
+                            .map_err(|_| EffectError::InconsistentProgram)?;
+                        events.push(RulesOccurrence::PermanentCounterChanged {
+                            object,
+                            kind,
+                            before: if kind == CounterKind::PlusOne {
+                                prev.plus_one
+                            } else {
+                                prev.minus_one
                             },
-                            _ => RulesOccurrence::PermanentCounterChanged {
-                                object,
-                                kind: other,
-                                before: current_count,
-                                after,
+                            after: if kind == CounterKind::PlusOne {
+                                after.plus_one
+                            } else {
+                                after.minus_one
                             },
                         });
+                    }
+                    other => {
+                        let after = current_count.minus(&to_remove);
+                        if let Some(map) = self.characteristics.named_permanent_counters_mut(other)
+                        {
+                            if after.is_positive() {
+                                map.insert(object, after.clone());
+                            } else {
+                                map.remove(&object);
+                                if other.keyword_counter_ability().is_some() {
+                                    self.characteristics
+                                        .clear_keyword_counter_grant(object, other);
+                                }
+                            }
+                            events.push(match other {
+                                CounterKind::Loyalty => RulesOccurrence::LoyaltyCountersChanged {
+                                    object,
+                                    before: current_count,
+                                    after,
+                                },
+                                CounterKind::Charge => RulesOccurrence::ChargeCountersChanged {
+                                    object,
+                                    before: current_count,
+                                    after,
+                                },
+                                CounterKind::Suspect => RulesOccurrence::SuspectCountersChanged {
+                                    object,
+                                    before: current_count,
+                                    after,
+                                },
+                                _ => RulesOccurrence::PermanentCounterChanged {
+                                    object,
+                                    kind: other,
+                                    before: current_count,
+                                    after,
+                                },
+                            });
+                        }
                     }
                 }
             }
@@ -3328,12 +3566,13 @@ impl EffectWindow {
         if !events.is_empty() {
             self.emit_from(cause, &before, None, append, |_, _, _| Ok(events))?;
         }
-        Ok(())
+        Ok(total_removed)
     }
 
     fn inline_put_permanent_counters(
         &mut self,
         objects: &[ObjectId],
+        as_enters_source: Option<ObjectId>,
         kind: CounterKind,
         amount: &RulesInteger,
         cause: EventCause,
@@ -3342,14 +3581,34 @@ impl EffectWindow {
         if !amount.is_positive() || objects.is_empty() {
             return Ok(());
         }
+        let mut on_battlefield = Vec::with_capacity(objects.len());
+        for &object in objects {
+            if self
+                .window
+                .cards()
+                .get(object)
+                .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+            {
+                on_battlefield.push(object);
+            } else if Some(object) == as_enters_source {
+                self.prospective_as_enters_counters
+                    .entry(object)
+                    .or_default()
+                    .push((kind, amount.clone()));
+            }
+        }
+        if on_battlefield.is_empty() {
+            return Ok(());
+        }
         if kind == CounterKind::PlusOne {
             return self.place_plus_one_counter_amount(
-                objects.to_vec(),
+                on_battlefield,
                 amount.clone(),
                 cause,
                 append,
             );
         }
+        let objects = &on_battlefield;
         let before = self.rules_snapshot(None)?;
         let mut events = Vec::new();
         for &object in objects {
@@ -3829,6 +4088,7 @@ impl EffectWindow {
                     if has_infect || has_wither {
                         self.inline_put_permanent_counters(
                             &[obj],
+                            None,
                             CounterKind::MinusOne,
                             &amount,
                             cause.clone(),
@@ -3850,7 +4110,7 @@ impl EffectWindow {
                 } else if target_view.has_type(CardType::Planeswalker) {
                     self.inline_remove_permanent_counters(
                         &[obj],
-                        CounterKind::Loyalty,
+                        Some(CounterKind::Loyalty),
                         Some(&amount),
                         cause.clone(),
                         append,
@@ -3858,7 +4118,7 @@ impl EffectWindow {
                 } else if target_view.has_type(CardType::Battle) {
                     self.inline_remove_permanent_counters(
                         &[obj],
-                        CounterKind::Defense,
+                        Some(CounterKind::Defense),
                         Some(&amount),
                         cause.clone(),
                         append,

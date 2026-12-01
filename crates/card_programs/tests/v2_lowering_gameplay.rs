@@ -77,6 +77,13 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Warlock".to_string(),
         "Warrior".to_string(),
         "Weird".to_string(),
+        "Eldrazi".to_string(),
+        "Hellion".to_string(),
+        "Illusion".to_string(),
+        "Octopus".to_string(),
+        "Processor".to_string(),
+        "Sphinx".to_string(),
+        "Vampire".to_string(),
         "Werewolf".to_string(),
         "Wizard".to_string(),
         "Wolf".to_string(),
@@ -19107,6 +19114,407 @@ fn wave29_combat_declaration_tax_cards_compile_and_enforce() {
         "Enchant creature\nEnchanted creature can't attack unless its controller pays {3}.",
     );
     assert!(brainwash.continuous.is_some());
+}
+
+#[test]
+fn wave30_as_enters_inline_replacement_lowering_and_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. Verify Wave 30 AsEntersSpec lowering across counter-clear, optional-action,
+    //    turn-face-down, and characteristic/card-name/number choices.
+    let _thief = compile_card(
+        &vocab,
+        "Thief of Blood",
+        "Creature — Vampire",
+        Some("{4}{B}{B}"),
+        Some(("1", "1")),
+        "Flying\nAs this creature enters, remove all counters from all permanents. This creature enters with a +1/+1 counter on it for each counter removed this way.",
+    );
+    assert!(
+        _thief
+            .permanent()
+            .and_then(|p| p.as_enters_body.as_ref())
+            .is_some()
+    );
+
+    let hellion = compile_card(
+        &vocab,
+        "Devouring Hellion",
+        "Creature — Hellion",
+        Some("{2}{R}"),
+        Some(("2", "2")),
+        "As this creature enters, you may sacrifice any number of creatures and/or planeswalkers. If you do, it enters with twice that many +1/+1 counters on it.",
+    );
+    assert!(
+        hellion
+            .permanent()
+            .and_then(|p| p.as_enters_body.as_ref())
+            .is_some()
+    );
+
+    let thresher = compile_card(
+        &vocab,
+        "Arsenal Thresher",
+        "Artifact Creature — Construct",
+        Some("{2}{W/B}{U}"),
+        Some(("2", "2")),
+        "As this creature enters, you may reveal any number of other artifact cards from your hand. This creature enters with a +1/+1 counter on it for each card revealed this way.",
+    );
+    assert!(
+        thresher
+            .permanent()
+            .and_then(|p| p.as_enters_body.as_ref())
+            .is_some()
+    );
+
+    let sphinx = compile_card(
+        &vocab,
+        "Rescuer Sphinx",
+        "Creature — Sphinx",
+        Some("{2}{U}"),
+        Some(("3", "2")),
+        "Flying\nAs this creature enters, you may return a nonland permanent you control to its owner's hand. If you do, this creature enters with a +1/+1 counter on it.",
+    );
+    assert!(
+        sphinx
+            .permanent()
+            .and_then(|p| p.as_enters_body.as_ref())
+            .is_some()
+    );
+
+    let despoiler = compile_card(
+        &vocab,
+        "Ulamog's Despoiler",
+        "Creature — Eldrazi Processor",
+        Some("{6}"),
+        Some(("5", "5")),
+        "As this creature enters, you may put two cards your opponents own from exile into their owners' graveyards. If you do, this creature enters with four +1/+1 counters on it.",
+    );
+    assert!(
+        despoiler
+            .permanent()
+            .and_then(|p| p.as_enters_body.as_ref())
+            .is_some()
+    );
+
+    let ixidron = compile_card(
+        &vocab,
+        "Ixidron",
+        "Creature — Illusion",
+        Some("{3}{U}{U}"),
+        Some(("*", "*")),
+        "As this creature enters, turn all other nontoken creatures face down.\nIxidron's power and toughness are each equal to the number of face-down creatures on the battlefield.",
+    );
+    assert!(
+        ixidron
+            .permanent()
+            .and_then(|p| p.as_enters_body.as_ref())
+            .is_some()
+    );
+
+    let spyglass = compile_card(
+        &vocab,
+        "Sorcerous Spyglass",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "As this artifact enters, look at an opponent's hand, then choose any card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.",
+    );
+    assert!(
+        spyglass
+            .permanent()
+            .and_then(|p| p.as_enters_body.as_ref())
+            .is_some()
+    );
+
+    let peacekeeper = compile_card(
+        &vocab,
+        "Anointed Peacekeeper",
+        "Creature — Human Cleric",
+        Some("{2}{W}"),
+        Some(("3", "3")),
+        "Vigilance\nAs this creature enters, look at an opponent's hand, then choose any card name.\nSpells your opponents cast with the chosen name cost {2} more to cast.\nActivated abilities of sources with the chosen name cost {2} more to activate unless they're mana abilities.",
+    );
+    assert!(
+        peacekeeper
+            .permanent()
+            .and_then(|p| p.as_enters_body.as_ref())
+            .is_some()
+    );
+
+    let oppressor = compile_card(
+        &vocab,
+        "Callous Oppressor",
+        "Creature — Octopus",
+        Some("{1}{U}{U}"),
+        Some(("1", "2")),
+        "You may choose not to untap this creature during your untap step.\nAs this creature enters, an opponent chooses a creature type.\n{T}: Gain control of target creature that isn't of the chosen type for as long as this creature remains tapped.",
+    );
+    assert!(
+        oppressor
+            .permanent()
+            .and_then(|p| p.as_enters_body.as_ref())
+            .is_some()
+    );
+
+    let prelate = compile_card(
+        &vocab,
+        "Sanctum Prelate",
+        "Creature — Human Cleric",
+        Some("{1}{W}{W}"),
+        Some(("2", "2")),
+        "As this creature enters, choose a number.\nNoncreature spells with mana value equal to the chosen number can't be cast.",
+    );
+    assert!(
+        prelate
+            .permanent()
+            .and_then(|p| p.as_enters_body.as_ref())
+            .is_some()
+    );
+
+    let alpine = compile_card(
+        &vocab,
+        "Alpine Moon",
+        "Enchantment",
+        Some("{R}"),
+        None,
+        "As this enchantment enters, choose a nonbasic land card name.\nLands your opponents control with the chosen name lose all land types and abilities, and they gain \"{T}: Add one mana of any color.\"",
+    );
+    assert!(
+        alpine
+            .permanent()
+            .and_then(|p| p.as_enters_body.as_ref())
+            .is_some()
+    );
+
+    // 2. Gameplay: Rescuer Sphinx enters with 0 +1/+1 counters when no other nonland permanent
+    //    is controlled (OptionalSequence aborts honestly), and enters with a +1/+1 counter when
+    //    another nonland permanent is returned to hand.
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let game_empty = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: sphinx.clone(),
+        }],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 2)],
+    );
+    let cast1 = advance(
+        &game_empty,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_empty, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let after1 = resolve_top(&cast1);
+    let sphinx1 = after1
+        .execution()
+        .current_characteristics(object(&after1, 1).id())
+        .expect("chars")
+        .expect("sphinx1 present");
+    assert_eq!(
+        sphinx1.plus_one_counters,
+        0.into(),
+        "Rescuer Sphinx without another nonland permanent must enter with 0 +1/+1 counters"
+    );
+
+    let game_with_bear = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sphinx,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 2)],
+    );
+    let cast2 = advance(
+        &game_with_bear,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_with_bear, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let after2 = resolve_top(&cast2);
+    assert_eq!(
+        object(&after2, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Rescuer Sphinx should return Grizzly Bears to its owner's hand"
+    );
+    let sphinx2 = after2
+        .execution()
+        .current_characteristics(object(&after2, 1).id())
+        .expect("chars")
+        .expect("sphinx2 present");
+    assert_eq!(
+        sphinx2.plus_one_counters,
+        1.into(),
+        "Rescuer Sphinx returning a controlled nonland permanent must enter with 1 +1/+1 counter"
+    );
+
+    // 3. Gameplay: Ixidron turns other nontoken creatures face down as it enters.
+    let game_ixidron = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ixidron,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2), (ALICE, ManaType::Colourless, 3)],
+    );
+    let cast3 = advance(
+        &game_ixidron,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_ixidron, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let after3 = resolve_top(&cast3);
+    assert!(
+        object(&after3, 2).face_down().is_some(),
+        "Ixidron must turn other nontoken creatures face down as it enters"
+    );
+
+    // 4. Gameplay: Thief of Blood removes all counters from permanents and enters with that many
+    //    +1/+1 counters staged via prospective_as_enters_counters.
+    let game_thief = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Thief of Blood",
+                    "Creature — Vampire",
+                    Some("{4}{B}{B}"),
+                    Some(("1", "1")),
+                    "Flying
+As this creature enters, remove all counters from all permanents. This creature enters with a +1/+1 counter on it for each counter removed this way.",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Countered Bear",
+                    "Creature — Bear",
+                    Some("{1}{G}"),
+                    Some(("2", "2")),
+                    "This creature enters with three +1/+1 counters on it.",
+                ),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 5),
+        ],
+    );
+    let cast_bear = advance(
+        &game_thief,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_thief, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let after_bear = resolve_top(&cast_bear);
+    assert_eq!(
+        after_bear
+            .execution()
+            .current_characteristics(object(&after_bear, 2).id())
+            .expect("chars")
+            .expect("bear")
+            .plus_one_counters,
+        3.into(),
+    );
+    let cast_thief = advance(
+        &after_bear,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&after_bear, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let after_thief = resolve_top(&cast_thief);
+    assert_eq!(
+        after_thief
+            .execution()
+            .current_characteristics(object(&after_thief, 2).id())
+            .expect("chars")
+            .expect("bear after thief")
+            .plus_one_counters,
+        0.into(),
+        "Thief of Blood must remove all counters from all permanents as it enters"
+    );
+    assert_eq!(
+        after_thief
+            .execution()
+            .current_characteristics(object(&after_thief, 1).id())
+            .expect("chars")
+            .expect("thief")
+            .plus_one_counters,
+        3.into(),
+        "Thief of Blood must enter with +1/+1 counters equal to counters removed"
+    );
 }
 
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
