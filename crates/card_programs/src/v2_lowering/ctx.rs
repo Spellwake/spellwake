@@ -130,6 +130,18 @@ pub(crate) struct LowerCtx<'a> {
     /// Active binding for an enclosing `RepeatLoopSpec::counter_kind_loop` iteration.
     #[allow(dead_code)] // Populated and consumed by effect.rs / mutation.rs loop lowering.
     pub counter_kind_binding: Option<BindingId>,
+    /// Explicit scope-carried binding environment for anaphora, player references, and pairs.
+    pub bindings: BindingEnv,
+}
+
+/// Explicit scope-carried anaphora and binding environment propagated across sequential
+/// effects, branches, loops, and replacement bodies.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct BindingEnv {
+    /// Most recent `SeparateIntoPiles` partition: `(tag_key, pile_count)`.
+    pub last_partition: Option<(TagKey, u8)>,
+    /// Most recent chosen/other pile pair `(chosen_pile, other_pile)` from `ChoosePile` or `OnePile`.
+    pub last_chosen_pile: Option<(BindingId, BindingId)>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -207,6 +219,7 @@ impl<'a> LowerCtx<'a> {
             prior_compare_diff: None,
             color_loop_binding: None,
             counter_kind_binding: None,
+            bindings: BindingEnv::default(),
         }
     }
 
@@ -248,6 +261,7 @@ impl<'a> LowerCtx<'a> {
         self.inside_control_flow_depth = 0;
         self.last_amassed_army = false;
         self.last_counter_removed_cost = false;
+        self.bindings = BindingEnv::default();
         self.last_tapped_cost = false;
         self.last_energy_paid = false;
         self.last_prevented_damage = false;
@@ -1157,6 +1171,11 @@ fn rewrite_object_query_legacy_player_target(q: &mut ObjectQuery, bind_to: Bindi
                     AffectedPlayers::BoundSlot(bind_to),
                 )));
                 c = true;
+            } else if matches!(zone, QueryZone::BattlefieldControlledBy(_))
+                && filter_uses_target_player_controller(filter)
+            {
+                clear_target_player_controller(filter);
+                c = true;
             }
             c
         }
@@ -1514,6 +1533,13 @@ fn rewrite_instruction_target_player_to_loop_player(ins: &mut Instruction) -> bo
             | spellwake_engine::toolbox::LifeOp::Set(v)
             | spellwake_engine::toolbox::LifeOp::Pay(v)
             | spellwake_engine::toolbox::LifeOp::Drain { amount: v, .. } => {
+                rewrite_value_expr_target_player_to_loop(v)
+            }
+            _ => false,
+        },
+        Instruction::MutatePlayer(spec) => match &mut spec.op {
+            spellwake_engine::toolbox::PlayerMutation::BindResolutionX(v)
+            | spellwake_engine::toolbox::PlayerMutation::Counter { amount: v, .. } => {
                 rewrite_value_expr_target_player_to_loop(v)
             }
             _ => false,

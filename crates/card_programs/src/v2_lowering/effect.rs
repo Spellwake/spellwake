@@ -3229,23 +3229,40 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
     while let Some((condition, bind_wrap, mut merged_then)) =
         effects.get(j).and_then(extract_replace_previous_owned)
     {
-        // When replacing a multi-target `DealDamage(AnyTargetCounted)` with an anaphoric damage
-        // clause (e.g. Shower of Coals: "deals 4 damage to each of those permanents and/or players
-        // instead"), carry the base target spec into `then_body` so both arms share the target.
+        // When replacing a targeted `DealDamage` with an anaphoric damage clause (e.g. Shower of
+        // Coals, Sorcerer's Wand, Scepter of Empires, Chocobo Kick), carry the base target (and
+        // base source if the replacement refers to it anaphorically) into `then_body` so both
+        // arms share the target cleanly instead of encountering `SameTarget` before the target.
         if let v2::Effect::DealDamage {
-            target: base_target @ v2::SubjectRef::AnyTargetCounted { .. },
+            source: base_source,
+            target: base_target,
             divided_by: None,
             ..
         } = &current
+            && matches!(
+                base_target,
+                v2::SubjectRef::AnyTargetCounted { .. }
+                    | v2::SubjectRef::AnyTarget
+                    | v2::SubjectRef::TargetObject { .. }
+                    | v2::SubjectRef::TargetPlayer { .. }
+                    | v2::SubjectRef::Compound(_)
+            )
             && merged_then.len() == 1
             && let v2::Effect::DealDamage {
+                source: alt_source,
                 target: alt_target,
                 divided_by: None,
                 ..
             } = &mut merged_then[0]
-            && is_anaphoric_damage_target(alt_target)
         {
-            *alt_target = base_target.clone();
+            if is_anaphoric_damage_target(alt_target) {
+                *alt_target = base_target.clone();
+            }
+            if matches!(alt_source, v2::SubjectRef::Anaphora(_))
+                && matches!(base_source, v2::SubjectRef::TargetObject { .. })
+            {
+                *alt_source = base_source.clone();
+            }
         }
         // When replacing `CreateToken { spec: base_spec, .. }` with an anaphoric token copy
         // (e.g. Adipose Offspring: "create a 2/2 white Alien creature token. If this creature's
@@ -7456,6 +7473,8 @@ pub(crate) struct CtxFlowSnapshot {
     last_amassed_army: bool,
     last_energy_paid: bool,
     last_prevented_damage: bool,
+    last_player_target: Option<ResolvingPlayer>,
+    bindings: crate::v2_lowering::ctx::BindingEnv,
 }
 
 impl CtxFlowSnapshot {
@@ -7474,6 +7493,8 @@ impl CtxFlowSnapshot {
             last_amassed_army: ctx.last_amassed_army,
             last_energy_paid: ctx.last_energy_paid,
             last_prevented_damage: ctx.last_prevented_damage,
+            last_player_target: ctx.last_player_target,
+            bindings: ctx.bindings.clone(),
         }
     }
 
@@ -7491,6 +7512,8 @@ impl CtxFlowSnapshot {
         ctx.last_amassed_army = self.last_amassed_army;
         ctx.last_energy_paid = self.last_energy_paid;
         ctx.last_prevented_damage = self.last_prevented_damage;
+        ctx.last_player_target = self.last_player_target;
+        ctx.bindings = self.bindings.clone();
     }
 }
 
@@ -12826,6 +12849,13 @@ fn lower_for_each_player_collecting_moved(
     ctx.in_loop_player = prev_loop;
     ctx.last_moved_binding = prev_moved;
     res?;
+
+    if sub_acc.target_set
+        && let Some(affected) = map_group_player_ref_to_affected(player_ref)
+        && try_lift_per_player_target_loop(affected, acc, &mut sub_acc, ctx)?
+    {
+        return Ok(());
+    }
 
     let search_insert_idx = if inner_moved.is_none() {
         sub_acc
@@ -22314,6 +22344,9 @@ fn try_lift_per_player_target_loop(
     }
     extend_shifted_instructions(acc, rewritten);
     ctx.has_object_target = !is_player_slot;
+    if !is_player_slot {
+        ctx.last_moved_binding = Some(slot_id);
+    }
     Ok(true)
 }
 
@@ -22763,8 +22796,23 @@ fn rewrite_object_query_target_refs(q: &mut ObjectQuery, slot: BindingId, is_pla
         ObjectQuery::Targets => {
             *q = ObjectQuery::Bound(slot);
         }
-        ObjectQuery::ZoneScan { zone, slice, .. } => {
+        ObjectQuery::ZoneScan {
+            zone,
+            filter,
+            slice,
+        } => {
             rewrite_query_zone_target_refs(zone, slot, is_player_slot);
+            if is_player_slot && matches!(zone, QueryZone::BattlefieldControlledBy(_)) {
+                **filter = filter.map_clauses(|mut c| {
+                    if matches!(
+                        c.controller,
+                        ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent
+                    ) {
+                        c.controller = ControllerFilter::Any;
+                    }
+                    c
+                });
+            }
             match slice {
                 QuerySlice::Top(v) | QuerySlice::Bottom(v) => {
                     rewrite_value_expr_target_refs(v, slot, is_player_slot);
@@ -22966,6 +23014,27 @@ fn rewrite_value_expr_target_refs(
             if !is_player_slot && *subject == ValueObjectRef::TargetObject =>
         {
             *subject = ValueObjectRef::BoundObject(slot);
+        }
+        EngineValueExpr::Count {
+            zone: spellwake_engine::program::ValueZone::Battlefield,
+            filter,
+            controller_scope: Some(ResolvingPlayer::TargetPlayer),
+        } if is_player_slot => {
+            let cleaned = filter.map_clauses(|mut c| {
+                if matches!(
+                    c.controller,
+                    ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent
+                ) {
+                    c.controller = ControllerFilter::Any;
+                }
+                c
+            });
+            *expr = EngineValueExpr::QueryCount(Box::new(ObjectQuery::zone(
+                QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Group(
+                    AffectedPlayers::BoundSlot(slot),
+                ))),
+                cleaned,
+            )));
         }
         EngineValueExpr::QueryCount(q) | EngineValueExpr::QueryAggregate { query: q, .. } => {
             rewrite_object_query_target_refs(q, slot, is_player_slot);

@@ -599,25 +599,7 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                 DamageSourceQuery::Objects(q) => collect_object_query_bindings(q, out),
                 DamageSourceQuery::EntrySource => {}
             }
-            match &spec.recipients {
-                DamageTargetQuery::BoundTargets(id) => {
-                    out.insert(*id);
-                }
-                DamageTargetQuery::Objects(q) => collect_object_query_bindings(q, out),
-                DamageTargetQuery::Players(p) => collect_player_selector_bindings(p, out),
-                DamageTargetQuery::Both { objects, players } => {
-                    collect_object_query_bindings(objects, out);
-                    collect_player_selector_bindings(players, out);
-                }
-                DamageTargetQuery::Fight { first, second } => {
-                    collect_object_query_bindings(first, out);
-                    collect_object_query_bindings(second, out);
-                }
-                DamageTargetQuery::Divided { total, .. } => {
-                    collect_value_expr_bindings(total, out);
-                }
-                _ => {}
-            }
+            collect_damage_target_query_bindings(&spec.recipients, out);
             if let super::DamageAmountSpec::Expr(v) = &spec.amount {
                 collect_value_expr_bindings(v, out);
             }
@@ -778,6 +760,34 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
         Instruction::Jump { .. }
         | Instruction::OptionalSequence { .. }
         | Instruction::SideDeckOp(_) => {}
+    }
+}
+
+fn collect_damage_target_query_bindings(
+    recipients: &DamageTargetQuery,
+    out: &mut BTreeSet<BindingId>,
+) {
+    match recipients {
+        DamageTargetQuery::BoundTargets(id) => {
+            out.insert(*id);
+        }
+        DamageTargetQuery::Objects(q) => collect_object_query_bindings(q, out),
+        DamageTargetQuery::Players(p) => collect_player_selector_bindings(p, out),
+        DamageTargetQuery::Both { objects, players } => {
+            collect_object_query_bindings(objects, out);
+            collect_player_selector_bindings(players, out);
+        }
+        DamageTargetQuery::Fight { first, second } => {
+            collect_object_query_bindings(first, out);
+            collect_object_query_bindings(second, out);
+        }
+        DamageTargetQuery::Divided { total, .. } => {
+            collect_value_expr_bindings(total, out);
+        }
+        DamageTargetQuery::ExcessToController { inner, .. } => {
+            collect_damage_target_query_bindings(inner, out);
+        }
+        _ => {}
     }
 }
 
@@ -1183,9 +1193,35 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
             }
         }
         TemporaryRuleKind::TemporaryStatic {
-            condition: Some(c), ..
+            condition,
+            players,
+            ability,
+            ..
         } => {
-            collect_condition_bindings(c, out);
+            if let Some(c) = condition {
+                collect_condition_bindings(c, out);
+            }
+            if let Some(p) = players {
+                collect_affected_players_bindings(p, out);
+            }
+            if let crate::characteristics::StaticContinuousAbility::DamageRule {
+                rule:
+                    crate::characteristics::StaticDamageRule::ModifyDamage {
+                        source, recipient, ..
+                    }
+                    | crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
+                        source,
+                        recipient,
+                        ..
+                    },
+                ..
+            } = ability.as_ref()
+            {
+                if let Some(f) = source {
+                    collect_object_filter_bindings(f, out);
+                }
+                collect_damage_recipient_bindings(recipient, out);
+            }
         }
         _ => {}
     }
