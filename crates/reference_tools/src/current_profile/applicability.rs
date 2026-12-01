@@ -235,7 +235,7 @@ native!(StaticContinuousAbility, self, {
                 | StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy
                 | StaticModifierRule::EnterControlledCreaturesAsSourceCopy
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
-                | StaticModifierRule::RetainMana(_)
+                | StaticModifierRule::RetainMana { .. }
                 | StaticModifierRule::AdditionalSelfPlusOneCounter
                 | StaticModifierRule::DoubleCreatedTokens
                 | StaticModifierRule::ExtraEntryLoyalty

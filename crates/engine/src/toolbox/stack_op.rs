@@ -122,6 +122,7 @@ pub enum StackOpKind {
         interactive_retarget: bool,
         ability_mode: bool,
         copy_controller: Option<PlayerSelector>,
+        exceptions: Option<Box<crate::program::CopyExceptions>>,
     },
     /// Change targets of a targeted stack object.
     /// When `single_target_only` is true, only applies if the stack object has a single target.
@@ -304,6 +305,7 @@ impl StackOpSpec {
                 interactive_retarget: true,
                 ability_mode: false,
                 copy_controller: None,
+                exceptions: None,
             },
         }
     }
@@ -319,6 +321,7 @@ impl StackOpSpec {
                 interactive_retarget: true,
                 ability_mode: true,
                 copy_controller: None,
+                exceptions: None,
             },
         }
     }
@@ -350,6 +353,7 @@ impl StackOpSpec {
                 interactive_retarget: false,
                 ability_mode: false,
                 copy_controller,
+                exceptions: None,
             },
         }
     }

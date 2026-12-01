@@ -5020,7 +5020,6 @@ fn lower_condition_flag(
         | v2::ConditionFlag::HaventAddedManaWithThisAbility
         | v2::ConditionFlag::HaventActivatedExhaustThisTurn
         | v2::ConditionFlag::ScriedOrSurveilledThisTurn
-        | v2::ConditionFlag::PlayedOrCastOutsideHandThisTurn
         | v2::ConditionFlag::PermanentEnteredFaceDownThisTurn
         | v2::ConditionFlag::TurnedPermanentFaceUpThisTurn
         | v2::ConditionFlag::YouControlAllListed
@@ -5034,10 +5033,26 @@ fn lower_condition_flag(
         | v2::ConditionFlag::BentAllFourElementsThisTurn
         | v2::ConditionFlag::WasMonarchAtTurnStart
         | v2::ConditionFlag::NotDealtCombatDamageSinceLastTurn
-        | v2::ConditionFlag::StartedTurnUntapped
-        | v2::ConditionFlag::AttackedPlayerIsPoisoned => Err(LoweringError::Unsupported(
+        | v2::ConditionFlag::StartedTurnUntapped => Err(LoweringError::Unsupported(
             "v2:cond:flag:unsupported-pillar5",
         )),
+        v2::ConditionFlag::PlayedOrCastOutsideHandThisTurn => Ok(rc_ge_one(EngineValueExpr::Sub(
+            Box::new(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::ControllerSpellsCastThisTurn,
+            )),
+            Box::new(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::CastSpellsFromHandThisTurn,
+            )),
+        ))),
+        v2::ConditionFlag::AttackedPlayerIsPoisoned => {
+            Ok(rc_ge_one(EngineValueExpr::CounterCount {
+                subject: CounterSubjectRef::PlayerCounter(
+                    ResolvingPlayer::DefendingPlayer,
+                    spellwake_engine::effects::CounterKind::Poison,
+                ),
+                kind: Some(spellwake_engine::effects::CounterKind::Poison),
+            }))
+        }
         v2::ConditionFlag::NoOnePutCardOntoBattlefield => {
             Ok(rc_eq_zero(EngineValueExpr::object_matches(
                 MatchObjectRef::LastMovedToBattlefield,
@@ -5817,9 +5832,107 @@ fn lower_subject_check_condition(
         v2::SubjectConditionKind::FirstTimeCountersPutThisTurn(Some(_)) => Err(
             LoweringError::Unsupported("v2:cond:subject:unsupported-pillar5"),
         ),
-        v2::SubjectConditionKind::AttackedLastTurn
-        | v2::SubjectConditionKind::WasBlockedThisTurn
-        | v2::SubjectConditionKind::WasCrewedByCount { .. }
+        v2::SubjectConditionKind::AttackedLastTurn => {
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(
+                        subj_flt,
+                        ObjectFilterFlags::ATTACKED_LAST_TURN,
+                        ctx,
+                    )?,
+                    min_count,
+                ))
+            } else {
+                let subj = lower_match_object_ref(subject, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::object_matches(
+                    subj,
+                    EngineObjectFilter::any().with_flags(ObjectFilterFlags::ATTACKED_LAST_TURN),
+                )))
+            }
+        }
+        v2::SubjectConditionKind::WasBlockedThisTurn => {
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(
+                        subj_flt,
+                        ObjectFilterFlags::WAS_BLOCKED_THIS_TURN,
+                        ctx,
+                    )?,
+                    min_count,
+                ))
+            } else {
+                let subj = lower_match_object_ref(subject, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::object_matches(
+                    subj,
+                    EngineObjectFilter::any().with_flags(ObjectFilterFlags::WAS_BLOCKED_THIS_TURN),
+                )))
+            }
+        }
+        v2::SubjectConditionKind::CameUnderYourControlThisTurn => {
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(
+                        subj_flt,
+                        ObjectFilterFlags::CAME_UNDER_CONTROL_THIS_TURN,
+                        ctx,
+                    )?,
+                    min_count,
+                ))
+            } else {
+                let subj = lower_match_object_ref(subject, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::object_matches(
+                    subj,
+                    EngineObjectFilter::any()
+                        .with_flags(ObjectFilterFlags::CAME_UNDER_CONTROL_THIS_TURN),
+                )))
+            }
+        }
+        v2::SubjectConditionKind::StatDifferentFromBase(stat) => {
+            let flag = match stat {
+                ast::StatKind::Power => ObjectFilterFlags::POWER_DIFFERENT_FROM_BASE,
+                ast::StatKind::Toughness => ObjectFilterFlags::TOUGHNESS_DIFFERENT_FROM_BASE,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cond:subject:unsupported-pillar5",
+                    ));
+                }
+            };
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(subj_flt, flag, ctx)?,
+                    min_count,
+                ))
+            } else {
+                let subj = lower_match_object_ref(subject, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::object_matches(
+                    subj,
+                    EngineObjectFilter::any().with_flags(flag),
+                )))
+            }
+        }
+        v2::SubjectConditionKind::PutCountersOnThisTurn {
+            by: None,
+            kind: None,
+        } => {
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(
+                        subj_flt,
+                        ObjectFilterFlags::PUT_COUNTERS_ON_THIS_TURN,
+                        ctx,
+                    )?,
+                    min_count,
+                ))
+            } else {
+                let subj = lower_match_object_ref(subject, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::object_matches(
+                    subj,
+                    EngineObjectFilter::any()
+                        .with_flags(ObjectFilterFlags::PUT_COUNTERS_ON_THIS_TURN),
+                )))
+            }
+        }
+        v2::SubjectConditionKind::WasCrewedByCount { .. }
         | v2::SubjectConditionKind::CrewedByFilter(_)
         | v2::SubjectConditionKind::EnlistedThisCombat
         | v2::SubjectConditionKind::PutCountersOnThisTurn { .. }
@@ -5828,10 +5941,8 @@ fn lower_subject_check_condition(
         | v2::SubjectConditionKind::WasAttackedByFilterThisTurn(_)
         | v2::SubjectConditionKind::WouldDestroy(_)
         | v2::SubjectConditionKind::HasCounterOfThatKind
-        | v2::SubjectConditionKind::CameUnderYourControlThisTurn
         | v2::SubjectConditionKind::RegeneratesThisWay
         | v2::SubjectConditionKind::HadToAttack { .. }
-        | v2::SubjectConditionKind::StatDifferentFromBase(_)
         | v2::SubjectConditionKind::HasAbilityText(_)
         | v2::SubjectConditionKind::ProtectedByOpponent
         | v2::SubjectConditionKind::CardsAboveInGraveyard { .. } => Err(

@@ -1932,27 +1932,22 @@ fn lower_player_mutation_inner(
                     }
                     _ => return Err(LoweringError::Unsupported("v2:player-mutation-mana-rule")),
                 };
-                let colors = atoms::lower_color_set(*mask);
-                if players == PlayerRelation::Controller && colors.len() == 1 {
-                    let color = colors.into_iter().next().expect("len == 1");
-                    let dur = duration_default_eot(duration, ctx)?;
-                    let id = ctx.alloc_static_id();
-                    acc.push(Instruction::ApplyContinuous(Box::new(
-                        ApplyContinuousSpec::temporary_rule(
-                            TemporaryRuleKind::temporary_static(
-                                StaticContinuousAbility::Modifier {
-                                    id,
-                                    rule: StaticModifierRule::RetainMana(
-                                        atoms::color_to_mana_type(color),
-                                    ),
-                                },
-                            ),
-                            dur,
-                        ),
-                    )));
-                    return Ok(());
-                }
-                return Err(LoweringError::Unsupported("v2:player-mutation-mana-rule"));
+                let dur = duration_default_eot(duration, ctx)?;
+                let id = ctx.alloc_static_id();
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
+                            id,
+                            rule: StaticModifierRule::RetainMana {
+                                colors: atoms::lower_color_mask(*mask),
+                                include_colorless: mask.is_empty(),
+                                players,
+                            },
+                        }),
+                        dur,
+                    ),
+                )));
+                return Ok(());
             }
             let restriction = match rule {
                 v2::ManaRuleKind::SpendOnlyColorOnX(_) => None,
@@ -6365,7 +6360,7 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
                 | StaticModifierRule::IgnoreLegendRule
                 | StaticModifierRule::IgnoreLegendRuleForController
                 | StaticModifierRule::IgnoreLegendForSubtype(_)
-                | StaticModifierRule::RetainMana(_)
+                | StaticModifierRule::RetainMana { .. }
                 | StaticModifierRule::TwiceLoyaltyPerTurn
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
         ),
@@ -6893,7 +6888,17 @@ fn lower_mutation_source_and_selection(
                 && f_clean.all_types.is_empty()
                 && f_clean.any_types.is_empty()
             {
-                if let Some(binding) = ctx.last_moved_binding {
+                if let Some(binding) = ctx.in_loop_object.or(ctx.last_moved_binding) {
+                    ObjectQuery::BoundFiltered {
+                        binding,
+                        filter: Box::new(ef),
+                    }
+                } else if ctx.link_exiles_to_source {
+                    ObjectQuery::Filtered {
+                        source: Box::new(ObjectQuery::LinkedExile { group: None }),
+                        filter: Box::new(ef),
+                    }
+                } else if let Some(binding) = ctx.last_unchosen_binding {
                     ObjectQuery::BoundFiltered {
                         binding,
                         filter: Box::new(ef),

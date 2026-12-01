@@ -628,6 +628,7 @@ impl EffectWindow {
                                         interactive_retarget: true,
                                         ability_mode: false,
                                         copy_controller: None,
+                                        exceptions: None,
                                     },
                                 },
                             ))],

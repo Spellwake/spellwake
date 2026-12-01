@@ -5468,7 +5468,7 @@ fn is_supported_inline_damage_recipients(
 
 fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
     use spellwake_engine::{
-        characteristics::{StaticContinuousAbility as Sca, StaticDrawRule as Sdr},
+        characteristics::StaticContinuousAbility as Sca,
         program::TemporaryRuleKind as Trk,
         token::{TokenRecipients, TokenSize},
         toolbox::{
@@ -5488,6 +5488,10 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
         | Instruction::MutatePlayer(_) => true,
         Instruction::ForEach { query, body, .. } => {
             is_supported_inline_object_query(query) && is_supported_inline_replacement_body(body)
+        }
+        Instruction::ForEachPlayerQuery { selector, body, .. } => {
+            is_supported_inline_player_selector(selector)
+                && is_supported_inline_replacement_body(body)
         }
         Instruction::PromptChoice(spec) => {
             is_supported_inline_player_selector(&spec.chooser)
@@ -5518,7 +5522,10 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
             is_supported_inline_zone_selection(&spec.selection)
                 && is_supported_inline_object_query(&spec.source)
                 && spec.bind_snapshots.is_none()
-                && spec.shuffle_library.is_none()
+                && spec
+                    .shuffle_library
+                    .as_ref()
+                    .is_none_or(is_supported_inline_player_selector)
                 && match &spec.destination {
                     ZoneDest::None
                     | ZoneDest::RevealOnly
@@ -5568,30 +5575,30 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
                             | CounterOp::Remove { kind: Some(_), .. }
                             | CounterOp::Clear { kind: Some(_) }
                     ) | ObjectMutation::TapState(TapStateOp::Set(_))
+                        | ObjectMutation::Regenerate
                 )
         }
+        Instruction::SearchLibrary { .. } => true,
         Instruction::ApplyContinuous(spec) => match &spec.payload {
             ContinuousPayload::TemporaryRule(rule) => {
-                matches!(rule.as_ref(), Trk::DamageCantBePrevented)
-                    || matches!(
-                        rule.as_ref(),
-                        Trk::TemporaryStatic {
-                            ability,
-                            condition: None,
-                            one_shot: false,
-                        } if matches!(
-                            ability.as_ref(),
-                            Sca::DrawRule {
-                                rule: Sdr::NoMaximumHandSize,
-                                ..
-                            }
-                        )
+                matches!(
+                    rule.as_ref(),
+                    Trk::DamageCantBePrevented | Trk::ZoneCastPermission { .. }
+                ) || matches!(
+                    rule.as_ref(),
+                    Trk::TemporaryStatic {
+                        ability,
+                        condition: None,
+                        ..
+                    } if matches!(
+                        ability.as_ref(),
+                        Sca::DrawRule { .. } | Sca::EventReplacement { .. }
                     )
+                )
             }
             ContinuousPayload::PlayPermission { player, .. } => {
                 spec.condition.is_none()
                     && spec.as_emblem.is_none()
-                    && !spec.one_shot
                     && is_supported_inline_player_selector(player)
                     && spec
                         .selector
@@ -6996,7 +7003,31 @@ pub(super) fn lower_damage_recipient(
         }
         v2::SubjectRef::Compound(parts) if parts.len() > 2 => {
             let mut clauses: Vec<ObjectClause> = Vec::new();
+            let mut player_rel: Option<spellwake_engine::program::PlayerRelation> = None;
             for part in parts {
+                if let v2::SubjectRef::Player(pr) = part {
+                    let rel = match pr {
+                        v2::PlayerRef::You => {
+                            Some(spellwake_engine::program::PlayerRelation::Controller)
+                        }
+                        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                            Some(spellwake_engine::program::PlayerRelation::Opponent)
+                        }
+                        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                            Some(spellwake_engine::program::PlayerRelation::AnyParticipant)
+                        }
+                        _ => None,
+                    };
+                    if let Some(r) = rel {
+                        if player_rel.is_some_and(|prev| prev != r) {
+                            return Err(LoweringError::Unsupported(
+                                "v2:replacement-damage-compound-recipient",
+                            ));
+                        }
+                        player_rel = Some(r);
+                        continue;
+                    }
+                }
                 let Some(flt) = lower_damage_recipient_permanent_filter(part, ctx) else {
                     return Err(LoweringError::Unsupported(
                         "v2:replacement-damage-compound-recipient",
@@ -7005,11 +7036,17 @@ pub(super) fn lower_damage_recipient(
                 clauses.extend(flt.iter_clauses().copied());
             }
             let coalesced = coalesce_disjunctive_clauses(clauses);
-            ObjectFilter::any_of(&coalesced)
-                .map(StaticDamageRecipient::MatchingPermanent)
-                .ok_or(LoweringError::Unsupported(
-                    "v2:replacement-damage-compound-recipient",
-                ))
+            let merged = ObjectFilter::any_of(&coalesced).ok_or(LoweringError::Unsupported(
+                "v2:replacement-damage-compound-recipient",
+            ))?;
+            if let Some(players) = player_rel {
+                Ok(StaticDamageRecipient::MatchingPermanentOrPlayer {
+                    permanent: merged,
+                    players,
+                })
+            } else {
+                Ok(StaticDamageRecipient::MatchingPermanent(merged))
+            }
         }
         _ => Err(LoweringError::Unsupported(
             "v2:replacement-damage-recipient",
@@ -7093,9 +7130,6 @@ fn lower_compound_damage_recipient(
             if f.all_types.union(f.any_types) == AstCardTypeMask::CREATURE {
                 return Ok(StaticDamageRecipient::ControllerOrControlledCreatures);
             }
-            return Err(LoweringError::Unsupported(
-                "v2:replacement-damage-compound-recipient",
-            ));
         }
         if matches!(
             player,
@@ -7119,6 +7153,24 @@ fn lower_compound_damage_recipient(
             && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()))
         {
             return Ok(StaticDamageRecipient::Any);
+        }
+        let player_rel = match player {
+            v2::PlayerRef::You => Some(spellwake_engine::program::PlayerRelation::Controller),
+            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                Some(spellwake_engine::program::PlayerRelation::Opponent)
+            }
+            v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                Some(spellwake_engine::program::PlayerRelation::AnyParticipant)
+            }
+            _ => None,
+        };
+        if let Some(players) = player_rel
+            && let Ok(ef) = lower_object_filter(f, ctx)
+        {
+            return Ok(StaticDamageRecipient::MatchingPermanentOrPlayer {
+                permanent: ef,
+                players,
+            });
         }
     }
     if let (Some(f1), Some(f2)) = (

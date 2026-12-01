@@ -1029,13 +1029,15 @@ fn try_lower_stack_copy(
     {
         return Err(LoweringError::Unsupported("v2:copy-stack-with-modifiers"));
     }
-    if !exceptions.is_empty() {
-        return Err(LoweringError::Unsupported("v2:copy-stack-with-exceptions"));
-    }
+    let lowered_exceptions = if exceptions.is_empty() {
+        None
+    } else {
+        Some(Box::new(lower_copy_exceptions(exceptions, ctx)?))
+    };
 
     effect::register_value_expr_player_targets(count, acc, ctx)?;
     let amount = value::lower_value_expr(count, ctx)?;
-    match subject {
+    let mut spec = match subject {
         v2::SubjectRef::TargetObject { filter, .. } => {
             let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
             acc.register_target(target, t_count)?;
@@ -1119,7 +1121,13 @@ fn try_lower_stack_copy(
             )))
         }
         _ => Ok(None),
+    }?;
+    if let (Some(spec_val), Some(exc)) = (spec.as_mut(), lowered_exceptions)
+        && let spellwake_engine::toolbox::StackOpKind::Copy { exceptions, .. } = &mut spec_val.op
+    {
+        *exceptions = Some(exc);
     }
+    Ok(spec)
 }
 
 fn is_stack_only_filter(filter: &v2::ObjectFilter) -> bool {

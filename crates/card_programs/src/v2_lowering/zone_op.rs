@@ -2912,7 +2912,19 @@ fn lower_group_with_clean_filter(
             return Ok(ObjectQuery::zone(QueryZone::Exile, ef));
         }
         if f.any_card && f.all_types.is_empty() && f.any_types.is_empty() {
-            if let Some(binding) = ctx.last_moved_binding {
+            if let Some(binding) = ctx.in_loop_object.or(ctx.last_moved_binding) {
+                return Ok(ObjectQuery::BoundFiltered {
+                    binding,
+                    filter: Box::new(ef),
+                });
+            }
+            if ctx.link_exiles_to_source {
+                return Ok(ObjectQuery::Filtered {
+                    source: Box::new(ObjectQuery::LinkedExile { group: None }),
+                    filter: Box::new(ef),
+                });
+            }
+            if let Some(binding) = ctx.last_unchosen_binding {
                 return Ok(ObjectQuery::BoundFiltered {
                     binding,
                     filter: Box::new(ef),

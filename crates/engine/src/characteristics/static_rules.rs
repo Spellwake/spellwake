@@ -394,6 +394,11 @@ pub enum StaticDamageRecipient {
     /// Single targeted permanent or player captured when this temporary rule was created.
     TargetAny,
     MatchingPermanent(crate::program::ObjectFilter),
+    /// Matches either a permanent matching `permanent` or a player matching `players`.
+    MatchingPermanentOrPlayer {
+        permanent: crate::program::ObjectFilter,
+        players: crate::program::PlayerRelation,
+    },
 }
 
 /// Whether a generalized [`StaticDamageRule::ModifyDamage`] matches combat, noncombat, or any damage.
@@ -839,7 +844,11 @@ pub enum StaticModifierRule {
     IgnoreLegendRule,
     /// The "legend rule" doesn't apply to permanents this permanent's controller controls.
     IgnoreLegendRuleForController,
-    RetainMana(ManaType),
+    RetainMana {
+        colors: crate::program::ColorMask,
+        include_colorless: bool,
+        players: crate::program::PlayerRelation,
+    },
     /// Unspent mana becomes `ManaType` instead of emptying as steps and phases end (Kruphix, Horizon Stone).
     ConvertUnspentMana(ManaType),
     /// Modify the number of tokens matching `filter` created by players matching `controller` (Ojer Taq, Kaya).
@@ -1272,7 +1281,7 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::BonusTokenOnCreate { .. }
                         | StaticModifierRule::ModifyLifeGain { .. }
                         | StaticModifierRule::ConditionalModifyLifeGain { .. }
-                        | StaticModifierRule::RetainMana(_)
+                        | StaticModifierRule::RetainMana { .. }
                         | StaticModifierRule::ConvertUnspentMana(_)
                         | StaticModifierRule::ModifyTokensFiltered { .. }
                         | StaticModifierRule::BonusTokenFiltered { .. }
@@ -1358,7 +1367,12 @@ impl StaticContinuousAbility {
                     if let Some(filter) = source {
                         filter.rewrite_creature_type(change.from, change.to);
                     }
-                    if let StaticDamageRecipient::MatchingPermanent(filter) = recipient {
+                    if let StaticDamageRecipient::MatchingPermanent(filter)
+                    | StaticDamageRecipient::MatchingPermanentOrPlayer {
+                        permanent: filter,
+                        ..
+                    } = recipient
+                    {
                         filter.rewrite_creature_type(change.from, change.to);
                     }
                     if let StaticDamageOp::AddExpr(expr) = op {
@@ -1369,7 +1383,12 @@ impl StaticContinuousAbility {
                     if let Some(filter) = source {
                         filter.rewrite_creature_type(change.from, change.to);
                     }
-                    if let StaticDamageRecipient::MatchingPermanent(filter) = from {
+                    if let StaticDamageRecipient::MatchingPermanent(filter)
+                    | StaticDamageRecipient::MatchingPermanentOrPlayer {
+                        permanent: filter,
+                        ..
+                    } = from
+                    {
                         filter.rewrite_creature_type(change.from, change.to);
                     }
                 }
@@ -1660,7 +1679,12 @@ impl StaticContinuousAbility {
                                 .validate_vocabulary(vocabulary)
                                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                         }
-                        if let StaticDamageRecipient::MatchingPermanent(filter) = recipient {
+                        if let StaticDamageRecipient::MatchingPermanent(filter)
+                        | StaticDamageRecipient::MatchingPermanentOrPlayer {
+                            permanent: filter,
+                            ..
+                        } = recipient
+                        {
                             filter
                                 .validate_vocabulary(vocabulary)
                                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
@@ -1712,7 +1736,12 @@ impl StaticContinuousAbility {
                                 .validate_vocabulary(vocabulary)
                                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                         }
-                        if let StaticDamageRecipient::MatchingPermanent(filter) = from {
+                        if let StaticDamageRecipient::MatchingPermanent(filter)
+                        | StaticDamageRecipient::MatchingPermanentOrPlayer {
+                            permanent: filter,
+                            ..
+                        } = from
+                        {
                             filter
                                 .validate_vocabulary(vocabulary)
                                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
@@ -2302,5 +2331,25 @@ fn validate_static_restriction(
             Ok(())
         }
         _ => Ok(()),
+    }
+}
+
+impl StaticModifierRule {
+    /// Construct a single-mana-type retention rule for the controller.
+    #[must_use]
+    pub const fn retain_single_mana(kind: ManaType) -> Self {
+        let (colors, include_colorless) = match kind {
+            ManaType::White => (crate::program::ColorMask::WHITE, false),
+            ManaType::Blue => (crate::program::ColorMask::BLUE, false),
+            ManaType::Black => (crate::program::ColorMask::BLACK, false),
+            ManaType::Red => (crate::program::ColorMask::RED, false),
+            ManaType::Green => (crate::program::ColorMask::GREEN, false),
+            ManaType::Colourless => (crate::program::ColorMask::EMPTY, true),
+        };
+        Self::RetainMana {
+            colors,
+            include_colorless,
+            players: crate::program::PlayerRelation::Controller,
+        }
     }
 }

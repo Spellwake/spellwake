@@ -28,14 +28,74 @@ impl EffectWindow {
         current: &EvaluatedCharacteristics,
     ) -> BTreeSet<(SeatId, ManaType)> {
         let mut retained = BTreeSet::new();
+        let insert_mask = |retained: &mut BTreeSet<(SeatId, ManaType)>,
+                           ctrl: SeatId,
+                           colors: crate::program::ColorMask,
+                           include_colorless: bool,
+                           players: crate::program::PlayerRelation| {
+            let matching_seats: Vec<SeatId> = match players {
+                crate::program::PlayerRelation::Controller => vec![ctrl],
+                crate::program::PlayerRelation::AnyParticipant => {
+                    self.window.participants().to_vec()
+                }
+                crate::program::PlayerRelation::Opponent => self
+                    .window
+                    .participants()
+                    .iter()
+                    .copied()
+                    .filter(|&seat| seat != ctrl)
+                    .collect(),
+            };
+            let all_types = colors.is_empty() && include_colorless;
+            for seat in matching_seats {
+                if all_types {
+                    for mt in [
+                        ManaType::White,
+                        ManaType::Blue,
+                        ManaType::Black,
+                        ManaType::Red,
+                        ManaType::Green,
+                        ManaType::Colourless,
+                    ] {
+                        retained.insert((seat, mt));
+                    }
+                } else {
+                    for (c, mt) in [
+                        (crate::characteristics::Color::White, ManaType::White),
+                        (crate::characteristics::Color::Blue, ManaType::Blue),
+                        (crate::characteristics::Color::Black, ManaType::Black),
+                        (crate::characteristics::Color::Red, ManaType::Red),
+                        (crate::characteristics::Color::Green, ManaType::Green),
+                    ] {
+                        if colors.contains(c) {
+                            retained.insert((seat, mt));
+                        }
+                    }
+                    if include_colorless {
+                        retained.insert((seat, ManaType::Colourless));
+                    }
+                }
+            }
+        };
         for active in &self.temporary_rules {
             if let Some(ability) = self.active_temporary_static(active, current)
                 && let crate::characteristics::StaticContinuousAbility::Modifier {
-                    rule: crate::characteristics::StaticModifierRule::RetainMana(kind),
+                    rule:
+                        crate::characteristics::StaticModifierRule::RetainMana {
+                            colors,
+                            include_colorless,
+                            players,
+                        },
                     ..
                 } = ability
             {
-                retained.insert((active.controller, *kind));
+                insert_mask(
+                    &mut retained,
+                    active.controller,
+                    *colors,
+                    *include_colorless,
+                    *players,
+                );
             }
         }
         for object in current
@@ -48,11 +108,16 @@ impl EffectWindow {
             };
             for ability in object.active_battlefield_rules() {
                 if let crate::characteristics::StaticContinuousAbility::Modifier {
-                    rule: crate::characteristics::StaticModifierRule::RetainMana(kind),
+                    rule:
+                        crate::characteristics::StaticModifierRule::RetainMana {
+                            colors,
+                            include_colorless,
+                            players,
+                        },
                     ..
                 } = ability
                 {
-                    retained.insert((player, *kind));
+                    insert_mask(&mut retained, player, *colors, *include_colorless, *players);
                 }
             }
         }

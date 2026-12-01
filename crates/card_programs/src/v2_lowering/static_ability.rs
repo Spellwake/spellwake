@@ -3621,7 +3621,7 @@ fn temporary_static_allowed_in_context(
                 | StaticModifierRule::IgnoreLegendRule
                 | StaticModifierRule::IgnoreLegendRuleForController
                 | StaticModifierRule::IgnoreLegendForSubtype(_)
-                | StaticModifierRule::RetainMana(_)
+                | StaticModifierRule::RetainMana { .. }
                 | StaticModifierRule::TwiceLoyaltyPerTurn
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
                 | StaticModifierRule::SpendManaAsAnyColor { .. }
@@ -8303,37 +8303,33 @@ fn lower_player_restriction_into_program(
             return Err(LoweringError::Unsupported("v2:static-cant-play-from-hand"));
         }
         v2::PlayerRestrictionKind::DontLoseUnspentMana(colors) => {
-            if player != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-retain-mana-non-controller",
-                ));
-            }
-            let color_set = lower_color_set(colors);
-            let mana_types: Vec<spellwake_engine::mana::ManaType> = if color_set.is_empty() {
-                vec![
-                    spellwake_engine::mana::ManaType::White,
-                    spellwake_engine::mana::ManaType::Blue,
-                    spellwake_engine::mana::ManaType::Black,
-                    spellwake_engine::mana::ManaType::Red,
-                    spellwake_engine::mana::ManaType::Green,
-                    spellwake_engine::mana::ManaType::Colourless,
-                ]
-            } else {
-                color_set
-                    .into_iter()
-                    .map(crate::v2_lowering::atoms::color_to_mana_type)
-                    .collect()
+            let players = match player {
+                v2::PlayerRef::You => PlayerRelation::Controller,
+                v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
+                    PlayerRelation::Opponent
+                }
+                v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
+                    PlayerRelation::AnyParticipant
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-retain-mana-non-controller",
+                    ));
+                }
             };
-            for mt in mana_types {
-                push_static_ability(
-                    program,
-                    StaticContinuousAbility::Modifier {
-                        id: ctx.alloc_static_id(),
-                        rule: StaticModifierRule::RetainMana(mt),
+            let mask = lower_color_mask(colors);
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::RetainMana {
+                        colors: mask,
+                        include_colorless: mask.is_empty(),
+                        players,
                     },
-                    cond.clone(),
-                )?;
-            }
+                },
+                cond,
+            )?;
             return Ok(());
         }
         v2::PlayerRestrictionKind::ConvertUnspentMana(colors) => {
@@ -13575,7 +13571,7 @@ fn lower_temp_player_restriction(
                     ApplyContinuousSpec::temporary_rule(
                         TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
                             id: ctx.alloc_static_id(),
-                            rule: StaticModifierRule::RetainMana(mt),
+                            rule: StaticModifierRule::retain_single_mana(mt),
                         }),
                         duration.clone(),
                     ),

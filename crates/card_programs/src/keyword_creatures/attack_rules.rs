@@ -79,7 +79,9 @@ pub(super) fn compile(
         program.continuous = Some(
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(0),
-                rule: spellwake_engine::characteristics::StaticModifierRule::RetainMana(kind),
+                rule: spellwake_engine::characteristics::StaticModifierRule::retain_single_mana(
+                    kind,
+                ),
             },
         );
         super::army_grants::add_battlefield_ability(

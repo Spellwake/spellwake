@@ -1313,6 +1313,9 @@ impl ObjectFilterFlags {
     pub const HAS_NO_NAME: Self = Self::hi_bit(112);
     pub const CONTROLLED_BY_CHOSEN_PLAYER: Self = Self::hi_bit(113);
     pub const COULD_BE_TARGETED_BY_TRIGGERING_SPELL: Self = Self::hi_bit(114);
+    pub const CAME_UNDER_CONTROL_THIS_TURN: Self = Self::hi_bit(115);
+    pub const POWER_DIFFERENT_FROM_BASE: Self = Self::hi_bit(116);
+    pub const TOUGHNESS_DIFFERENT_FROM_BASE: Self = Self::hi_bit(117);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
@@ -2238,6 +2241,26 @@ impl ObjectClause {
                 .power_toughness
                 .as_ref()
                 .is_some_and(|pt| pt.derived.power > pt.base.power)
+        {
+            return false;
+        }
+        if self
+            .flags
+            .contains(ObjectFilterFlags::POWER_DIFFERENT_FROM_BASE)
+            && !p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.derived.power != pt.base.power)
+        {
+            return false;
+        }
+        if self
+            .flags
+            .contains(ObjectFilterFlags::TOUGHNESS_DIFFERENT_FROM_BASE)
+            && !p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.derived.toughness != pt.base.toughness)
         {
             return false;
         }

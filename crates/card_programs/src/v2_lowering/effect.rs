@@ -565,6 +565,13 @@ pub(crate) fn lower_effects_into(
             }
         }
 
+        // 3a2b. Expand `[BranchCondition(HasKeyword(k0) => GrantKeywords([k0])), SameIsTrueFor(ks)]`
+        //       (Odric, Lunarch Marshal; Bleeding Effect; Thunderous Orator; etc.).
+        if let Some(next_i) = try_expand_same_is_true_for(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 3a2c. Fuse `[DealDamage, ApplyReplacement(ExcessDamageRedirect) | DelayedTrigger(WhenExcessDamageDealt)]`
         //       into `DealDamageSpec.{excess_to_controller, excess_rider}` (Ram Through, Gandalf's Sanction, Pigment Storm, Megatron).
         if matches!(&effects[i], v2::Effect::DealDamage { .. })
@@ -14078,7 +14085,7 @@ fn lower_for_each(
             Err(LoweringError::Unsupported("v2:for-each-graveyard-with"))
         }
         v2::ForEachDomain::ColorAmong(f) => lower_for_each_color_among(f, body, acc, ctx),
-        v2::ForEachDomain::CardType => Err(LoweringError::Unsupported("v2:for-each-card-type")),
+        v2::ForEachDomain::CardType => lower_for_each_card_type(body, acc, ctx),
         v2::ForEachDomain::EachOpponentWithCondition(cond) => {
             if condition::scan_condition_player_target(cond).is_some() {
                 return Err(LoweringError::Unsupported(
@@ -22459,6 +22466,24 @@ fn lower_next_time_replacement(
                         StaticDamageRecipient::Controller
                     }
                     Some(v2::SubjectRef::SelfObject) => StaticDamageRecipient::SelfObject,
+                    Some(v2::SubjectRef::Player(v2::PlayerRef::TargetPlayer)) => {
+                        acc.register_target(BodyTarget::SINGLE_PLAYER, v2::TargetCount::Exact(1))?;
+                        ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                        StaticDamageRecipient::TargetAny
+                    }
+                    Some(v2::SubjectRef::Player(v2::PlayerRef::TargetOpponent)) => {
+                        acc.register_target(
+                            BodyTarget::SINGLE_OPPONENT,
+                            v2::TargetCount::Exact(1),
+                        )?;
+                        ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                        StaticDamageRecipient::TargetAny
+                    }
+                    Some(
+                        v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f),
+                    ) if f.zones.is_empty() => StaticDamageRecipient::MatchingPermanent(
+                        filter::lower_object_filter(f, ctx)?,
+                    ),
                     _ => {
                         return Err(LoweringError::Unsupported(
                             "v2:effect-next-time-replacement",
@@ -22540,4 +22565,257 @@ fn rewrite_direct_target_to_anaphora(
         _ => {}
     }
     cloned
+}
+
+fn extract_single_keyword_from_cond(cond: &v2::ConditionExpr) -> Option<v2::KeywordKind> {
+    match cond {
+        v2::ConditionExpr::HasKeyword { keyword, .. } => Some(*keyword),
+        v2::ConditionExpr::Controls { filter: f, .. }
+        | v2::ConditionExpr::ZoneHasCount { filter: f, .. }
+        | v2::ConditionExpr::SubjectMatches { filter: f, .. }
+            if f.required_keywords.len() == 1 =>
+        {
+            Some(f.required_keywords[0])
+        }
+        v2::ConditionExpr::Compare { lhs, .. } => {
+            if let v2::ValueExpr::Count(f) = lhs.as_ref()
+                && f.required_keywords.len() == 1
+            {
+                Some(f.required_keywords[0])
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn substitute_keyword_in_cond(
+    cond: &v2::ConditionExpr,
+    from: v2::KeywordKind,
+    to: v2::KeywordKind,
+) -> v2::ConditionExpr {
+    let mut c = cond.clone();
+    match &mut c {
+        v2::ConditionExpr::HasKeyword { keyword, .. } if *keyword == from => *keyword = to,
+        v2::ConditionExpr::Controls { filter: f, .. }
+        | v2::ConditionExpr::ZoneHasCount { filter: f, .. }
+        | v2::ConditionExpr::SubjectMatches { filter: f, .. } => {
+            for k in &mut f.required_keywords {
+                if *k == from {
+                    *k = to;
+                }
+            }
+        }
+        v2::ConditionExpr::Compare { lhs, .. } => {
+            if let v2::ValueExpr::Count(f) = lhs.as_mut() {
+                for k in &mut f.required_keywords {
+                    if *k == from {
+                        *k = to;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    c
+}
+
+fn substitute_keyword_in_effect(
+    eff: &v2::Effect,
+    from: v2::KeywordKind,
+    to: &v2::KeywordSpec,
+) -> v2::Effect {
+    let mut e = eff.clone();
+    match &mut e {
+        v2::Effect::MutateObject {
+            mutation: v2::ObjectMutation::GrantKeywords(kws),
+            ..
+        } => {
+            for kw in kws {
+                if kw.kind == from {
+                    *kw = to.clone();
+                }
+            }
+        }
+        v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } => {
+            *condition = substitute_keyword_in_cond(condition, from, to.kind);
+            for sub in then_body {
+                *sub = substitute_keyword_in_effect(sub, from, to);
+            }
+            for sub in else_body {
+                *sub = substitute_keyword_in_effect(sub, from, to);
+            }
+        }
+        v2::Effect::ScopedDuration { body, .. } => {
+            for sub in body {
+                *sub = substitute_keyword_in_effect(sub, from, to);
+            }
+        }
+        _ => {}
+    }
+    e
+}
+
+fn try_expand_same_is_true_for(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if i == 0 {
+        return Ok(None);
+    }
+    let v2::Effect::SameIsTrueFor { keywords } = &effects[i] else {
+        return Ok(None);
+    };
+    let prev = &effects[i - 1];
+    let base_kw = match prev {
+        v2::Effect::BranchCondition { condition, .. } => {
+            extract_single_keyword_from_cond(condition)
+        }
+        v2::Effect::ScopedDuration { body, .. } if body.len() == 1 => {
+            if let v2::Effect::BranchCondition { condition, .. } = &body[0] {
+                extract_single_keyword_from_cond(condition)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    let Some(from_kw) = base_kw else {
+        return Ok(None);
+    };
+    for kw in keywords {
+        let cloned = substitute_keyword_in_effect(prev, from_kw, kw);
+        lower_step_with_target_dispatch(&cloned, acc, ctx)?;
+    }
+    Ok(Some(i + 1))
+}
+
+fn apply_card_type_to_filter(f: &mut v2::ObjectFilter, card_type: ast::CardTypeMask) {
+    if f.any_card || f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()) {
+        f.all_types = f.all_types.union(card_type);
+        f.any_card = false;
+    }
+    f.predicates.retain(|p| {
+        !matches!(
+            p,
+            v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::CardType,
+                ..
+            }
+        )
+    });
+    for p in &mut f.predicates {
+        if let v2::FilterPredicate::AnyOf(subs) = p {
+            for sub in subs {
+                apply_card_type_to_filter(sub, card_type);
+            }
+        }
+    }
+}
+
+fn apply_card_type_to_subject(subj: &mut v2::SubjectRef, card_type: ast::CardTypeMask) {
+    match subj {
+        v2::SubjectRef::TargetObject { filter, .. }
+        | v2::SubjectRef::Counted { filter, .. }
+        | v2::SubjectRef::Group(filter)
+        | v2::SubjectRef::All(filter)
+        | v2::SubjectRef::Each(filter) => apply_card_type_to_filter(filter, card_type),
+        v2::SubjectRef::Compound(parts) => {
+            for part in parts {
+                apply_card_type_to_subject(part, card_type);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn apply_card_type_to_effect(eff: &mut v2::Effect, card_type: ast::CardTypeMask) {
+    match eff {
+        v2::Effect::ZoneOp {
+            subject, except, ..
+        } => {
+            apply_card_type_to_subject(subject, card_type);
+            if let Some(ex) = except {
+                apply_card_type_to_subject(ex, card_type);
+            }
+        }
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. } => {
+            for sub in body {
+                apply_card_type_to_effect(sub, card_type);
+            }
+        }
+        v2::Effect::PromptChoice {
+            kind: v2::ChoiceKind::ChooseObject(subj),
+            ..
+        } => apply_card_type_to_subject(subj, card_type),
+        _ => {}
+    }
+}
+
+fn lower_for_each_card_type(
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if body.is_empty() {
+        return Err(LoweringError::Unsupported("v2:for-each-empty-body"));
+    }
+    const CARD_TYPES: [ast::CardTypeMask; 8] = [
+        ast::CardTypeMask::ARTIFACT,
+        ast::CardTypeMask::BATTLE,
+        ast::CardTypeMask::CREATURE,
+        ast::CardTypeMask::ENCHANTMENT,
+        ast::CardTypeMask::INSTANT,
+        ast::CardTypeMask::LAND,
+        ast::CardTypeMask::PLANESWALKER,
+        ast::CardTypeMask::SORCERY,
+    ];
+    let pool_slot = ctx.last_moved_binding;
+    let mut moved_slots: Vec<BindingId> = Vec::new();
+    for ct in CARD_TYPES {
+        ctx.last_moved_binding = pool_slot;
+        let mut unrolled: Vec<v2::Effect> = body.to_vec();
+        for eff in &mut unrolled {
+            apply_card_type_to_effect(eff, ct);
+        }
+        lower_effects_into(&unrolled, acc, ctx)?;
+        if let Some(m) = ctx.last_moved_binding
+            && Some(m) != pool_slot
+        {
+            moved_slots.push(m);
+        }
+    }
+    if let Some(src_pool) = pool_slot
+        && !moved_slots.is_empty()
+    {
+        let all_moved_slot = ctx.alloc_binding()?;
+        let union_q = ObjectQuery::Union(moved_slots.into_iter().map(ObjectQuery::Bound).collect());
+        let mut collect_spec = ZoneOpSpec::move_all(union_q, EngineZoneDest::None);
+        collect_spec.bind_moved = Some(all_moved_slot);
+        acc.push(Instruction::ZoneOp(Box::new(collect_spec)));
+
+        let rest_slot = ctx.alloc_binding()?;
+        let mut rest_spec = ZoneOpSpec::move_all(
+            ObjectQuery::difference(
+                ObjectQuery::Bound(src_pool),
+                ObjectQuery::Bound(all_moved_slot),
+            ),
+            EngineZoneDest::None,
+        );
+        rest_spec.bind_moved = Some(rest_slot);
+        acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
+
+        ctx.last_moved_binding = Some(all_moved_slot);
+        ctx.last_unchosen_binding = Some(rest_slot);
+    }
+    Ok(())
 }

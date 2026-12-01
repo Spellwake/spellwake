@@ -3867,7 +3867,7 @@ impl StaticAbility {
             },
             Self::RetainMana { id, kind } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
-                rule: StaticModifierRule::RetainMana(mana(&kind)?),
+                rule: StaticModifierRule::retain_single_mana(mana(&kind)?),
             },
             Self::OpponentsCannotGainLife { id } => StaticContinuousAbility::Restriction {
                 id: StaticAbilityId(id),
@@ -10008,8 +10008,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::IgnoreLegendRuleForController => {
                     json!({"tag":"IgnoreLegendRuleForController","id":id.0})
                 }
-                StaticModifierRule::RetainMana(kind) => {
-                    json!({"tag":"RetainMana","id":id.0,"kind":format!("{kind:?}")})
+                StaticModifierRule::RetainMana {
+                    colors,
+                    include_colorless,
+                    players,
+                } => {
+                    json!({"tag":"RetainMana","id":id.0,"colors":colors.bits(),"include_colorless":include_colorless,"players":format!("{players:?}")})
                 }
                 StaticModifierRule::Ascend => json!({"tag":"Ascend","id":id.0}),
                 StaticModifierRule::AdditionalBlockWhileMonarch => {

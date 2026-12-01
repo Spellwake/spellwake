@@ -149,6 +149,7 @@ impl EffectWindow {
                     interactive_retarget,
                     ability_mode,
                     copy_controller,
+                    exceptions,
                 },
             ) => {
                 if *interactive_retarget
@@ -280,11 +281,12 @@ impl EffectWindow {
                             for _ in 0..copies {
                                 let before = self.rules_snapshot(None)?;
                                 let occ = if is_spell {
-                                    let Ok(copy_src) =
+                                    let Ok(mut copy_src) =
                                         self.capture_copy_source(target_id, 0.into())
                                     else {
                                         break 'copy_seats;
                                     };
+                                    copy_src.copy_exceptions = exceptions.clone();
                                     self.create_copy(&copy_src, copy_seat, vec![])?
                                 } else if let Some(payload) = self.payloads.get(&target_id).cloned()
                                 {
