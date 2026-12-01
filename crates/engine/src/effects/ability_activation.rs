@@ -2584,7 +2584,8 @@ impl EffectWindow {
                         } else {
                             let expected_zone = match pz.from_zone {
                                 crate::activated::CostExileZone::Hand => ObjectZone::Hand(actor),
-                                crate::activated::CostExileZone::Graveyard => {
+                                crate::activated::CostExileZone::Graveyard
+                                | crate::activated::CostExileZone::GraveyardTopMatching => {
                                     ObjectZone::Graveyard(actor)
                                 }
                                 crate::activated::CostExileZone::Battlefield => {

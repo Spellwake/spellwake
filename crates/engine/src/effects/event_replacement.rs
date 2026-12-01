@@ -1076,7 +1076,8 @@ impl EffectWindow {
                 Ok(true)
             }
             StaticReplacementAction::ModifyAmount { .. }
-            | StaticReplacementAction::ReplaceTokensWith { .. } => Ok(false),
+            | StaticReplacementAction::ReplaceTokensWith { .. }
+            | StaticReplacementAction::RollExtraDieIgnoreLowest => Ok(false),
         }
     }
 
@@ -1232,6 +1233,7 @@ impl EffectWindow {
                         ))));
                     }
                 }
+                StaticReplacementAction::RollExtraDieIgnoreLowest => {}
             }
             Ok(None)
         };
@@ -1396,7 +1398,8 @@ impl EffectWindow {
                         });
                     }
                 }
-                StaticReplacementAction::ReplaceTokensWith { .. } => {}
+                StaticReplacementAction::ReplaceTokensWith { .. }
+                | StaticReplacementAction::RollExtraDieIgnoreLowest => {}
             }
         };
 
@@ -1444,6 +1447,62 @@ impl EffectWindow {
             return Ok(None);
         }
         Ok(Some(amount))
+    }
+
+    /// Count active battlefield and temporary `RollDice` + `RollExtraDieIgnoreLowest`
+    /// replacement effects applying to `roller` (CR 706.6, Wyll, Barbarian Class, Pixie Guide).
+    pub(super) fn count_roll_dice_ignore_lowest_replacements(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        roller: SeatId,
+    ) -> usize {
+        let mut count = 0usize;
+        let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
+            let StaticContinuousAbility::EventReplacement {
+                event: ReplaceableEvent::RollDice { player },
+                condition,
+                action: StaticReplacementAction::RollExtraDieIgnoreLowest,
+                ..
+            } = ab
+            else {
+                return;
+            };
+            let player_ok = match player {
+                AffectedPlayers::One(ResolvingPlayer::Controller) => roller == ctrl,
+                AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => roller != ctrl,
+                AffectedPlayers::EachPlayer
+                | AffectedPlayers::One(_)
+                | AffectedPlayers::OpponentsOf(_)
+                | AffectedPlayers::EachPlayerExcept(_) => true,
+                AffectedPlayers::BoundSlot(_) => false,
+            };
+            if !player_ok {
+                return;
+            }
+            if let Some(cond) = condition
+                && !self.eval_static_source_condition_at(evaluated, cond, src, ctrl, Some(roller))
+            {
+                return;
+            }
+            count = count.saturating_add(1);
+        };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            if let Some(ctrl) = perm.controller {
+                for ab in perm.active_battlefield_rules() {
+                    inspect(Some(perm.object), ctrl, ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(ab) = self.active_temporary_static(active, evaluated) {
+                inspect(active.source_object, active.controller, ab);
+            }
+        }
+        count
     }
 
     /// Check active `ReplaceableEvent::Untap` replacements for `object`.
@@ -1506,7 +1565,8 @@ impl EffectWindow {
                     }
                 }
                 StaticReplacementAction::ModifyAmount { .. }
-                | StaticReplacementAction::ReplaceTokensWith { .. } => {}
+                | StaticReplacementAction::ReplaceTokensWith { .. }
+                | StaticReplacementAction::RollExtraDieIgnoreLowest => {}
             }
         };
 

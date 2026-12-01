@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn evoke_hybrid_symbol(
     cost: &crate::activated::ExtraActivationCost,
 ) -> Option<crate::mana::HybridSymbol> {
-    use crate::activated::{ExtraActivationCost, LifeCostAmount};
+    use crate::activated::{ExtraActivationCost, ExtraLifeCost};
     use crate::mana::{HybridAlternative, HybridSymbol};
     let ExtraActivationCost::Either(left, right) = cost else {
         return None;
@@ -31,7 +31,7 @@ pub(super) fn evoke_hybrid_symbol(
                 return None;
             }
         }
-        ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2)) => HybridAlternative::TwoLife,
+        ExtraActivationCost::PayLife(ExtraLifeCost::Fixed(2)) => HybridAlternative::TwoLife,
         _ => return None,
     };
     Some(HybridSymbol { first, alternative })

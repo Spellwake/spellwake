@@ -2969,7 +2969,8 @@ fn generate(
                         StaticPart::Color(change) => {
                             ResolvedPart::Color(change.map(|operand| match operand {
                                 StaticColorOperand::Literal(colors) => colors.clone(),
-                                StaticColorOperand::SourceCurrentColors => BTreeSet::new(),
+                                StaticColorOperand::SourceCurrentColors
+                                | StaticColorOperand::SourceEntryColor => BTreeSet::new(),
                             }))
                         }
                         StaticPart::Text(change) => ResolvedPart::Text(*change),
@@ -3426,14 +3427,19 @@ fn generate(
                             });
                         }
                         StaticPart::ControlSourceController => ResolvedPart::Control(controller),
-                        StaticPart::Color(change) => {
-                            ResolvedPart::Color(change.map(|operand| match operand {
+                        StaticPart::Color(change) => ResolvedPart::Color(change.map(|operand| {
+                            match operand {
                                 StaticColorOperand::Literal(colors) => colors.clone(),
                                 StaticColorOperand::SourceCurrentColors => {
                                     objects[&source].current_colors.clone()
                                 }
-                            }))
-                        }
+                                StaticColorOperand::SourceEntryColor => objects
+                                    .get(&source)
+                                    .and_then(|object| object.entry_color)
+                                    .into_iter()
+                                    .collect(),
+                            }
+                        })),
                         StaticPart::Text(change) => ResolvedPart::Text(*change),
                         StaticPart::Names(change) => {
                             let resolve = |operand: &StaticNameOperand| match operand {

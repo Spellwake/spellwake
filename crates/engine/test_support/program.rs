@@ -3730,9 +3730,11 @@ impl StaticAbility {
             }
             Self::IgnoreLegendForSubtype { id, subtype } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
-                rule: StaticModifierRule::IgnoreLegendForSubtype(creature_types::id(
-                    subtype, vocabulary,
-                )?),
+                rule: StaticModifierRule::IgnoreLegendForSelector(Box::new(PermanentSelector {
+                    controller: ControllerSelector::SourceController,
+                    creature_subtype: Some(creature_types::id(subtype, vocabulary)?),
+                    ..PermanentSelector::default()
+                })),
             },
             Self::ChosenTypeSpellsCostOneLessOfEachColor { id } => {
                 StaticContinuousAbility::CostModifier {
@@ -3814,7 +3816,9 @@ impl StaticAbility {
             }
             Self::ProhibitLifeAndCreatureCosts { id } => StaticContinuousAbility::Restriction {
                 id: StaticAbilityId(id),
-                rule: StaticRestriction::ProhibitLifeAndCreatureCosts,
+                rule: StaticRestriction::ProhibitLifeAndCreatureCosts(
+                    spellwake_engine::characteristics::ProhibitedCostScope::LifeAndCreatures,
+                ),
             },
             Self::PreventControlledTransform {
                 id,
@@ -8763,6 +8767,7 @@ fn color_static(value: &StaticColorOperand) -> Value {
     match value {
         StaticColorOperand::Literal(value) => color_literal(value),
         StaticColorOperand::SourceCurrentColors => json!({"tag":"SourceCurrentColors"}),
+        StaticColorOperand::SourceEntryColor => json!({"tag":"SourceEntryColor"}),
     }
 }
 fn color_part<T>(value: &ColorOperation<T>, operand: impl Fn(&T) -> Value) -> Value {
@@ -9885,8 +9890,8 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"PreventControlledTransform","id":id.0,"selector":format!("{selector:?}"),"face_up_only":face_up_only,"during_controller_turn_only":during_controller_turn_only})
                 }
-                StaticRestriction::ProhibitLifeAndCreatureCosts => {
-                    json!({"tag":"ProhibitLifeAndCreatureCosts","id":id.0})
+                StaticRestriction::ProhibitLifeAndCreatureCosts(scope) => {
+                    json!({"tag":"ProhibitLifeAndCreatureCosts","id":id.0,"scope":format!("{scope:?}")})
                 }
                 StaticRestriction::ProhibitOpponentsCausingSacrifice => {
                     json!({"tag":"ProhibitOpponentsCausingSacrifice","id":id.0})
@@ -9933,8 +9938,8 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticRestriction::OneSpellPerTurn => {
                     json!({"tag":"OneSpellPerTurn","id":id.0})
                 }
-                StaticRestriction::SuppressEntersTriggers => {
-                    json!({"tag":"SuppressEntersTriggers","id":id.0})
+                StaticRestriction::SuppressEntersTriggers { entering, source } => {
+                    json!({"tag":"SuppressEntersTriggers","id":id.0,"entering":format!("{entering:?}"),"source":source.as_ref().map(|s| format!("{s:?}"))})
                 }
                 StaticRestriction::ProhibitCasting { player, filter, .. } => {
                     json!({"tag":"ProhibitCasting","id":id.0,"player":format!("{player:?}"),"filter":format!("{filter:?}")})
@@ -10110,14 +10115,14 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::EnterControlledCreaturesAsSourceCopy => {
                     json!({"tag":"EnterControlledCreaturesAsSourceCopy","id":id.0})
                 }
-                StaticModifierRule::IgnoreLegendForSubtype(subtype) => {
-                    json!({"tag":"IgnoreLegendForSubtype","id":id.0,"subtype":projection::creature_type_id(*subtype)})
+                StaticModifierRule::IgnoreLegendForSelector(selector) => {
+                    json!({"tag":"IgnoreLegendForSelector","id":id.0,"selector":format!("{selector:?}")})
                 }
                 StaticModifierRule::IgnoreLegendRule => {
                     json!({"tag":"IgnoreLegendRule","id":id.0})
                 }
-                StaticModifierRule::IgnoreLegendRuleForController => {
-                    json!({"tag":"IgnoreLegendRuleForController","id":id.0})
+                StaticModifierRule::AttachmentRestriction(filter) => {
+                    json!({"tag":"AttachmentRestriction","id":id.0,"filter":format!("{filter:?}")})
                 }
                 StaticModifierRule::RetainMana {
                     colors,
@@ -10178,11 +10183,10 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 StaticModifierRule::CrewAndSaddlePowerBonus {
                     selector,
-                    crews,
-                    saddles,
-                    bonus,
+                    abilities,
+                    contribution,
                 } => {
-                    json!({"tag":"CrewAndSaddlePowerBonus","id":id.0,"selector":format!("{selector:?}"),"crews":crews,"saddles":saddles,"bonus":bonus})
+                    json!({"tag":"CrewAndSaddlePowerBonus","id":id.0,"selector":format!("{selector:?}"),"abilities":abilities,"contribution":format!("{contribution:?}")})
                 }
                 StaticModifierRule::ModifyMaxHandSize { player, delta } => {
                     json!({"tag":"ModifyMaxHandSize","id":id.0,"player":format!("{player:?}"),"delta":delta})

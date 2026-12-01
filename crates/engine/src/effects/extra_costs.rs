@@ -2,7 +2,8 @@
 //! shared by activated abilities and mandatory additional spell casting costs.
 use super::*;
 use crate::activated::{
-    CostExileZone, CounterCostDelta, ExtraActivationCost, LifeCostAmount, RevealCostTarget,
+    CostExileZone, CounterCostDelta, ExtraActivationCost, ExtraLifeCost, LifeGainCostRecipient,
+    RevealCostTarget,
 };
 use crate::occurrence::{EventCause, RulesOccurrence, StatusReason, ZoneReason};
 
@@ -294,14 +295,37 @@ impl EffectWindow {
             }
             ExtraActivationCost::PayLife(amount) => {
                 let life = match amount {
-                    LifeCostAmount::Fixed(n) => RulesInteger::from(i64::from(*n)),
-                    LifeCostAmount::CommanderColors => {
+                    ExtraLifeCost::Fixed(n) => RulesInteger::from(i64::from(*n)),
+                    ExtraLifeCost::CommanderColors => {
                         RulesInteger::from_usize(self.commander_mana_colors(actor)?.len())
                     }
-                    LifeCostAmount::ChosenX => chosen_x
+                    ExtraLifeCost::ChosenX => chosen_x
                         .filter(|x| **x >= RulesInteger::from(0))
                         .cloned()
                         .ok_or(EffectError::InvalidCastResource)?,
+                    ExtraLifeCost::HalfRoundedUp => {
+                        let total = self
+                            .life
+                            .get(actor)
+                            .cloned()
+                            .ok_or(EffectError::InvalidCastResource)?;
+                        if total.is_positive() {
+                            total.nonnegative_half_rounded_up()
+                        } else {
+                            0.into()
+                        }
+                    }
+                    ExtraLifeCost::Expr(expr) => {
+                        if expr.is_chosen_x() {
+                            chosen_x
+                                .filter(|x| **x >= RulesInteger::from(0))
+                                .cloned()
+                                .ok_or(EffectError::InvalidCastResource)?
+                        } else {
+                            self.resolve_value_expr_with_source(actor, expr, None, source)?
+                                .max(0.into())
+                        }
+                    }
                 };
                 if life.is_positive() {
                     let evaluated = self.evaluated_characteristics()?;
@@ -313,44 +337,67 @@ impl EffectWindow {
                     self.pay_life_at_cut(actor, life, cause.clone(), turn, append)?;
                 }
             }
-            ExtraActivationCost::PayHalfLife => {
-                let total = self
-                    .life
-                    .get(actor)
-                    .cloned()
-                    .ok_or(EffectError::InvalidCastResource)?;
-                let half = if total.is_positive() {
-                    total.nonnegative_half_rounded_up()
-                } else {
-                    0.into()
-                };
-                if half.is_positive() {
-                    let evaluated = self.evaluated_characteristics()?;
-                    if evaluated.life_and_creature_costs_prohibited() {
-                        return Err(EffectError::InvalidCastResource);
-                    }
-                    self.pay_life_at_cut(actor, half, cause.clone(), turn, append)?;
-                }
-            }
-            ExtraActivationCost::PayEnergy(n) => {
-                let needed = RulesInteger::from(i64::from(*n));
-                self.pay_energy_at_cut(actor, needed.clone(), cause.clone(), turn, append)?;
-                if let Some(StackPayload::Instructions(value)) = self.payloads.get_mut(&entry) {
-                    let prev = value.paid_energy.clone().unwrap_or_else(|| 0.into());
-                    value.paid_energy = Some(prev.plus(&needed));
-                }
-            }
-            ExtraActivationCost::PayEnergyExpr(expr) => {
+            ExtraActivationCost::PayEnergy(expr) => {
                 let needed = if expr.is_chosen_x() {
                     chosen_x.cloned().ok_or(EffectError::InvalidCastResource)?
                 } else {
-                    self.resolve_value_expr(actor, expr)?
+                    self.resolve_value_expr_with_source(actor, expr, None, source)?
                 }
                 .max(0.into());
                 self.pay_energy_at_cut(actor, needed.clone(), cause.clone(), turn, append)?;
                 if let Some(StackPayload::Instructions(value)) = self.payloads.get_mut(&entry) {
                     let prev = value.paid_energy.clone().unwrap_or_else(|| 0.into());
                     value.paid_energy = Some(prev.plus(&needed));
+                }
+            }
+            ExtraActivationCost::HavePlayerGainLife { recipient, amount } => {
+                let recipients: Vec<SeatId> = match recipient {
+                    LifeGainCostRecipient::AnOpponent => self
+                        .window
+                        .apnap_players()?
+                        .find(|&seat| seat != actor)
+                        .into_iter()
+                        .collect(),
+                    LifeGainCostRecipient::EachOtherPlayer => self
+                        .window
+                        .apnap_players()?
+                        .filter(|&seat| seat != actor)
+                        .collect(),
+                    LifeGainCostRecipient::Controller => vec![actor],
+                };
+                if recipients.is_empty() {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let gain = RulesInteger::from(i64::from(*amount));
+                if gain.is_positive() {
+                    let before = self.rules_snapshot(turn)?;
+                    let mut adjustments: BTreeMap<SeatId, crate::life::LifeAdjustment> = recipients
+                        .into_iter()
+                        .map(|seat| (seat, crate::life::LifeAdjustment::Gain(gain.clone())))
+                        .collect();
+                    let outcome = self.restrict_life_gains(
+                        &before.view().evaluated,
+                        &mut adjustments,
+                        &BTreeSet::new(),
+                    )?;
+                    if let Some((opt_player, opt_adj, _)) = outcome.optional {
+                        adjustments.insert(opt_player, opt_adj);
+                    }
+                    let changes = self
+                        .life
+                        .apply_adjustments(&adjustments)
+                        .map_err(|_| EffectError::InconsistentProgram)?;
+                    if !changes.is_empty() {
+                        self.emit_from(cause.clone(), &before, turn, append, |_, _, _| {
+                            Ok(changes
+                                .into_iter()
+                                .map(RulesOccurrence::LifeChanged)
+                                .collect())
+                        })?;
+                    }
+                    for rep in outcome.mandatory {
+                        self.execute_inline_replacement_body(&rep, cause.clone(), append)?;
+                    }
                 }
             }
             ExtraActivationCost::Mill(count) => {
@@ -841,33 +888,61 @@ impl EffectWindow {
                 exclude_source,
             } => {
                 let needed = resolve_count(*count)?;
-                let ids = take_n(cursor, needed)?;
                 let evaluated = self.evaluated_characteristics()?;
                 let excluded = BTreeSet::new();
-                for &id in &ids {
-                    if *exclude_source && Some(id) == source {
+                let ids: Vec<ObjectId> = if *zone == CostExileZone::GraveyardTopMatching {
+                    let mut picked = Vec::with_capacity(needed);
+                    for &id in self.window.cards().graveyard(actor) {
+                        if picked.len() == needed {
+                            break;
+                        }
+                        if *exclude_source && Some(id) == source {
+                            continue;
+                        }
+                        if let Some(view) = evaluated.get(id)
+                            && self.matches_object_filter(
+                                *filter, view, actor, source, &excluded, &evaluated,
+                            )
+                        {
+                            picked.push(id);
+                        }
+                    }
+                    if picked.len() < needed {
                         return Err(EffectError::InvalidCastResource);
                     }
-                    let view = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
-                    let zone_ok = match zone {
-                        CostExileZone::Hand => view.zone == ObjectZone::Hand(actor),
-                        CostExileZone::Graveyard => view.zone == ObjectZone::Graveyard(actor),
-                        CostExileZone::Battlefield => {
-                            view.zone == ObjectZone::Battlefield && view.controller == Some(actor)
+                    picked
+                } else {
+                    let ids = take_n(cursor, needed)?;
+                    for &id in &ids {
+                        if *exclude_source && Some(id) == source {
+                            return Err(EffectError::InvalidCastResource);
                         }
-                        CostExileZone::BattlefieldOrGraveyard => {
-                            (view.zone == ObjectZone::Battlefield && view.controller == Some(actor))
-                                || view.zone == ObjectZone::Graveyard(actor)
+                        let view = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
+                        let zone_ok = match zone {
+                            CostExileZone::Hand => view.zone == ObjectZone::Hand(actor),
+                            CostExileZone::Graveyard | CostExileZone::GraveyardTopMatching => {
+                                view.zone == ObjectZone::Graveyard(actor)
+                            }
+                            CostExileZone::Battlefield => {
+                                view.zone == ObjectZone::Battlefield
+                                    && view.controller == Some(actor)
+                            }
+                            CostExileZone::BattlefieldOrGraveyard => {
+                                (view.zone == ObjectZone::Battlefield
+                                    && view.controller == Some(actor))
+                                    || view.zone == ObjectZone::Graveyard(actor)
+                            }
+                        };
+                        if !zone_ok
+                            || !self.matches_object_filter(
+                                *filter, view, actor, source, &excluded, &evaluated,
+                            )
+                        {
+                            return Err(EffectError::InvalidCastResource);
                         }
-                    };
-                    if !zone_ok
-                        || !self.matches_object_filter(
-                            *filter, view, actor, source, &excluded, &evaluated,
-                        )
-                    {
-                        return Err(EffectError::InvalidCastResource);
                     }
-                }
+                    ids
+                };
                 if !ids.is_empty() {
                     let moves: Vec<_> = ids
                         .iter()
@@ -1452,7 +1527,9 @@ impl EffectWindow {
                     let view = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
                     let zone_ok = match zone {
                         CostExileZone::Hand => view.zone == ObjectZone::Hand(actor),
-                        CostExileZone::Graveyard => view.zone == ObjectZone::Graveyard(actor),
+                        CostExileZone::Graveyard | CostExileZone::GraveyardTopMatching => {
+                            view.zone == ObjectZone::Graveyard(actor)
+                        }
                         CostExileZone::Battlefield => {
                             view.zone == ObjectZone::Battlefield && view.controller == Some(actor)
                         }

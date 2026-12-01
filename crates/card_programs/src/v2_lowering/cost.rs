@@ -10,7 +10,7 @@ use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeId};
 use spellwake_engine::{
     activated::{
         ActivatedAbility, ActivationRestriction as EngineActivationRestriction, CostExileZone,
-        CounterCostDelta, DiscardCostMode, ExtraActivationCost, GraveyardExileCost,
+        CounterCostDelta, DiscardCostMode, ExtraActivationCost, ExtraLifeCost, GraveyardExileCost,
         HandDiscardKeyword, LifeCostAmount, RevealCostTarget, SelectedSacrificeFilter, SourceCost,
         TapCostCount, TapCostFilter,
     },
@@ -1085,10 +1085,12 @@ pub(crate) fn lower_extra_cost_atom(
         v2::Cost::UnattachSelf => Ok(ExtraActivationCost::Unattach { self_source: true }),
         v2::Cost::Forage => Ok(ExtraActivationCost::Forage),
         v2::Cost::Mana(mc) if is_energy_only_mana_symbols(mc) => {
-            let amt = u16::try_from(mc.symbols.len())
+            let amt = i64::try_from(mc.symbols.len())
                 .map_err(|_| LoweringError::Unsupported("v2:cost:energy-overflow"))?;
             ctx.last_energy_paid = true;
-            Ok(ExtraActivationCost::PayEnergy(amt))
+            Ok(ExtraActivationCost::PayEnergy(
+                spellwake_engine::program::ValueExpr::literal(amt),
+            ))
         }
         v2::Cost::Mana(mc) => {
             let (mana, x, hybrids, snow) = lower_v2_mana_cost(mc)?;
@@ -1109,10 +1111,10 @@ pub(crate) fn lower_extra_cost_atom(
             v2::ValueExpr::Const(n) if *n > 0 => {
                 let amt = u16::try_from(*n)
                     .map_err(|_| LoweringError::Unsupported("v2:cost:life-overflow"))?;
-                Ok(ExtraActivationCost::PayLife(LifeCostAmount::Fixed(amt)))
+                Ok(ExtraActivationCost::PayLife(ExtraLifeCost::Fixed(amt)))
             }
             v2::ValueExpr::Var(v2::VarName::X) => {
-                Ok(ExtraActivationCost::PayLife(LifeCostAmount::ChosenX))
+                Ok(ExtraActivationCost::PayLife(ExtraLifeCost::ChosenX))
             }
             v2::ValueExpr::Div {
                 expr,
@@ -1126,22 +1128,29 @@ pub(crate) fn lower_extra_cost_atom(
                 }
             ) =>
             {
-                Ok(ExtraActivationCost::PayHalfLife)
+                Ok(ExtraActivationCost::PayLife(ExtraLifeCost::HalfRoundedUp))
             }
-            _ => Err(LoweringError::Unsupported("v2:cost:dynamic-life-cost")),
+            other => {
+                let expr = lower_value_expr(other, ctx)?;
+                Ok(ExtraActivationCost::PayLife(ExtraLifeCost::Expr(Box::new(
+                    expr,
+                ))))
+            }
         },
-        v2::Cost::PayAnyAmountLife => Ok(ExtraActivationCost::PayLife(LifeCostAmount::ChosenX)),
+        v2::Cost::PayAnyAmountLife => Ok(ExtraActivationCost::PayLife(ExtraLifeCost::ChosenX)),
         v2::Cost::PayEnergy(val) => match val {
             v2::ValueExpr::Const(n) if *n > 0 => {
-                let amt = u16::try_from(*n)
+                let _ = u16::try_from(*n)
                     .map_err(|_| LoweringError::Unsupported("v2:cost:energy-overflow"))?;
                 ctx.last_energy_paid = true;
-                Ok(ExtraActivationCost::PayEnergy(amt))
+                Ok(ExtraActivationCost::PayEnergy(
+                    spellwake_engine::program::ValueExpr::literal(i64::from(*n)),
+                ))
             }
             other => {
                 let expr = lower_value_expr(other, ctx)?;
                 ctx.last_energy_paid = true;
-                Ok(ExtraActivationCost::PayEnergyExpr(expr))
+                Ok(ExtraActivationCost::PayEnergy(expr))
             }
         },
         v2::Cost::Mill(val) => {
@@ -1405,8 +1414,10 @@ pub(crate) fn lower_extra_cost_atom(
             if let Some(amt) = extract_energy_cost_amount_scaled(base, scale, ctx)? {
                 ctx.last_energy_paid = true;
                 return match amt {
-                    EnergyCostAmt::Fixed(n) => Ok(ExtraActivationCost::PayEnergy(n)),
-                    EnergyCostAmt::Dynamic(expr) => Ok(ExtraActivationCost::PayEnergyExpr(expr)),
+                    EnergyCostAmt::Fixed(n) => Ok(ExtraActivationCost::PayEnergy(
+                        spellwake_engine::program::ValueExpr::literal(i64::from(n)),
+                    )),
+                    EnergyCostAmt::Dynamic(expr) => Ok(ExtraActivationCost::PayEnergy(expr)),
                 };
             }
             if let v2::ValueExpr::Const(n) = scale
@@ -1469,8 +1480,27 @@ pub(crate) fn lower_extra_cost_atom(
                 Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
             }
         }
-        v2::Cost::ExileTopMatching { .. } => {
-            Err(LoweringError::Unsupported("v2:cost:exile-top-matching"))
+        v2::Cost::ExileTopMatching {
+            zone,
+            filter,
+            count,
+        } => {
+            if zone.zone != v2::ZoneKind::Graveyard
+                || !matches!(zone.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+            {
+                return Err(LoweringError::Unsupported("v2:cost:exile-top-matching"));
+            }
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            let cnt = match count {
+                v2::ValueExpr::Var(v2::VarName::X) => None,
+                other => Some(value_to_nonzero_u8(other, "v2:cost:exile-top-matching")?),
+            };
+            Ok(ExtraActivationCost::ExileObjects {
+                zone: CostExileZone::GraveyardTopMatching,
+                filter: obj_filter,
+                count: cnt,
+                exclude_source: false,
+            })
         }
         v2::Cost::PayObjectManaCost { .. } => {
             Err(LoweringError::Unsupported("v2:cost:pay-object-mana-cost"))
@@ -1494,9 +1524,29 @@ pub(crate) fn lower_extra_cost_atom(
             RevealCostTarget::ChosenPlayer,
         )),
         v2::Cost::PayAnyAmountMana => Err(LoweringError::Unsupported("v2:cost:unsupported-atom")),
-        v2::Cost::HavePlayerGainLife { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:cost:have-player-gain-life",
-        )),
+        v2::Cost::HavePlayerGainLife { player, amount } => {
+            let recipient = match player {
+                v2::PlayerRef::AnyOpponent => {
+                    spellwake_engine::activated::LifeGainCostRecipient::AnOpponent
+                }
+                v2::PlayerRef::EachOtherPlayer => {
+                    spellwake_engine::activated::LifeGainCostRecipient::EachOtherPlayer
+                }
+                v2::PlayerRef::You => {
+                    spellwake_engine::activated::LifeGainCostRecipient::Controller
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:cost:have-player-gain-life",
+                    ));
+                }
+            };
+            let amt = value_to_nonzero_u8(amount, "v2:stage4c:cost:have-player-gain-life")?.get();
+            Ok(ExtraActivationCost::HavePlayerGainLife {
+                recipient,
+                amount: amt,
+            })
+        }
     }
 }
 

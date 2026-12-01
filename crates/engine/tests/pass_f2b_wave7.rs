@@ -1368,9 +1368,8 @@ fn crew_power_bonus_modify_max_hand_size_skip_step_and_convert_unspent_mana() {
                 required_types: BTreeSet::from([CardType::Creature]),
                 ..PermanentSelector::default()
             }),
-            crews: true,
-            saddles: false,
-            bonus: 2,
+            abilities: 1,
+            contribution: spellwake_engine::characteristics::PowerAbilityContribution::Bonus(2),
         },
     });
     rules_engine

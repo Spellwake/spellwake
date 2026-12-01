@@ -1476,7 +1476,7 @@ fn creature(
         {
             let mut program =
                 ordinary_creature(card, vocabulary, Profile::Current, Some("Flying")).ok()?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitLifeAndCreatureCosts });
+            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::ProhibitLifeAndCreatureCosts(spellwake_engine::characteristics::ProhibitedCostScope::LifeAndCreatures) });
             super::army_grants::add_battlefield_ability(
                 &mut program,
                 PermanentSelector {

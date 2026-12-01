@@ -513,6 +513,10 @@ pub enum StaticDamageRecipient {
         permanent: crate::program::ObjectFilter,
         players: crate::program::PlayerRelation,
     },
+    /// Matches the player chosen as the source entered the battlefield or a permanent they control (Sawhorn Nemesis).
+    ChosenPlayerOrPermanent,
+    /// Matches the bound/related player or a permanent they control (Lightning, Army of One).
+    TargetPlayerOrPermanent,
 }
 
 /// Whether a generalized [`StaticDamageRule::ModifyDamage`] matches combat, noncombat, or any damage.
@@ -745,6 +749,10 @@ pub enum ReplaceableEvent {
         player: crate::program::AffectedPlayers,
         step: crate::turn::Step,
     },
+    /// Die-roll replacement for matching players (CR 706.6, e.g. Wyll, Barbarian Class, Pixie Guide).
+    RollDice {
+        player: crate::program::AffectedPlayers,
+    },
 }
 
 /// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).
@@ -809,6 +817,8 @@ pub enum StaticReplacementAction {
         definitions: Vec<crate::token::TokenDefinition>,
         optional: bool,
     },
+    /// Roll one additional die and ignore the lowest result (CR 706.6, Wyll, Barbarian Class, Pixie Guide).
+    RollExtraDieIgnoreLowest,
 }
 
 /// Static draw replacement, draw limit, or hand-size rule.
@@ -865,6 +875,17 @@ pub enum StaticUntapRule {
     PermanentsCannotPhaseIn,
 }
 
+/// Scope of cost payments prohibited by [`StaticRestriction::ProhibitLifeAndCreatureCosts`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProhibitedCostScope {
+    /// Players can't pay life or sacrifice creatures to cast spells or activate abilities (Angel of Jubilation).
+    LifeAndCreatures,
+    /// Players can't pay life or sacrifice nonland permanents to cast spells or activate abilities (Yasharn).
+    LifeAndNonlandPermanents,
+    /// Players can't pay life to cast spells or activate abilities (Karn's Sylex when `except_mana` is true).
+    LifeOnly { except_mana: bool },
+}
+
 /// Static prohibition, cast limit, targeting restriction, or transform restriction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticRestriction {
@@ -876,7 +897,7 @@ pub enum StaticRestriction {
         face_up_only: bool,
         during_controller_turn_only: bool,
     },
-    ProhibitLifeAndCreatureCosts,
+    ProhibitLifeAndCreatureCosts(ProhibitedCostScope),
     ProhibitOpponentsCausingSacrifice,
     OpponentsCannotGainLife,
     PlayersCannotGainLife,
@@ -916,8 +937,11 @@ pub enum StaticRestriction {
     },
     /// Each player can't cast more than one spell each turn (CR 101.2 / Rule of Law).
     OneSpellPerTurn,
-    /// Creatures entering the battlefield don't cause abilities to trigger (Torpor Orb).
-    SuppressEntersTriggers,
+    /// Matching permanents entering the battlefield don't cause abilities of matching permanents to trigger (Torpor Orb, Doorkeeper Thrull, Elesh Norn).
+    SuppressEntersTriggers {
+        entering: Box<PermanentSelector>,
+        source: Option<Box<PermanentSelector>>,
+    },
     /// Players matching `player` cannot cast spells matching `filter` (optionally gated by a per-player condition).
     ProhibitCasting {
         player: crate::program::PlayerRelation,
@@ -993,6 +1017,15 @@ pub enum ThresholdDesignation {
     EnduringStory,
 }
 
+/// How a matching creature contributes to crew, saddle, or station power totals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerAbilityContribution {
+    /// Contribute power as though it were `u8` greater.
+    Bonus(u8),
+    /// Contribute toughness rather than power (Giant Ox, Interface Ace, Tapestry Warden).
+    UseToughness,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticModifierRule {
     DoubleCreatedTokens,
@@ -1063,11 +1096,10 @@ pub enum StaticModifierRule {
     AdditionalTrigger(Box<TriggerMultiplierRule>),
     EnterControlledCreaturesAsEnchantedCopy,
     EnterControlledCreaturesAsSourceCopy,
-    IgnoreLegendForSubtype(CreatureTypeId),
+    /// The "legend rule" doesn't apply to permanents matching `selector` (Mirror Box, Cadric, The Master Multiplied, etc.).
+    IgnoreLegendForSelector(Box<PermanentSelector>),
     /// The "legend rule" doesn't apply to permanents any player controls (Mirror Gallery).
     IgnoreLegendRule,
-    /// The "legend rule" doesn't apply to permanents this permanent's controller controls.
-    IgnoreLegendRuleForController,
     RetainMana {
         colors: crate::program::ColorMask,
         include_colorless: bool,
@@ -1095,12 +1127,11 @@ pub enum StaticModifierRule {
         affected: crate::program::PlayerRelation,
         token_filter: Option<Box<crate::program::ObjectFilter>>,
     },
-    /// Matching creatures crew Vehicles and/or saddle Mounts as though their power were `bonus` greater.
+    /// Matching creatures crew Vehicles, saddle Mounts, and/or station Spacecraft with modified contribution.
     CrewAndSaddlePowerBonus {
         selector: Box<PermanentSelector>,
-        crews: bool,
-        saddles: bool,
-        bonus: u8,
+        abilities: u8,
+        contribution: PowerAbilityContribution,
     },
     /// Modify maximum hand size of players matching `player` by signed `delta` (Locust Miser, Cursed Rack).
     ModifyMaxHandSize {
@@ -1134,6 +1165,8 @@ pub enum StaticModifierRule {
         selector: Box<PermanentSelector>,
         entry_tap: crate::land::EntryTap,
     },
+    /// This Equipment/Fortification can be attached only to permanents matching `filter` (Gate Smasher, O-Naginata, Konda's Banner).
+    AttachmentRestriction(Box<crate::program::ObjectFilter>),
 }
 
 /// Scope of activated abilities affected by [`StaticModifierRule::ActivatedAbilityCost`].
@@ -1446,7 +1479,7 @@ impl StaticContinuousAbility {
             ),
             Self::Restriction { rule, .. } => !matches!(
                 rule,
-                StaticRestriction::ProhibitLifeAndCreatureCosts
+                StaticRestriction::ProhibitLifeAndCreatureCosts(_)
                     | StaticRestriction::ProhibitOpponentsCausingSacrifice
             ),
             Self::Modifier { rule, .. } => {
@@ -1517,7 +1550,7 @@ impl StaticContinuousAbility {
                         | StaticRestriction::PreventLoyaltyActivations
                         | StaticRestriction::PreventArtifactActivations
                         | StaticRestriction::PreventControlledTransform { .. }
-                        | StaticRestriction::ProhibitLifeAndCreatureCosts
+                        | StaticRestriction::ProhibitLifeAndCreatureCosts(_)
                         | StaticRestriction::ProhibitOpponentsCausingSacrifice
                         | StaticRestriction::OpponentsCannotGainLife
                         | StaticRestriction::PlayersCannotGainLife
@@ -1548,7 +1581,7 @@ impl StaticContinuousAbility {
                         | StaticRestriction::CantPlayLands { .. }
                         | StaticRestriction::PreventCounters { .. }
                         | StaticRestriction::OneSpellPerTurn
-                        | StaticRestriction::SuppressEntersTriggers
+                        | StaticRestriction::SuppressEntersTriggers { .. }
                         | StaticRestriction::ProhibitCasting { .. }
                         | StaticRestriction::EnterUntapped(_)
                         | StaticRestriction::ProhibitEntering(_)
@@ -1556,9 +1589,9 @@ impl StaticContinuousAbility {
                     ..
                 }
                 | Self::Modifier {
-                    rule: StaticModifierRule::IgnoreLegendForSubtype(_)
+                    rule: StaticModifierRule::IgnoreLegendForSelector(_)
                         | StaticModifierRule::IgnoreLegendRule
-                        | StaticModifierRule::IgnoreLegendRuleForController
+                        | StaticModifierRule::AttachmentRestriction(_)
                         | StaticModifierRule::ThresholdDesignation(_)
                         | StaticModifierRule::DoublePlacedCounters
                         | StaticModifierRule::DoubleCreatedTokens
@@ -1721,7 +1754,8 @@ impl StaticContinuousAbility {
                     StaticReplacementAction::ReplaceWithBody { body, .. } => {
                         crate::characteristics::text::rewrite_executable_body(body, change);
                     }
-                    StaticReplacementAction::Skip => {}
+                    StaticReplacementAction::Skip
+                    | StaticReplacementAction::RollExtraDieIgnoreLowest => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         for definition in definitions {
                             definition.rewrite_creature_types(change);
@@ -1782,10 +1816,21 @@ impl StaticContinuousAbility {
                         }
                     }
                 }
+                StaticRestriction::SuppressEntersTriggers { entering, source } => {
+                    crate::characteristics::text::rewrite_selector_creature_type(change, entering);
+                    if let Some(src) = source {
+                        crate::characteristics::text::rewrite_selector_creature_type(change, src);
+                    }
+                }
                 _ => {}
             },
             Self::Modifier { rule, .. } => match rule {
-                StaticModifierRule::IgnoreLegendForSubtype(subtype) => word(subtype),
+                StaticModifierRule::IgnoreLegendForSelector(sel) => {
+                    crate::characteristics::text::rewrite_selector_creature_type(change, sel);
+                }
+                StaticModifierRule::AttachmentRestriction(filter) => {
+                    filter.rewrite_creature_type(change.from, change.to);
+                }
                 StaticModifierRule::ConditionalModifyLifeGain { condition, .. } => {
                     condition.rewrite_creature_type(change.from, change.to);
                 }
@@ -2179,7 +2224,8 @@ impl StaticContinuousAbility {
                         add.validate_world_condition(vocabulary)
                             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
-                    StaticReplacementAction::Skip => {}
+                    StaticReplacementAction::Skip
+                    | StaticReplacementAction::RollExtraDieIgnoreLowest => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         if definitions.is_empty() {
                             return Err(CharacteristicDefinitionError::EmptyParts);
@@ -2288,8 +2334,13 @@ impl StaticContinuousAbility {
             }
             Self::Modifier { rule, .. } => {
                 match rule {
-                    StaticModifierRule::IgnoreLegendForSubtype(subtype) => {
-                        validate_subtypes(&BTreeSet::from([*subtype]), vocabulary)?;
+                    StaticModifierRule::IgnoreLegendForSelector(selector) => {
+                        selector.validate(vocabulary)?;
+                    }
+                    StaticModifierRule::AttachmentRestriction(filter) => {
+                        filter
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
                     StaticModifierRule::OthersEnterWithCounters {
                         selector,
@@ -2380,9 +2431,13 @@ impl StaticContinuousAbility {
                             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
                     StaticModifierRule::CrewAndSaddlePowerBonus {
-                        selector, bonus, ..
+                        selector,
+                        abilities,
+                        contribution,
                     } => {
-                        if *bonus == 0 {
+                        if *abilities == 0
+                            || matches!(contribution, PowerAbilityContribution::Bonus(0))
+                        {
                             return Err(CharacteristicDefinitionError::EmptyParts);
                         }
                         selector.validate(vocabulary)?;
@@ -2850,6 +2905,13 @@ fn validate_static_restriction(
             }
             if let Some(sel) = selector {
                 sel.validate(vocabulary)?;
+            }
+            Ok(())
+        }
+        StaticRestriction::SuppressEntersTriggers { entering, source } => {
+            entering.validate(vocabulary)?;
+            if let Some(src) = source {
+                src.validate(vocabulary)?;
             }
             Ok(())
         }

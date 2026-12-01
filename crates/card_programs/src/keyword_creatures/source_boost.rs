@@ -145,8 +145,13 @@ pub(super) fn compile(
         program.continuous = Some(
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(0),
-                rule: spellwake_engine::characteristics::StaticModifierRule::IgnoreLegendForSubtype(
-                    exempt,
+                rule: spellwake_engine::characteristics::StaticModifierRule::IgnoreLegendForSelector(
+                    Box::new(spellwake_engine::characteristics::PermanentSelector {
+                        controller:
+                            spellwake_engine::characteristics::ControllerSelector::SourceController,
+                        creature_subtype: Some(exempt),
+                        ..spellwake_engine::characteristics::PermanentSelector::default()
+                    }),
                 ),
             },
         );

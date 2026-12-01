@@ -5146,9 +5146,15 @@ fn lower_player_replacement_static(
                 "v2:replacement-player-mana-multiply",
             ))
         }
-        v2::PlayerReplacementKind::RollDicePlusOneIgnoreLowest => Err(LoweringError::Unsupported(
-            "v2:replacement-roll-dice-plus-one",
-        )),
+        v2::PlayerReplacementKind::RollDicePlusOneIgnoreLowest => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::RollDice { player: affected },
+                condition: None,
+                action: StaticReplacementAction::RollExtraDieIgnoreLowest,
+            })
+        }
         v2::PlayerReplacementKind::LoseGameInstead(instead) => {
             let affected = lower_world_affected_players(player, ctx)?;
             let mut exec_body = lower_effect_body(instead, ctx)?;
@@ -8109,6 +8115,31 @@ fn lower_compound_damage_recipient(
         {
             return Ok(StaticDamageRecipient::OpponentOrOpponentPermanent);
         }
+        if player == v2::PlayerRef::ChosenPlayer
+            && matches!(
+                f.controller,
+                Some(
+                    ControllerRelation::ThatPlayer
+                        | ControllerRelation::ChosenPlayer
+                        | ControllerRelation::ItsController
+                )
+            )
+            && is_plain_damage_recipient_filter(f)
+            && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()))
+        {
+            return Ok(StaticDamageRecipient::ChosenPlayerOrPermanent);
+        }
+        if player == v2::PlayerRef::ThatPlayer
+            && (ctx.in_trigger || ctx.last_player_target.is_some())
+            && matches!(
+                f.controller,
+                Some(ControllerRelation::ThatPlayer | ControllerRelation::ItsController)
+            )
+            && is_plain_damage_recipient_filter(f)
+            && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()))
+        {
+            return Ok(StaticDamageRecipient::TargetPlayerOrPermanent);
+        }
         if matches!(player, v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer)
             && f.controller.is_none()
             && is_plain_damage_recipient_filter(f)
@@ -8148,6 +8179,18 @@ fn lower_compound_damage_recipient(
         if let Some(merged) = ObjectFilter::any_of(&coalesced) {
             return Ok(StaticDamageRecipient::MatchingPermanent(merged));
         }
+    }
+    if matches!(
+        (a, b),
+        (
+            v2::SubjectRef::TargetObject { .. },
+            v2::SubjectRef::TargetPlayer { .. }
+        ) | (
+            v2::SubjectRef::TargetPlayer { .. },
+            v2::SubjectRef::TargetObject { .. }
+        )
+    ) {
+        return Ok(StaticDamageRecipient::TargetAny);
     }
     Err(LoweringError::Unsupported(
         "v2:replacement-damage-compound-recipient",

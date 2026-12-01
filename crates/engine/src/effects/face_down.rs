@@ -220,7 +220,7 @@ impl EffectWindow {
         turn: Option<&TurnScheduler>,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
-        use crate::activated::{CostExileZone, ExtraActivationCost, LifeCostAmount};
+        use crate::activated::{CostExileZone, ExtraActivationCost, ExtraLifeCost};
         use crate::object_identity::ObjectDestination;
         use crate::occurrence::{RulesOccurrence, ZoneReason};
 
@@ -243,7 +243,7 @@ impl EffectWindow {
 
         for cost in extra_costs {
             match cost {
-                ExtraActivationCost::PayLife(LifeCostAmount::Fixed(n)) => {
+                ExtraActivationCost::PayLife(ExtraLifeCost::Fixed(n)) => {
                     let life = RulesInteger::from(i64::from(*n));
                     if life.is_positive() {
                         // CR 116.2b / CR 702.37e: turning a face-down creature face up is a
@@ -251,7 +251,7 @@ impl EffectWindow {
                         self.pay_life_at_cut(actor, life, cause.clone(), turn, append)?;
                     }
                 }
-                ExtraActivationCost::PayHalfLife => {
+                ExtraActivationCost::PayLife(ExtraLifeCost::HalfRoundedUp) => {
                     let total = self
                         .life
                         .get(actor)
@@ -268,8 +268,10 @@ impl EffectWindow {
                         self.pay_life_at_cut(actor, half, cause.clone(), turn, append)?;
                     }
                 }
-                ExtraActivationCost::PayEnergy(n) => {
-                    let needed = RulesInteger::from(i64::from(*n));
+                ExtraActivationCost::PayEnergy(expr) => {
+                    let needed = self
+                        .resolve_value_expr(actor, expr)?
+                        .max(RulesInteger::from(0));
                     if needed.is_positive() {
                         let before_energy =
                             self.player_counters_of_kind(actor, CounterKind::Energy);
@@ -613,7 +615,9 @@ impl EffectWindow {
                         let view = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
                         let zone_ok = match zone {
                             CostExileZone::Hand => view.zone == ObjectZone::Hand(actor),
-                            CostExileZone::Graveyard => view.zone == ObjectZone::Graveyard(actor),
+                            CostExileZone::Graveyard | CostExileZone::GraveyardTopMatching => {
+                                view.zone == ObjectZone::Graveyard(actor)
+                            }
                             CostExileZone::Battlefield => {
                                 view.zone == ObjectZone::Battlefield
                                     && view.controller == Some(actor)

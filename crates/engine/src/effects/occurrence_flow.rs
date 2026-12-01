@@ -1260,7 +1260,8 @@ impl EffectWindow {
                                 crate::characteristics::StaticReplacementAction::Skip => {
                                     skip_draw = true;
                                 }
-                                crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. } => {}
+                                crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. }
+                                | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest => {}
                                 crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                                     optional,
                                     body,
@@ -1413,6 +1414,7 @@ impl EffectWindow {
                                 ));
                             }
                         }
+                        crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest => {}
                     }
                 }
             }

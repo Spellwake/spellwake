@@ -25881,5 +25881,342 @@ fn lane_a_wave_a9_ability_source_mana_provenance_triggers_only_for_own_mana() {
     );
 }
 
+#[test]
+fn wave_b9_filtered_enters_suppression_and_filtered_legend_rule() {
+    let vocab = test_vocab();
+    // Doorkeeper Thrull: "Artifacts and creatures entering don't cause abilities to trigger."
+    let doorkeeper = compile_card(
+        &vocab,
+        "Doorkeeper Thrull",
+        "Creature \u{2014} Human",
+        Some("{1}{W}"),
+        Some(("1", "2")),
+        "Flash\nFlying\nArtifacts and creatures entering don't cause abilities to trigger.",
+    );
+    let etb_creature = compile_card(
+        &vocab,
+        "Soul Warden Test",
+        "Creature \u{2014} Human",
+        Some("{W}"),
+        Some(("1", "1")),
+        "When this creature enters, you gain 3 life.",
+    );
+    let etb_enchantment = compile_card(
+        &vocab,
+        "Blessed Aura Test",
+        "Enchantment",
+        Some("{W}"),
+        None,
+        "When this enchantment enters, you gain 3 life.",
+    );
+    // Council of Reeds: "The \"legend rule\" doesn't apply to creatures you control."
+    let council = compile_card(
+        &vocab,
+        "Council of Reeds",
+        "Legendary Creature \u{2014} Wizard",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "The \"legend rule\" doesn't apply to creatures you control.",
+    );
+    let legend_bear = compile_card(
+        &vocab,
+        "Isamaru Test",
+        "Legendary Creature \u{2014} Bear",
+        Some("{W}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: doorkeeper,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: etb_creature,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: etb_enchantment,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: council,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: legend_bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: legend_bear,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4)],
+        0,
+    );
+
+    // 1. Cast creature with ETB life gain -> Doorkeeper Thrull suppresses its trigger.
+    let etb_c_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: etb_c_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        game.execution().window().entries().len(),
+        0,
+        "Doorkeeper Thrull must suppress creature ETB trigger"
+    );
+    assert_eq!(life(&game, ALICE), 20.into());
+
+    // 2. Cast enchantment with ETB life gain -> NOT suppressed by Doorkeeper Thrull.
+    let etb_e_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: etb_e_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Doorkeeper Thrull must NOT suppress non-artifact, non-creature enchantment ETB trigger"
+    );
+    game = resolve_top(&game);
+    assert_eq!(life(&game, ALICE), 23.into());
+
+    // 3. Cast second copy of Isamaru Test -> Council of Reeds exempts controlled creatures from legend rule.
+    let legend_2_id = object(&game, 6).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: legend_2_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 5).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        object(&game, 6).zone(),
+        ObjectZone::Battlefield,
+        "Council of Reeds must allow two legendary creatures with the same name to coexist"
+    );
+}
+
+#[test]
+fn wave_b9_attachment_restriction_and_graveyard_top_matching_cost() {
+    let vocab = test_vocab();
+    // Gate Smasher: "This Equipment can be attached only to a creature with toughness 4 or greater."
+    let gate_smasher = compile_card(
+        &vocab,
+        "Gate Smasher",
+        "Artifact \u{2014} Equipment",
+        Some("{3}"),
+        None,
+        "This Equipment can be attached only to a creature with toughness 4 or greater.\nEquipped creature gets +3/+0 and has trample.\nEquip {3}",
+    );
+    let big_wall = compile_card(
+        &vocab,
+        "Sturdy Guard",
+        "Creature \u{2014} Soldier",
+        Some("{1}{W}"),
+        Some(("1", "4")),
+        "",
+    );
+    let small_bear = compile_card(
+        &vocab,
+        "Small Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    // Necratog: "Exile the top creature card of your graveyard: this creature gets +2/+2 until end of turn."
+    let necratog = compile_card(
+        &vocab,
+        "Necratog",
+        "Creature \u{2014} Human",
+        Some("{1}{B}{B}"),
+        Some(("1", "2")),
+        "Exile the top creature card of your graveyard: This creature gets +2/+2 until end of turn.",
+    );
+    let instant_card = compile_card(
+        &vocab,
+        "Dummy Instant",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: gate_smasher,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: big_wall,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: small_bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: necratog,
+            },
+            // Seeded into Alice's graveyard: creature below, instant on top (index 0 is top).
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: small_bear,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: instant_card,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 6)],
+        0,
+    );
+
+    // 1. Equip Gate Smasher onto Sturdy Guard (1/4, toughness >= 4) -> attaches and grants +3/+0.
+    let equip_id = object(&game, 1).id();
+    let guard_id = object(&game, 2).id();
+    let small_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: equip_id,
+            ability: first_activated_id(&game, 1),
+            target: TargetRef::Object(guard_id),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let eval = game.execution().evaluated_characteristics().unwrap();
+    assert_eq!(
+        eval.get(equip_id).and_then(|o| o.attached_to),
+        Some(TargetRef::Object(guard_id)),
+        "Gate Smasher must attach to creature with toughness 4"
+    );
+    assert_eq!(
+        eval.get(guard_id)
+            .and_then(|o| o.power_toughness.as_ref())
+            .map(|pt| pt.derived.power.clone()),
+        Some(4.into()),
+        "Gate Smasher must grant +3/+0 to Sturdy Guard"
+    );
+
+    // 2. Equipping Gate Smasher onto Small Bear (2/2, toughness < 4) must leave it attached to Guard.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: equip_id,
+            ability: first_activated_id(&game, 1),
+            target: TargetRef::Object(small_id),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let eval2 = game.execution().evaluated_characteristics().unwrap();
+    assert_eq!(
+        eval2.get(equip_id).and_then(|o| o.attached_to),
+        Some(TargetRef::Object(guard_id)),
+        "Gate Smasher must NOT attach to creature with toughness < 4"
+    );
+
+    // 3. Activate Necratog -> deterministically exiles the creature card (CardId 5) from graveyard,
+    // leaving Dummy Instant (CardId 6) in graveyard, and pumps Necratog to 3/4.
+    let necratog_id = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: necratog_id,
+            ability: first_activated_id(&game, 4),
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Exile,
+        "Necratog must deterministically exile the top creature card of Alice's graveyard"
+    );
+    assert_eq!(
+        object(&game, 6).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Noncreature instant card in graveyard must remain untouched"
+    );
+    game = resolve_top(&game);
+    let eval3 = game.execution().evaluated_characteristics().unwrap();
+    assert_eq!(
+        eval3
+            .get(necratog_id)
+            .and_then(|o| o.power_toughness.as_ref())
+            .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone())),
+        Some((3.into(), 4.into())),
+        "Necratog must be 3/4 after resolving its +2/+2 ability"
+    );
+}
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;
