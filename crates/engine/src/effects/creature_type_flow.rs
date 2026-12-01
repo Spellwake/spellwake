@@ -1155,9 +1155,10 @@ impl EffectWindow {
                                 .and_then(|s| s.mana_by_type.get(mt))
                                 .cloned()
                                 .unwrap_or_else(|| 0.into()),
-                            SourceStateExpr::ManaSpentFromTrait(trait_kind) => {
-                                summary.map_or_else(|| 0.into(), |s| s.mana_spent_from(*trait_kind))
-                            }
+                            SourceStateExpr::ManaSpentFromTrait(trait_kind) => summary.map_or_else(
+                                || 0.into(),
+                                |s| s.mana_spent_from_for_source(*trait_kind, Some(source_id)),
+                            ),
                             SourceStateExpr::CastFromOutsideHand => {
                                 i64::from(summary.is_some_and(|s| s.cast_from_outside_hand)).into()
                             }
@@ -4632,7 +4633,23 @@ impl EffectWindow {
                         EventValueKind::ManaSpentFromTrait {
                             source,
                             triggering_spell: false,
-                        } => summary.map_or_else(|| 0.into(), |s| s.mana_spent_from(*source)),
+                        } => {
+                            let ability_source =
+                                self.window
+                                    .resolving()
+                                    .and_then(|entry| match entry.kind() {
+                                        StackKind::ActivatedAbility { source }
+                                        | StackKind::TriggeredAbility { source } => {
+                                            Some(source.id())
+                                        }
+                                        StackKind::CardSpell(s) => Some(*s),
+                                        _ => None,
+                                    });
+                            summary.map_or_else(
+                                || 0.into(),
+                                |s| s.mana_spent_from_for_source(*source, ability_source),
+                            )
+                        }
                         EventValueKind::CastFromOutsideHand => {
                             i64::from(summary.is_some_and(|s| s.cast_from_outside_hand)).into()
                         }
@@ -4738,7 +4755,19 @@ impl EffectWindow {
                                 }),
                             _ => None,
                         });
-                    Ok(summary.map_or_else(|| 0.into(), |s| s.mana_spent_from(*source)))
+                    let ability_source =
+                        self.window
+                            .resolving()
+                            .and_then(|entry| match entry.kind() {
+                                StackKind::ActivatedAbility { source }
+                                | StackKind::TriggeredAbility { source } => Some(source.id()),
+                                StackKind::CardSpell(s) => Some(*s),
+                                _ => None,
+                            });
+                    Ok(summary.map_or_else(
+                        || 0.into(),
+                        |s| s.mana_spent_from_for_source(*source, ability_source),
+                    ))
                 }
                 EventValueKind::MatchedOccurrences => {
                     self.resolution_trigger_count_at(controller, cursor)

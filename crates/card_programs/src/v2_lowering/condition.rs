@@ -981,6 +981,7 @@ fn lower_match_object_ref(
                 Ok(MatchObjectRef::AbilitySource)
             }
             anaph @ (v2::AnaphoraRef::It
+            | v2::AnaphoraRef::Them
             | v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
             | v2::AnaphoraRef::ThatCard
@@ -1000,6 +1001,7 @@ fn lower_match_object_ref(
                     if matches!(
                         anaph,
                         v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::Them
                             | v2::AnaphoraRef::ThatCreature
                             | v2::AnaphoraRef::ThatPermanent
                             | v2::AnaphoraRef::ThatLand
@@ -7873,7 +7875,7 @@ fn lower_filter_check_condition(
             })
         }
         v2::FilterConditionKind::ManaSpentFrom => {
-            let clean_others = filter.forbidden_types.is_empty()
+            let clean_base = filter.forbidden_types.is_empty()
                 && filter.forbidden_supertypes.is_empty()
                 && filter.forbidden_subtypes.is_empty()
                 && filter.any_colors.is_empty()
@@ -7889,16 +7891,32 @@ fn lower_filter_check_condition(
                 && filter.forbidden_keywords.is_empty()
                 && filter.stat_bounds.is_empty()
                 && filter.flags.is_empty()
-                && filter.predicates.is_empty()
                 && !filter.any_card
                 && !filter.any_spell
                 && !filter.is_ability;
-            if !clean_others {
+            if !clean_base {
                 return Err(LoweringError::Unsupported(
                     "v2:cond:filter-check:mana-spent-from",
                 ));
             }
             let threshold = value.max(1);
+            if filter.all_types.is_empty()
+                && filter.any_types.is_empty()
+                && filter.required_supertypes.is_empty()
+                && filter.subtypes.is_empty()
+                && filter.predicates.as_slice() == [v2::FilterPredicate::NamedSelf]
+            {
+                let kind = EventValueKind::ManaSpentFromTrait {
+                    source: spellwake_engine::program::ManaSourceTrait::AbilitySource,
+                    triggering_spell: ctx.trigger_is_spell_cast,
+                };
+                return Ok(rc_ge_u16(EngineValueExpr::EventValue(kind), threshold));
+            }
+            if !filter.predicates.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:filter-check:mana-spent-from",
+                ));
+            }
             if let Some(source) = super::value::extract_mana_source_trait_from_clean_filter(filter)
             {
                 let kind = EventValueKind::ManaSpentFromTrait {

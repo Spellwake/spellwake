@@ -4162,11 +4162,12 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .and_then(|s| s.mana_by_type.get(mt))
                 .cloned()
                 .unwrap_or_else(|| 0.into()),
-            SourceStateExpr::ManaSpentFromTrait(trait_kind) => ctx
-                .state
-                .cast_summaries
-                .get(&ctx.source)
-                .map_or_else(|| 0.into(), |s| s.mana_spent_from(*trait_kind)),
+            SourceStateExpr::ManaSpentFromTrait(trait_kind) => {
+                ctx.state.cast_summaries.get(&ctx.source).map_or_else(
+                    || 0.into(),
+                    |s| s.mana_spent_from_for_source(*trait_kind, Some(ctx.source)),
+                )
+            }
             SourceStateExpr::CastFromOutsideHand => i64::from(
                 ctx.state
                     .cast_summaries
@@ -4635,11 +4636,10 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             EventValueKind::ManaSpentFromTrait {
                 source,
                 triggering_spell: false,
-            } => ctx
-                .state
-                .cast_summaries
-                .get(&ctx.source)
-                .map_or_else(|| 0.into(), |s| s.mana_spent_from(*source)),
+            } => ctx.state.cast_summaries.get(&ctx.source).map_or_else(
+                || 0.into(),
+                |s| s.mana_spent_from_for_source(*source, Some(ctx.source)),
+            ),
             EventValueKind::CastFromOutsideHand => i64::from(
                 ctx.state
                     .cast_summaries
@@ -4762,7 +4762,10 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             } => ctx
                 .trigger_subject
                 .and_then(|id| ctx.state.cast_summaries.get(&id))
-                .map_or_else(|| 0.into(), |s| s.mana_spent_from(*source)),
+                .map_or_else(
+                    || 0.into(),
+                    |s| s.mana_spent_from_for_source(*source, Some(ctx.source)),
+                ),
             EventValueKind::AdditionalCostPaid => i64::from(
                 ctx.state
                     .cast_summaries

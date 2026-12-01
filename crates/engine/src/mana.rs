@@ -349,6 +349,7 @@ pub struct CastManaSummary {
     pub colors_spent: BTreeSet<crate::characteristics::Color>,
     pub mana_by_type: BTreeMap<ManaType, RulesInteger>,
     pub mana_by_source_trait: BTreeMap<crate::program::ManaSourceTrait, RulesInteger>,
+    pub mana_by_source_object: BTreeMap<ObjectId, RulesInteger>,
     pub cast_from_exile: bool,
     pub cast_from_graveyard: bool,
     pub cast_from_outside_hand: bool,
@@ -373,6 +374,7 @@ impl Default for CastManaSummary {
             colors_spent: BTreeSet::new(),
             mana_by_type: BTreeMap::new(),
             mana_by_source_trait: BTreeMap::new(),
+            mana_by_source_object: BTreeMap::new(),
             cast_from_exile: false,
             cast_from_graveyard: false,
             cast_from_outside_hand: false,
@@ -397,10 +399,26 @@ impl CastManaSummary {
             .unwrap_or_else(|| 0.into())
     }
 
+    pub fn mana_spent_from_for_source(
+        &self,
+        trait_kind: crate::program::ManaSourceTrait,
+        ability_source: Option<ObjectId>,
+    ) -> RulesInteger {
+        if trait_kind == crate::program::ManaSourceTrait::AbilitySource {
+            ability_source
+                .and_then(|id| self.mana_by_source_object.get(&id))
+                .cloned()
+                .unwrap_or_else(|| 0.into())
+        } else {
+            self.mana_spent_from(trait_kind)
+        }
+    }
+
     pub(crate) fn record_spend(
         &mut self,
         spend: &[ManaSpend],
         source_traits: BTreeMap<crate::program::ManaSourceTrait, RulesInteger>,
+        source_objects: BTreeMap<ObjectId, RulesInteger>,
     ) {
         for unit in spend {
             if !unit.amount.is_positive() {
@@ -428,6 +446,15 @@ impl CastManaSummary {
                 let slot = self
                     .mana_by_source_trait
                     .entry(trait_kind)
+                    .or_insert_with(|| 0.into());
+                *slot = slot.plus(&amount);
+            }
+        }
+        for (source_id, amount) in source_objects {
+            if amount.is_positive() {
+                let slot = self
+                    .mana_by_source_object
+                    .entry(source_id)
                     .or_insert_with(|| 0.into());
                 *slot = slot.plus(&amount);
             }

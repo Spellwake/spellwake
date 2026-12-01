@@ -12,11 +12,13 @@ struct Lot {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct ManaSourceTraitCounts {
     pub(super) counts: BTreeMap<crate::program::ManaSourceTrait, RulesInteger>,
+    pub(super) source_objects: BTreeMap<ObjectId, RulesInteger>,
 }
 
 impl ManaSourceTraitCounts {
     pub(super) fn is_empty(&self) -> bool {
         !self.counts.values().any(RulesInteger::is_positive)
+            && !self.source_objects.values().any(RulesInteger::is_positive)
     }
 }
 
@@ -253,11 +255,45 @@ impl EffectWindow {
                             *slot = slot.plus(&moved);
                         }
                     }
+                    for (source_id, amount) in counts.source_objects {
+                        let keep = amount.clone().min(kept_cap.clone());
+                        if keep.is_positive() {
+                            let kept_entry =
+                                self.floating_mana.source_traits.entry(key).or_default();
+                            let slot = kept_entry
+                                .source_objects
+                                .entry(source_id)
+                                .or_insert_with(|| 0.into());
+                            *slot = slot.plus(&keep);
+                        }
+                        let moved = amount.minus(&keep);
+                        if moved.is_positive() {
+                            let dest_entry = self
+                                .floating_mana
+                                .source_traits
+                                .entry((key.0, target))
+                                .or_default();
+                            let slot = dest_entry
+                                .source_objects
+                                .entry(source_id)
+                                .or_insert_with(|| 0.into());
+                            *slot = slot.plus(&moved);
+                        }
+                    }
                 } else {
                     let entry = self.floating_mana.source_traits.entry(key).or_default();
                     for (trait_kind, amount) in counts.counts {
                         if amount.is_positive() {
                             let slot = entry.counts.entry(trait_kind).or_insert_with(|| 0.into());
+                            *slot = slot.plus(&amount);
+                        }
+                    }
+                    for (source_id, amount) in counts.source_objects {
+                        if amount.is_positive() {
+                            let slot = entry
+                                .source_objects
+                                .entry(source_id)
+                                .or_insert_with(|| 0.into());
                             *slot = slot.plus(&amount);
                         }
                     }
@@ -272,6 +308,10 @@ impl EffectWindow {
                 *val = val.clone().min(remaining.clone());
                 val.is_positive()
             });
+            counts.source_objects.retain(|_, val| {
+                *val = val.clone().min(remaining.clone());
+                val.is_positive()
+            });
             !counts.is_empty()
         });
     }
@@ -279,12 +319,10 @@ impl EffectWindow {
     pub(super) fn record_mana_source_traits(
         &mut self,
         owner: SeatId,
+        source_object: ObjectId,
         produced: &BTreeMap<ManaType, RulesInteger>,
         traits: &[crate::program::ManaSourceTrait],
     ) {
-        if traits.is_empty() {
-            return;
-        }
         for (&mana_type, amount) in produced.iter().filter(|(_, amount)| amount.is_positive()) {
             let entry = self
                 .floating_mana
@@ -295,6 +333,11 @@ impl EffectWindow {
                 let slot = entry.counts.entry(trait_kind).or_insert_with(|| 0.into());
                 *slot = slot.plus(amount);
             }
+            let obj_slot = entry
+                .source_objects
+                .entry(source_object)
+                .or_insert_with(|| 0.into());
+            *obj_slot = obj_slot.plus(amount);
         }
     }
 
@@ -302,8 +345,12 @@ impl EffectWindow {
         &mut self,
         player: SeatId,
         spend: &[ManaSpend],
-    ) -> BTreeMap<crate::program::ManaSourceTrait, RulesInteger> {
+    ) -> (
+        BTreeMap<crate::program::ManaSourceTrait, RulesInteger>,
+        BTreeMap<ObjectId, RulesInteger>,
+    ) {
         let mut consumed: BTreeMap<crate::program::ManaSourceTrait, RulesInteger> = BTreeMap::new();
+        let mut consumed_objects: BTreeMap<ObjectId, RulesInteger> = BTreeMap::new();
         for unit in spend.iter().filter(|u| u.amount.is_positive()) {
             if let Some(entry) = self
                 .floating_mana
@@ -319,12 +366,23 @@ impl EffectWindow {
                     }
                 }
                 entry.counts.retain(|_, v| v.is_positive());
+                for (&source_id, available) in entry.source_objects.iter_mut() {
+                    let take = available.clone().min(unit.amount.clone());
+                    if take.is_positive() {
+                        *available = available.minus(&take);
+                        let slot = consumed_objects
+                            .entry(source_id)
+                            .or_insert_with(|| 0.into());
+                        *slot = slot.plus(&take);
+                    }
+                }
+                entry.source_objects.retain(|_, v| v.is_positive());
             }
         }
         self.floating_mana
             .source_traits
             .retain(|_, counts| !counts.is_empty());
-        consumed
+        (consumed, consumed_objects)
     }
 
     /// Mana carrying additional effects. These units can pay any ordinary mana cost.

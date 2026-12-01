@@ -712,7 +712,7 @@ impl EffectWindow {
                     .map(super::mana_provenance::mana_source_traits_for_evaluated)
                     .unwrap_or_default()
             });
-        self.record_mana_source_traits(recipient, &produced, &source_traits);
+        self.record_mana_source_traits(recipient, source, &produced, &source_traits);
         let production = self.credit_mana(
             source,
             ability,
@@ -1003,10 +1003,15 @@ impl EffectWindow {
             &payment.restricted_mana,
             Some(&payment.from_lots),
         )?;
-        let spent_traits = self.consume_mana_source_traits(payment.payer, &payment.spend);
+        let (spent_traits, spent_sources) =
+            self.consume_mana_source_traits(payment.payer, &payment.spend);
         if casting {
-            self.window
-                .record_cast_mana_summary(payment.source, &payment.spend, spent_traits)?;
+            self.window.record_cast_mana_summary(
+                payment.source,
+                &payment.spend,
+                spent_traits,
+                spent_sources,
+            )?;
             self.floating_mana.remember_cast(payment.source, spent);
         }
         self.debit_mana(payment.payer, &payment.spend);

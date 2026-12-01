@@ -147,6 +147,8 @@ pub(crate) struct LowerCtx<'a> {
 /// effects, branches, loops, and replacement bodies.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct BindingEnv {
+    /// Enclosing `ZoneMetric { kind: DistinctCardTypes }` zone ref for `ValueExpr::ThoseCardTypesCount`.
+    pub prior_zone_card_types: Option<spellwake_oracle_compiler::v2::ir::ZoneRef>,
     /// Most recent `SeparateIntoPiles` partition: `(tag_key, pile_count)`.
     pub last_partition: Option<(TagKey, u8)>,
     /// Most recent chosen/other pile pair `(chosen_pile, other_pile)` from `ChoosePile` or `OnePile`.

@@ -1829,12 +1829,26 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::NumberGuessed(_)
         | v2::ValueExpr::CreaturesChosenBeforeIt
         | v2::ValueExpr::AdditionalCostPaidCount(_)
-        | v2::ValueExpr::ThoseCardTypesCount
         | v2::ValueExpr::NotedTypesCount { .. }
         | v2::ValueExpr::DamageDealtBySourceThisTurn { .. }
         | v2::ValueExpr::StickerCountOn { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:value"))
         }
+        v2::ValueExpr::ThoseCardTypesCount => match ctx.bindings.prior_zone_card_types {
+            Some(v2::ZoneRef {
+                zone: v2::ZoneKind::Graveyard,
+                owner: v2::ZoneOwner::Default | v2::ZoneOwner::You,
+            }) => Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OwnGraveyardDistinctCardTypes,
+            )),
+            Some(v2::ZoneRef {
+                zone: v2::ZoneKind::Graveyard,
+                owner: v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
+            }) => Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::AllGraveyardsDistinctCardTypes,
+            )),
+            _ => Err(LoweringError::Unsupported("v2:stage4c:value")),
+        },
         v2::ValueExpr::LastNotedLifeTotal => Ok(EngineValueExpr::StateTrackInt(Box::new(
             spellwake_engine::toolbox::StateTrackKeySpec {
                 scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
@@ -3191,15 +3205,25 @@ fn try_lower_spells_cast_this_turn_count(
     filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<EngineValueExpr>> {
-    let cast_pos = filter
-        .predicates
-        .iter()
-        .position(|p| matches!(p, v2::FilterPredicate::CastByPlayerThisTurn(_)));
+    let cast_pos = filter.predicates.iter().position(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::CastByPlayerThisTurn(_)
+                | v2::FilterPredicate::CastBeforeThisTurn(_)
+        )
+    });
     let Some(cast_pos) = cast_pos else {
         return Ok(None);
     };
-    let v2::FilterPredicate::CastByPlayerThisTurn(player) = filter.predicates[cast_pos] else {
-        unreachable!();
+    let (player, subtract_triggering) = match filter.predicates[cast_pos] {
+        v2::FilterPredicate::CastByPlayerThisTurn(p) => (p, false),
+        v2::FilterPredicate::CastBeforeThisTurn(p)
+            if ctx.in_trigger && ctx.trigger_is_spell_cast =>
+        {
+            (p, true)
+        }
+        v2::FilterPredicate::CastBeforeThisTurn(_) => return Ok(None),
+        _ => unreachable!(),
     };
     if !filter.any_spell && filter.any_types.is_empty() && filter.all_types.is_empty() {
         return Ok(None);
@@ -3222,6 +3246,9 @@ fn try_lower_spells_cast_this_turn_count(
         _ => return Ok(None),
     };
     let is_other = cleaned.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
+    if subtract_triggering {
+        cleaned.flags = v2::FilterFlags(cleaned.flags.0 & !v2::FilterFlags::EXCLUDE_SELF.0);
+    }
     let is_unrestricted_spell = cleaned.all_types.is_empty()
         && cleaned.any_types.is_empty()
         && cleaned.forbidden_types.is_empty()
@@ -3238,7 +3265,7 @@ fn try_lower_spells_cast_this_turn_count(
         && cleaned.predicates.is_empty()
         && from_zone.is_none();
     if is_unrestricted_spell && player == v2::PlayerRef::You {
-        if is_other {
+        if is_other || subtract_triggering {
             return Ok(Some(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::OtherSpellsCastThisTurn,
             )));
@@ -3250,13 +3277,22 @@ fn try_lower_spells_cast_this_turn_count(
     cleaned.controller = None;
     let players = lower_world_affected_players(player, ctx)?;
     let obj_filter = lower_object_filter(&cleaned, ctx)?;
-    Ok(Some(EngineValueExpr::PlayerStat(
-        PlayerStatExpr::SpellsCastMatchingThisTurn {
-            players,
-            filter: Box::new(obj_filter),
-            from_zone,
-        },
-    )))
+    let count_expr = EngineValueExpr::PlayerStat(PlayerStatExpr::SpellsCastMatchingThisTurn {
+        players,
+        filter: Box::new(obj_filter),
+        from_zone,
+    });
+    if subtract_triggering {
+        Ok(Some(EngineValueExpr::conditional(
+            count_expr.clone(),
+            Comparison::Greater,
+            EngineValueExpr::literal(0),
+            EngineValueExpr::Sub(Box::new(count_expr), Box::new(EngineValueExpr::literal(1))),
+            EngineValueExpr::literal(0),
+        )))
+    } else {
+        Ok(Some(count_expr))
+    }
 }
 
 fn lower_count_expr(

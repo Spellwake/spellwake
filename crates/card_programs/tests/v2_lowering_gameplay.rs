@@ -25719,5 +25719,167 @@ fn wave_c10_samite_elder_grants_protection_from_each_of_targets_colors() {
     );
 }
 
+#[test]
+fn lane_a_wave_a9_ability_source_mana_provenance_triggers_only_for_own_mana() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "test".to_string(),
+            [0u8; 32],
+            vec![
+                "Cat".to_string(),
+                "Gnome".to_string(),
+                "Human".to_string(),
+                "Soldier".to_string(),
+            ],
+        )
+        .expect("vocab"),
+    );
+    let barracks = compile_card(
+        &vocab,
+        "Barracks of the Thousand",
+        "Legendary Artifact Land",
+        None,
+        None,
+        "{T}: Add {W}.\nWhenever you cast an artifact or creature spell using mana produced by Barracks of the Thousand, create a white Gnome Soldier artifact creature token with \"This token's power and toughness are each equal to the number of artifacts and/or creatures you control.\"",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Savannah Lions",
+        "Creature — Cat",
+        Some("{W}"),
+        Some(("2", "1")),
+        "",
+    );
+    let bear2 = compile_card(
+        &vocab,
+        "Elite Vanguard",
+        "Creature — Human Soldier",
+        Some("{W}"),
+        Some(("2", "1")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear2,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: barracks,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains,
+            },
+        ],
+        &[],
+        10,
+    );
+    let mana_id = |g: &GameState, card: u64| {
+        let id = object(g, card).id();
+        g.execution().copiable_program(id).expect("program").mana[0].id
+    };
+
+    // 1. Cast Savannah Lions using mana from a plain Plains -> Barracks should NOT trigger.
+    let after_plains = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&game, 4).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id(&game, 4)),
+        },
+    )
+    .into_state();
+    let cast1 = advance(
+        &after_plains,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&after_plains, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let after_cast1 = resolve_top(&cast1);
+    let tokens_after_plains = after_cast1
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| {
+            o.zone() == ObjectZone::Battlefield && o.controller() == Some(ALICE) && o.is_token()
+        })
+        .count();
+    assert_eq!(
+        tokens_after_plains, 0,
+        "Barracks of the Thousand must not trigger when cast using mana from a different source"
+    );
+
+    // 2. Cast Elite Vanguard using mana produced by Barracks of the Thousand -> MUST trigger and create 1 Gnome Soldier token.
+    let after_barracks = advance(
+        &after_cast1,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&after_cast1, 3).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id(&after_cast1, 3)),
+        },
+    )
+    .into_state();
+    let cast2 = advance(
+        &after_barracks,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&after_barracks, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let after_trig = resolve_top(&cast2);
+    let after_cast2 = resolve_top(&after_trig);
+    let tokens_after_barracks = after_cast2
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| {
+            o.zone() == ObjectZone::Battlefield && o.controller() == Some(ALICE) && o.is_token()
+        })
+        .count();
+    assert_eq!(
+        tokens_after_barracks, 1,
+        "Barracks of the Thousand should create 1 Gnome Soldier token when mana it produced was spent to cast a creature spell"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

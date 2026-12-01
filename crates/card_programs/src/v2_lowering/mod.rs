@@ -5780,4 +5780,115 @@ At the beginning of your upkeep, you may attach a Curse attached to you to one o
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a9_cards_lower_and_validate() {
+        type CardCase<'a> = (
+            &'a str,
+            &'a str,
+            Option<&'a str>,
+            Option<(&'a str, &'a str)>,
+            &'a str,
+        );
+        let vocab = crate::keyword_creatures::tests::current_catalogue().1;
+        let cases: &[CardCase<'_>] = &[
+            (
+                "Barracks of the Thousand",
+                "Legendary Artifact Land",
+                None,
+                None,
+                "{T}: Add {W}.\nWhenever you cast an artifact or creature spell using mana produced by Barracks of the Thousand, create a white Gnome Soldier artifact creature token with \"This token's power and toughness are each equal to the number of artifacts and/or creatures you control.\"",
+            ),
+            (
+                "The Myriad Pools",
+                "Legendary Land — Cave",
+                None,
+                None,
+                "{T}: Add {U}.\nWhenever you cast a permanent spell using mana produced by The Myriad Pools, up to one other target permanent you control becomes a copy of that spell until end of turn.",
+            ),
+            (
+                "Tecutlan, the Searing Rift",
+                "Legendary Land — Cave",
+                None,
+                None,
+                "{T}: Add {R}.\nWhenever you cast a permanent spell using mana produced by Tecutlan, discover X, where X is that spell's mana value.",
+            ),
+            (
+                "Boreas Charger",
+                "Creature — Pegasus",
+                Some("{2}{W}"),
+                Some(("2", "1")),
+                "Flying\nWhen this creature leaves the battlefield, choose an opponent who controls more lands than you. Search your library for a number of Plains cards equal to the difference, reveal those cards, put one onto the battlefield tapped and the rest into your hand, then shuffle.",
+            ),
+            (
+                "Winter, Misanthropic Guide",
+                "Legendary Creature — Human Warlock",
+                Some("{B}{R}{G}"),
+                Some(("3", "4")),
+                "Ward {2}\nAt the beginning of your upkeep, each player draws two cards.\nDelirium — As long as there are four or more card types among cards in your graveyard, each opponent's maximum hand size is equal to seven minus the number of those card types.",
+            ),
+            (
+                "Thousand-Year Storm",
+                "Enchantment",
+                Some("{4}{U}{R}"),
+                None,
+                "Whenever you cast an instant or sorcery spell, copy it for each other instant and sorcery spell you've cast before it this turn. You may choose new targets for the copies.",
+            ),
+            (
+                "Graceful Takedown",
+                "Sorcery",
+                Some("{1}{G}"),
+                None,
+                "Any number of target enchanted creatures you control and up to one other target creature you control each deal damage equal to their power to target creature you don't control.",
+            ),
+            (
+                "Friendly Rivalry",
+                "Instant",
+                Some("{R}{G}"),
+                None,
+                "Target creature you control and up to one other target legendary creature you control each deal damage equal to their power to target creature you don't control.",
+            ),
+            (
+                "Curse of Surveillance",
+                "Enchantment — Aura Curse",
+                Some("{4}{U}"),
+                None,
+                "Enchant player\nAt the beginning of enchanted player's upkeep, any number of target players other than that player each draw cards equal to the number of Curses attached to that player.",
+            ),
+            (
+                "The Beamtown Bullies",
+                "Legendary Creature — Ogre Devil Warrior",
+                Some("{1}{B}{R}{G}"),
+                Some(("4", "4")),
+                "Vigilance, haste\n{T}: Target opponent whose turn it is puts target nonlegendary creature card from your graveyard onto the battlefield under their control. It gains haste. Goad it. At the beginning of the next end step, exile it.",
+            ),
+            (
+                "Vengeful Archon",
+                "Creature — Archon",
+                Some("{4}{W}{W}{W}"),
+                Some(("7", "7")),
+                "Flying\n{X}: Prevent the next X damage that would be dealt to you this turn. If damage is prevented this way, this creature deals that much damage to target player or planeswalker.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A9 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
