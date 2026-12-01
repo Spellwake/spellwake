@@ -344,8 +344,10 @@ pub(crate) struct CharacteristicState {
     pub(crate) scried_or_surveilled_this_turn: BTreeSet<SeatId>,
     /// Player who held the monarch designation as the current turn began.
     pub(crate) monarch_at_turn_start: Option<SeatId>,
-    /// Permanent game-long player designation for `StaticModifierRule::Storied` (mirrors `city_blessing`).
+    /// Permanent game-long player designation for `ThresholdDesignation::EnduringStory` (mirrors `city_blessing`).
     pub(crate) enduring_story_players: BTreeSet<SeatId>,
+    /// Active Haunt links (CR 702.55): exiled haunting card `ObjectId` -> haunted permanent `ObjectId`.
+    pub(crate) haunting_target: BTreeMap<ObjectId, ObjectId>,
     /// Number of times each object became tapped during the current turn.
     pub(crate) times_tapped_this_turn: BTreeMap<ObjectId, u16>,
     /// Number of counter-placement events on each object during the current turn.
@@ -649,6 +651,7 @@ impl Default for CharacteristicState {
             scried_or_surveilled_this_turn: BTreeSet::new(),
             monarch_at_turn_start: None,
             enduring_story_players: BTreeSet::new(),
+            haunting_target: BTreeMap::new(),
             times_tapped_this_turn: BTreeMap::new(),
             times_counters_put_on_object_this_turn: BTreeMap::new(),
             counters_put_by_kind_this_turn: BTreeMap::new(),
@@ -2192,20 +2195,15 @@ impl CharacteristicState {
         self.monarch_at_turn_start == Some(seat)
     }
 
-    #[allow(dead_code)]
     #[must_use]
     pub(crate) fn has_enduring_story(&self, seat: SeatId) -> bool {
         self.enduring_story_players.contains(&seat)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn grant_enduring_story(&mut self, seat: SeatId) -> bool {
         self.enduring_story_players.insert(seat)
     }
 
-    /// Mirror `update_city_blessing`: award enduring story to any participant who controls a
-    /// `StaticModifierRule::Storied` permanent and 3+ artifacts, legendaries, and/or Sagas.
-    #[allow(dead_code)]
     #[allow(dead_code)]
     pub(crate) fn record_crewed_this_turn(&mut self, vehicle: ObjectId, crewer: ObjectId) {
         self.crewed_by_this_turn

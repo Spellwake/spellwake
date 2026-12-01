@@ -3696,7 +3696,7 @@ fn lower_dies_trigger(
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
     // Haunt spells ("When the creature this card haunts dies") compile as
     // `Dies { subject: Group(ObjectFilter { any_types: Creature, predicates: [AttachedTo(SelfObject)] }) }`
-    // on a non-attachment card; route directly to `TriggerEvent::HauntedCreatureDies`.
+    // on a non-attachment card; route to `Dies { mode: HauntedCreature }` in exile (CR 702.55c).
     if !is_attachment
         && !damaged_by_attached_host
         && !had_counters
@@ -3707,7 +3707,18 @@ fn lower_dies_trigger(
                 if matches!(target.as_ref(), v2::SubjectRef::SelfObject)
         )
     {
-        return Err(LoweringError::Unsupported("v2:trigger-haunted-dies"));
+        return Ok((
+            vec![EngineTriggerSpec {
+                event: EngineTriggerEvent::Dies {
+                    subject: ObjectFilter::permanent(),
+                    mode: spellwake_engine::program::DiesTriggerMode::HauntedCreature,
+                },
+                zone: TriggerZone::Exile,
+                intervening_if: None,
+                recheck_on_resolution: false,
+            }],
+            TriggerGrouping::EachOccurrence,
+        ));
     }
     // Detect "Whenever a creature dealt damage by equipped/enchanted creature this turn dies".
     if damaged_by_attached_host
@@ -5380,9 +5391,15 @@ fn lower_subject_state_trigger(
             v2::SubjectTriggerKind::BecomesUnattached => {
                 EngineTriggerSpec::status_changed(f, StatusTriggerKind::BecomesUnattached)
             }
-            v2::SubjectTriggerKind::DiesOrHauntedDies => {
-                return Err(LoweringError::Unsupported("v2:trigger-haunted-dies"));
-            }
+            v2::SubjectTriggerKind::DiesOrHauntedDies => EngineTriggerSpec {
+                event: EngineTriggerEvent::Dies {
+                    subject: ObjectFilter::permanent(),
+                    mode: spellwake_engine::program::DiesTriggerMode::HauntedCreature,
+                },
+                zone: TriggerZone::Exile,
+                intervening_if: None,
+                recheck_on_resolution: false,
+            },
             v2::SubjectTriggerKind::Mutates => {
                 EngineTriggerSpec::status_changed(f, StatusTriggerKind::Mutated)
             }

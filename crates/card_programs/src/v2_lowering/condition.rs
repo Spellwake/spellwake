@@ -5552,7 +5552,9 @@ fn lower_condition_flag(
             PlayerStatExpr::PermanentLeftBattlefieldThisTurn,
         ))),
         v2::ConditionFlag::HasCitysBlessing => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::ControllerHasCityBlessing,
+            PlayerStatExpr::ControllerHasDesignation(
+                spellwake_engine::characteristics::ThresholdDesignation::CitysBlessing,
+            ),
         ))),
         v2::ConditionFlag::HasInitiative => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
             PlayerStatExpr::HasInitiative,
@@ -5669,9 +5671,11 @@ fn lower_condition_flag(
                 Ok(rc_eq_zero(expr))
             }
         }
-        v2::ConditionFlag::HasEnduringStory => Err(LoweringError::Unsupported(
-            "v2:cond:flag:has-enduring-story",
-        )),
+        v2::ConditionFlag::HasEnduringStory => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::ControllerHasDesignation(
+                spellwake_engine::characteristics::ThresholdDesignation::EnduringStory,
+            ),
+        ))),
         v2::ConditionFlag::CastUsingTeamwork => Ok(rc_ge_one(EngineValueExpr::EventValue(
             EventValueKind::AdditionalCostPaid,
         ))),
@@ -7472,6 +7476,9 @@ fn lower_static_source_condition_inner(
         }
         v2::ConditionExpr::Flag(v2::ConditionFlag::HasCitysBlessing) => {
             Ok(EngineConditionExpr::has_city_blessing())
+        }
+        v2::ConditionExpr::Flag(v2::ConditionFlag::HasEnduringStory) => {
+            Ok(EngineConditionExpr::has_enduring_story())
         }
         v2::ConditionExpr::ChosenModeLabel(label) => Ok(EngineConditionExpr::from_resolution(
             rc_ge_one(EngineValueExpr::SourceState(

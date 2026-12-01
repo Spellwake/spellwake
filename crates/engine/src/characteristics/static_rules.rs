@@ -795,6 +795,15 @@ pub enum StaticRestriction {
 }
 
 /// Static battlefield replacement, doubling, mana retention, or structural modifier.
+/// Permanent game-long threshold player designation (CR 702.131 Ascend / Storied).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ThresholdDesignation {
+    /// City's blessing (Ascend — 10+ permanents).
+    CitysBlessing,
+    /// Enduring story (Storied — 3+ artifacts, legendaries, and/or Sagas).
+    EnduringStory,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticModifierRule {
     DoubleCreatedTokens,
@@ -920,7 +929,7 @@ pub enum StaticModifierRule {
         /// When true, mana abilities are excluded from this cost modifier ("unless they're mana abilities").
         except_mana: bool,
     },
-    Ascend,
+    ThresholdDesignation(ThresholdDesignation),
     AdditionalBlockWhileMonarch,
     /// Players matching `player` may spend mana as though it were mana of any color (or any type when `any_type` is true), optionally restricted to spells matching `filter` (Chromatic Orrery, Vizier of the Menagerie).
     SpendManaAsAnyColor {
@@ -1293,7 +1302,7 @@ impl StaticContinuousAbility {
                     rule: StaticModifierRule::IgnoreLegendForSubtype(_)
                         | StaticModifierRule::IgnoreLegendRule
                         | StaticModifierRule::IgnoreLegendRuleForController
-                        | StaticModifierRule::Ascend
+                        | StaticModifierRule::ThresholdDesignation(_)
                         | StaticModifierRule::DoublePlacedCounters
                         | StaticModifierRule::DoubleCreatedTokens
                         | StaticModifierRule::AdditionalSelfPlusOneCounter

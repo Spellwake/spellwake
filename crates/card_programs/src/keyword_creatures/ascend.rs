@@ -25,7 +25,9 @@ pub(super) fn compile(
         .collect::<Vec<_>>();
     let ascend = spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
         id: StaticAbilityId(0),
-        rule: spellwake_engine::characteristics::StaticModifierRule::Ascend,
+        rule: spellwake_engine::characteristics::StaticModifierRule::ThresholdDesignation(
+            spellwake_engine::characteristics::ThresholdDesignation::CitysBlessing,
+        ),
     };
     let program = match lines.as_slice() {
         [

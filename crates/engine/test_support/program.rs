@@ -22,7 +22,8 @@ use spellwake_engine::{
         SpellDiscount, StaticAbilityId, StaticColorOperand, StaticContinuousAbility,
         StaticDamageRule, StaticDrawRule, StaticLandSubtypeOperand, StaticModifierRule,
         StaticNameOperand, StaticPart, StaticParts, StaticRestriction, StaticSubtypeOperand,
-        StaticTypeChange, StaticUntapRule, SubtypeOperation, TypeChangeSpec, TypeOperation,
+        StaticTypeChange, StaticUntapRule, SubtypeOperation, ThresholdDesignation, TypeChangeSpec,
+        TypeOperation,
     },
     land::LandType,
     life::{LifeAdjustment, LifeChangeKind},
@@ -3902,7 +3903,7 @@ impl StaticAbility {
             },
             Self::Ascend { id } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
-                rule: StaticModifierRule::Ascend,
+                rule: StaticModifierRule::ThresholdDesignation(ThresholdDesignation::CitysBlessing),
             },
             Self::CombatRequiresCityBlessing { id } => StaticContinuousAbility::Restriction {
                 id: StaticAbilityId(id),
@@ -10068,7 +10069,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"RetainMana","id":id.0,"colors":colors.bits(),"include_colorless":include_colorless,"players":format!("{players:?}")})
                 }
-                StaticModifierRule::Ascend => json!({"tag":"Ascend","id":id.0}),
+                StaticModifierRule::ThresholdDesignation(ThresholdDesignation::CitysBlessing) => {
+                    json!({"tag":"Ascend","id":id.0})
+                }
+                StaticModifierRule::ThresholdDesignation(ThresholdDesignation::EnduringStory) => {
+                    json!({"tag":"Storied","id":id.0})
+                }
                 StaticModifierRule::AdditionalBlockWhileMonarch => {
                     json!({"tag":"AdditionalBlockWhileMonarch","id":id.0})
                 }

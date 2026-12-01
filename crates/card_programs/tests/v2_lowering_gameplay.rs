@@ -20384,5 +20384,344 @@ fn wave36_colored_cost_reductions_and_fixed_retarget() {
     );
 }
 
+#[test]
+fn wave37_haunt_and_storied_gameplay() {
+    use spellwake_engine::characteristics::KeywordAbility;
+    let vocab = test_vocab();
+
+    // 1. Haunt on a creature: Blind Hunter enters (drain 2), dies -> exiles haunting Grizzly Bears,
+    //    then when Grizzly Bears dies, Blind Hunter's exile trigger drains 2 again.
+    let blind_hunter = compile_card(
+        &vocab,
+        "Blind Hunter",
+        "Creature \u{2014} Human",
+        Some("{2}{W}{B}"),
+        Some(("2", "2")),
+        "Flying\nHaunt (When this creature dies, exile it haunting target creature.)\nWhen this creature enters or the creature it haunts dies, target player loses 2 life and you gain 2 life.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blind_hunter,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 2),
+            (ALICE, ManaType::Red, 2),
+        ],
+    );
+    let hunter_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: hunter_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 1),
+                    (ManaType::Black, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 22.into());
+    assert_eq!(life(&g, BOB), 18.into());
+
+    // Shock Blind Hunter -> dies -> Haunt trigger targets Grizzly Bears.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(object(&g, 1).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Object(bear_id)));
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Exile);
+
+    // Shock Grizzly Bears -> dies -> Blind Hunter's exile trigger fires targeting Bob!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 24.into());
+    assert_eq!(life(&g, BOB), 16.into());
+
+    // 2. Haunt on a sorcery: Cry of Contrition resolves -> enters graveyard -> HauntSpellResolved
+    //    exiles it haunting Grizzly Bears -> when Grizzly Bears dies, Bob discards again.
+    let cry = compile_card(
+        &vocab,
+        "Cry of Contrition",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Target player discards a card.\nHaunt (When this spell card is put into a graveyard after resolving, exile it haunting target creature.)\nWhen the creature this card haunts dies, target player discards a card.",
+    );
+    let mut g_cry = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cry,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 1), (ALICE, ManaType::Red, 1)],
+    );
+    let cry_id = object(&g_cry, 1).id();
+    let cry_bear_id = object(&g_cry, 2).id();
+    let bob_card_a = object(&g_cry, 3).id();
+    let bob_card_b = object(&g_cry, 4).id();
+    g_cry = advance(
+        &g_cry,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: cry_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_cry = resolve_top(&g_cry);
+    g_cry = reply(
+        &g_cry,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bob_card_a])),
+    );
+    g_cry = reply(
+        &g_cry,
+        DecisionReply::TriggerTarget(TargetRef::Object(cry_bear_id)),
+    );
+    g_cry = resolve_top(&g_cry);
+    assert_eq!(object(&g_cry, 1).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g_cry, 3).zone(), ObjectZone::Graveyard(BOB));
+
+    // Kill Grizzly Bears -> Cry of Contrition's exile trigger forces Bob to discard his second card.
+    g_cry = advance(
+        &g_cry,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_cry, 5).id(),
+            target: Some(TargetRef::Object(cry_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_cry = resolve_top(&g_cry);
+    g_cry = reply(&g_cry, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    g_cry = resolve_top(&g_cry);
+    if g_cry.pending_decision().is_some() {
+        g_cry = reply(
+            &g_cry,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bob_card_b])),
+        );
+    }
+    assert_eq!(object(&g_cry, 4).zone(), ObjectZone::Graveyard(BOB));
+
+    // 3. Storied / Enduring Story: Ori, Keeper of Songs earns enduring story at 3 historic
+    //    permanents (Ori itself is legendary + 2 artifacts) and keeps it permanently.
+    let ori = compile_card(
+        &vocab,
+        "Ori, Keeper of Songs",
+        "Legendary Creature \u{2014} Human",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "Storied (If you control three or more artifacts, legendaries, and/or Sagas, you have an enduring story for the rest of the game.)\nAs long as you have an enduring story, Ori gets +1/+0 and has vigilance.",
+    );
+    let relic = compile_card(&vocab, "Darksteel Relic", "Artifact", Some("{0}"), None, "");
+    let shatter = compile_card(
+        &vocab,
+        "Shatter",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Destroy target artifact.",
+    );
+    let mut g_ori = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ori,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: relic.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shatter,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 1)],
+    );
+    let ori_id = object(&g_ori, 1).id();
+    let relic1_id = object(&g_ori, 2).id();
+    let relic2_id = object(&g_ori, 3).id();
+    assert!(!g_ori.execution().has_enduring_story(ALICE));
+    let eval_before = g_ori.execution().evaluated_characteristics().unwrap();
+    let ori_before = eval_before.get(ori_id).unwrap();
+    assert_eq!(
+        ori_before.power_toughness.as_ref().unwrap().derived.power,
+        2.into()
+    );
+    assert!(!ori_before.has_keyword(KeywordAbility::Vigilance));
+
+    // Cast second Darksteel Relic -> Alice now controls 3 historic permanents -> enduring story!
+    g_ori = advance(
+        &g_ori,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: relic2_id,
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    g_ori = resolve_top(&g_ori);
+    assert!(g_ori.execution().has_enduring_story(ALICE));
+    let eval_after = g_ori.execution().evaluated_characteristics().unwrap();
+    let ori_after = eval_after.get(ori_id).unwrap();
+    assert_eq!(
+        ori_after.power_toughness.as_ref().unwrap().derived.power,
+        3.into()
+    );
+    assert!(ori_after.has_keyword(KeywordAbility::Vigilance));
+
+    // Destroy one artifact -> Alice drops back to 2 historic permanents, but enduring story persists.
+    g_ori = advance(
+        &g_ori,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_ori, 4).id(),
+            target: Some(TargetRef::Object(relic1_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_ori = resolve_top(&g_ori);
+    assert_eq!(object(&g_ori, 2).zone(), ObjectZone::Graveyard(ALICE));
+    assert!(g_ori.execution().has_enduring_story(ALICE));
+    let eval_persist = g_ori.execution().evaluated_characteristics().unwrap();
+    let ori_persist = eval_persist.get(ori_id).unwrap();
+    assert_eq!(
+        ori_persist.power_toughness.as_ref().unwrap().derived.power,
+        3.into()
+    );
+    assert!(ori_persist.has_keyword(KeywordAbility::Vigilance));
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

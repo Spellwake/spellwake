@@ -4273,6 +4273,11 @@ fn lower_condition_restriction(
                 spellwake_engine::toolbox::ConditionExpr::has_city_blessing(),
             ))
         }
+        v2::ConditionExpr::Flag(v2::ConditionFlag::HasEnduringStory) => {
+            Ok(EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::has_enduring_story(),
+            ))
+        }
         v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn) => {
             Ok(EngineActivationRestriction::DuringYourTurn)
         }

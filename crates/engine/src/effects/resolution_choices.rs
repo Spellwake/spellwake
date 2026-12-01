@@ -1655,6 +1655,7 @@ impl EffectWindow {
                             crate::toolbox::KeywordZoneOp::ScheduleArtifactReturn(_)
                                 | crate::toolbox::KeywordZoneOp::ExileUnearthed(_)
                                 | crate::toolbox::KeywordZoneOp::SacrificeStateTriggerSource
+                                | crate::toolbox::KeywordZoneOp::ExileHauntingTarget
                         )
                         | crate::toolbox::ObjectMutation::ResolveTransfer(_)
                         | crate::toolbox::ObjectMutation::ResolvePowerAbility(_)

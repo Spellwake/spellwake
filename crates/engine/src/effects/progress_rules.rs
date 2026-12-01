@@ -851,6 +851,65 @@ impl EffectWindow {
                 if matches!(
                     spec.op,
                     crate::toolbox::ObjectMutation::KeywordZoneAction(
+                        crate::toolbox::KeywordZoneOp::ExileHauntingTarget
+                    )
+                )
+        ) {
+            let binding = self
+                .execution_bindings(entry.id())
+                .and_then(|bindings| bindings.trigger.as_ref())
+                .ok_or(EffectError::InconsistentProgram)?;
+            let [member] = binding.causes.members() else {
+                return Err(EffectError::InconsistentProgram);
+            };
+            let crate::occurrence::TriggerRelated::ZoneChange { after, .. } = &member.related
+            else {
+                return Err(EffectError::InconsistentProgram);
+            };
+            let gy_obj_id = after.object.id();
+            let card_id = self.window.cards().get(gy_obj_id).and_then(|c| c.card_id());
+            if let Ok(bound) = self.instruction_target(entry)
+                && let TargetRef::Object(target_id) = bound.choice().target
+                && self
+                    .window
+                    .cards()
+                    .get(gy_obj_id)
+                    .is_some_and(|card| matches!(card.zone(), ObjectZone::Graveyard(_)))
+                && self
+                    .window
+                    .cards()
+                    .get(target_id)
+                    .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+            {
+                self.move_objects_to_subject_destination_ids(
+                    entry,
+                    index,
+                    entry.controller(),
+                    &[gy_obj_id],
+                    crate::program::SubjectDestination::Exile {
+                        delayed_return: None,
+                    },
+                    ctx.append,
+                )?;
+                if let Some(cid) = card_id
+                    && let Some(exiled) = self.window.cards().iter().find(|card| {
+                        card.zone() == ObjectZone::Exile && card.card_id() == Some(cid)
+                    })
+                {
+                    self.characteristics
+                        .haunting_target
+                        .insert(exiled.id(), target_id);
+                }
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
+        if matches!(
+            &instruction,
+            Instruction::MutateObject(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::KeywordZoneAction(
                         crate::toolbox::KeywordZoneOp::ReturnEarthbentCard
                     )
                 )

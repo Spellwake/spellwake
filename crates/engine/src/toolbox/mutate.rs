@@ -248,6 +248,8 @@ pub enum KeywordZoneOp {
     ScheduleArtifactReturn(ObjectId),
     /// Return an earthbent card from graveyard or exile to battlefield tapped.
     ReturnEarthbentCard,
+    /// Exile the haunting source card from its graveyard haunting the targeted creature (CR 702.55a).
+    ExileHauntingTarget,
 }
 
 /// Token creation, copy, and attachment actions executed by [`ObjectMutation::TokenAttach`].

@@ -2374,6 +2374,23 @@ pub(super) fn match_trigger_event(
                     });
                 }
             }
+            TriggerKeywordEvent::HauntSpellResolved => {
+                if let RulesOccurrence::ZoneChange(change) = value
+                    && change.reason == ZoneReason::ResolutionExit
+                    && change.before.object.zone() == ObjectZone::Stack
+                    && matches!(change.after.object.zone(), ObjectZone::Graveyard(_))
+                    && change.after.object.id() == source.object.id()
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(controller),
+                        related: TriggerRelated::ZoneChange {
+                            before: change.before.clone(),
+                            after: change.after.clone(),
+                        },
+                    });
+                }
+            }
             TriggerKeywordEvent::Increment => {
                 if let RulesOccurrence::CastCompleted(cast) = value {
                     if !after.window.participants().contains(&cast.controller()) {
@@ -3071,6 +3088,15 @@ pub(super) fn match_trigger_event(
                             after,
                             before,
                         );
+                    (ok, None)
+                }
+                DiesTriggerMode::HauntedCreature => {
+                    let ok = source.object.zone() == ObjectZone::Exile
+                        && before
+                            .characteristics
+                            .haunting_target
+                            .get(&source.object.id())
+                            == Some(&change.before.object.id());
                     (ok, None)
                 }
             };
