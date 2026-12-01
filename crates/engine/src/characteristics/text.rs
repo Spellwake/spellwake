@@ -180,6 +180,17 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
                 | BlockingRestriction::MustBeBlockedByAllMatching(filter),
             ) => filter.rewrite_creature_type(change.from, change.to),
             StaticPart::BlockingRestriction(_) => {}
+            StaticPart::CombatDeclarationTax(tax) => {
+                if let Some(filter) = tax.opposing_filter.as_deref_mut() {
+                    filter.rewrite_creature_type(change.from, change.to);
+                }
+                if let Some(expr) = tax.generic_mana.as_mut() {
+                    expr.rewrite_creature_type(change.from, change.to);
+                }
+                if let Some(expr) = tax.life.as_mut() {
+                    expr.rewrite_creature_type(change.from, change.to);
+                }
+            }
             StaticPart::GrantRestriction(restriction) => {
                 rewrite_static_restriction(change, restriction);
             }
@@ -266,6 +277,17 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
                 | BlockingRestriction::MustBeBlockedByAllMatching(filter),
             ) => filter.rewrite_creature_type(change.from, change.to),
             ResolvedPartSpec::BlockingRestriction(_) => {}
+            ResolvedPartSpec::CombatDeclarationTax(tax) => {
+                if let Some(filter) = tax.opposing_filter.as_deref_mut() {
+                    filter.rewrite_creature_type(change.from, change.to);
+                }
+                if let Some(expr) = tax.generic_mana.as_mut() {
+                    expr.rewrite_creature_type(change.from, change.to);
+                }
+                if let Some(expr) = tax.life.as_mut() {
+                    expr.rewrite_creature_type(change.from, change.to);
+                }
+            }
             ResolvedPartSpec::ModifyPTExpr { power, toughness }
             | ResolvedPartSpec::SetPTExpr { power, toughness } => {
                 power.rewrite_creature_type(change.from, change.to);

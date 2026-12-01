@@ -19,17 +19,17 @@ use spellwake_engine::{
     characteristics::{
         AbilityChange, AbilityRemoval, ActivatedCostScope, BlockingKeywordIgnore,
         BlockingRestriction, CastKeywordCostKind, CastPermissionAltCost, CastPermissionRule,
-        CastPermissionZone, CharacteristicBucket, Color, ColorOperation, CombatSelector,
-        ControllerSelector, DefiningPart, DefiningParts, GrantedSpellKeyword, HexproofQuality,
-        InstructionSubtypeOperand, KeywordAbility, KeywordFamily, NameFilter, NameOperation,
-        NumericExpression, NumericPair, PermanentSelector, PowerToughness, ResolvedDuration,
-        ResolvedPartSpec, ResolvedPartsSpec, SelectorZoneScope, SpellCostModifier, SpellDiscount,
-        StaticAbilityId, StaticColorOperand, StaticContinuousAbility, StaticDamageKind,
-        StaticDamageOp, StaticDamageRecipient, StaticDamageRule, StaticDrawRule,
-        StaticLandSubtypeOperand, StaticModifierRule, StaticNameOperand, StaticPart, StaticParts,
-        StaticRestriction, StaticSubtypeOperand, StaticTypeChange, StaticUntapRule, StaticZone,
-        SubtypeOperation, TriggerMultiplierEvent, TriggerMultiplierRule, TypeChangeSpec,
-        TypeOperation, ZoneCastPermissionSpec,
+        CastPermissionZone, CharacteristicBucket, Color, ColorOperation, CombatDeclarationTax,
+        CombatSelector, ControllerSelector, DefiningPart, DefiningParts, GrantedSpellKeyword,
+        HexproofQuality, InstructionSubtypeOperand, KeywordAbility, KeywordFamily, NameFilter,
+        NameOperation, NumericExpression, NumericPair, PermanentSelector, PowerToughness,
+        ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec, SelectorZoneScope,
+        SpellCostModifier, SpellDiscount, StaticAbilityId, StaticColorOperand,
+        StaticContinuousAbility, StaticDamageKind, StaticDamageOp, StaticDamageRecipient,
+        StaticDamageRule, StaticDrawRule, StaticLandSubtypeOperand, StaticModifierRule,
+        StaticNameOperand, StaticPart, StaticParts, StaticRestriction, StaticSubtypeOperand,
+        StaticTypeChange, StaticUntapRule, StaticZone, SubtypeOperation, TriggerMultiplierEvent,
+        TriggerMultiplierRule, TypeChangeSpec, TypeOperation, ZoneCastPermissionSpec,
     },
     effects::CounterKind as EngineCounterKind,
     land::{BasicLandType, EntryTap},
@@ -1695,6 +1695,45 @@ pub(crate) fn lower_static_into_program(
             cost,
             per_creature,
         } => {
+            if !*per_creature
+                && let Ok(sel) = lower_subject_to_permanent_selector(target, ctx)
+                && !matches!(
+                    target,
+                    v2::SubjectRef::Player(v2::PlayerRef::You) | v2::SubjectRef::Compound(_)
+                )
+                && !matches!(
+                    target,
+                    v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)
+                        if is_your_planeswalkers_filter(f)
+                )
+            {
+                let prev_self = ctx.self_antecedent;
+                ctx.self_antecedent = true;
+                let tax_opt = try_lower_combat_declaration_tax_cost(cost, None, false, ctx)?;
+                ctx.self_antecedent = prev_self;
+                if let Some((generic_mana, life)) = tax_opt {
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::Battlefield {
+                            id: ctx.alloc_static_id(),
+                            selector: sel,
+                            parts: StaticParts(vec![StaticPart::CombatDeclarationTax(Box::new(
+                                CombatDeclarationTax {
+                                    applies_to_attack: true,
+                                    applies_to_block: false,
+                                    opposing_filter: None,
+                                    taxes_blockers_of_self: false,
+                                    generic_mana,
+                                    life,
+                                    tax_controller: None,
+                                    tax_source: None,
+                                },
+                            ))]),
+                        },
+                        None,
+                    );
+                }
+            }
             let effective_mana = if *per_creature {
                 match cost {
                     v2::Cost::Mana(mc) => Some(mc),
@@ -4537,6 +4576,109 @@ fn bind_chosen_player_in_world_expr(expr: &mut EngineValueExpr) {
             bind_chosen_player_in_world_expr(else_value);
         }
         _ => {}
+    }
+}
+
+fn is_per_blocker_scale_expr(scale: &v2::ValueExpr) -> bool {
+    let v2::ValueExpr::Count(f) = scale else {
+        return false;
+    };
+    let creature_only = (f.any_types == AstCardTypeMask::CREATURE && f.all_types.is_empty())
+        || (f.all_types == AstCardTypeMask::CREATURE && f.any_types.is_empty());
+    if !creature_only
+        || !f.forbidden_types.is_empty()
+        || !f.required_supertypes.is_empty()
+        || !f.forbidden_supertypes.is_empty()
+        || !f.subtypes.is_empty()
+        || !f.forbidden_subtypes.is_empty()
+        || !f.any_colors.is_empty()
+        || !f.forbidden_colors.is_empty()
+        || f.color_arity.is_some()
+        || f.owner.is_some()
+        || !f.zones.is_empty()
+        || f.tapped.is_some()
+        || f.token.is_some()
+        || !f.required_keywords.is_empty()
+        || !f.forbidden_keywords.is_empty()
+        || !f.stat_bounds.is_empty()
+        || !f.flags.is_empty()
+        || f.any_permanent
+        || f.any_card
+        || f.any_spell
+        || f.is_ability
+    {
+        return false;
+    }
+    f.combat == Some(CombatState::Blocking)
+        || f.predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::BlockingTarget(_)))
+}
+
+pub(super) fn try_lower_combat_declaration_tax_cost(
+    cost: &v2::Cost,
+    scale: Option<&v2::ValueExpr>,
+    is_block_tax: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(Option<EngineValueExpr>, Option<EngineValueExpr>)>> {
+    let multiply_const = |n: i64, s_opt: Option<EngineValueExpr>| -> EngineValueExpr {
+        match s_opt {
+            None => EngineValueExpr::Literal(RulesInteger::from(n)),
+            Some(s) if n == 1 => s,
+            Some(s) => EngineValueExpr::Scale {
+                expr: Box::new(s),
+                factor: RulesInteger::from(n),
+            },
+        }
+    };
+    let lower_scale =
+        |s: &v2::ValueExpr, ctx: &mut LowerCtx<'_>| -> LowerResult<Option<EngineValueExpr>> {
+            if is_block_tax && is_per_blocker_scale_expr(s) {
+                return Ok(None);
+            }
+            let val = lower_value_expr(s, ctx)?;
+            if !val.is_world_evaluable() {
+                return Err(LoweringError::Unsupported("v2:combat-tax-nonworld-scale"));
+            }
+            Ok(Some(val))
+        };
+    match cost {
+        v2::Cost::Mana(mc) => {
+            let Ok(n) = lower_pure_generic_mana_u8(mc, "v2:combat-tax-mana") else {
+                return Ok(None);
+            };
+            let s_opt = match scale {
+                Some(s) => lower_scale(s, ctx)?,
+                None => None,
+            };
+            Ok(Some((Some(multiply_const(i64::from(n), s_opt)), None)))
+        }
+        v2::Cost::ScaledMana { base, scale: inner } if scale.is_none() => {
+            let Ok(n) = lower_pure_generic_mana_u8(base, "v2:combat-tax-mana") else {
+                return Ok(None);
+            };
+            let s_opt = lower_scale(inner, ctx)?;
+            Ok(Some((Some(multiply_const(i64::from(n), s_opt)), None)))
+        }
+        v2::Cost::PayLife(val) => {
+            let s_opt = match scale {
+                Some(s) => lower_scale(s, ctx)?,
+                None => None,
+            };
+            let total = match (val, s_opt) {
+                (v2::ValueExpr::Const(n), s_opt) => multiply_const(i64::from(*n), s_opt),
+                (v, None) => {
+                    let expr = lower_value_expr(v, ctx)?;
+                    if !expr.is_world_evaluable() {
+                        return Ok(None);
+                    }
+                    expr
+                }
+                (_, Some(_)) => return Ok(None),
+            };
+            Ok(Some((None, Some(total))))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -8014,6 +8156,60 @@ fn lower_rule_restriction_into_program(
         v2::RuleRestrictionKind::CantAttackUnless(unless_cond)
         | v2::RuleRestrictionKind::CantBlockUnless(unless_cond)
         | v2::RuleRestrictionKind::CantAttackOrBlockUnless(unless_cond) => {
+            if let v2::ConditionExpr::PlayerPaysCost {
+                player:
+                    v2::PlayerRef::You
+                    | v2::PlayerRef::ItsController
+                    | v2::PlayerRef::ThatObjectController
+                    | v2::PlayerRef::ThatPlayer,
+                cost,
+                scale,
+            } = unless_cond.as_ref()
+            {
+                let applies_to_attack = matches!(
+                    rule,
+                    v2::RuleRestrictionKind::CantAttackUnless(_)
+                        | v2::RuleRestrictionKind::CantAttackOrBlockUnless(_)
+                );
+                let applies_to_block = matches!(
+                    rule,
+                    v2::RuleRestrictionKind::CantBlockUnless(_)
+                        | v2::RuleRestrictionKind::CantAttackOrBlockUnless(_)
+                );
+                let prev_self = ctx.self_antecedent;
+                ctx.self_antecedent = true;
+                let tax_opt = try_lower_combat_declaration_tax_cost(
+                    cost,
+                    scale.as_deref(),
+                    applies_to_block && !applies_to_attack,
+                    ctx,
+                )?;
+                ctx.self_antecedent = prev_self;
+                if let Some((generic_mana, life)) = tax_opt {
+                    let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                    let cond = lower_opt_static_cond(condition, ctx)?;
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::Battlefield {
+                            id: ctx.alloc_static_id(),
+                            selector: sel,
+                            parts: StaticParts(vec![StaticPart::CombatDeclarationTax(Box::new(
+                                CombatDeclarationTax {
+                                    applies_to_attack,
+                                    applies_to_block,
+                                    opposing_filter: None,
+                                    taxes_blockers_of_self: false,
+                                    generic_mana,
+                                    life,
+                                    tax_controller: None,
+                                    tax_source: None,
+                                },
+                            ))]),
+                        },
+                        cond,
+                    );
+                }
+            }
             let restriction = match rule {
                 v2::RuleRestrictionKind::CantAttackUnless(_) => BlockingRestriction::CannotAttack,
                 v2::RuleRestrictionKind::CantBlockUnless(_) => BlockingRestriction::CannotBlock,
@@ -8214,8 +8410,78 @@ fn lower_rule_restriction_into_program(
                 ))
             }
         }
-        // Combat blocking / attacking restrictions mapped onto `StaticPart::BlockingRestriction`.
+        // Combat blocking / attacking restrictions mapped onto `StaticPart::BlockingRestriction`
+        // or `StaticPart::CombatDeclarationTax` when gated by `Not(PlayerPaysCost { .. })`.
         combat_rule => {
+            if let Some(v2::ConditionExpr::Not(inner_cond)) = condition
+                && let v2::ConditionExpr::PlayerPaysCost {
+                    player,
+                    cost,
+                    scale,
+                } = inner_cond.as_ref()
+            {
+                let tax_spec: Option<(Option<Box<ObjectFilter>>, bool)> = match combat_rule {
+                    v2::RuleRestrictionKind::CantBlockSubject(opposing)
+                        if matches!(
+                            player,
+                            v2::PlayerRef::You
+                                | v2::PlayerRef::ItsController
+                                | v2::PlayerRef::ThatObjectController
+                                | v2::PlayerRef::ThatPlayer
+                        ) =>
+                    {
+                        match opposing.as_ref() {
+                            v2::SubjectRef::All(f)
+                            | v2::SubjectRef::Each(f)
+                            | v2::SubjectRef::Group(f) => {
+                                Some((Some(Box::new(lower_object_filter(f, ctx)?)), false))
+                            }
+                            _ => None,
+                        }
+                    }
+                    v2::RuleRestrictionKind::CantBeBlocked
+                        if matches!(
+                            player,
+                            v2::PlayerRef::DefendingPlayer
+                                | v2::PlayerRef::ThatPlayer
+                                | v2::PlayerRef::AnyOpponent
+                        ) =>
+                    {
+                        Some((None, true))
+                    }
+                    _ => None,
+                };
+                if let Some((opposing_filter, taxes_blockers_of_self)) = tax_spec {
+                    let prev_self = ctx.self_antecedent;
+                    ctx.self_antecedent = true;
+                    let tax_opt =
+                        try_lower_combat_declaration_tax_cost(cost, scale.as_deref(), true, ctx)?;
+                    ctx.self_antecedent = prev_self;
+                    if let Some((generic_mana, life)) = tax_opt {
+                        let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                        return push_static_ability(
+                            program,
+                            StaticContinuousAbility::Battlefield {
+                                id: ctx.alloc_static_id(),
+                                selector: sel,
+                                parts: StaticParts(vec![StaticPart::CombatDeclarationTax(
+                                    Box::new(CombatDeclarationTax {
+                                        applies_to_attack: false,
+                                        applies_to_block: true,
+                                        opposing_filter,
+                                        taxes_blockers_of_self,
+                                        generic_mana,
+                                        life,
+                                        tax_controller: None,
+                                        tax_source: None,
+                                    }),
+                                )]),
+                            },
+                            None,
+                        );
+                    }
+                }
+            }
             let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
             let prev_self = ctx.self_antecedent;
             if matches!(

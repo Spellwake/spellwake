@@ -596,6 +596,7 @@ impl EffectWindow {
         let frame = CombatDecision::Attackers(frame);
         next.pending_work = Some(PendingWork::Combat(CombatCursor {
             attack_payment: None,
+            block_payment: None,
             frame: frame.clone(),
             remaining_actors: vec![],
             assignments: vec![],
@@ -620,7 +621,9 @@ impl EffectWindow {
     ) -> bool {
         matches!((&self.pending_work, issued),
             (Some(PendingWork::Combat(cursor)), Some(EffectDecision::Combat(frame)))
-            if cursor.attack_payment.is_none() && cursor.frame == *frame
+            if cursor.attack_payment.is_none()
+                && cursor.block_payment.is_none()
+                && cursor.frame == *frame
                 && matches!(frame, CombatDecision::Attackers(_) | CombatDecision::Blockers(_)))
     }
 
@@ -711,6 +714,7 @@ impl EffectWindow {
             let frame = CombatDecision::Blockers(domain);
             self.pending_work = Some(PendingWork::Combat(CombatCursor {
                 attack_payment: None,
+                block_payment: None,
                 frame: frame.clone(),
                 remaining_actors: remaining,
                 assignments: vec![],
@@ -861,7 +865,11 @@ impl EffectWindow {
     }
 
     pub(crate) fn is_paying_attack_cost(&self) -> bool {
-        matches!(&self.pending_work, Some(PendingWork::Combat(cursor)) if cursor.attack_payment.is_some())
+        matches!(
+            &self.pending_work,
+            Some(PendingWork::Combat(cursor))
+                if cursor.attack_payment.is_some() || cursor.block_payment.is_some()
+        )
     }
 
     fn await_attack_payment(self, frame: CombatDecision, append: RulesJournal) -> RuleProgress {
@@ -930,7 +938,7 @@ impl EffectWindow {
         };
         next.pay_life_at_cut(
             actor,
-            life_symbols.times(&2.into()),
+            cost.life.plus(&life_symbols.times(&2.into())),
             cause.clone(),
             Some(turn),
             &mut append,
@@ -954,6 +962,116 @@ impl EffectWindow {
             turn,
             append,
         )
+    }
+
+    fn resume_block_payment(
+        &self,
+        revision: u64,
+        work: &crate::combat::BlockPaymentWork,
+        decision: &CombatDecision,
+        actor: SeatId,
+        reply: DecisionReply,
+        turn: &TurnScheduler,
+    ) -> Result<RuleProgress, EffectError> {
+        self.require_combat_work(turn, TurnWork::DeclareBlockers)?;
+        let CombatDecision::Blockers(frame) = decision else {
+            return Err(CombatError::WrongFrame.into());
+        };
+        let cost = frame.payment().ok_or(CombatError::WrongFrame)?;
+        if matches!(
+            reply,
+            DecisionReply::RedeclareAttackers | DecisionReply::RedeclareKeepingMana
+        ) {
+            return self.reverse_block_declaration(
+                work,
+                revision,
+                reply == DecisionReply::RedeclareKeepingMana,
+            );
+        }
+        let DecisionReply::PayAttackCost { life_symbols, mana } = reply else {
+            return Err(EffectError::WrongDecisionKind);
+        };
+        if life_symbols < 0.into() || life_symbols > cost.white_phyrexian {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let mut price = ManaCost::generic(cost.generic.clone());
+        let white = cost.white_phyrexian.minus(&life_symbols);
+        if white.is_positive() {
+            price.required.insert(ManaType::White, white);
+        }
+        let spend = prepare_payment(&price, Some(&mana), |kind| {
+            self.unrestricted_mana(actor, kind)
+        })
+        .map_err(EffectError::InvalidManaPayment)?;
+        let mut next = self.clone();
+        next.revision = revision;
+        next.pending_work = None;
+        let mut append = RulesJournal::default();
+        let cause = EventCause::AttackCostPaid {
+            position: turn.position(),
+            player: actor,
+        };
+        next.pay_life_at_cut(
+            actor,
+            cost.life.plus(&life_symbols.times(&2.into())),
+            cause.clone(),
+            Some(turn),
+            &mut append,
+        )?;
+        let before = next.rules_snapshot(Some(turn))?;
+        next.spend_mana_lots(actor, &spend, &[], Some(&mana.from_lots))?;
+        next.debit_mana(actor, &spend);
+        next.emit_from(cause, &before, Some(turn), &mut append, |_, _, _| {
+            Ok(vec![RulesOccurrence::AttackCostPaid {
+                player: actor,
+                cost: cost.clone(),
+                white_symbols_paid_with_life: life_symbols,
+                mana: spend,
+            }])
+        })?;
+        next.declare_blocks_at_cut(
+            work.defender,
+            DeclarationOrigin::PlayerReply,
+            work.participants.clone(),
+            turn,
+            &mut append,
+        )?;
+        next.advance_blocker_actors(
+            work.remaining_actors.clone(),
+            vec![CombatDeclarationRecord::Blockers {
+                player: work.defender,
+                origin: DeclarationOrigin::PlayerReply,
+                blockers: work.selected.clone(),
+            }],
+            turn,
+            append,
+        )
+    }
+
+    fn reverse_block_declaration(
+        &self,
+        work: &crate::combat::BlockPaymentWork,
+        revision: u64,
+        keep_mana: bool,
+    ) -> Result<RuleProgress, EffectError> {
+        let mut next = if keep_mana {
+            self.clone()
+        } else {
+            let mut restored = work.before.as_ref().clone();
+            restored.retain_attack_allocation_cut(&self.attack_allocation_cut());
+            restored
+        };
+        next.pending_work = None;
+        next.revision = revision;
+        let frame = CombatDecision::Blockers(next.blocking_domain(work.defender)?);
+        next.pending_work = Some(PendingWork::Combat(CombatCursor {
+            attack_payment: None,
+            block_payment: None,
+            frame: frame.clone(),
+            remaining_actors: work.remaining_actors.clone(),
+            assignments: Vec::new(),
+        }));
+        Ok(next.await_attack_payment(frame, RulesJournal::default()))
     }
 
     fn reverse_attack_declaration(
@@ -1075,6 +1193,15 @@ impl EffectWindow {
                 return Err(EffectError::WrongChooser);
             }
             return self.resume_attack_payment(revision, work, frame, actor, choice, turn);
+        }
+        if let Some(work) = &cursor.block_payment {
+            if self.pending_resolution_decision() != Some(EffectDecision::Combat(frame.clone())) {
+                return Err(CombatError::WrongFrame.into());
+            }
+            if frame.chooser() != actor {
+                return Err(EffectError::WrongChooser);
+            }
+            return self.resume_block_payment(revision, work, frame, actor, choice, turn);
         }
         if &cursor.frame != frame || frame.revision() != self.revision {
             return Err(CombatError::WrongFrame.into());
@@ -1220,6 +1347,7 @@ impl EffectWindow {
                         .defending_planeswalker
                         .map_or(TargetRef::Player(attack.defender), TargetRef::Object);
                     cost.add(&next.defender_attack_cost(target, &evaluated)?);
+                    cost.add(&next.attacker_declaration_cost(attack.attacker, &evaluated)?);
                 }
                 if cost != crate::combat::AttackCost::default() {
                     let mut offered = bound.at_revision(revision);
@@ -1239,6 +1367,7 @@ impl EffectWindow {
                                 .copied()
                                 .collect(),
                         })),
+                        block_payment: None,
                         frame: frame.clone(),
                         remaining_actors: Vec::new(),
                         assignments: Vec::new(),
@@ -1283,6 +1412,27 @@ impl EffectWindow {
                     .collect::<Result<Vec<_>, CombatError>>()?;
                 let mut next = self.clone();
                 next.revision = revision;
+                let evaluated = next.evaluated_characteristics()?;
+                let block_cost = next.blocker_declaration_cost(&selected, &evaluated)?;
+                if block_cost != crate::combat::AttackCost::default() {
+                    let mut offered = bound.at_revision(revision);
+                    offered.payment = Some(block_cost);
+                    let frame = CombatDecision::Blockers(offered);
+                    next.pending_work = Some(PendingWork::Combat(CombatCursor {
+                        attack_payment: None,
+                        block_payment: Some(Box::new(crate::combat::BlockPaymentWork {
+                            defender,
+                            selected,
+                            participants,
+                            remaining_actors: cursor.remaining_actors.clone(),
+                            before: Arc::new(self.clone()),
+                        })),
+                        frame: frame.clone(),
+                        remaining_actors: cursor.remaining_actors.clone(),
+                        assignments: Vec::new(),
+                    }));
+                    return Ok(next.await_attack_payment(frame, RulesJournal::default()));
+                }
                 let mut append = RulesJournal::default();
                 next.declare_blocks_at_cut(
                     defender,
@@ -1653,5 +1803,294 @@ mod tests {
             );
             assert_eq!(state, &saved);
         }
+    }
+
+    #[test]
+    fn combat_declaration_tax_enforces_attack_and_block_payments() {
+        use crate::characteristics::{
+            CombatDeclarationTax, ControllerSelector, PermanentSelector, StaticAbilityId,
+            StaticContinuousAbility, StaticPart, StaticParts,
+        };
+        use crate::program::ValueExpr;
+
+        let mut attacker_prog = Program::creature(None, 3.into(), 3.into(), BTreeSet::new());
+        attacker_prog.continuous = Some(StaticContinuousAbility::Battlefield {
+            id: StaticAbilityId(1),
+            selector: PermanentSelector {
+                controller: ControllerSelector::SourceItself,
+                ..PermanentSelector::default()
+            },
+            parts: StaticParts(vec![StaticPart::CombatDeclarationTax(Box::new(
+                CombatDeclarationTax {
+                    applies_to_attack: true,
+                    applies_to_block: false,
+                    opposing_filter: None,
+                    taxes_blockers_of_self: false,
+                    generic_mana: Some(ValueExpr::Literal(2.into())),
+                    life: None,
+                    tax_controller: None,
+                    tax_source: None,
+                },
+            ))]),
+        });
+        let mut blocker_prog = Program::creature(None, 2.into(), 4.into(), BTreeSet::new());
+        blocker_prog.continuous = Some(StaticContinuousAbility::Battlefield {
+            id: StaticAbilityId(2),
+            selector: PermanentSelector {
+                controller: ControllerSelector::SourceItself,
+                ..PermanentSelector::default()
+            },
+            parts: StaticParts(vec![StaticPart::CombatDeclarationTax(Box::new(
+                CombatDeclarationTax {
+                    applies_to_attack: false,
+                    applies_to_block: true,
+                    opposing_filter: None,
+                    taxes_blockers_of_self: false,
+                    generic_mana: None,
+                    life: Some(ValueExpr::Literal(1.into())),
+                    tax_controller: None,
+                    tax_source: None,
+                },
+            ))]),
+        });
+        let lib_prog = Program::creature(None, 1.into(), 1.into(), BTreeSet::new());
+
+        let cards = vec![
+            SeedCard {
+                card: CardId(1),
+                owner: A,
+                destination: ObjectDestination::Battlefield { controller: A },
+                program: attacker_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: B,
+                destination: ObjectDestination::Battlefield { controller: B },
+                program: blocker_prog,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: A,
+                destination: ObjectDestination::LibraryBottom,
+                program: lib_prog,
+            },
+        ];
+        let initial_battlefield_order = vec![CardId(1), CardId(2)];
+        let game = GameState::initialize_scheduled(
+            GameId(509),
+            GameContext::new(
+                "combat-tax-private".into(),
+                "qualification-synthetic".into(),
+                "authored".into(),
+                "ordinary".into(),
+                "explicit-ffa".into(),
+                crate::test_support::creature_types::synthetic_vocabulary().id(),
+                spellwake_contracts::names::NameRules::literal_names().id(),
+            )
+            .unwrap(),
+            GameSeed::with_uniform_life(
+                vec![A, B],
+                A,
+                cards,
+                initial_battlefield_order,
+                vec![],
+                20.into(),
+                CombatRules::UnrestrictedFreeForAll,
+                crate::test_support::creature_types::synthetic_vocabulary(),
+                std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+            ),
+            TurnStart {
+                number: 1,
+                step: Step::Untap,
+            },
+        )
+        .unwrap()
+        .into_state();
+
+        let mut game = game;
+        while game.pending_decision().is_none() {
+            let WindowPhase::Priority(crate::priority::PriorityPhase::Ready { holder }) =
+                game.execution().window().phase()
+            else {
+                panic!("expected priority or decision");
+            };
+            game = game
+                .advance(GameInput {
+                    basis: game.basis().clone(),
+                    actor: holder,
+                    command: GameCommand::Pass,
+                })
+                .unwrap()
+                .into_state();
+        }
+        let mut exec_start = game.execution().clone();
+        let attacker_id = exec_start
+            .window()
+            .cards()
+            .current_identity(CardId(1))
+            .unwrap();
+        let blocker_id = exec_start
+            .window()
+            .cards()
+            .current_identity(CardId(2))
+            .unwrap();
+        let mut mana_map = BTreeMap::new();
+        mana_map.insert(crate::mana::ManaType::Colourless, 2.into());
+        exec_start.credit_mana(
+            attacker_id,
+            crate::mana::ManaAbilityRef::Printed(ManaAbilityId(1)),
+            (A, A),
+            mana_map,
+            None,
+        );
+        let atk_frame = frame(&game);
+        let progress = exec_start
+            .resume_combat(
+                exec_start.revision(),
+                &atk_frame,
+                A,
+                DecisionReply::DeclareAttackers(vec![crate::combat::AttackDeclaration {
+                    attacker: attacker_id,
+                    defender: B,
+                    defending_planeswalker: None,
+                }]),
+                game.turn().unwrap(),
+            )
+            .unwrap();
+        let (exec, result, _) = progress.into_parts();
+        let RuleResult::Pending {
+            frame: EffectDecision::Combat(pay_atk_frame),
+            ..
+        } = result
+        else {
+            panic!("expected pending attack payment");
+        };
+        let CombatDecision::Attackers(ref atk_dec) = pay_atk_frame else {
+            panic!("expected attackers payment frame");
+        };
+        assert_eq!(
+            atk_dec.payment(),
+            Some(&crate::combat::AttackCost {
+                generic: 2.into(),
+                white_phyrexian: 0.into(),
+                life: 0.into(),
+            })
+        );
+
+        let paid_mana = crate::mana::ManaPayment {
+            from_lots: BTreeMap::new(),
+            spend: vec![crate::mana::ManaSpend {
+                mana_type: crate::mana::ManaType::Colourless,
+                amount: 2.into(),
+            }],
+        };
+        let paid_progress = exec
+            .resume_combat(
+                exec.revision(),
+                &pay_atk_frame,
+                A,
+                DecisionReply::PayAttackCost {
+                    life_symbols: 0.into(),
+                    mana: paid_mana,
+                },
+                game.turn().unwrap(),
+            )
+            .unwrap();
+        let (exec_after_atk, _, _) = paid_progress.into_parts();
+        assert_eq!(
+            exec_after_atk.unrestricted_mana(A, crate::mana::ManaType::Colourless),
+            0.into()
+        );
+        assert!(exec_after_atk.combat().is_some());
+
+        let blockers_turn = TurnScheduler::new(
+            TurnStart {
+                number: 2,
+                step: Step::DeclareBlockers,
+            },
+            false,
+        )
+        .unwrap();
+        let begin_blk = exec_after_atk
+            .begin_declare_blockers(exec_after_atk.revision(), &blockers_turn)
+            .unwrap();
+        let (exec_blk, blk_res, _) = begin_blk.into_parts();
+        let RuleResult::Pending {
+            frame: EffectDecision::Combat(blk_frame),
+            ..
+        } = blk_res
+        else {
+            panic!("expected pending blockers frame");
+        };
+        let decl_blk = exec_blk
+            .resume_combat(
+                exec_blk.revision(),
+                &blk_frame,
+                B,
+                DecisionReply::DeclareBlockers(vec![crate::combat::BlockDeclaration {
+                    blocker: blocker_id,
+                    attacker: attacker_id,
+                }]),
+                &blockers_turn,
+            )
+            .unwrap();
+        let (exec_pay_blk, pay_blk_res, _) = decl_blk.into_parts();
+        let RuleResult::Pending {
+            frame: EffectDecision::Combat(pay_blk_frame),
+            ..
+        } = pay_blk_res
+        else {
+            panic!("expected pending block payment");
+        };
+        let CombatDecision::Blockers(ref blk_dec) = pay_blk_frame else {
+            panic!("expected blockers payment frame");
+        };
+        assert_eq!(
+            blk_dec.payment(),
+            Some(&crate::combat::AttackCost {
+                generic: 0.into(),
+                white_phyrexian: 0.into(),
+                life: 1.into(),
+            })
+        );
+
+        // Redeclare reverses the block cleanly back to unpaid DeclareBlockers.
+        let rev = exec_pay_blk
+            .resume_combat(
+                exec_pay_blk.revision(),
+                &pay_blk_frame,
+                B,
+                DecisionReply::RedeclareAttackers,
+                &blockers_turn,
+            )
+            .unwrap();
+        let (_, rev_res, _) = rev.into_parts();
+        assert!(matches!(
+            rev_res,
+            RuleResult::Pending {
+                frame: EffectDecision::Combat(CombatDecision::Blockers(ref d)),
+                ..
+            } if d.payment().is_none()
+        ));
+
+        // Paying 1 life completes the block and deducts 1 life from B.
+        let life_before = exec_pay_blk.life_total(B).unwrap();
+        let paid_blk = exec_pay_blk
+            .resume_combat(
+                exec_pay_blk.revision(),
+                &pay_blk_frame,
+                B,
+                DecisionReply::PayAttackCost {
+                    life_symbols: 0.into(),
+                    mana: crate::mana::ManaPayment::default(),
+                },
+                &blockers_turn,
+            )
+            .unwrap();
+        let (exec_final, _, _) = paid_blk.into_parts();
+        assert_eq!(
+            exec_final.life_total(B).unwrap(),
+            &life_before.minus(&1.into())
+        );
     }
 }

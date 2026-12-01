@@ -2120,6 +2120,21 @@ impl StaticContinuousAbility {
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                 }
+                StaticPart::CombatDeclarationTax(tax) => {
+                    if let Some(filter) = tax.opposing_filter.as_deref() {
+                        filter
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
+                    if let Some(expr) = tax.generic_mana.as_ref() {
+                        expr.validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
+                    if let Some(expr) = tax.life.as_ref() {
+                        expr.validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
+                }
                 StaticPart::GrantActivated(ability)
                 | StaticPart::GrantActivatedRestricted { ability, .. }
                 | StaticPart::GrantLoyalty { ability, .. } => {

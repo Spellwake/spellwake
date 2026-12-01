@@ -393,6 +393,7 @@ impl EffectWindow {
                 ));
                 self.pending_work = Some(PendingWork::Combat(CombatCursor {
                     attack_payment: None,
+                    block_payment: None,
                     frame: frame.clone(),
                     remaining_actors: actors,
                     assignments: selected,

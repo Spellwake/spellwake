@@ -18987,5 +18987,127 @@ fn wave28_turn_history_graveyard_order_and_primality_lowering() {
     assert_eq!(zimone.triggered.len(), 1);
 }
 
+#[test]
+fn wave29_combat_declaration_tax_cards_compile_and_enforce() {
+    let vocab = CreatureTypeVocabulary::new(
+        "wave29-test".into(),
+        [0u8; 32],
+        [
+            "Cleric",
+            "Construct",
+            "Horse",
+            "Human",
+            "Myr",
+            "Ogre",
+            "Phyrexian",
+            "Warrior",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+    )
+    .expect("vocab");
+
+    let behemoth = compile_card(
+        &vocab,
+        "Qal Sisma Behemoth",
+        "Creature — Ogre Warrior",
+        Some("{2}{R}"),
+        Some(("5", "5")),
+        "This creature can't attack or block unless you pay {2}.",
+    );
+    assert!(behemoth.continuous.is_some());
+
+    let oppressive_rays = compile_card(
+        &vocab,
+        "Oppressive Rays",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature can't attack or block unless its controller pays {3}.\nActivated abilities of enchanted creature cost {3} more to activate.",
+    );
+    assert!(oppressive_rays.continuous.is_some());
+
+    let myr_prototype = compile_card(
+        &vocab,
+        "Myr Prototype",
+        "Artifact Creature — Myr",
+        Some("{5}"),
+        Some(("2", "2")),
+        "At the beginning of your upkeep, put a +1/+1 counter on this creature.\nThis creature can't attack or block unless you pay {1} for each +1/+1 counter on it.",
+    );
+    assert!(myr_prototype.continuous.is_some());
+
+    let cowed = compile_card(
+        &vocab,
+        "Cowed by Wisdom",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature can't attack or block unless its controller pays {1} for each card in your hand.",
+    );
+    assert!(cowed.continuous.is_some());
+
+    let whipgrass = compile_card(
+        &vocab,
+        "Whipgrass Entangler",
+        "Creature — Human Cleric",
+        Some("{2}{W}"),
+        Some(("1", "3")),
+        "{1}{W}: Until end of turn, target creature gains \"This creature can't attack or block unless its controller pays {1} for each Cleric on the battlefield.\"",
+    );
+    assert_eq!(whipgrass.activated.len(), 1);
+
+    let hipparion = compile_card(
+        &vocab,
+        "Hipparion",
+        "Creature — Horse",
+        Some("{1}{W}"),
+        Some(("1", "3")),
+        "This creature can't block creatures with power 3 or greater unless you pay {1}.",
+    );
+    assert!(hipparion.continuous.is_some());
+
+    let awesome_presence = compile_card(
+        &vocab,
+        "Awesome Presence",
+        "Enchantment — Aura",
+        Some("{U}"),
+        None,
+        "Enchant creature\nEnchanted creature can't be blocked unless defending player pays {3} for each creature they control that's blocking it.",
+    );
+    assert!(awesome_presence.continuous.is_some());
+
+    let heat_wave = compile_card(
+        &vocab,
+        "Heat Wave",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "Cumulative upkeep {R}\nBlue creatures can't block creatures you control.\nNonblue creatures can't block creatures you control unless their controller pays 1 life for each blocking creature they control.",
+    );
+    assert!(heat_wave.continuous.is_some());
+
+    let marauder = compile_card(
+        &vocab,
+        "Phyrexian Marauder",
+        "Artifact Creature — Phyrexian Construct",
+        Some("{X}"),
+        Some(("0", "0")),
+        "This creature enters with X +1/+1 counters on it.\nThis creature can't block.\nThis creature can't attack unless you pay {1} for each +1/+1 counter on it.",
+    );
+    assert!(marauder.continuous.is_some());
+
+    let brainwash = compile_card(
+        &vocab,
+        "Brainwash",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature can't attack unless its controller pays {3}.",
+    );
+    assert!(brainwash.continuous.is_some());
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

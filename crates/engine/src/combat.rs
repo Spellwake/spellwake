@@ -203,17 +203,19 @@ pub enum CombatError {
     InsufficientTrampleAssignment,
 }
 
-/// Accumulated costs for creatures assigned to a defender.
+/// Accumulated costs for creatures declared as attackers or blockers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttackCost {
     pub generic: RulesInteger,
     pub white_phyrexian: RulesInteger,
+    pub life: RulesInteger,
 }
 impl Default for AttackCost {
     fn default() -> Self {
         Self {
             generic: 0.into(),
             white_phyrexian: 0.into(),
+            life: 0.into(),
         }
     }
 }
@@ -221,6 +223,7 @@ impl AttackCost {
     pub(crate) fn add(&mut self, other: &Self) {
         self.generic = self.generic.plus(&other.generic);
         self.white_phyrexian = self.white_phyrexian.plus(&other.white_phyrexian);
+        self.life = self.life.plus(&other.life);
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -365,6 +368,7 @@ pub struct BlockersDecision {
     must_block_pairs: BTreeMap<(ObjectId, ObjectId), usize>,
     require_at_least_one_block: BTreeSet<ObjectId>,
     block_requirement_score: usize,
+    pub(crate) payment: Option<AttackCost>,
 }
 impl BlockersDecision {
     pub(crate) fn new(
@@ -395,11 +399,22 @@ impl BlockersDecision {
             require_at_least_one_block: BTreeSet::new(),
             block_requirement_score: 0,
             single_blocker: false,
+            payment: None,
         }
     }
     /// Player whose creatures are declaring blocks. An effect can give this decision to another player.
     pub fn defending_player(&self) -> SeatId {
         self.defending_player
+    }
+    /// Pending blocking declaration cost owed before blocks are finalized.
+    pub fn payment(&self) -> Option<&AttackCost> {
+        self.payment.as_ref()
+    }
+    pub(crate) fn at_revision(&self, revision: u64) -> Self {
+        Self {
+            revision,
+            ..self.clone()
+        }
     }
     pub(crate) fn chosen_by(mut self, player: SeatId) -> Self {
         self.chooser = player;
@@ -588,9 +603,19 @@ impl CombatDecision {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CombatCursor {
     pub attack_payment: Option<Box<AttackPaymentWork>>,
+    pub block_payment: Option<Box<BlockPaymentWork>>,
     pub frame: CombatDecision,
     pub remaining_actors: Vec<SeatId>,
     pub assignments: Vec<CombatDamageAssignment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BlockPaymentWork {
+    pub defender: SeatId,
+    pub selected: Vec<BlockDeclaration>,
+    pub participants: Vec<(Combatant, ObjectId)>,
+    pub remaining_actors: Vec<SeatId>,
+    pub before: std::sync::Arc<crate::effects::EffectWindow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
