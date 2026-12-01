@@ -12,6 +12,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { isTauri } from "@tauri-apps/api/core";
+import { toast } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
 import { sendEmailCode, verifyEmailCode } from "../../auth/email-code";
 import {
@@ -44,7 +45,6 @@ import {
   ReturnScreen,
   SignInScreen,
   UsernameScreen,
-  type EntryNotice,
 } from "./EntryScreens";
 
 /**
@@ -54,11 +54,8 @@ import {
  */
 const SIGN_IN = "/sign-in";
 const USERNAME = "/username";
-const NOTICE_MS = 4000;
 /** How long an accepted provider return may take to appear as a session. */
 const SESSION_WAIT_MS = 10_000;
-const working = (text: string): EntryNotice => ({ text, tone: "working" });
-const passive = (text: string): EntryNotice => ({ text, tone: "info" });
 /**
  * Where an allowed destination actually lands. Entry goes straight to the
  * final screen, because a redirect that leads to another redirect can stall
@@ -68,20 +65,6 @@ const landing = (destination: string): string =>
   destination === "/collection" ? "/collection/decks" : destination;
 const browserCallback = (): string =>
   browserAuthCallback(window.location.origin, import.meta.env.BASE_URL);
-
-/** A passive notice that clears itself. A working notice stays until its work ends. */
-function useNotice(): [
-  EntryNotice | null,
-  (notice: EntryNotice | null) => void,
-] {
-  const [notice, setNotice] = useState<EntryNotice | null>(null);
-  useEffect(() => {
-    if (!notice || notice.tone === "working") return;
-    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
-  return [notice, setNotice];
-}
 
 /** True while the account has not settled into the app: the frame then shows no navigation. */
 export function useIsEnteringAccount(): boolean {
@@ -210,7 +193,9 @@ export function EntryRoute({
   const [busy, setBusy] = useState<
     "sending" | "provider" | "checking" | "resending" | "verified" | null
   >(null);
-  const [notice, setNotice] = useNotice();
+  const [pendingProvider, setPendingProvider] = useState<SignInProvider | null>(
+    null,
+  );
   const [focusField, setFocusField] = useState(0);
   const [resendAt, setResendAt] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -230,6 +215,7 @@ export function EntryRoute({
   const end = (): void => {
     inFlight.current = false;
     setBusy(null);
+    setPendingProvider(null);
   };
   useEffect(
     () => () => {
@@ -273,23 +259,19 @@ export function EntryRoute({
       return;
     }
     if (!live) {
-      setNotice(
-        passive("Authentication service is not configured in this build."),
-      );
+      toast.error("Authentication service is not configured in this build.");
       return;
     }
     if (!begin("sending")) return;
     const address = email.trim();
     const mine = ++attempt.current;
-    setNotice(working("Sending code…"));
     const result = await sendEmailCode({ auth: live.auth }, address);
     if (mine !== attempt.current) return;
     end();
     if (result !== "sent") {
-      setNotice(passive("Couldn’t send code."));
+      toast.error("Couldn’t send code.");
       return;
     }
-    setNotice(null);
     setError(null);
     setCode("");
     restartCooldown();
@@ -299,14 +281,12 @@ export function EntryRoute({
     if (!live || sentTo === null || candidate.length !== CODE_LENGTH) return;
     if (!begin("checking")) return;
     const mine = ++attempt.current;
-    setNotice(working("Checking code…"));
     const result = await verifyEmailCode(
       { auth: live.auth },
       sentTo,
       candidate,
     );
     if (mine !== attempt.current) return;
-    setNotice(null);
     if (result === "verified") {
       // The account provider now reads the canonical session and decides the destination.
       // The entry stays locked until it does.
@@ -318,7 +298,7 @@ export function EntryRoute({
       setCode("");
       setError("Invalid or expired code.");
       setFocusField((value) => value + 1);
-    } else setNotice(passive("Couldn’t verify code."));
+    } else toast.error("Couldn’t verify code.");
   }
   async function resend(): Promise<void> {
     if (!live || sentTo === null || !begin("resending")) return;
@@ -328,25 +308,24 @@ export function EntryRoute({
     end();
     if (result !== "sent") {
       // No new countdown and no claim of success.
-      setNotice(passive("Couldn’t resend code."));
+      toast.error("Couldn’t resend code.");
       return;
     }
     setCode("");
     setError(null);
     restartCooldown();
-    setNotice({ text: "Code resent.", tone: "done" });
+    toast.success("Code resent.");
   }
   async function openProvider(provider: SignInProvider): Promise<void> {
     if (!live) {
-      setNotice(
-        passive("Authentication service is not configured in this build."),
-      );
+      toast.error("Authentication service is not configured in this build.");
       return;
     }
     if (!begin("provider")) return;
+    setPendingProvider(provider);
     const native = isTauri();
     const mine = ++attempt.current;
-    if (native) setNotice(passive("Continue in your browser."));
+    if (native) toast("Continue in your browser.");
     const isOpen = await beginProviderSignIn(
       live,
       provider,
@@ -357,7 +336,7 @@ export function EntryRoute({
     if (mine !== attempt.current) return;
     // On the web the page is leaving. In the app the entry stays usable beside the browser.
     if (native || !isOpen) end();
-    if (!isOpen) setNotice(passive("Couldn’t start sign-in."));
+    if (!isOpen) toast.error("Couldn’t start sign-in.");
   }
 
   if (sentTo !== null)
@@ -369,7 +348,6 @@ export function EntryRoute({
         isChecking={busy === "checking"}
         isResending={busy === "resending"}
         resendIn={Math.max(0, (resendAt - now) / 1000)}
-        notice={notice}
         focusField={focusField}
         onCodeChange={(value) => {
           setCode(value);
@@ -386,7 +364,6 @@ export function EntryRoute({
           setSentTo(null);
           setCode("");
           setError(null);
-          setNotice(null);
         }}
       />
     );
@@ -396,7 +373,8 @@ export function EntryRoute({
       email={email}
       error={error}
       isBusy={busy !== null}
-      notice={notice}
+      isSendingEmail={busy === "sending"}
+      pendingProvider={pendingProvider}
       focusField={focusField}
       onEmailChange={(value) => {
         setEmail(value);
@@ -468,7 +446,6 @@ export function UsernameRoute(): ReactElement | null {
   const [username, setUsername] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
-  const [notice, setNotice] = useNotice();
   const [focusField, setFocusField] = useState(0);
   const inFlight = useRef(false);
 
@@ -492,7 +469,6 @@ export function UsernameRoute(): ReactElement | null {
     if (inFlight.current) return;
     inFlight.current = true;
     setIsCreating(true);
-    setNotice(working("Creating account…"));
     try {
       const result = await live.api.register(
         await ownerBearer(live, session),
@@ -508,12 +484,11 @@ export function UsernameRoute(): ReactElement | null {
           ? registrationProblem(result.data)
           : { notice: "Couldn’t create account." };
       if ("field" in reason) {
-        setNotice(null);
         setError(reason.field);
         setFocusField((value) => value + 1);
-      } else setNotice(passive(reason.notice));
+      } else toast.error(reason.notice);
     } catch {
-      setNotice(passive("Couldn’t create account."));
+      toast.error("Couldn’t create account.");
     } finally {
       inFlight.current = false;
       setIsCreating(false);
@@ -525,7 +500,6 @@ export function UsernameRoute(): ReactElement | null {
       username={username}
       error={error}
       isCreating={isCreating}
-      notice={notice}
       focusField={focusField}
       onUsernameChange={(value) => {
         setUsername(value);

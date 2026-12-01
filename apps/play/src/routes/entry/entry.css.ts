@@ -199,32 +199,6 @@ export const linkAccent = style({
 
 const spin = keyframes({ to: { rotate: "1turn" } });
 
-/** A passive status line at the foot of the card. It never carries a control. */
-export const notice = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  margin: "16px 0 0",
-  padding: "9px 13px",
-  border: "1px solid rgba(255, 255, 255, 0.10)",
-  borderRadius: "10px",
-  background: "rgba(255, 255, 255, 0.04)",
-  color: "#d9d2c3",
-  font: `13px/1.35 ${sans}`,
-  textAlign: "left",
-});
-
-export const noticeIcon = style({
-  flexShrink: 0,
-  width: "16px",
-  height: "16px",
-  color: "#ede3cf",
-});
-
-export const spinner = style({
-  "@media": { [standardMotion]: { animation: `${spin} 0.9s linear infinite` } },
-});
-
 /** The large ring on the checking card. */
 export const bigSpinner = style({
   display: "block",
