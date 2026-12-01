@@ -335,8 +335,15 @@ pub(crate) fn lower_temporary_replacement(
         }
         v2::Replacement::CreatureDealtDamageByDiesExile { source } => {
             if matches!(source, v2::SubjectRef::SelfObject)
-                || (matches!(source, v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
-                    && ctx.last_antecedent_is_source)
+                || matches!(
+                    source,
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatObject
+                    )
+                )
             {
                 let ability = build_damaged_by_source_dies_exile(ctx);
                 acc.push(Instruction::ApplyContinuous(Box::new(
@@ -669,11 +676,6 @@ pub(crate) fn lower_temporary_replacement(
                 ));
             }
             let amt = lower_value_expr(count, ctx)?;
-            if !amt.is_world_evaluable() {
-                return Err(LoweringError::Unsupported(
-                    "v2:temp-replacement-unsupported",
-                ));
-            }
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::NextSpellModifier {
@@ -729,6 +731,126 @@ pub(crate) fn lower_temporary_replacement(
             )));
             Ok(())
         }
+        v2::Replacement::SpellResolvesToHandInstead { player, filter }
+            if *player == v2::PlayerRef::You =>
+        {
+            let mut stripped = filter.clone();
+            stripped.zones.clear();
+            let obj_filter = lower_object_filter(&stripped, ctx)?;
+            let ability = ZoneReplacementAbility {
+                id: ctx.alloc_replacement_id(),
+                actions: ZoneActionPredicate::Any,
+                objects: ZoneObjectKind::Card,
+                subject: ZoneReplacementSubject::Matching {
+                    filter: Box::new(obj_filter),
+                    owner_relation: Some(PlayerRelation::Controller),
+                },
+                destination: PublicZoneDestination::Graveyard,
+                replace_with: PublicZoneDestination::Hand,
+                choice: ZoneReplacementChoice::Mandatory,
+                from_zone: Some(spellwake_engine::program::SourceZoneKind::Stack),
+                cast_from_exile: false,
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
+        v2::Replacement::TargetedLandManaColorOverride {
+            subject,
+            replaced_color,
+            produce,
+        } => {
+            let sel = match subject {
+                v2::SubjectRef::TargetObject { filter, .. } => {
+                    let _ = crate::v2_lowering::atoms::lower_subject_to_query(subject, acc, ctx)?;
+                    crate::v2_lowering::filter::lower_filter_to_permanent_selector(
+                        filter, false, ctx,
+                    )?
+                }
+                v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+                    crate::v2_lowering::filter::lower_filter_to_permanent_selector(f, false, ctx)?
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:temp-replacement-unsupported",
+                    ));
+                }
+            };
+            let to = match produce {
+                v2::ManaSpec::Exact(mc) => match mc.symbols.as_slice() {
+                    [v2::ManaSymbol::Colorless] => spellwake_engine::mana::ManaType::Colourless,
+                    [v2::ManaSymbol::White] => spellwake_engine::mana::ManaType::White,
+                    [v2::ManaSymbol::Blue] => spellwake_engine::mana::ManaType::Blue,
+                    [v2::ManaSymbol::Black] => spellwake_engine::mana::ManaType::Black,
+                    [v2::ManaSymbol::Red] => spellwake_engine::mana::ManaType::Red,
+                    [v2::ManaSymbol::Green] => spellwake_engine::mana::ManaType::Green,
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:stage4c:temp-replacement-unsupported",
+                        ));
+                    }
+                },
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:temp-replacement-unsupported",
+                    ));
+                }
+            };
+            let effect = if let Some(mask) = replaced_color {
+                let colors = lower_color_set(*mask);
+                if colors.len() == 1 {
+                    let from = match *colors.iter().next().expect("len 1") {
+                        Color::White => spellwake_engine::mana::ManaType::White,
+                        Color::Blue => spellwake_engine::mana::ManaType::Blue,
+                        Color::Black => spellwake_engine::mana::ManaType::Black,
+                        Color::Red => spellwake_engine::mana::ManaType::Red,
+                        Color::Green => spellwake_engine::mana::ManaType::Green,
+                    };
+                    spellwake_engine::characteristics::ManaReplacementEffect::ReplaceSpecificType {
+                        from,
+                        to,
+                    }
+                } else {
+                    spellwake_engine::characteristics::ManaReplacementEffect::OverrideType {
+                        mana_type: to,
+                        override_amount: false,
+                        colored_only: true,
+                    }
+                }
+            } else {
+                spellwake_engine::characteristics::ManaReplacementEffect::OverrideType {
+                    mana_type: to,
+                    override_amount: false,
+                    colored_only: false,
+                }
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static(StaticContinuousAbility::ManaReplacement {
+                        id: ctx.alloc_static_id(),
+                        rule: Box::new(
+                            spellwake_engine::characteristics::ManaProductionReplacement {
+                                source_filter: Some(sel),
+                                player: PlayerRelation::AnyParticipant,
+                                min_mana: None,
+                                tap_only: true,
+                                target_object: matches!(
+                                    subject,
+                                    v2::SubjectRef::TargetObject { .. }
+                                ),
+                                effect,
+                            },
+                        ),
+                    }),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
         v2::Replacement::PlaneswalkInstead(_)
         | v2::Replacement::AssembleContraptionMultiply { .. }
         | v2::Replacement::RollDiceWithRider { .. }
@@ -744,8 +866,7 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::EntersOrTurnedFaceUpAsCopy { .. }
         | v2::Replacement::SpellResolvesToHandInstead { .. }
         | v2::Replacement::CycledEnoughTimesEnterBattlefield { .. }
-        | v2::Replacement::TurnFaceUpBeforeEvents { .. }
-        | v2::Replacement::TargetedLandManaColorOverride { .. } => Err(LoweringError::Unsupported(
+        | v2::Replacement::TurnFaceUpBeforeEvents { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:temp-replacement-unsupported",
         )),
     }
@@ -4117,6 +4238,7 @@ fn lower_replacement_to_static_ability(
                         player: PlayerRelation::Controller,
                         min_mana: None,
                         tap_only: true,
+                        target_object: false,
                         effect: spellwake_engine::characteristics::ManaReplacementEffect::Multiply(
                             *factor,
                         ),
@@ -4156,6 +4278,7 @@ fn lower_replacement_to_static_ability(
                         player: PlayerRelation::Controller,
                         min_mana: None,
                         tap_only: false,
+                        target_object: false,
                         effect:
                             spellwake_engine::characteristics::ManaReplacementEffect::OverrideType {
                                 mana_type,
@@ -4215,6 +4338,7 @@ fn lower_replacement_to_static_ability(
                         player: player_rel,
                         min_mana: *min_mana,
                         tap_only: true,
+                        target_object: false,
                         effect,
                     },
                 ),
@@ -7601,6 +7725,7 @@ fn lower_mana_override_static(
                 player: PlayerRelation::AnyParticipant,
                 min_mana: None,
                 tap_only: true,
+                target_object: false,
                 effect: spellwake_engine::characteristics::ManaReplacementEffect::OverrideType {
                     mana_type,
                     override_amount: false,
@@ -7650,6 +7775,7 @@ fn lower_basic_land_mana_overrides(
                 player: PlayerRelation::AnyParticipant,
                 min_mana: None,
                 tap_only: true,
+                target_object: false,
                 effect: spellwake_engine::characteristics::ManaReplacementEffect::BasicLandMap(
                     entries,
                 ),

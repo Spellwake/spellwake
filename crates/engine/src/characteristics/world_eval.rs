@@ -6412,7 +6412,9 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::Modifier { .. }
         | super::StaticContinuousAbility::EventReplacement { .. }
         | super::StaticContinuousAbility::ManaReplacement { .. }
-        | super::StaticContinuousAbility::ZoneEntryProhibition { .. } => {}
+        | super::StaticContinuousAbility::ZoneEntryProhibition { .. }
+        | super::StaticContinuousAbility::PlayerKeywordGrant { .. }
+        | super::StaticContinuousAbility::ControlChangeProhibition { .. } => {}
     }
     ability.validate(vocabulary)
 }

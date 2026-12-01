@@ -117,6 +117,54 @@ fn build_ward_triggered_ability(
     }
 }
 
+/// Build a dynamic Ward trigger (`Ward {X}` where X is a dynamic `ValueExpr`, e.g. Minthara).
+pub(crate) fn lower_dynamic_ward_trigger(
+    extra_generic: EngineValueExpr,
+    ctx: &mut LowerCtx<'_>,
+) -> TriggeredAbility {
+    build_ward_triggered_ability(
+        ctx.alloc_triggered_id(),
+        vec![
+            Instruction::PromptChoice(Box::new(PromptChoiceSpec::offer_dynamic_mana_payment(
+                ResolvingPlayer::UniqueRelatedPlayer,
+                ManaCost::free(),
+                extra_generic,
+                2,
+                1,
+            ))),
+            Instruction::StackOp(Box::new(StackOpSpec::counter_ward_source())),
+        ],
+    )
+}
+
+/// Build a dynamic Echo upkeep trigger (`Echo {X}` where X is a dynamic `ValueExpr`, e.g. Volcano Hellion).
+pub(crate) fn lower_dynamic_echo_trigger(
+    extra_generic: EngineValueExpr,
+    ctx: &mut LowerCtx<'_>,
+) -> TriggeredAbility {
+    let instructions = vec![
+        Instruction::PromptChoice(Box::new(PromptChoiceSpec::offer_dynamic_mana_payment(
+            ResolvingPlayer::Controller,
+            ManaCost::free(),
+            extra_generic,
+            2,
+            1,
+        ))),
+        Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+            ObjectQuery::Source,
+            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice,
+            },
+        ))),
+    ];
+    TriggeredAbility {
+        id: ctx.alloc_triggered_id(),
+        condition: TriggerSpec::upkeep_keyword(UpkeepKeyword::Echo),
+        grouping: TriggerGrouping::EachOccurrence,
+        body: ExecutableBody::new(BodyTarget::None, instructions),
+    }
+}
+
 fn lower_ward_trigger(costs: &[v2::Cost], ctx: &mut LowerCtx<'_>) -> LowerResult<TriggeredAbility> {
     if costs.is_empty() {
         return Err(LoweringError::Unsupported("v2:kw:ward-non-mana"));

@@ -231,13 +231,14 @@ pub enum SpellCostModifier {
         discount: u8,
         scaled_mana_discount: Option<(crate::mana::ManaCost, Box<crate::program::ValueExpr>)>,
     },
-    /// Alternative mana cost (or pay life equal to mana value) for spells matching `filter` (e.g. Omniscience, Jodah, Fist of Suns, Bolas's Citadel, Aluren).
+    /// Alternative mana cost (or pay life / generic mana equal to mana value) for spells matching `filter` (e.g. Omniscience, Jodah, Fist of Suns, Bolas's Citadel, Aluren, Kentaro).
     AlternativeForMatching {
         filter: SpellFilter,
         mana: crate::mana::ManaCost,
         once_each_turn: bool,
         own_turn_only: bool,
         pay_life_mv: bool,
+        pay_generic_mv: bool,
         each_player: bool,
         extra_cost: Option<Box<crate::activated::ExtraActivationCost>>,
         grant_flash: bool,
@@ -662,6 +663,14 @@ pub enum StaticDamageRule {
         to: DamageRedirectTarget,
         combat_only: bool,
     },
+    /// Damage isn't removed from this permanent during cleanup steps (Ancient Adamantoise).
+    DamageNotRemovedDuringCleanup,
+    /// Lethal damage destruction requires a single source to have dealt lethal damage (Ogre Enforcer).
+    LethalRequiresSingleSource,
+    /// Creatures dealt damage by this source this turn can't be regenerated this turn (Bone Shaman).
+    DamagedCreaturesCannotBeRegenerated,
+    /// Damage this source would deal to permanents matching `filter` can't be prevented or redirected (Lava Burst).
+    DamageToFilterCantBePreventedOrRedirected(Box<crate::program::ObjectFilter>),
 }
 
 /// Event kind intercepted by [`StaticContinuousAbility::EventReplacement`] (CR 614.1).
@@ -754,6 +763,13 @@ pub enum ManaReplacementEffect {
     OverrideAnyColor { override_amount: bool },
     /// Map matching basic land subtypes to replacement mana types (Reality Twist, Naked Singularity).
     BasicLandMap(Vec<(crate::land::BasicLandType, crate::mana::ManaType)>),
+    /// Replace colored mana produced with mana of the source's chosen color (Hall of Gemstone).
+    OverrideChosenColor { colored_only: bool },
+    /// Replace mana of `from` type with `to` type (Quarum Trench Gnomes).
+    ReplaceSpecificType {
+        from: crate::mana::ManaType,
+        to: crate::mana::ManaType,
+    },
 }
 
 /// Static or temporary replacement modifying mana produced by tapping permanents or abilities (CR 614.1, 106.12).
@@ -767,6 +783,8 @@ pub struct ManaProductionReplacement {
     pub min_mana: Option<u8>,
     /// Whether only tapping a permanent for mana triggers this replacement (true for lands/permanents tapped for mana).
     pub tap_only: bool,
+    /// When true on a temporary mana replacement, applies only to the spell/ability's bound target permanent (Quarum Trench Gnomes).
+    pub target_object: bool,
     /// Transformation applied to the produced mana.
     pub effect: ManaReplacementEffect,
 }
@@ -843,6 +861,8 @@ pub enum StaticUntapRule {
         max: u8,
         filter: Box<crate::program::ObjectFilter>,
     },
+    /// Permanents can't phase in (Disciple of Caelus Nin).
+    PermanentsCannotPhaseIn,
 }
 
 /// Static prohibition, cast limit, targeting restriction, or transform restriction.
@@ -1321,6 +1341,17 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         rule: Box<ManaProductionReplacement>,
     },
+    /// Static keywords granted to this permanent's controller (CR 702.16: player protection,
+    /// including chosen card name / chosen card type / subtype / opponents).
+    PlayerKeywordGrant {
+        id: StaticAbilityId,
+        keywords: Vec<super::KeywordAbility>,
+    },
+    /// Other players can't gain control of permanents matching `selector` (Guardian Beast).
+    ControlChangeProhibition {
+        id: StaticAbilityId,
+        selector: PermanentSelector,
+    },
 }
 
 impl StaticContinuousAbility {
@@ -1341,7 +1372,9 @@ impl StaticContinuousAbility {
             | Self::Companion { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
-            | Self::ManaReplacement { id, .. } => *id,
+            | Self::ManaReplacement { id, .. }
+            | Self::PlayerKeywordGrant { id, .. }
+            | Self::ControlChangeProhibition { id, .. } => *id,
         }
     }
 
@@ -1361,7 +1394,9 @@ impl StaticContinuousAbility {
             | Self::Companion { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
-            | Self::ManaReplacement { id, .. } => *id = new_id,
+            | Self::ManaReplacement { id, .. }
+            | Self::PlayerKeywordGrant { id, .. }
+            | Self::ControlChangeProhibition { id, .. } => *id = new_id,
         }
         self
     }
@@ -1378,7 +1413,9 @@ impl StaticContinuousAbility {
             | Self::DamageRule { .. }
             | Self::EventReplacement { .. }
             | Self::ManaReplacement { .. }
-            | Self::ZoneEntryProhibition { .. } => true,
+            | Self::ZoneEntryProhibition { .. }
+            | Self::PlayerKeywordGrant { .. }
+            | Self::ControlChangeProhibition { .. } => true,
             Self::CostModifier { modifier, .. } => !matches!(
                 modifier,
                 SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
@@ -1452,6 +1489,8 @@ impl StaticContinuousAbility {
                 | Self::DamageRule { .. }
                 | Self::EventReplacement { .. }
                 | Self::ZoneEntryProhibition { .. }
+                | Self::PlayerKeywordGrant { .. }
+                | Self::ControlChangeProhibition { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
                         | StaticDrawRule::AllPlayersNoMaximumHandSize
@@ -2206,6 +2245,19 @@ impl StaticContinuousAbility {
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                 return Ok(());
+            }
+            Self::PlayerKeywordGrant { keywords, .. } => {
+                for kw in keywords {
+                    if let super::KeywordAbility::ProtectionFromSubtype(sub) = kw {
+                        let mut set = BTreeSet::new();
+                        set.insert(sub.subtype);
+                        validate_subtypes(&set, vocabulary)?;
+                    }
+                }
+                return Ok(());
+            }
+            Self::ControlChangeProhibition { selector, .. } => {
+                return selector.validate(vocabulary);
             }
             Self::UntapRule { rule, .. } => {
                 match rule {

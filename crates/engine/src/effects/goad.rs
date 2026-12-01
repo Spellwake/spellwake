@@ -76,6 +76,9 @@ impl EffectWindow {
                             cost.generic =
                                 cost.generic.plus(&RulesInteger::from_usize(basics.len()));
                         }
+                        crate::program::AttackCostSymbol::CountersOnAttacker => {
+                            // Per-attacker counter tax is evaluated in `attacker_declaration_cost`.
+                        }
                     }
                 }
             }
@@ -145,6 +148,33 @@ impl EffectWindow {
             };
             if target_matches {
                 cost.add(&self.evaluate_combat_declaration_tax(tax, attacker_id, current)?);
+            }
+        }
+        let defender_player = match target {
+            TargetRef::Player(player) => Some(player),
+            TargetRef::Object(id) => current
+                .get(id)
+                .filter(|p| p.has_type(CardType::Planeswalker))
+                .and_then(|p| p.controller),
+            TargetRef::Stack(_) => None,
+        };
+        if let Some(player) = defender_player {
+            let total_counters = self.characteristics.total_permanent_counters(attacker_id);
+            if total_counters.is_positive() {
+                for object in current.objects.values().filter(|object| {
+                    object.zone == ObjectZone::Battlefield && object.controller == Some(player)
+                }) {
+                    for req in object.abilities.all_attack_requirements() {
+                        if let AttackRequirement::PayPerAttacker {
+                            protect_player,
+                            symbol: crate::program::AttackCostSymbol::CountersOnAttacker,
+                        } = req
+                            && (protect_player || matches!(target, TargetRef::Object(_)))
+                        {
+                            cost.generic = cost.generic.plus(&total_counters);
+                        }
+                    }
+                }
             }
         }
         Ok(cost)

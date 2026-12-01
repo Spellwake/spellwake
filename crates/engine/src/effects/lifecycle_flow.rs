@@ -1034,11 +1034,28 @@ impl EffectWindow {
                 .values()
                 .flat_map(|entries| entries.iter().map(|(id, _)| *id))
                 .collect();
+            let allow_phase_in = !before_phasing
+                .view()
+                .evaluated
+                .objects
+                .values()
+                .any(|perm| {
+                    perm.has_battlefield_rule(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::UntapRule {
+                                rule: crate::characteristics::StaticUntapRule::PermanentsCannotPhaseIn,
+                                ..
+                            }
+                        )
+                    })
+                });
             let (departed, returned) = next.window.phase_at_untap(
                 &roots,
                 &std::mem::take(&mut next.skipped_turns),
                 &locked_phased,
                 &next.characteristics.attachments,
+                allow_phase_in,
             )?;
             let changes = [(true, departed), (false, returned)]
                 .into_iter()

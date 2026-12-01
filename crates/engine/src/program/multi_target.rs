@@ -1150,6 +1150,9 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
         | TemporaryRuleKind::CastMaxMoreSpellsThisTurn { players, .. } => {
             collect_affected_players_bindings(players, out);
         }
+        TemporaryRuleKind::IgnoreShroudForPlayer { player, .. } => {
+            collect_affected_players_bindings(&super::AffectedPlayers::One(*player), out);
+        }
         TemporaryRuleKind::CantCastSpells {
             players, filter, ..
         } => {

@@ -4774,6 +4774,53 @@ impl EffectWindow {
                     }
                 }
                 ManaReplacementEffect::OverrideAnyColor { .. } => {}
+                ManaReplacementEffect::OverrideChosenColor { colored_only } => {
+                    let chosen = self
+                        .characteristics
+                        .entry_color_choices
+                        .get(&rule_source)
+                        .copied();
+                    if let Some(color) = chosen {
+                        let mana_type = match color {
+                            crate::characteristics::Color::White => crate::mana::ManaType::White,
+                            crate::characteristics::Color::Blue => crate::mana::ManaType::Blue,
+                            crate::characteristics::Color::Black => crate::mana::ManaType::Black,
+                            crate::characteristics::Color::Red => crate::mana::ManaType::Red,
+                            crate::characteristics::Color::Green => crate::mana::ManaType::Green,
+                        };
+                        if colored_only {
+                            let mut colored_total = RulesInteger::from(0);
+                            let mut kept_colorless = RulesInteger::from(0);
+                            for (&mt, amt) in &produced {
+                                if mt == crate::mana::ManaType::Colourless {
+                                    kept_colorless = kept_colorless.plus(amt);
+                                } else {
+                                    colored_total = colored_total.plus(amt);
+                                }
+                            }
+                            produced.clear();
+                            if kept_colorless.is_positive() {
+                                produced.insert(crate::mana::ManaType::Colourless, kept_colorless);
+                            }
+                            if colored_total.is_positive() {
+                                produced.insert(mana_type, colored_total);
+                            }
+                        } else {
+                            produced.clear();
+                            if total.is_positive() {
+                                produced.insert(mana_type, total);
+                            }
+                        }
+                    }
+                }
+                ManaReplacementEffect::ReplaceSpecificType { from, to } => {
+                    if let Some(amt) = produced.remove(&from)
+                        && amt.is_positive()
+                    {
+                        let entry = produced.entry(to).or_insert_with(|| RulesInteger::from(0));
+                        *entry = entry.plus(&amt);
+                    }
+                }
             }
         }
         produced

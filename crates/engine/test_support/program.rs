@@ -9719,6 +9719,18 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     json!({"tag":"ReplaceSubtypeCombatDamageWithMill","id":id.0,"subtype":format!("{subtype:?}")})
                 }
                 StaticDamageRule::LethalUsesPower => json!({"tag":"LethalUsesPower","id":id.0}),
+                StaticDamageRule::DamageNotRemovedDuringCleanup => {
+                    json!({"tag":"DamageNotRemovedDuringCleanup","id":id.0})
+                }
+                StaticDamageRule::LethalRequiresSingleSource => {
+                    json!({"tag":"LethalRequiresSingleSource","id":id.0})
+                }
+                StaticDamageRule::DamagedCreaturesCannotBeRegenerated => {
+                    json!({"tag":"DamagedCreaturesCannotBeRegenerated","id":id.0})
+                }
+                StaticDamageRule::DamageToFilterCantBePreventedOrRedirected(filter) => {
+                    json!({"tag":"DamageToFilterCantBePreventedOrRedirected","id":id.0,"filter":format!("{filter:?}")})
+                }
                 StaticDamageRule::ModifyDamage {
                     source,
                     source_controller,
@@ -9847,6 +9859,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     filter,
                 } => {
                     json!({"tag":"UntapCap","id":id.0,"player":format!("{player:?}"),"max":max,"filter":format!("{filter:?}")})
+                }
+                StaticUntapRule::PermanentsCannotPhaseIn => {
+                    json!({"tag":"PermanentsCannotPhaseIn","id":id.0})
                 }
             };
         }
@@ -10207,6 +10222,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         } => {
             return json!({"tag":"ZoneEntryProhibition","id":id.0,"filter":format!("{filter:?}"),"from_zones":format!("{from_zones:?}")});
         }
+        StaticContinuousAbility::PlayerKeywordGrant { id, keywords } => {
+            return json!({"tag":"PlayerKeywordGrant","id":id.0,"keywords":format!("{keywords:?}")});
+        }
+        StaticContinuousAbility::ControlChangeProhibition { id, selector } => {
+            return json!({"tag":"ControlChangeProhibition","id":id.0,"selector":format!("{selector:?}")});
+        }
         StaticContinuousAbility::Battlefield {
             id,
             selector,
@@ -10306,8 +10327,8 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticPart::GrantLoyalty { ability, loyalty, variable_loyalty } => {
                     json!({"tag":"GrantLoyalty","ability":format!("{ability:?}"),"loyalty":loyalty,"variable_loyalty":variable_loyalty})
                 }
-                StaticPart::InheritZoneAbilities { zone, filter, loyalty_only } => {
-                    json!({"tag":"InheritZoneAbilities","zone":format!("{zone:?}"),"filter":format!("{filter:?}"),"loyalty_only":loyalty_only})
+                StaticPart::InheritZoneAbilities { zone, filter, scope } => {
+                    json!({"tag":"InheritZoneAbilities","zone":format!("{zone:?}"),"filter":format!("{filter:?}"),"scope":format!("{scope:?}")})
                 }
                 StaticPart::GrantStatic(ability) => {
                     json!({"tag":"GrantStatic","ability":static_ability(ability)})
@@ -13971,6 +13992,7 @@ pub fn view(value: &Program) -> Value {
                     AttackCostSymbol::WhitePhyrexian => "WhitePhyrexian",
                     AttackCostSymbol::EnchantmentsControlled => "EnchantmentsControlled",
                     AttackCostSymbol::DomainCount => "DomainCount",
+                    AttackCostSymbol::CountersOnAttacker => "CountersOnAttacker",
                 }
             ),
             rule => format!("{rule:?}"),

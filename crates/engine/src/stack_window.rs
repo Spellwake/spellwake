@@ -714,10 +714,16 @@ impl StackWindow {
         skipped_turns: &BTreeSet<SeatId>,
         locked: &BTreeSet<ObjectId>,
         attachments: &BTreeMap<ObjectId, TargetRef>,
+        allow_phase_in: bool,
     ) -> Result<(Vec<ObjectId>, Vec<ObjectId>), StackWindowError> {
-        Ok(self
-            .cards
-            .phase_at_untap(self.active, roots, skipped_turns, locked, attachments)?)
+        Ok(self.cards.phase_at_untap(
+            self.active,
+            roots,
+            skipped_turns,
+            locked,
+            attachments,
+            allow_phase_in,
+        )?)
     }
 
     pub fn cards(&self) -> &GameObjects {

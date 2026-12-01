@@ -2818,6 +2818,7 @@ impl EffectWindow {
                         TemporaryRuleKind::AdditionalLandPlay { player, .. }
                         | TemporaryRuleKind::FilteredFlash { player, .. }
                         | TemporaryRuleKind::ZoneCastPermission { player, .. }
+                        | TemporaryRuleKind::IgnoreShroudForPlayer { player, .. }
                         | TemporaryRuleKind::NextSpellModifier { player, .. } => {
                             [self.resolving_player_identity_at(*player, cursor.as_ref())?]
                                 .into_iter()
@@ -2876,8 +2877,44 @@ impl EffectWindow {
                                     .collect::<BTreeSet<_>>()
                             })
                             .unwrap_or_default(),
+                        TemporaryRuleKind::TemporaryStatic { ability, .. }
+                            if matches!(
+                                ability.as_ref(),
+                                crate::characteristics::StaticContinuousAbility::ManaReplacement {
+                                    rule,
+                                    ..
+                                } if rule.target_object
+                            ) =>
+                        {
+                            match bound_target {
+                                Some(TargetRef::Object(obj)) => BTreeSet::from([obj]),
+                                _ => BTreeSet::new(),
+                            }
+                        }
+                        TemporaryRuleKind::IgnoreShroudForPlayer { target, .. } => {
+                            let affected: BTreeSet<ObjectId> =
+                                self.effect_group(entry, **target)?.into_iter().collect();
+                            if affected.is_empty() {
+                                return Ok(());
+                            }
+                            affected
+                        }
                         _ => BTreeSet::new(),
                     };
+                    let mut other = other;
+                    if let TemporaryRuleKind::NextSpellModifier {
+                        ref mut entry_counters,
+                        ..
+                    } = other
+                    {
+                        for (_, amt_expr) in entry_counters.iter_mut() {
+                            if !amt_expr.is_world_evaluable() {
+                                let resolved =
+                                    self.resolve_value_expr(entry.controller(), amt_expr)?;
+                                *amt_expr = ValueExpr::Literal(resolved);
+                            }
+                        }
+                    }
                     let spell_cast_baselines =
                         if matches!(other, TemporaryRuleKind::CastMaxMoreSpellsThisTurn { .. }) {
                             resolved_players

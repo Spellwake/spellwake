@@ -4360,6 +4360,24 @@ impl EffectWindow {
                         .or_default()
                         .extend(keywords.iter().copied());
                 }
+            } else if let crate::program::TemporaryRuleKind::IgnoreShroudForPlayer {
+                hexproof,
+                shroud,
+                ..
+            } = &active.rule
+            {
+                for &obj_id in &active.resolved_objects {
+                    if let Some(obj) = evaluated.objects.get_mut(&obj_id) {
+                        for &player in &active.resolved_players {
+                            if *shroud {
+                                obj.shroud_ignored_by.insert(player);
+                            }
+                            if *hexproof {
+                                obj.hexproof_ignored_by.insert(player);
+                            }
+                        }
+                    }
+                }
             }
         }
         Ok(evaluated)

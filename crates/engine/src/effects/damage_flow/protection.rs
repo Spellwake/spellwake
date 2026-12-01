@@ -168,6 +168,15 @@ impl EffectWindow {
                         .get(&player)
                         .into_iter()
                         .flatten()
+                        .map(|&kw| (None, kw))
+                        .chain(
+                            evaluated
+                                .player_sourced_keywords
+                                .get(&player)
+                                .into_iter()
+                                .flatten()
+                                .map(|&(grant_id, kw)| (Some(grant_id), kw)),
+                        )
                         .chain(
                             self.temporary_rules
                                 .iter()
@@ -181,15 +190,15 @@ impl EffectWindow {
                                         ..
                                     } = &active.rule
                                     {
-                                        Some(keywords.iter())
+                                        Some(keywords.iter().map(|&kw| (None, kw)))
                                     } else {
                                         None
                                     }
                                 })
                                 .flatten(),
                         );
-                    for kw in player_keywords {
-                        let matched_effect = match kw {
+                    for (grant_id, kw) in player_keywords {
+                        let matched_effect = match &kw {
                             KeywordAbility::ProtectionFromWhite
                                 if colors.contains(&Color::White) =>
                             {
@@ -213,6 +222,15 @@ impl EffectWindow {
                             }
                             KeywordAbility::ProtectionFromMulticolored if colors.len() >= 2 => {
                                 Some(DamageEffectId::ProtectionMulticolored)
+                            }
+                            KeywordAbility::ProtectionFromSubtype(sub) => {
+                                let prot_source = self.damage_protection_source(
+                                    evaluated,
+                                    &attempt.source,
+                                    &colors,
+                                );
+                                sub.matches(&prot_source.creature_subtypes, prot_source.is_creature)
+                                    .then_some(DamageEffectId::ProtectionSubtype(*sub))
                             }
                             KeywordAbility::ProtectionFrom(quality) => {
                                 let ok = match quality {
@@ -244,7 +262,7 @@ impl EffectWindow {
                                             clause,
                                             &prot_source,
                                             Some(player),
-                                            None,
+                                            grant_id.and_then(|gid| evaluated.get(gid)),
                                             evaluated,
                                             Some(self),
                                         )
