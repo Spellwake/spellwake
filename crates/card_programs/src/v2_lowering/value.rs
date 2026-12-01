@@ -414,11 +414,9 @@ pub(crate) fn lower_value_expr(
             )),
         },
         v2::ValueExpr::DomainCount(player) => {
-            if *player == v2::PlayerRef::You {
-                Ok(EngineValueExpr::DomainCount)
-            } else {
-                Err(LoweringError::Unsupported("v2:value:domain-other-player"))
-            }
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:domain-other-player"))?;
+            Ok(EngineValueExpr::DomainCount(rp))
         }
         v2::ValueExpr::Devotion(colors) => Ok(EngineValueExpr::Devotion(lower_color_mask(*colors))),
         v2::ValueExpr::PartySize(player) => {
@@ -492,12 +490,15 @@ pub(crate) fn lower_value_expr(
                     });
                 }
                 let cost_subject = match stat_kind {
-                    ObjectStatKind::ManaValue | ObjectStatKind::ColorCount => {
-                        ValueObjectRef::SacrificedPermanent
-                    }
-                    ObjectStatKind::Power | ObjectStatKind::Toughness => {
-                        ValueObjectRef::SacrificedCreature
-                    }
+                    ObjectStatKind::ManaValue
+                    | ObjectStatKind::ColorCount
+                    | ObjectStatKind::MutatedCount
+                    | ObjectStatKind::TimesAttackedThisTurn
+                    | ObjectStatKind::EntryChosenNumber => ValueObjectRef::SacrificedPermanent,
+                    ObjectStatKind::Power
+                    | ObjectStatKind::Toughness
+                    | ObjectStatKind::BasePower
+                    | ObjectStatKind::BaseToughness => ValueObjectRef::SacrificedCreature,
                     ObjectStatKind::Loyalty => {
                         return Err(LoweringError::Unsupported("v2:value:sacrificed-loyalty"));
                     }
@@ -505,6 +506,26 @@ pub(crate) fn lower_value_expr(
                 return Ok(EngineValueExpr::ObjectStat {
                     subject: cost_subject,
                     stat: stat_kind,
+                });
+            }
+            if ctx.last_moved_binding.is_none()
+                && ctx.in_loop_object.is_none()
+                && ctx.last_zone_put.is_none()
+                && !ctx.in_trigger
+                && !ctx.is_spell_body
+                && ctx.link_exiles_to_source
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard
+                    )
+                )
+            {
+                return Ok(EngineValueExpr::ZoneAggregate {
+                    zone: ValueZone::LinkedExile,
+                    filter: Box::new(EngineObjectFilter::any()),
+                    stat: stat_kind,
+                    op: StatAggregate::Sum,
                 });
             }
             if let Some(binding) = ctx.last_moved_binding
@@ -582,11 +603,9 @@ pub(crate) fn lower_value_expr(
         } => lower_event_count_this_turn(*event, *player, *exclude_first, ctx),
         v2::ValueExpr::ManaSpentFromFilter(filter) => lower_mana_spent_from_filter(filter, ctx),
         v2::ValueExpr::Speed(player) => {
-            if *player == v2::PlayerRef::You {
-                Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerSpeed))
-            } else {
-                Err(LoweringError::Unsupported("v2:value:speed-other-player"))
-            }
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:speed-other-player"))?;
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerSpeed(rp)))
         }
         v2::ValueExpr::SnowManaSpent => {
             Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
@@ -657,10 +676,29 @@ pub(crate) fn lower_value_expr(
                 TurnEventAggregate::Sum,
             ))))
         }
-        v2::ValueExpr::MutatedCount => Err(LoweringError::Unsupported("v2:value:mutated-count")),
-        v2::ValueExpr::DistinctCounterKinds(_) => Err(LoweringError::Unsupported(
-            "v2:value:distinct-counter-kinds",
-        )),
+        v2::ValueExpr::MutatedCount => Ok(EngineValueExpr::ObjectStat {
+            subject: ValueObjectRef::AbilitySource,
+            stat: ObjectStatKind::MutatedCount,
+        }),
+        v2::ValueExpr::DistinctCounterKinds(filter) => {
+            if filter
+                .zones
+                .iter()
+                .any(|z| z.zone != v2::ZoneKind::Battlefield)
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:value:distinct-counter-kinds",
+                ));
+            }
+            let ef = lower_object_filter(filter, ctx)?;
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(ObjectQuery::zone(
+                    spellwake_engine::toolbox::QueryZone::Battlefield,
+                    ef,
+                )),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctCounterKinds,
+            })
+        }
         v2::ValueExpr::DistinctCardTypesAmong(filter) => {
             lower_distinct_card_types_among(filter, ctx)
         }
@@ -1307,6 +1345,14 @@ pub(crate) fn lower_value_expr(
                 Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
             }
         }
+        v2::ValueExpr::TimesAttackedThisTurn(subj) => {
+            let subject = lower_value_object_ref(subj, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:unsupported-pillar5"))?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject,
+                stat: ObjectStatKind::TimesAttackedThisTurn,
+            })
+        }
         v2::ValueExpr::VotesCount { .. }
         | v2::ValueExpr::ModesChosenCount(_)
         | v2::ValueExpr::ManaSymbolSpentOnX(_)
@@ -1319,7 +1365,6 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::GreatestNotedNumber
         | v2::ValueExpr::ExtremeChosenNumber(_)
         | v2::ValueExpr::ManaGroupSpentToCast(_)
-        | v2::ValueExpr::TimesAttackedThisTurn(_)
         | v2::ValueExpr::MatchingChosenColorsCount(_)
         | v2::ValueExpr::KeywordNumericValue { .. }
         | v2::ValueExpr::ManaColorsSpentThisWay(_)
@@ -1629,9 +1674,53 @@ pub(crate) fn lower_value_expr(
                 }
             }
         }
-        v2::ValueExpr::UniqueVowelsOnSticker
-        | v2::ValueExpr::LetterCountInNameStickers { .. }
-        | v2::ValueExpr::StickerStatTotal { .. }
+        v2::ValueExpr::UniqueVowelsOnSticker => Ok(EngineValueExpr::QueryAggregate {
+            query: Box::new(ObjectQuery::Source),
+            op: spellwake_engine::program::QueryAggregateOp::StickerMetadata(
+                spellwake_engine::program::StickerMetadataQuery::UniqueVowels,
+            ),
+        }),
+        v2::ValueExpr::LetterCountInNameStickers { subject, letter } => {
+            if !letter.is_ascii_alphabetic() {
+                return Err(LoweringError::Unsupported("v2:stage4c:value"));
+            }
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => {
+                    ObjectQuery::Source
+                }
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::StickerMetadata(
+                    spellwake_engine::program::StickerMetadataQuery::LetterCount(*letter as u8),
+                ),
+            })
+        }
+        v2::ValueExpr::StickerCountOn {
+            subject,
+            kind: v2::StickerKind::Name,
+            min_letters,
+            max_letters,
+            starts_with_chosen_letter: false,
+        } => {
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => {
+                    ObjectQuery::Source
+                }
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::StickerMetadata(
+                    spellwake_engine::program::StickerMetadataQuery::NameStickerCount {
+                        min_letters: *min_letters,
+                        max_letters: *max_letters,
+                    },
+                ),
+            })
+        }
+        v2::ValueExpr::StickerStatTotal { .. }
         | v2::ValueExpr::HighestNotedNumberForCardsNamed(_)
         | v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
         | v2::ValueExpr::GreatestStoredResultsOfSameValue(_)
@@ -2474,6 +2563,28 @@ fn lower_count_players_with_condition(
                     opponents_only,
                     metric,
                     comparison,
+                    threshold,
+                },
+            )))
+        }
+        (
+            opponents_only,
+            v2::ConditionExpr::PlayerHasCounters {
+                player: v2::PlayerRef::ThatPlayer,
+                kind,
+                min_count,
+            },
+        ) => {
+            let threshold = u8::try_from(*min_count)
+                .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
+            let counter_kind = lower_counter_kind(kind)
+                .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::CountPlayersMatching {
+                    opponents_only,
+                    metric: spellwake_engine::program::PlayerCountMetric::Counter(counter_kind),
+                    comparison: Comparison::GreaterOrEqual,
                     threshold,
                 },
             )))
@@ -3452,12 +3563,24 @@ fn try_lower_prior_set_aggregate(
             agg_op,
         )));
     }
-    if prior.had_affected {
+    if prior.had_affected
+        || (prior.had_among
+            && !ctx.in_trigger
+            && !ctx.is_spell_body
+            && ctx.last_zone_put.is_none()
+            && ctx.link_exiles_to_source)
+    {
+        let zone = if !ctx.in_trigger
+            && !ctx.is_spell_body
+            && ctx.last_zone_put.is_none()
+            && ctx.link_exiles_to_source
+        {
+            ValueZone::LinkedExile
+        } else {
+            ValueZone::LastMoved
+        };
         return Ok(Some(EngineValueExpr::zone_aggregate(
-            ValueZone::LastMoved,
-            ef,
-            stat_kind,
-            agg_op,
+            zone, ef, stat_kind, agg_op,
         )));
     }
     Err(LoweringError::Unsupported(

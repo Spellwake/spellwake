@@ -3692,6 +3692,14 @@ fn count_zone_for_seat(
                     && matches_world_object_filter(ctx, filter, o)
             })
             .count(),
+        ValueZone::OpponentsGraveyards => ctx
+            .objects
+            .values()
+            .filter(|o| {
+                matches!(o.zone, ObjectZone::Graveyard(s) if s != ctx.controller)
+                    && matches_world_object_filter(ctx, filter, o)
+            })
+            .count(),
         ValueZone::LinkedExile => ctx
             .objects
             .values()
@@ -3716,6 +3724,44 @@ fn count_zone_for_seat(
             })
             .count(),
         ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => 0,
+    }
+}
+
+/// Evaluate a single [`ObjectStatKind`] on a world-snapshot object.
+fn eval_world_object_stat(
+    ctx: &WorldEvalCtx<'_>,
+    o: &ObjectCharacteristics,
+    stat: ObjectStatKind,
+) -> Option<RulesInteger> {
+    match stat {
+        ObjectStatKind::Power => o
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.derived.power.clone()),
+        ObjectStatKind::Toughness => o
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.derived.toughness.clone()),
+        ObjectStatKind::BasePower => o.power_toughness.as_ref().map(|pt| pt.base.power.clone()),
+        ObjectStatKind::BaseToughness => o
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.base.toughness.clone()),
+        ObjectStatKind::ManaValue => object_mana_value(ctx, o),
+        ObjectStatKind::Loyalty => Some(
+            ctx.state
+                .permanent_counter_count(o.object, CounterKind::Loyalty),
+        ),
+        ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(o.current_colors.len())),
+        ObjectStatKind::MutatedCount => Some(RulesInteger::from_usize(
+            ctx.cards.get(o.object).map_or(0, |c| c.times_mutated()),
+        )),
+        ObjectStatKind::TimesAttackedThisTurn => Some(RulesInteger::from(i64::from(
+            ctx.state.times_attacked_this_turn(o.object),
+        ))),
+        ObjectStatKind::EntryChosenNumber => Some(RulesInteger::from(i64::from(
+            ctx.state.entry_chosen_number(o.object).unwrap_or(0),
+        ))),
     }
 }
 
@@ -3779,11 +3825,14 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 eval_world_value_expr(ctx, else_value)
             }
         }
-        ValueExpr::DomainCount => {
+        ValueExpr::DomainCount(player) => {
+            let Some(seat) = resolve_world_player(ctx, *player) else {
+                return 0.into();
+            };
             let mut basic_types = BTreeSet::new();
             for p in ctx.objects.values() {
                 if p.zone == ObjectZone::Battlefield
-                    && p.controller == Some(ctx.controller)
+                    && p.controller == Some(seat)
                     && p.has_type(CardType::Land)
                 {
                     for sub in &p.current_land_subtypes {
@@ -3906,6 +3955,14 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .values()
                     .filter(|o| {
                         matches!(o.zone, ObjectZone::Hand(s) if s != ctx.controller)
+                            && matches_world_object_filter(ctx, bound_filter, o)
+                    })
+                    .count(),
+                ValueZone::OpponentsGraveyards => ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        matches!(o.zone, ObjectZone::Graveyard(s) if s != ctx.controller)
                             && matches_world_object_filter(ctx, bound_filter, o)
                     })
                     .count(),
@@ -4285,24 +4342,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 {
                     return None;
                 }
-                match stat {
-                    ObjectStatKind::Power => o
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.power.clone()),
-                    ObjectStatKind::Toughness => o
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.toughness.clone()),
-                    ObjectStatKind::ManaValue => object_mana_value(ctx, o),
-                    ObjectStatKind::Loyalty => Some(
-                        ctx.state
-                            .permanent_counter_count(o.object, CounterKind::Loyalty),
-                    ),
-                    ObjectStatKind::ColorCount => {
-                        Some(RulesInteger::from_usize(o.current_colors.len()))
-                    }
-                }
+                eval_world_object_stat(ctx, o, *stat)
             });
             op.evaluate(values)
         }
@@ -4342,6 +4382,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .map(ObjectZone::Hand)
                     .collect(),
                 ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
+                ValueZone::OpponentsGraveyards => opponents().map(ObjectZone::Graveyard).collect(),
                 ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
                 ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                     Vec::new()
@@ -4383,24 +4424,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 if !matches_world_object_filter(ctx, **filter, o) {
                     return None;
                 }
-                match stat {
-                    ObjectStatKind::Power => o
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.power.clone()),
-                    ObjectStatKind::Toughness => o
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.toughness.clone()),
-                    ObjectStatKind::ManaValue => object_mana_value(ctx, o),
-                    ObjectStatKind::Loyalty => Some(
-                        ctx.state
-                            .permanent_counter_count(o.object, CounterKind::Loyalty),
-                    ),
-                    ObjectStatKind::ColorCount => {
-                        Some(RulesInteger::from_usize(o.current_colors.len()))
-                    }
-                }
+                eval_world_object_stat(ctx, o, *stat)
             });
             op.evaluate(values)
         }
@@ -4408,24 +4432,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             ValueObjectRef::AbilitySource | ValueObjectRef::TriggerSource => ctx
                 .objects
                 .get(&ctx.source)
-                .and_then(|o| match stat {
-                    ObjectStatKind::Power => o
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.power.clone()),
-                    ObjectStatKind::Toughness => o
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.toughness.clone()),
-                    ObjectStatKind::ManaValue => object_mana_value(ctx, o),
-                    ObjectStatKind::Loyalty => Some(
-                        ctx.state
-                            .permanent_counter_count(o.object, CounterKind::Loyalty),
-                    ),
-                    ObjectStatKind::ColorCount => {
-                        Some(RulesInteger::from_usize(o.current_colors.len()))
-                    }
-                })
+                .and_then(|o| eval_world_object_stat(ctx, o, *stat))
                 .unwrap_or_else(|| 0.into()),
             ValueObjectRef::AttachedHost => ctx
                 .objects
@@ -4434,24 +4441,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     Some(TargetRef::Object(host)) => ctx.objects.get(&host),
                     _ => None,
                 })
-                .and_then(|o| match stat {
-                    ObjectStatKind::Power => o
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.power.clone()),
-                    ObjectStatKind::Toughness => o
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.toughness.clone()),
-                    ObjectStatKind::ManaValue => object_mana_value(ctx, o),
-                    ObjectStatKind::Loyalty => Some(
-                        ctx.state
-                            .permanent_counter_count(o.object, CounterKind::Loyalty),
-                    ),
-                    ObjectStatKind::ColorCount => {
-                        Some(RulesInteger::from_usize(o.current_colors.len()))
-                    }
-                })
+                .and_then(|o| eval_world_object_stat(ctx, o, *stat))
                 .unwrap_or_else(|| 0.into()),
             ValueObjectRef::TriggerSubject
             | ValueObjectRef::DyingCreature
@@ -4459,24 +4449,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             | ValueObjectRef::TriggeringSpell => ctx
                 .trigger_subject
                 .and_then(|id| ctx.objects.get(&id))
-                .and_then(|o| match stat {
-                    ObjectStatKind::Power => o
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.power.clone()),
-                    ObjectStatKind::Toughness => o
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.toughness.clone()),
-                    ObjectStatKind::ManaValue => object_mana_value(ctx, o),
-                    ObjectStatKind::Loyalty => Some(
-                        ctx.state
-                            .permanent_counter_count(o.object, CounterKind::Loyalty),
-                    ),
-                    ObjectStatKind::ColorCount => {
-                        Some(RulesInteger::from_usize(o.current_colors.len()))
-                    }
-                })
+                .and_then(|o| eval_world_object_stat(ctx, o, *stat))
                 .unwrap_or_else(|| 0.into()),
             _ => 0.into(),
         },
@@ -5091,9 +5064,10 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .is_some_and(|c| c.attackers().any(|a| a.defender() == ctx.controller)),
             )
             .into(),
-            PlayerStatExpr::ControllerSpeed => {
-                i64::from(ctx.state.speed.get(&ctx.controller).copied().unwrap_or(0)).into()
-            }
+            PlayerStatExpr::PlayerSpeed(player) => resolve_world_player(ctx, *player).map_or_else(
+                || 0.into(),
+                |seat| i64::from(ctx.state.speed.get(&seat).copied().unwrap_or(0)).into(),
+            ),
             PlayerStatExpr::OwnGraveyardDistinctCardTypes => {
                 let mut types = BTreeSet::new();
                 for o in ctx
@@ -5670,24 +5644,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     {
                         continue;
                     }
-                    let val = match stat {
-                        ObjectStatKind::Power => o
-                            .power_toughness
-                            .as_ref()
-                            .map(|pt| pt.derived.power.clone()),
-                        ObjectStatKind::Toughness => o
-                            .power_toughness
-                            .as_ref()
-                            .map(|pt| pt.derived.toughness.clone()),
-                        ObjectStatKind::ManaValue => object_mana_value(ctx, o),
-                        ObjectStatKind::Loyalty => Some(
-                            ctx.state
-                                .permanent_counter_count(o.object, CounterKind::Loyalty),
-                        ),
-                        ObjectStatKind::ColorCount => {
-                            Some(RulesInteger::from_usize(o.current_colors.len()))
-                        }
-                    };
+                    let val = eval_world_object_stat(ctx, o, *stat);
                     let Some(val) = val else {
                         continue;
                     };
@@ -6053,6 +6010,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         .map(ObjectZone::Hand)
                         .collect(),
                     ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
+                    ValueZone::OpponentsGraveyards => {
+                        opponents().map(ObjectZone::Graveyard).collect()
+                    }
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         Vec::new()
@@ -6116,6 +6076,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         .map(ObjectZone::Hand)
                         .collect(),
                     ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
+                    ValueZone::OpponentsGraveyards => {
+                        opponents().map(ObjectZone::Graveyard).collect()
+                    }
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
                     ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
                         Vec::new()
@@ -6452,10 +6415,10 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
     };
     match expr {
         ValueExpr::Literal(_)
-        | ValueExpr::DomainCount
         | ValueExpr::OpponentsCount
         | ValueExpr::PartyCount(_)
         | ValueExpr::CountOtherSharingSourceSubtype => true,
+        ValueExpr::DomainCount(player) => player_ok(*player),
         ValueExpr::Devotion(_)
         | ValueExpr::CountAttackingController
         | ValueExpr::DistinctManaValuesInGraveyard(_) => false,
@@ -7648,7 +7611,7 @@ fn eval_world_query_aggregate_op(
 ) -> RulesInteger {
     use crate::characteristics::Color;
     use crate::mana::{HybridAlternative, ManaType};
-    use crate::program::{CardType, ObjectStatKind, QueryAggregateOp};
+    use crate::program::{CardType, QueryAggregateOp};
     use std::collections::{BTreeMap, BTreeSet};
 
     let mana_matches_mask = |mt: ManaType, mask: crate::program::ColorMask| -> bool {
@@ -7672,32 +7635,11 @@ fn eval_world_query_aggregate_op(
         QueryAggregateOp::Stat { stat, op: agg } => {
             let values = ids.iter().filter_map(|&id| {
                 let obj = ctx.objects.get(&id)?;
-                match stat {
-                    ObjectStatKind::Power => obj
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.power.clone()),
-                    ObjectStatKind::Toughness => obj
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.toughness.clone()),
-                    ObjectStatKind::ManaValue => prog_for(id)
-                        .and_then(|c| c.printed_mana_cost())
-                        .map(|mc| mc.total()),
-                    ObjectStatKind::Loyalty => Some(
-                        ctx.state
-                            .loyalty
-                            .get(&id)
-                            .cloned()
-                            .unwrap_or_else(|| 0.into()),
-                    ),
-                    ObjectStatKind::ColorCount => {
-                        Some(RulesInteger::from_usize(obj.current_colors.len()))
-                    }
-                }
+                eval_world_object_stat(ctx, obj, stat)
             });
             agg.evaluate(values)
         }
+        QueryAggregateOp::StickerMetadata(_) => 0.into(),
         QueryAggregateOp::DistinctCardTypes => {
             let mut types: BTreeSet<CardType> = BTreeSet::new();
             for &id in ids {

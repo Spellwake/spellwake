@@ -514,36 +514,84 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
             _ => false,
         })
     };
-    face.statics.iter().any(|st| {
-        matches!(
-            st,
+    let value_reads_exiled = |expr: &v2::ValueExpr| -> bool {
+        fn filter_reads_exiled(filter: &v2::ObjectFilter) -> bool {
+            filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                || filter.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::AffectedByPriorAction(_)
+                            | v2::FilterPredicate::AmongPriorCards
+                    )
+                })
+        }
+        fn rec(e: &v2::ValueExpr) -> bool {
+            match e {
+                v2::ValueExpr::ObjectStat { subject, .. } => match subject.as_ref() {
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard,
+                    ) => true,
+                    v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+                        filter_reads_exiled(f)
+                    }
+                    _ => false,
+                },
+                v2::ValueExpr::AggregateStat { filter, .. } | v2::ValueExpr::Count(filter) => {
+                    filter_reads_exiled(filter)
+                }
+                v2::ValueExpr::Add(a, b)
+                | v2::ValueExpr::Sub(a, b)
+                | v2::ValueExpr::Min(a, b)
+                | v2::ValueExpr::DifferenceBetween(a, b) => rec(a) || rec(b),
+                _ => false,
+            }
+        }
+        rec(expr)
+    };
+    fn static_reads_exiled(
+        st: &v2::StaticAbility,
+        value_reads_exiled: &dyn Fn(&v2::ValueExpr) -> bool,
+    ) -> bool {
+        match st {
             v2::StaticAbility::VisibilityRule {
                 kind: v2::VisibilityKind::LookAtExiledWithSelf,
                 ..
-            } | v2::StaticAbility::ZoneCastPermission {
+            }
+            | v2::StaticAbility::ZoneCastPermission {
                 subject: Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheExiledCard)),
                 ..
-            }
-        ) || matches!(
-            st,
+            } => true,
             v2::StaticAbility::ZoneCastPermission {
-                filter: Some(f),
-                ..
-            } if f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-        ) || matches!(
-            st,
+                filter: Some(f), ..
+            } => f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF),
             v2::StaticAbility::SubjectRule {
                 rule: v2::SubjectStaticRule::CopyActivatedAbilities(f),
                 ..
-            } if f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-        )
-    }) || face.abilities.iter().any(|ab| match ab {
-        v2::Ability::Activated { body, .. }
-        | v2::Ability::Triggered { body, .. }
-        | v2::Ability::Loyalty { body, .. }
-        | v2::Ability::SagaChapter { body, .. } => effects_read(body),
-        _ => false,
-    })
+            } => f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF),
+            v2::StaticAbility::DynamicBasePT { power, toughness } => {
+                power.as_ref().is_some_and(value_reads_exiled)
+                    || toughness.as_ref().is_some_and(value_reads_exiled)
+            }
+            v2::StaticAbility::ContinuousModifyPT { scale: Some(s), .. } => value_reads_exiled(s),
+            v2::StaticAbility::BindVariable { expr, inner, .. } => {
+                value_reads_exiled(expr) || static_reads_exiled(inner, value_reads_exiled)
+            }
+            v2::StaticAbility::Compound(list) => list
+                .iter()
+                .any(|s| static_reads_exiled(s, value_reads_exiled)),
+            _ => false,
+        }
+    }
+    face.statics
+        .iter()
+        .any(|st| static_reads_exiled(st, &value_reads_exiled))
+        || face.abilities.iter().any(|ab| match ab {
+            v2::Ability::Activated { body, .. }
+            | v2::Ability::Triggered { body, .. }
+            | v2::Ability::Loyalty { body, .. }
+            | v2::Ability::SagaChapter { body, .. } => effects_read(body),
+            _ => false,
+        })
 }
 
 fn is_self_flash_grant(eff: &v2::Effect) -> bool {

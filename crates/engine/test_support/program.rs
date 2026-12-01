@@ -10553,7 +10553,10 @@ pub fn instruction_amount(value: &ValueExpr) -> Value {
         ValueExpr::Sub(a, b) => {
             json!({"tag":"Sub","left":instruction_amount(a),"right":instruction_amount(b)})
         }
-        ValueExpr::DomainCount => json!({"tag":"DomainCount"}),
+        ValueExpr::DomainCount(ResolvingPlayer::Controller) => json!({"tag":"DomainCount"}),
+        ValueExpr::DomainCount(player) => {
+            json!({"tag":"DomainCount","player":format!("{player:?}")})
+        }
         ValueExpr::OpponentsCount => json!({"tag":"OpponentsCount"}),
         ValueExpr::Devotion(colors) => json!({"tag":"Devotion","colors":format!("{colors:?}")}),
         ValueExpr::Conditional {

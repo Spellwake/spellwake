@@ -7784,7 +7784,22 @@ fn lower_one_effect(
                     subject,
                     v2::SubjectRef::Each(_) | v2::SubjectRef::All(_) | v2::SubjectRef::Group(_)
                 )
-                && object_mutation_references_attached_anaphora(obj_mut)
+                && (object_mutation_references_attached_anaphora(obj_mut)
+                    || matches!(
+                        obj_mut,
+                        v2::ObjectMutation::PutCounters {
+                            count: v2::ValueExpr::ObjectStat { subject: amt_subj, .. },
+                            ..
+                        } if matches!(
+                            amt_subj.as_ref(),
+                            v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::It
+                                    | v2::AnaphoraRef::ThatCreature
+                                    | v2::AnaphoraRef::ThatPermanent
+                                    | v2::AnaphoraRef::ThatObject
+                            )
+                        )
+                    ))
             {
                 let host_q = atoms::lower_subject_to_query(subject, acc, ctx)?;
                 let inner = v2::Effect::MutateObject {
@@ -9028,17 +9043,40 @@ fn lower_deal_damage(
                     | v2::AnaphoraRef::ThatToken
             )
         );
-    let amt = if amass_source_anaphora && let Some(amass_amt) = lower_amass_stat_value_expr(amount)
+    let prev_self_ant = ctx.self_antecedent;
+    let prev_obj_target = ctx.has_object_target;
+    if matches!(source, v2::SubjectRef::SelfObject)
+        && !ctx.has_object_target
+        && ctx.last_moved_binding.is_none()
+        && !ctx.trigger_has_object_subject
     {
-        amass_amt
-    } else if ctx.in_loop_player {
-        let normalized = zone_op::normalize_loop_player_value_expr(amount);
-        register_value_expr_player_targets(&normalized, acc, ctx)?;
-        value::lower_value_expr(&normalized, ctx)?
-    } else {
-        register_value_expr_player_targets(amount, acc, ctx)?;
-        value::lower_value_expr(amount, ctx)?
-    };
+        ctx.self_antecedent = true;
+    } else if matches!(source, v2::SubjectRef::TargetObject { .. })
+        && !acc.target_set
+        && !matches!(
+            target,
+            v2::SubjectRef::TargetObject { .. }
+                | v2::SubjectRef::TargetPlayer { .. }
+                | v2::SubjectRef::AnyTarget
+                | v2::SubjectRef::AnyTargetCounted { .. }
+        )
+    {
+        ctx.has_object_target = true;
+    }
+    let amt_res =
+        if amass_source_anaphora && let Some(amass_amt) = lower_amass_stat_value_expr(amount) {
+            Ok(amass_amt)
+        } else if ctx.in_loop_player {
+            let normalized = zone_op::normalize_loop_player_value_expr(amount);
+            register_value_expr_player_targets(&normalized, acc, ctx)
+                .and_then(|()| value::lower_value_expr(&normalized, ctx))
+        } else {
+            register_value_expr_player_targets(amount, acc, ctx)
+                .and_then(|()| value::lower_value_expr(amount, ctx))
+        };
+    ctx.self_antecedent = prev_self_ant;
+    ctx.has_object_target = prev_obj_target;
+    let amt = amt_res?;
 
     let allow_it_as_self = ctx.self_antecedent
         || (!ctx.is_spell_body
@@ -13311,11 +13349,30 @@ fn lower_branch_condition(
     {
         ctx.attached_host_antecedent = true;
     }
+    let prev_self_antecedent = ctx.self_antecedent;
+    if !ctx.has_object_target
+        && !ctx.has_spell_target
+        && ctx.last_moved_binding.is_none()
+        && !ctx.attached_host_antecedent
+        && !ctx.self_antecedent
+        && !(ctx.in_trigger && ctx.trigger_has_object_subject)
+        && then_body.iter().any(|eff| match eff {
+            v2::Effect::MutateObject { subject, .. }
+            | v2::Effect::ZoneOp { subject, .. }
+            | v2::Effect::DealDamage {
+                source: subject, ..
+            } => matches!(subject, v2::SubjectRef::SelfObject),
+            _ => false,
+        })
+    {
+        ctx.self_antecedent = true;
+    }
 
     register_condition_player_targets(cond, acc, ctx)?;
     let lowered_cond = {
         let raw = condition::lower_condition_expr(cond, ctx);
         ctx.attached_host_antecedent = prev_attached_host_antecedent;
+        ctx.self_antecedent = prev_self_antecedent;
         let raw = raw?;
         // Promote target-referencing top-level `Compare` to `Resolution` when safe so the body
         // validator recognizes the target operand used by the condition (e.g. Tithe, Waking the
