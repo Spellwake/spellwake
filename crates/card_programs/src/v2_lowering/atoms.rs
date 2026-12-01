@@ -4905,6 +4905,24 @@ fn lower_group_filter_to_query(
             return Ok(ObjectQuery::zone(QueryZone::Stack, obj_filter));
         }
         if filter.any_card && filter.all_types.is_empty() && filter.any_types.is_empty() {
+            if let Some(binding) = ctx.in_loop_object.or(ctx.last_moved_binding) {
+                return Ok(ObjectQuery::BoundFiltered {
+                    binding,
+                    filter: Box::new(obj_filter),
+                });
+            }
+            if ctx.link_exiles_to_source {
+                return Ok(ObjectQuery::Filtered {
+                    source: Box::new(ObjectQuery::LinkedExile { group: None }),
+                    filter: Box::new(obj_filter),
+                });
+            }
+            if let Some(binding) = ctx.last_unchosen_binding {
+                return Ok(ObjectQuery::BoundFiltered {
+                    binding,
+                    filter: Box::new(obj_filter),
+                });
+            }
             return Err(LoweringError::Unsupported("v2:subject:zoneless-card-group"));
         }
         return Ok(ObjectQuery::zone(QueryZone::Battlefield, obj_filter));

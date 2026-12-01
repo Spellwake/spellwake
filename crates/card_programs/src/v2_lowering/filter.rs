@@ -5008,15 +5008,53 @@ fn apply_shares_property(
             subject: Box::new(reference.clone()),
             stat,
         };
-        let Some(anchor) = lower_dynamic_stat_anchor(&stat_expr, ctx) else {
-            return Err(LoweringError::Unsupported(
-                "v2:filter:pred:shares-property-ref",
-            ));
-        };
         let op = if negated {
             Comparison::NotEqual
         } else {
             Comparison::Equal
+        };
+        let Some(anchor) = lower_dynamic_stat_anchor(&stat_expr, ctx) else {
+            let is_bound_anaphora = matches!(
+                reference,
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::ThatSpell
+                        | v2::AnaphoraRef::ThatLand
+                        | v2::AnaphoraRef::ThatToken
+                        | v2::AnaphoraRef::ThatObject
+                        | v2::AnaphoraRef::SacrificedObject
+                        | v2::AnaphoraRef::RevealedCard
+                        | v2::AnaphoraRef::ChosenObject
+                )
+            );
+            if is_bound_anaphora
+                && clause.bound_relation.is_none()
+                && let Some(binding) = ctx.in_loop_object.or(ctx.last_moved_binding)
+            {
+                let relation = match stat {
+                    ast::StatKind::ManaValue => Some(
+                        spellwake_engine::program::ObjectRelation::ManaValueCompare(op),
+                    ),
+                    ast::StatKind::Power => {
+                        Some(spellwake_engine::program::ObjectRelation::PowerCompare(op))
+                    }
+                    ast::StatKind::Toughness => Some(
+                        spellwake_engine::program::ObjectRelation::ToughnessCompare(op),
+                    ),
+                    ast::StatKind::Loyalty => None,
+                };
+                if let Some(relation) = relation {
+                    clause.bound_relation =
+                        Some(spellwake_engine::program::BoundObjectRelation { binding, relation });
+                    return Ok(());
+                }
+            }
+            return Err(LoweringError::Unsupported(
+                "v2:filter:pred:shares-property-ref",
+            ));
         };
         match stat {
             ast::StatKind::ManaValue => {

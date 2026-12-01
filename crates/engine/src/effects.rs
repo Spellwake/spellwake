@@ -11566,6 +11566,16 @@ impl EffectWindow {
         }
         if clause
             .flags
+            .contains(ObjectFilterFlags::CAME_UNDER_CONTROL_THIS_TURN)
+            && !self
+                .characteristics
+                .came_under_control_this_turn
+                .contains(&id)
+        {
+            return false;
+        }
+        if clause
+            .flags
             .contains(ObjectFilterFlags::TAPPED_LAND_FOR_MANA_THIS_TURN)
             && !self
                 .characteristics

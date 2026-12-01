@@ -9150,7 +9150,7 @@ impl ExecutableBody {
                             | StaticModifierRule::IgnoreLegendRule
                             | StaticModifierRule::IgnoreLegendRuleForController
                             | StaticModifierRule::IgnoreLegendForSubtype(_)
-                            | StaticModifierRule::RetainMana(_)
+                            | StaticModifierRule::RetainMana { .. }
                             | StaticModifierRule::TwiceLoyaltyPerTurn
                             | StaticModifierRule::AdditionalCreatureDeathTrigger
                             | StaticModifierRule::SpendManaAsAnyColor { .. }
@@ -9224,8 +9224,11 @@ impl ExecutableBody {
                         fam = toolbox_merge_family(fam, Some(OperandFamily::Permanent))?;
                     }
                 }
-                if let crate::characteristics::StaticDamageRecipient::MatchingPermanent(f) =
-                    recipient
+                if let crate::characteristics::StaticDamageRecipient::MatchingPermanent(f)
+                | crate::characteristics::StaticDamageRecipient::MatchingPermanentOrPlayer {
+                    permanent: f,
+                    ..
+                } = recipient
                 {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
@@ -9278,7 +9281,12 @@ impl ExecutableBody {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
-                if let crate::characteristics::StaticDamageRecipient::MatchingPermanent(f) = from {
+                if let crate::characteristics::StaticDamageRecipient::MatchingPermanent(f)
+                | crate::characteristics::StaticDamageRecipient::MatchingPermanentOrPlayer {
+                    permanent: f,
+                    ..
+                } = from
+                {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }

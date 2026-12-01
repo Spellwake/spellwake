@@ -2342,6 +2342,13 @@ fn matches_world_clause_with_loop(
     }
     if clause
         .flags
+        .contains(ObjectFilterFlags::CAME_UNDER_CONTROL_THIS_TURN)
+        && !ctx.state.came_under_control_this_turn.contains(&id)
+    {
+        return false;
+    }
+    if clause
+        .flags
         .contains(ObjectFilterFlags::TAPPED_LAND_FOR_MANA_THIS_TURN)
         && !ctx.state.tapped_land_for_mana_this_turn.contains(&id)
     {
@@ -2936,6 +2943,26 @@ fn matches_world_clause_with_loop(
             .power_toughness
             .as_ref()
             .is_some_and(|pt| pt.derived.power > pt.base.power)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::POWER_DIFFERENT_FROM_BASE)
+        && !p
+            .power_toughness
+            .as_ref()
+            .is_some_and(|pt| pt.derived.power != pt.base.power)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::TOUGHNESS_DIFFERENT_FROM_BASE)
+        && !p
+            .power_toughness
+            .as_ref()
+            .is_some_and(|pt| pt.derived.toughness != pt.base.toughness)
     {
         return false;
     }

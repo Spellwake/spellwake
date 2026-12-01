@@ -38,6 +38,7 @@ pub(crate) struct CastCopySource {
     splice_target_bodies: BTreeMap<TargetId, ExecutableBody>,
     modes: Vec<modes::SelectedMode>,
     traits: CopiableSpellTraits,
+    pub(crate) copy_exceptions: Option<Box<crate::program::CopyExceptions>>,
     pub(crate) prior_spells: RulesInteger,
 }
 impl CastCopySource {
@@ -336,6 +337,7 @@ impl EffectWindow {
                 .map(|p| p.target_controllers.clone())
                 .unwrap_or_default(),
             traits,
+            copy_exceptions: None,
             prior_spells,
         })
     }
@@ -680,8 +682,17 @@ impl EffectWindow {
             .collect();
         let traits = &source.traits;
         let mut payload = if let Some(definition) = source.permanent.as_ref() {
-            self.window
-                .give_copy_permanent_definition(id, definition.as_ref().clone())?;
+            let mut perm_def = definition.as_ref().clone();
+            if let Some(exceptions) = source.copy_exceptions.as_deref() {
+                let resolving = self.window.resolving().cloned();
+                self.apply_copy_exceptions_with_entry(
+                    &mut perm_def,
+                    exceptions,
+                    None,
+                    resolving.as_ref(),
+                );
+            }
+            self.window.give_copy_permanent_definition(id, perm_def)?;
             StackPayload::Permanent
         } else {
             StackPayload::from_body(

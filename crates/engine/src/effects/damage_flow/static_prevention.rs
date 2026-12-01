@@ -1736,6 +1736,28 @@ impl EffectWindow {
                         )
                     })
             }
+            crate::characteristics::StaticDamageRecipient::MatchingPermanentOrPlayer {
+                permanent,
+                players,
+            } => match target {
+                DamageRecipient::Player(seat) => match players {
+                    crate::program::PlayerRelation::Controller => seat == controller,
+                    crate::program::PlayerRelation::Opponent => seat != controller,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                },
+                DamageRecipient::Creature(id)
+                | DamageRecipient::Planeswalker(id)
+                | DamageRecipient::Battle(id) => evaluated.get(id).is_some_and(|view| {
+                    self.matches_object_filter(
+                        permanent,
+                        view,
+                        controller,
+                        source_object,
+                        &excluded,
+                        evaluated,
+                    )
+                }),
+            },
         }
     }
 
