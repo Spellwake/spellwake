@@ -703,6 +703,12 @@ pub struct AbilityChange {
     pub remove_families: BTreeSet<KeywordFamily>,
     /// Copy abilities belonging to these parameterized keyword families in keyword-soup / share effects.
     pub copy_families: BTreeSet<KeywordFamily>,
+    /// Grants "No more than N creatures can attack this permanent each combat."
+    pub grant_max_attackers_at_self: Option<u8>,
+    /// Grants "No more than N creatures can attack this permanent's controller each combat."
+    pub grant_max_attackers_at_controller: Option<u8>,
+    /// Affected creatures are statically goaded by the controller of the source (Baeloth, Bloodthirsty Blade, Mocking Doppelganger).
+    pub grants_goaded: bool,
 }
 impl AbilityChange {
     pub(super) fn validate_grants(&self) -> Result<(), CharacteristicDefinitionError> {
@@ -3173,6 +3179,7 @@ pub struct ObjectCharacteristics {
     pub granted_restrictions: Vec<StaticRestriction>,
     /// Currently has the granted static ability that this creature cannot be blocked.
     pub granted_unblockable: bool,
+    pub static_goad_sources: BTreeSet<ObjectId>,
     /// Active static restriction prevents sacrificing this permanent.
     pub cannot_be_sacrificed: bool,
     /// Active static restriction prevents untapping this permanent.
@@ -3265,6 +3272,7 @@ impl ObjectCharacteristics {
             && self.combat_declaration_taxes.is_empty()
             && self.granted_restrictions.is_empty()
             && !self.granted_unblockable
+            && self.static_goad_sources.is_empty()
             && !self.doesnt_untap_during_untap_step
             && (self.abilities.cast_abilities_removed
                 || self.printed_text.conditional_cost.is_none())

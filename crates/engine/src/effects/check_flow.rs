@@ -272,9 +272,12 @@ impl EffectWindow {
         // CR 402.2: If multiple effects modify maximum hand size, the one with the latest timestamp wins.
         let mut best_limit: Option<(crate::characteristics::CharacteristicTimestamp, usize)> = None;
         for object in evaluated.objects.values() {
-            if object.zone != ObjectZone::Battlefield || object.controller != Some(active) {
+            if object.zone != ObjectZone::Battlefield {
                 continue;
             }
+            let Some(ctrl) = object.controller else {
+                continue;
+            };
             for ability in object
                 .printed_text
                 .continuous
@@ -289,14 +292,67 @@ impl EffectWindow {
                 if !is_active {
                     continue;
                 }
-                if let crate::characteristics::StaticContinuousAbility::DrawRule {
-                    rule: crate::characteristics::StaticDrawRule::MaxHandSize(limit),
-                    ..
-                } = ability
-                    && let Some(ts) = self.characteristics.object_timestamp(object.object)
-                    && best_limit.is_none_or(|(prev_ts, _)| ts >= prev_ts)
-                {
-                    best_limit = Some((ts, usize::from(*limit)));
+                match ability {
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::MaxHandSize(limit),
+                        ..
+                    } if ctrl == active => {
+                        if let Some(ts) = self.characteristics.object_timestamp(object.object)
+                            && best_limit.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                        {
+                            best_limit = Some((ts, usize::from(*limit)));
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule:
+                            crate::characteristics::StaticDrawRule::MaxHandSizeExpr { player, value },
+                        ..
+                    } => {
+                        let applies = match player {
+                            crate::program::AffectedPlayers::One(
+                                crate::program::ResolvingPlayer::Controller,
+                            ) => active == ctrl,
+                            crate::program::AffectedPlayers::One(
+                                crate::program::ResolvingPlayer::SourceChosenPlayer,
+                            ) => {
+                                self.characteristics
+                                    .entry_player_choices
+                                    .get(&object.object)
+                                    .copied()
+                                    == Some(active)
+                            }
+                            crate::program::AffectedPlayers::EachOpponent
+                            | crate::program::AffectedPlayers::EachOtherPlayer => active != ctrl,
+                            crate::program::AffectedPlayers::EachPlayer => true,
+                            _ => false,
+                        };
+                        if applies
+                            && let Some(ts) = self.characteristics.object_timestamp(object.object)
+                            && best_limit.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                        {
+                            let ctx = crate::characteristics::WorldEvalCtx {
+                                active_player: self.window.active_player(),
+                                step: self.current_step,
+                                participants: self.window.participants(),
+                                life: Some(&self.life),
+                                combat: self.combat.as_ref(),
+                                cards: self.window.cards(),
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &evaluated.objects,
+                                source: object.object,
+                                controller: ctrl,
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: Some(active),
+                                defending_player: None,
+                            };
+                            let val = crate::characteristics::eval_world_value_expr(&ctx, value);
+                            let limit = val.to_usize().unwrap_or(0);
+                            best_limit = Some((ts, limit));
+                        }
+                    }
+                    _ => {}
                 }
             }
         }

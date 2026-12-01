@@ -2256,11 +2256,42 @@ impl CastTimingRestriction {
     }
 }
 
-/// Printed restrictions on how many creatures may be declared in combat.
+/// Printed or granted restrictions on how many creatures may be declared in combat.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct CombatDeclarationLimits {
     pub one_attacker: bool,
     pub one_blocker: bool,
+    /// Maximum total attackers each combat (`Some(2)` for Caverns of Despair).
+    pub max_attackers: Option<u8>,
+    /// Maximum total blockers each combat (`Some(2)` for Caverns of Despair).
+    pub max_blockers: Option<u8>,
+    /// Maximum creatures that can attack this permanent's controller (`Crawlspace`, `Mirri`, `Judoon Enforcers`).
+    pub max_attackers_at_controller: Option<u8>,
+    /// Maximum creatures that can attack this permanent directly (`The Eternal Wanderer`, `Tomik`).
+    pub max_attackers_at_self: Option<u8>,
+}
+
+impl CombatDeclarationLimits {
+    pub(crate) fn merge_min(a: Option<u8>, b: Option<u8>) -> Option<u8> {
+        match (a, b) {
+            (Some(x), Some(y)) => Some(x.min(y)),
+            (Some(x), None) | (None, Some(x)) => Some(x),
+            (None, None) => None,
+        }
+    }
+
+    pub(crate) fn merge_from(&mut self, other: Self) {
+        self.one_attacker |= other.one_attacker;
+        self.one_blocker |= other.one_blocker;
+        self.max_attackers = Self::merge_min(self.max_attackers, other.max_attackers);
+        self.max_blockers = Self::merge_min(self.max_blockers, other.max_blockers);
+        self.max_attackers_at_controller = Self::merge_min(
+            self.max_attackers_at_controller,
+            other.max_attackers_at_controller,
+        );
+        self.max_attackers_at_self =
+            Self::merge_min(self.max_attackers_at_self, other.max_attackers_at_self);
+    }
 }
 
 /// Combat declaration rules contributed by this permanent's active printed ability.
@@ -7564,7 +7595,8 @@ impl ExecutableBody {
                                                 )
                                             }
                                             StaticContinuousAbility::CharacteristicDefining { .. }
-                                            | StaticContinuousAbility::CommandZoneActive { .. } => {
+                                            | StaticContinuousAbility::CommandZoneActive { .. }
+                                            | StaticContinuousAbility::Companion { .. } => {
                                                 false
                                             }
                                             _ => true,
@@ -9658,9 +9690,11 @@ impl ExecutableBody {
                         selector_allowed(selector)
                     }
                     StaticContinuousAbility::EventReplacement { .. }
-                    | StaticContinuousAbility::ManaReplacement { .. } => true,
+                    | StaticContinuousAbility::ManaReplacement { .. }
+                    | StaticContinuousAbility::ZoneEntryProhibition { .. } => true,
                     StaticContinuousAbility::CharacteristicDefining { .. }
-                    | StaticContinuousAbility::CommandZoneActive { .. } => false,
+                    | StaticContinuousAbility::CommandZoneActive { .. }
+                    | StaticContinuousAbility::Companion { .. } => false,
                 };
                 if !allowed {
                     return Err(DefinitionError::InvalidInstruction);

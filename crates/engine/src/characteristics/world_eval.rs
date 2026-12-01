@@ -6376,7 +6376,8 @@ pub(crate) fn validate_granted_static_ability(
 ) -> Result<(), super::CharacteristicDefinitionError> {
     match ability {
         super::StaticContinuousAbility::CharacteristicDefining { .. }
-        | super::StaticContinuousAbility::CommandZoneActive { .. } => {
+        | super::StaticContinuousAbility::CommandZoneActive { .. }
+        | super::StaticContinuousAbility::Companion { .. } => {
             return Err(super::CharacteristicDefinitionError::UnsupportedTypeOperation);
         }
         super::StaticContinuousAbility::Battlefield { parts, .. } => {
@@ -6397,7 +6398,8 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::Restriction { .. }
         | super::StaticContinuousAbility::Modifier { .. }
         | super::StaticContinuousAbility::EventReplacement { .. }
-        | super::StaticContinuousAbility::ManaReplacement { .. } => {}
+        | super::StaticContinuousAbility::ManaReplacement { .. }
+        | super::StaticContinuousAbility::ZoneEntryProhibition { .. } => {}
     }
     ability.validate(vocabulary)
 }
@@ -7599,6 +7601,35 @@ fn eval_world_object_query(
                 .into_iter()
                 .filter(|id| !right.contains(id))
                 .collect()
+        }
+        ObjectQuery::LinkedExile { .. } => {
+            let mut seen = BTreeSet::new();
+            let mut out = Vec::new();
+            let linked = ctx
+                .state
+                .linked_exiles
+                .get(&ctx.source)
+                .into_iter()
+                .flatten()
+                .copied();
+            let imprinted = ctx
+                .state
+                .imprinted_cards
+                .get(&ctx.source)
+                .into_iter()
+                .flatten()
+                .copied();
+            for id in linked.chain(imprinted) {
+                if seen.insert(id)
+                    && ctx
+                        .objects
+                        .get(&id)
+                        .is_some_and(|obj| obj.zone == ObjectZone::Exile)
+                {
+                    out.push(id);
+                }
+            }
+            out
         }
         _ => Vec::new(),
     }

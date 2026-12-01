@@ -571,6 +571,68 @@ impl EffectWindow {
                         emblem.definition,
                         crate::emblem::EmblemDefinition::LoyaltyAnyTurn
                     )
+            }) || evaluated.objects.values().any(|obj| {
+                if !matches!(obj.zone, ObjectZone::Battlefield | ObjectZone::Command)
+                    || obj.controller != Some(actor)
+                {
+                    return false;
+                }
+                obj.active_battlefield_rules().any(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::CastPermission {
+                            permission: crate::characteristics::CastPermissionRule::LoyaltyAsInstant {
+                                selector: None,
+                            },
+                            ..
+                        }
+                    ) || matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::CastPermission {
+                            permission: crate::characteristics::CastPermissionRule::LoyaltyAsInstant {
+                                selector: Some(sel),
+                            },
+                            ..
+                        } if crate::characteristics::selector_matches_permanent(
+                            self.window.cards(),
+                            &evaluated,
+                            obj.object,
+                            actor,
+                            sel,
+                            source,
+                            &self.name_rules,
+                        )
+                    )
+                })
+            }) || self.temporary_rules.iter().any(|active| {
+                active.controller == actor
+                    && self
+                        .active_temporary_static(active, &evaluated)
+                        .is_some_and(|ab| match ab {
+                            crate::characteristics::StaticContinuousAbility::CastPermission {
+                                permission:
+                                    crate::characteristics::CastPermissionRule::LoyaltyAsInstant {
+                                        selector: None,
+                                    },
+                                ..
+                            } => true,
+                            crate::characteristics::StaticContinuousAbility::CastPermission {
+                                permission:
+                                    crate::characteristics::CastPermissionRule::LoyaltyAsInstant {
+                                        selector: Some(sel),
+                                    },
+                                ..
+                            } => crate::characteristics::selector_matches_permanent(
+                                self.window.cards(),
+                                &evaluated,
+                                active.source_object.unwrap_or(source),
+                                actor,
+                                sel,
+                                source,
+                                &self.name_rules,
+                            ),
+                            _ => false,
+                        })
             });
             if !instant_timing {
                 validate_main_phase(&self.window, turn, actor)?;

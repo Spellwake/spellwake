@@ -264,13 +264,35 @@ impl EffectWindow {
         }
         for active in &self.temporary_rules {
             if let Some(ability) = self.active_temporary_static(active, evaluated) {
-                apply_ability(
-                    &mut access,
-                    ability,
-                    Some(active.controller),
-                    active.source_object,
-                    None,
-                );
+                if let crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                    ..
+                } = ability
+                    && spec.bound_zone_owner
+                    && active.controller == viewer
+                    && active.resolved_players.contains(&owner)
+                    && spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
+                {
+                    access.visible = true;
+                    access.playable |= self.matches_zone_play_filter(
+                        spec.lands_allowed,
+                        *spec.filter,
+                        card,
+                        viewer,
+                        active.source_object,
+                        evaluated,
+                    );
+                } else {
+                    apply_ability(
+                        &mut access,
+                        ability,
+                        Some(active.controller),
+                        active.source_object,
+                        None,
+                    );
+                }
             }
         }
         access

@@ -10,7 +10,14 @@ impl EffectWindow {
     pub(super) fn blocking_domain(&self, actor: SeatId) -> Result<BlockersDecision, EffectError> {
         let combat = self.combat.as_ref().ok_or(CombatError::InvalidContext)?;
         let evaluated = self.evaluated_characteristics()?;
+        let max_blockers: Option<usize> = evaluated
+            .objects
+            .values()
+            .filter(|view| view.zone == ObjectZone::Battlefield)
+            .filter_map(|view| view.abilities.combat_limits.max_blockers.map(usize::from))
+            .min();
         let single_blocker = combat.one_blocker_for.contains(&actor)
+            || max_blockers == Some(1)
             || evaluated.objects.values().any(|view| {
                 view.zone == ObjectZone::Battlefield && view.abilities.combat_limits.one_blocker
             });
@@ -304,6 +311,7 @@ impl EffectWindow {
             BlockersDecision::new(self.revision, actor, attackers, choices, minimums)
                 .chosen_by(combat.blocking_chooser.unwrap_or(actor))
                 .with_single_blocker(single_blocker)
+                .with_max_blockers(max_blockers)
                 .with_at_most_one_blocker(at_most_one_blocker)
                 .with_additional_blockers(additional)
                 .with_block_requirements(&must_block, &must_be_blocked, require_at_least_one_block)

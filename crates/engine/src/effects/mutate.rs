@@ -209,8 +209,7 @@ impl Program {
         result
             .cast_reductions
             .extend(lower.cast_reductions.iter().cloned());
-        result.combat_limits.one_attacker |= lower.combat_limits.one_attacker;
-        result.combat_limits.one_blocker |= lower.combat_limits.one_blocker;
+        result.combat_limits.merge_from(lower.combat_limits);
         if let Some(req) = lower.attack_requirement {
             if result.attack_requirement.is_none() {
                 result.attack_requirement = Some(req);

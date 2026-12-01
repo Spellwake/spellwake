@@ -908,7 +908,10 @@ impl EffectWindow {
         mut amount: RulesInteger,
     ) -> Result<RulesInteger, EffectError> {
         if !amount.is_positive()
-            || !matches!(kind, LibraryActionKind::Scry | LibraryActionKind::Mill)
+            || !matches!(
+                kind,
+                LibraryActionKind::Scry | LibraryActionKind::Surveil | LibraryActionKind::Mill
+            )
         {
             return Ok(amount);
         }
@@ -933,6 +936,10 @@ impl EffectWindow {
                 (
                     LibraryActionKind::Scry,
                     crate::characteristics::ReplaceableEvent::Scry { player: rel },
+                )
+                | (
+                    LibraryActionKind::Surveil,
+                    crate::characteristics::ReplaceableEvent::Surveil { player: rel },
                 )
                 | (
                     LibraryActionKind::Mill,
