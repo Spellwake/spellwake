@@ -1641,6 +1641,12 @@ impl EffectWindow {
                             .extend(new_ids.iter().copied());
                     }
                 }
+                DelayedReturnTiming::UntilOpponentBecomesMonarch => {
+                    for &exiled_id in &new_ids {
+                        self.monarch_linked_exiles
+                            .push((exiled_id, entry.controller()));
+                    }
+                }
                 DelayedReturnTiming::LinkedGroup(group) => {
                     if let Some(src) = source_id {
                         self.independent_exile_links

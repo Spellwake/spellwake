@@ -23,6 +23,19 @@ impl EffectWindow {
         if !self.window.participants().contains(&player) {
             return Err(EffectError::InconsistentProgram);
         }
+        if self.temporary_rules.iter().any(|active| {
+            !active.consumed
+                && matches!(
+                    active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                        kind: crate::program::TempPlayerRestrictionKind::CantBecomeMonarch,
+                        ..
+                    }
+                )
+                && active.resolved_players.contains(&player)
+        }) {
+            return Ok(());
+        }
         let previous = self.characteristics.monarch;
         if previous == Some(player) {
             return Ok(());

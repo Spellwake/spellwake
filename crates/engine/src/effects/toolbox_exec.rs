@@ -85,6 +85,7 @@ impl EffectWindow {
                     EmblemDefinition::Authored {
                         label,
                         continuous: vec![(**rule).clone()],
+                        static_conditions: std::collections::BTreeMap::new(),
                         triggered: Vec::new(),
                     }
                 }

@@ -1128,6 +1128,7 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
     use super::TemporaryRuleKind;
     match rule {
         TemporaryRuleKind::PlayerCantGainLife { players }
+        | TemporaryRuleKind::TemporaryPlayerRestriction { players, .. }
         | TemporaryRuleKind::CantPlayLands { players }
         | TemporaryRuleKind::CantActivateAbilities { players, .. }
         | TemporaryRuleKind::PlayerGrantKeyword { players, .. }

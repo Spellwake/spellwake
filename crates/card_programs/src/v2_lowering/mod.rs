@@ -1744,6 +1744,201 @@ mod tests {
     }
 
     #[test]
+    fn lane_b_wave_b1_temp_static_and_granted_cards_lower_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "test-v1".into(),
+            [0u8; 32],
+            vec![
+                "Advisor", "Angel", "Doctor", "Dragon", "Elf", "Fungus", "Human", "Kor", "Lord",
+                "Mount", "Pilot", "Rogue", "Soldier", "Time", "Wall", "Warrior", "Wizard",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        )
+        .unwrap();
+        type CardCase<'a> = (
+            &'a str,
+            &'a str,
+            Option<&'a str>,
+            Option<(&'a str, &'a str)>,
+            &'a str,
+        );
+        let cases: &[CardCase<'_>] = &[
+            (
+                "Everybody Lives!",
+                "Instant",
+                Some("{1}{W}"),
+                None,
+                "All creatures gain hexproof and indestructible until end of turn. Players gain hexproof until end of turn. Players can't lose life this turn and players can't lose the game or win the game this turn.",
+            ),
+            (
+                "Courageous Resolve",
+                "Instant",
+                Some("{2}{W}"),
+                None,
+                "Up to one target creature you control gains protection from each of your opponents until end of turn. Draw a card.\nFateful hour \u{2014} If you have 5 or less life, you can't lose life this turn, you can't lose the game this turn, and your opponents can't win the game this turn.",
+            ),
+            (
+                "Revel in Silence",
+                "Instant",
+                Some("{W}{W}"),
+                None,
+                "Your opponents can't cast spells or activate planeswalkers' loyalty abilities this turn.\nExile Revel in Silence.",
+            ),
+            (
+                "Angel's Grace",
+                "Instant",
+                Some("{W}"),
+                None,
+                "Split second\nYou can't lose the game this turn and your opponents can't win the game this turn. Until end of turn, damage that would reduce your life total to less than 1 reduces it to 1 instead.",
+            ),
+            (
+                "Jared Carthalion, True Heir",
+                "Legendary Creature \u{2014} Human Warrior",
+                Some("{R}{G}{W}"),
+                Some(("3", "3")),
+                "When Jared Carthalion enters, target opponent becomes the monarch. You can't become the monarch this turn.\nIf damage would be dealt to Jared Carthalion while you're the monarch, prevent that damage and put that many +1/+1 counters on it.",
+            ),
+            (
+                "Stromgald Spy",
+                "Creature \u{2014} Human Rogue",
+                Some("{3}{B}"),
+                Some(("2", "4")),
+                "Whenever this creature attacks and isn't blocked, you may have defending player play with their hand revealed for as long as this creature remains on the battlefield. If you do, this creature assigns no combat damage this turn.",
+            ),
+            (
+                "Mindbender Spores",
+                "Creature \u{2014} Fungus Wall",
+                Some("{2}{G}"),
+                Some(("0", "1")),
+                "Defender\nFlying\nWhenever this creature blocks a creature, put four fungus counters on that creature. The creature gains \"This creature doesn't untap during your untap step if it has a fungus counter on it\" and \"At the beginning of your upkeep, remove a fungus counter from this creature.\"",
+            ),
+            (
+                "Cloudspire Coordinator",
+                "Creature \u{2014} Human Pilot",
+                Some("{R}{W}"),
+                Some(("3", "1")),
+                "When this creature enters, scry 2.\n{T}: Create X 1/1 colorless Pilot creature tokens, where X is the number of Mounts and/or Vehicles that entered the battlefield under your control this turn. The tokens have \"This token saddles Mounts and crews Vehicles as though its power were 2 greater.\"",
+            ),
+            (
+                "The Irencrag",
+                "Legendary Artifact",
+                Some("{2}"),
+                None,
+                "{T}: Add {C}.\nWhenever a legendary creature you control enters, you may have The Irencrag become a legendary Equipment artifact named Everflame, Heroes' Legacy. If you do, it gains equip {3} and \"Equipped creature gets +3/+3\" and loses all other abilities.",
+            ),
+            (
+                "Nahiri, the Lithomancer",
+                "Legendary Planeswalker \u{2014} Nahiri",
+                Some("{3}{W}{W}"),
+                None,
+                "+2: Create a 1/1 white Kor Soldier creature token. You may attach an Equipment you control to it.\n\u{2212}2: You may put an Equipment card from your hand or graveyard onto the battlefield.\n\u{2212}10: Create a colorless Equipment artifact token named Stoneforged Blade. It has indestructible, \"Equipped creature gets +5/+5 and has double strike,\" and equip {0}.\nNahiri, the Lithomancer can be your commander.",
+            ),
+            (
+                "Jon Irenicus, Shattered One",
+                "Legendary Creature \u{2014} Elf Wizard",
+                Some("{2}{U}{B}"),
+                Some(("3", "3")),
+                "At the beginning of your end step, target opponent gains control of up to one target creature you control. Put two +1/+1 counters on it and tap it. It's goaded for the rest of the game and it gains \"This creature can't be sacrificed.\"\nWhenever a creature you own but don't control attacks, you draw a card.",
+            ),
+            (
+                "Druid Class",
+                "Enchantment \u{2014} Class",
+                Some("{1}{G}"),
+                None,
+                "Landfall \u{2014} Whenever a land you control enters, you gain 1 life.\n{2}{G}: Level 2\nYou may play an additional land on each of your turns.\n{4}{G}: Level 3\nWhen this Class becomes level 3, target land you control becomes a creature with haste and \"This creature's power and toughness are each equal to the number of lands you control.\" It's still a land.",
+            ),
+            (
+                "The Eighth Doctor",
+                "Legendary Creature \u{2014} Time Lord Doctor",
+                Some("{2}{G}{U}"),
+                Some(("3", "3")),
+                "When The Eighth Doctor enters, mill three cards.\nOnce during each of your turns, you may play a historic land or cast a historic permanent spell from your graveyard. If you do, it gains \"If this permanent would leave the battlefield, exile it instead of putting it anywhere else.\"",
+            ),
+            (
+                "Master Chef",
+                "Legendary Enchantment \u{2014} Background",
+                Some("{2}{G}"),
+                None,
+                "Commander creatures you own have \"This creature enters with an additional +1/+1 counter on it\" and \"Other creatures you control enter with an additional +1/+1 counter on them.\"",
+            ),
+            (
+                "Bewitching Leechcraft",
+                "Enchantment \u{2014} Aura",
+                Some("{1}{U}"),
+                None,
+                "Enchant creature\nWhen this Aura enters, tap enchanted creature.\nEnchanted creature has \"If this creature would untap during your untap step, remove a +1/+1 counter from it instead. If you do, untap it.\"",
+            ),
+            (
+                "Serra the Benevolent",
+                "Legendary Planeswalker \u{2014} Serra",
+                Some("{2}{W}{W}"),
+                None,
+                "+2: Creatures you control with flying get +1/+1 until end of turn.\n\u{2212}3: Create a 4/4 white Angel creature token with flying and vigilance.\n\u{2212}6: You get an emblem with \"If you control a creature, damage that would reduce your life total to less than 1 reduces it to 1 instead.\"",
+            ),
+            (
+                "Gideon of the Trials",
+                "Legendary Planeswalker \u{2014} Gideon",
+                Some("{1}{W}{W}"),
+                None,
+                "+1: Until your next turn, prevent all damage target permanent would deal.\n0: Until end of turn, Gideon becomes a 4/4 Human Soldier creature with indestructible that's still a planeswalker. Prevent all damage that would be dealt to him this turn.\n0: You get an emblem with \"As long as you control a Gideon planeswalker, you can't lose the game and your opponents can't win the game.\"",
+            ),
+            (
+                "Palace Jailer",
+                "Creature \u{2014} Human Soldier",
+                Some("{2}{W}{W}"),
+                Some(("2", "2")),
+                "When this creature enters, you become the monarch.\nWhen this creature enters, exile target creature an opponent controls until an opponent becomes the monarch.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, ty, cost, pt, oracle) in cases {
+            if ty.contains("Planeswalker") {
+                let input = crate::custom_card::CustomCardCompileInput {
+                    layout: "normal".to_owned(),
+                    rarity: "mythic".to_owned(),
+                    faces: vec![crate::custom_card::CustomCardFaceRules {
+                        name: (*name).to_owned(),
+                        mana_cost: cost.map(str::to_owned),
+                        type_line: (*ty).to_owned(),
+                        oracle_text: (*oracle).to_owned(),
+                        power: None,
+                        toughness: None,
+                        loyalty: Some("4".to_owned()),
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                };
+                let report = crate::custom_card::compile_custom_card(&input, &vocab);
+                if report.program.is_none() {
+                    failures.push(format!("{name}: custom err = {:?}", report.report));
+                }
+            } else {
+                let card = test_card(name, ty, *cost, *pt, oracle);
+                match compile_v2_with_reason(&card, &vocab) {
+                    Ok(prog) => {
+                        if let Err(err) = prog.validate(&vocab) {
+                            failures.push(format!("{name}: validate err = {err:?}"));
+                        }
+                    }
+                    Err(err) => {
+                        failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                    }
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B1 failures ({}/{}):\n{}",
+            failures.len(),
+            cases.len(),
+            failures.join("\n")
+        );
+    }
+
+    #[test]
     #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn v2_lowering_corpus_coverage_audit() {
         let (inventory, vocabulary, _registry) =

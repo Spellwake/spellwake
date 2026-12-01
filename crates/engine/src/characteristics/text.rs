@@ -194,6 +194,13 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
             StaticPart::GrantStatic(ability) => {
                 rewrite_static_ability(change, ability);
             }
+            StaticPart::GrantZoneReplacement(replacement) => {
+                if let crate::program::ZoneReplacementSubject::Matching { filter, .. } =
+                    &mut replacement.subject
+                {
+                    filter.rewrite_creature_type(change.from, change.to);
+                }
+            }
             StaticPart::GrantActivated(ability)
             | StaticPart::GrantActivatedRestricted { ability, .. }
             | StaticPart::GrantLoyalty { ability, .. } => body(change, &mut ability.body),
@@ -283,6 +290,16 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
                 }
                 if let Some(expr) = tax.life.as_mut() {
                     expr.rewrite_creature_type(change.from, change.to);
+                }
+            }
+            ResolvedPartSpec::GrantStatic(ability) => {
+                rewrite_static_ability(change, ability);
+            }
+            ResolvedPartSpec::GrantZoneReplacement(replacement) => {
+                if let crate::program::ZoneReplacementSubject::Matching { filter, .. } =
+                    &mut replacement.subject
+                {
+                    filter.rewrite_creature_type(change.from, change.to);
                 }
             }
             ResolvedPartSpec::ModifyPTExpr { power, toughness }

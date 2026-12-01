@@ -6182,6 +6182,22 @@ pub(crate) fn apply_granted_static_to_object(
 
 // Wired by evaluation.rs during parent integration.
 #[allow(dead_code)]
+pub(crate) fn apply_granted_zone_replacement_to_object(
+    object: &mut ObjectCharacteristics,
+    replacement: &crate::program::ZoneReplacementAbility,
+) -> crate::program::ZoneReplacementAbilityId {
+    let seq = u64::try_from(object.printed_text.zone_replacements.len())
+        .unwrap_or(u64::MAX - 1)
+        .saturating_add(1);
+    let gid =
+        crate::program::ZoneReplacementAbilityId(super::GRANTED_ZONE_REPLACEMENT_ID_FLAG | seq);
+    let mut granted = replacement.clone();
+    granted.id = gid;
+    object.printed_text.zone_replacements.push(granted);
+    object.abilities.zone_replacements.push(gid);
+    gid
+}
+
 pub(crate) fn is_granted_static_id(id: super::StaticAbilityId) -> bool {
     (id.0 & super::GRANTED_STATIC_ID_FLAG) != 0
 }

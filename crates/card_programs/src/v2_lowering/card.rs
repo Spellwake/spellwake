@@ -74,7 +74,12 @@ pub(crate) struct GrantedAbilities {
     pub activated: Vec<ActivatedAbility>,
     pub triggered: Vec<TriggeredAbility>,
     pub statics: Vec<StaticContinuousAbility>,
+    pub static_conditions: std::collections::BTreeMap<
+        spellwake_engine::characteristics::StaticAbilityId,
+        spellwake_engine::toolbox::ConditionExpr,
+    >,
     pub mana: Vec<ManaAbility>,
+    pub zone_replacements: Vec<spellwake_engine::program::ZoneReplacementAbility>,
 }
 
 /// Lower a nested `CompiledFaceV2` (such as abilities granted to a creature, token, copy, or
@@ -142,14 +147,13 @@ fn lower_granted_face_inner(
     if !face.spell_effects.is_empty() {
         return Err(LoweringError::Unsupported("v2:granted:spell-effects"));
     }
-    if !face.replacements.is_empty() {
-        return Err(LoweringError::Unsupported("v2:granted:replacements"));
-    }
-
     let mut scratch = Program::artifact(None, Vec::new());
 
     for kw in &face.keywords {
         apply_face_keyword(kw, &mut scratch, ctx)?;
+    }
+    for rep in &face.replacements {
+        lower_replacement_into_program(rep, &mut scratch, ctx)?;
     }
     let mut st_idx = 0usize;
     while st_idx < face.statics.len() {
@@ -276,8 +280,6 @@ fn lower_granted_face_inner(
         || unsafe_extra_costs
         || !scratch.activation_tables.cost_reductions.is_empty()
         || !scratch.activation_tables.target_cost_reductions.is_empty()
-        || !scratch.static_conditions.is_empty()
-        || !scratch.zone_replacements.is_empty()
         || !scratch.entry_counter_abilities.is_empty()
         || !scratch.cast_reductions.is_empty()
         || !scratch.additional_cast_costs.is_empty()
@@ -376,7 +378,9 @@ fn lower_granted_face_inner(
             activated,
             triggered: scratch.triggered,
             statics,
+            static_conditions: scratch.static_conditions,
             mana: scratch.mana,
+            zone_replacements: scratch.zone_replacements,
         },
         activated_restricted,
     ))
@@ -402,6 +406,26 @@ fn fold_granted_static_condition(
                 )),
                 None => Some(cond),
             };
+        }
+        StaticContinuousAbility::DamageRule {
+            rule:
+                spellwake_engine::characteristics::StaticDamageRule::MinimumLifeTotal {
+                    require_creature,
+                    ..
+                },
+            ..
+        } if !*require_creature
+            && cond
+                == spellwake_engine::toolbox::ConditionExpr::compare(
+                    spellwake_engine::program::ValueExpr::count_battlefield(
+                        spellwake_engine::program::ObjectFilter::creature().controlled(),
+                    ),
+                    spellwake_engine::program::Comparison::GreaterOrEqual,
+                    spellwake_engine::program::ValueExpr::Literal(1.into()),
+                ) =>
+        {
+            static_conditions.remove(&id);
+            *require_creature = true;
         }
         StaticContinuousAbility::UntapRule {
             rule: StaticUntapRule::SourceSkipsUntap,
@@ -2453,6 +2477,14 @@ fn lower_face_v2_inner(
                 };
                 let (granted, activated_restricted) =
                     lower_granted_face_with_restrictions(&granted_face, &mut ctx)?;
+                if !granted.static_conditions.is_empty() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:granted:auxiliary-program-state",
+                    ));
+                }
+                if !granted.zone_replacements.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:granted:replacements"));
+                }
                 if !granted.statics.is_empty() {
                     return Err(LoweringError::Unsupported("v2:kw:backup-complex-face"));
                 }
@@ -2822,6 +2854,14 @@ fn lower_face_v2_inner(
                     }
                     v2::StickerPayload::Face(subface) => {
                         let granted = lower_granted_face(subface, &mut ctx)?;
+                        if !granted.static_conditions.is_empty() {
+                            return Err(LoweringError::Unsupported(
+                                "v2:granted:auxiliary-program-state",
+                            ));
+                        }
+                        if !granted.zone_replacements.is_empty() {
+                            return Err(LoweringError::Unsupported("v2:granted:replacements"));
+                        }
                         if !granted.mana.is_empty() {
                             return Err(LoweringError::Unsupported("v2:sticker:mana-ability"));
                         }
@@ -4753,6 +4793,14 @@ fn lower_leveler_table_rows(
 
         let (granted, activated_restricted) =
             lower_granted_face_with_restrictions(&clean_face, ctx)?;
+        if !granted.static_conditions.is_empty() {
+            return Err(LoweringError::Unsupported(
+                "v2:granted:auxiliary-program-state",
+            ));
+        }
+        if !granted.zone_replacements.is_empty() {
+            return Err(LoweringError::Unsupported("v2:granted:replacements"));
+        }
         let mut parts: Vec<StaticPart> = Vec::new();
         if !granted.keywords.is_empty() {
             parts.push(StaticPart::Abilities(AbilityChange::grant_keywords(
@@ -4896,6 +4944,14 @@ fn lower_station_table_rows(
             return Err(LoweringError::Unsupported("v2:ability:table-row"));
         };
         let (granted, activated_restricted) = lower_granted_face_with_restrictions(subface, ctx)?;
+        if !granted.static_conditions.is_empty() {
+            return Err(LoweringError::Unsupported(
+                "v2:granted:auxiliary-program-state",
+            ));
+        }
+        if !granted.zone_replacements.is_empty() {
+            return Err(LoweringError::Unsupported("v2:granted:replacements"));
+        }
         let mut parts: Vec<StaticPart> = Vec::new();
 
         if creature_threshold == Some(min)

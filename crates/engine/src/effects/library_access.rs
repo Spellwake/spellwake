@@ -575,6 +575,19 @@ impl EffectWindow {
         if owner == viewer {
             return true;
         }
+        if self.temporary_rules.iter().any(|active| {
+            !active.consumed
+                && matches!(
+                    active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                        kind: crate::program::TempPlayerRestrictionKind::PlaysWithHandRevealed,
+                        ..
+                    }
+                )
+                && active.resolved_players.contains(&owner)
+        }) {
+            return true;
+        }
         evaluated.objects.values().any(|source| {
             source.zone == ObjectZone::Battlefield
                 && source.has_battlefield_rule(|rule| match rule {

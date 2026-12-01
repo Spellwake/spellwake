@@ -2416,6 +2416,15 @@ impl StaticContinuousAbility {
                 StaticPart::GrantStatic(ability) => {
                     super::world_eval::validate_granted_static_ability(ability, vocabulary)?;
                 }
+                StaticPart::GrantZoneReplacement(replacement) => {
+                    if let crate::program::ZoneReplacementSubject::Matching { filter, .. } =
+                        &replacement.subject
+                    {
+                        filter
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
+                }
                 StaticPart::Names(_)
                 | StaticPart::InheritCounteredCreatureAbilities
                 | StaticPart::InheritZoneAbilities { .. }

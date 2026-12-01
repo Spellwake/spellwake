@@ -6402,18 +6402,34 @@ impl EffectWindow {
                 && perm.controller.is_some_and(|ctrl| {
                     Self::permanent_has_restriction(perm, |rule| restriction_prevents(ctrl, rule))
                 })
+        }) || evaluated.emblem_rules.iter().any(|(ctrl, ab)| {
+            matches!(
+                ab,
+                StaticContinuousAbility::Restriction { rule, .. }
+                    if restriction_prevents(*ctrl, rule)
+            )
         }) {
             return Ok(true);
         }
         Ok(self.temporary_rules.iter().any(|active| {
-            self.active_temporary_static(active, evaluated)
-                .is_some_and(|ab| {
-                    matches!(
-                        ab,
-                        StaticContinuousAbility::Restriction { rule, .. }
-                            if restriction_prevents(active.controller, rule)
-                    )
-                })
+            (!active.consumed
+                && matches!(
+                    active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                        kind: crate::program::TempPlayerRestrictionKind::CantLoseGame,
+                        ..
+                    }
+                )
+                && active.resolved_players.contains(&player))
+                || self
+                    .active_temporary_static(active, evaluated)
+                    .is_some_and(|ab| {
+                        matches!(
+                            ab,
+                            StaticContinuousAbility::Restriction { rule, .. }
+                                if restriction_prevents(active.controller, rule)
+                        )
+                    })
         }))
     }
 
@@ -6442,18 +6458,34 @@ impl EffectWindow {
                 && perm.controller.is_some_and(|ctrl| {
                     Self::permanent_has_restriction(perm, |rule| restriction_prevents(ctrl, rule))
                 })
+        }) || evaluated.emblem_rules.iter().any(|(ctrl, ab)| {
+            matches!(
+                ab,
+                StaticContinuousAbility::Restriction { rule, .. }
+                    if restriction_prevents(*ctrl, rule)
+            )
         }) {
             return Ok(true);
         }
         Ok(self.temporary_rules.iter().any(|active| {
-            self.active_temporary_static(active, evaluated)
-                .is_some_and(|ab| {
-                    matches!(
-                        ab,
-                        StaticContinuousAbility::Restriction { rule, .. }
-                            if restriction_prevents(active.controller, rule)
-                    )
-                })
+            (!active.consumed
+                && matches!(
+                    active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                        kind: crate::program::TempPlayerRestrictionKind::CantWinGame,
+                        ..
+                    }
+                )
+                && active.resolved_players.contains(&player))
+                || self
+                    .active_temporary_static(active, evaluated)
+                    .is_some_and(|ab| {
+                        matches!(
+                            ab,
+                            StaticContinuousAbility::Restriction { rule, .. }
+                                if restriction_prevents(active.controller, rule)
+                        )
+                    })
         }))
     }
 

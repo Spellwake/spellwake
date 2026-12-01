@@ -265,6 +265,7 @@ native!(StaticContinuousAbility, self, {
                     | StaticPart::BlockingRestriction(_)
                     | StaticPart::GrantRestriction(_)
                     | StaticPart::GrantStatic(_)
+                    | StaticPart::GrantZoneReplacement(_)
             ) {
                 return Err(ApplicabilityError);
             }
@@ -971,6 +972,7 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::BlockingRestriction(_)
         | ResolvedPart::GrantRestriction(_)
         | ResolvedPart::GrantStatic(_)
+        | ResolvedPart::GrantZoneReplacement(_)
         | ResolvedPart::RetainSourceAttachmentOnProtection(_)
         | ResolvedPart::CompoundAbilities(_)
         | ResolvedPart::CombatDeclarationTax(_)

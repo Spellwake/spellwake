@@ -1446,6 +1446,8 @@ pub enum DelayedReturnTiming {
     NextEndStep,
     /// Return to the battlefield when the ability source leaves the battlefield.
     UntilSourceLeaves,
+    /// Return to the battlefield when an opponent of the resolving controller becomes the monarch (e.g. Palace Jailer).
+    UntilOpponentBecomesMonarch,
     /// Record exiled card(s) under an explicit `LinkedExileGroup` for explicit LTB return triggers (e.g. Champion).
     LinkedGroup(LinkedExileGroup),
 }
@@ -1613,6 +1615,17 @@ pub enum TemporaryExileTrigger {
     SpellResolves,
 }
 
+/// Player-scoped temporary rule restriction (CR 611.2a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TempPlayerRestrictionKind {
+    CantLoseGame,
+    CantWinGame,
+    CantLoseLife,
+    CantActivateLoyaltyAbilities,
+    CantBecomeMonarch,
+    PlaysWithHandRevealed,
+}
+
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TemporaryRuleKind {
@@ -1627,6 +1640,12 @@ pub enum TemporaryRuleKind {
     },
     PlayerCantGainLife {
         players: AffectedPlayers,
+    },
+    /// Player-scoped temporary restriction (can't lose/win game, can't lose life,
+    /// can't activate loyalty abilities, can't become monarch, plays with hand revealed).
+    TemporaryPlayerRestriction {
+        players: AffectedPlayers,
+        kind: TempPlayerRestrictionKind,
     },
     /// Prevent `players` from casting spells (optionally restricted to `zone` and/or `filter`).
     CantCastSpells {
@@ -1943,6 +1962,7 @@ impl TemporaryRuleKind {
         };
         match self {
             Self::PlayerCantGainLife { players }
+            | Self::TemporaryPlayerRestriction { players, .. }
             | Self::CantPlayLands { players }
             | Self::CantActivateAbilities { players, .. }
             | Self::PlayerGrantKeyword { players, .. }
@@ -7325,8 +7345,18 @@ impl ExecutableBody {
                                 crate::emblem::EmblemDefinition::Authored {
                                     label,
                                     continuous,
+                                    static_conditions,
                                     triggered,
-                                                                    } => {
+                                } => {
+                                    for (id, cond) in static_conditions {
+                                        if !continuous.iter().any(|ab| ab.id() == *id)
+                                            || cond.uses_source()
+                                        {
+                                            return Err(DefinitionError::InvalidInstruction);
+                                        }
+                                        cond.validate_vocabulary(vocabulary)
+                                            .map_err(|_| DefinitionError::InvalidInstruction)?;
+                                    }
                                     if label.trim().is_empty()
                                         || (continuous.is_empty()
                                             && triggered.is_empty()
@@ -9173,6 +9203,7 @@ impl ExecutableBody {
                 None
             }
             TemporaryRuleKind::PlayerCantGainLife { players }
+            | TemporaryRuleKind::TemporaryPlayerRestriction { players, .. }
             | TemporaryRuleKind::CantActivateAbilities { players, .. }
             | TemporaryRuleKind::CantPlayLands { players }
             | TemporaryRuleKind::CastMaxMoreSpellsThisTurn { players, .. } => {

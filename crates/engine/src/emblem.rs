@@ -45,6 +45,10 @@ pub enum EmblemDefinition {
     Authored {
         label: String,
         continuous: Vec<crate::characteristics::StaticContinuousAbility>,
+        static_conditions: std::collections::BTreeMap<
+            crate::characteristics::StaticAbilityId,
+            crate::toolbox::ConditionExpr,
+        >,
         triggered: Vec<crate::program::TriggeredAbility>,
     },
 }
