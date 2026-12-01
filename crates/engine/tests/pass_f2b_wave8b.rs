@@ -880,6 +880,7 @@ fn create_token_copy_ext_enters_attacking_and_defender_scope_and_pair_pt() {
                         extra_supertypes: BTreeSet::new(),
                         override_name: None,
                         attach_to: None,
+                        mod_ext: spellwake_engine::toolbox::TokenCopyModification::default(),
                     }),
                 ),
             ))],

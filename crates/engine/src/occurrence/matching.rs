@@ -1663,12 +1663,27 @@ pub(super) fn match_trigger_event(
                             Some(crate::effects::CounterKind::MinusOne) => added.minus_one.clone(),
                             Some(_) => 0.into(),
                         };
+                        let placed_kind = match req_kind {
+                            Some(k) => Some(*k),
+                            None if added.plus_one.is_positive()
+                                && !added.minus_one.is_positive() =>
+                            {
+                                Some(crate::effects::CounterKind::PlusOne)
+                            }
+                            None if added.minus_one.is_positive()
+                                && !added.plus_one.is_positive() =>
+                            {
+                                Some(crate::effects::CounterKind::MinusOne)
+                            }
+                            None => None,
+                        };
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(controller),
                             related: TriggerRelated::CounterDelta {
                                 object: *recipient,
                                 delta,
+                                kind: placed_kind,
                             },
                         });
                     }
@@ -1701,6 +1716,7 @@ pub(super) fn match_trigger_event(
                                 related: TriggerRelated::CounterDelta {
                                     object: *recipient,
                                     delta,
+                                    kind: *req_kind,
                                 },
                             });
                         }
@@ -1736,6 +1752,7 @@ pub(super) fn match_trigger_event(
                             related: TriggerRelated::CounterDelta {
                                 object: *recipient,
                                 delta,
+                                kind: Some(*kind),
                             },
                         });
                     }
@@ -1769,6 +1786,7 @@ pub(super) fn match_trigger_event(
                             related: TriggerRelated::CounterDelta {
                                 object: *recipient,
                                 delta,
+                                kind: Some(crate::effects::CounterKind::Charge),
                             },
                         });
                     }
@@ -1802,6 +1820,7 @@ pub(super) fn match_trigger_event(
                             related: TriggerRelated::CounterDelta {
                                 object: *recipient,
                                 delta,
+                                kind: Some(crate::effects::CounterKind::Loyalty),
                             },
                         });
                     }
@@ -1851,6 +1870,7 @@ pub(super) fn match_trigger_event(
                             related: TriggerRelated::CounterDelta {
                                 object: *recipient,
                                 delta: added.plus_one.clone(),
+                                kind: Some(crate::effects::CounterKind::PlusOne),
                             },
                         });
                     }
@@ -1874,6 +1894,7 @@ pub(super) fn match_trigger_event(
                         related: TriggerRelated::CounterDelta {
                             object: created.object.id(),
                             delta,
+                            kind: Some(crate::effects::CounterKind::PlusOne),
                         },
                     });
                 }
@@ -5431,6 +5452,7 @@ pub(super) fn match_trigger_event(
                             related: TriggerRelated::CounterDelta {
                                 object: source.object.id(),
                                 delta: after_cnt.minus(old_cnt),
+                                kind: None,
                             },
                         });
                     }

@@ -35,9 +35,9 @@ pub use life_damage::{
     RandomEventOp, TurnFlowOp,
 };
 pub use mutate::{
-    AttachOp, ControlOp, CounterOp, DrawCardsSpec, KeywordZoneOp, MutateObjectSpec, ObjectCombatOp,
-    ObjectMutation, ObjectStateMarkerOp, OrientationOp, StickerKind, TapStateOp, TokenAttachOp,
-    TokenCopySpec,
+    AttachOp, ControlOp, CopyPtTransform, CounterOp, DrawCardsSpec, EachCounterKindOp,
+    KeywordZoneOp, MutateObjectSpec, ObjectCombatOp, ObjectMutation, ObjectStateMarkerOp,
+    OrientationOp, StickerKind, TapStateOp, TokenAttachOp, TokenCopyModification, TokenCopySpec,
 };
 pub use query::{ObjectQuery, PlayerSelector, QuerySlice, QueryZone};
 pub use stack_op::{

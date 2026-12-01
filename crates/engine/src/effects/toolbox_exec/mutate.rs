@@ -197,39 +197,75 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
             }
-            ObjectMutation::Counters(CounterOp::Distribute { kind, total }) => {
-                let assessment = self
-                    .window
-                    .target_assessment()
-                    .ok_or(EffectError::WrongResolutionFrame)?;
-                let division = match self.payloads.get(&entry.id()) {
-                    Some(StackPayload::Instructions(bound)) => bound.target_division.clone(),
-                    _ => std::collections::BTreeMap::new(),
+            ObjectMutation::Counters(CounterOp::Distribute { kind, total, .. }) => {
+                let source_id = match entry.kind() {
+                    StackKind::CardSpell(id) => Some(*id),
+                    StackKind::ActivatedAbility { source }
+                    | StackKind::TriggeredAbility { source } => Some(source.id()),
+                    _ => None,
                 };
-                let total_targets = entry.targets().targets().len();
+                let resolved_total = self
+                    .resolve_value_expr_with_source(
+                        controller,
+                        total,
+                        self.resolution_cursor(),
+                        source_id,
+                    )?
+                    .max(0.into())
+                    .to_usize()
+                    .unwrap_or(0);
                 let mut amounts = Vec::new();
-                for row in assessment.results() {
-                    if row.legality != crate::targets::TargetLegality::Legal {
-                        continue;
-                    }
-                    let TargetRef::Object(object) = row.choice.target else {
-                        return Err(EffectError::InconsistentProgram);
-                    };
-                    let share = division.get(&row.choice.id).copied().unwrap_or_else(|| {
-                        if total_targets <= 1 {
-                            *total
-                        } else {
-                            let base = *total / u16::try_from(total_targets).unwrap_or(1);
-                            let rem = *total % u16::try_from(total_targets).unwrap_or(1);
-                            if row.choice.id == TargetId(0) {
-                                base.saturating_add(rem)
-                            } else {
-                                base
+                if resolved_total > 0 {
+                    if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
+                        let assessment = self
+                            .window
+                            .target_assessment()
+                            .ok_or(EffectError::WrongResolutionFrame)?;
+                        let division = match self.payloads.get(&entry.id()) {
+                            Some(StackPayload::Instructions(bound)) => {
+                                bound.target_division.clone()
+                            }
+                            _ => std::collections::BTreeMap::new(),
+                        };
+                        let legal_targets: Vec<_> = assessment
+                            .results()
+                            .iter()
+                            .filter(|row| row.legality == crate::targets::TargetLegality::Legal)
+                            .collect();
+                        let count = legal_targets.len();
+                        for (idx, row) in legal_targets.into_iter().enumerate() {
+                            let TargetRef::Object(object) = row.choice.target else {
+                                return Err(EffectError::InconsistentProgram);
+                            };
+                            let share = division
+                                .get(&row.choice.id)
+                                .map(|&v| usize::from(v))
+                                .unwrap_or_else(|| {
+                                    let base = resolved_total / count.max(1);
+                                    let rem = resolved_total % count.max(1);
+                                    if idx == 0 { base + rem } else { base }
+                                });
+                            if share > 0 {
+                                amounts.push((object, RulesInteger::from_usize(share)));
                             }
                         }
-                    });
-                    if share > 0 {
-                        amounts.push((object, i64::from(share).into()));
+                    } else {
+                        let candidates = self.eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            &spec.source,
+                            self.resolution_cursor(),
+                        )?;
+                        let count = candidates.len();
+                        if let Some(base) = resolved_total.checked_div(count) {
+                            let rem = resolved_total % count;
+                            for (idx, object) in candidates.into_iter().enumerate() {
+                                let share = if idx == 0 { base + rem } else { base };
+                                if share > 0 {
+                                    amounts.push((object, RulesInteger::from_usize(share)));
+                                }
+                            }
+                        }
                     }
                 }
                 if !amounts.is_empty() {
@@ -1083,6 +1119,60 @@ impl EffectWindow {
                     cur.results.last_action_succeeded = succeeded;
                 }
             }
+            ObjectMutation::Counters(CounterOp::RemoveExact { kind, amount }) => {
+                let needed = self
+                    .resolve_value_expr_with_source(
+                        controller,
+                        amount,
+                        self.resolution_cursor(),
+                        source_id,
+                    )?
+                    .max(0.into());
+                let mut total_removed = RulesInteger::from(0);
+                if needed.is_positive() {
+                    let available: RulesInteger =
+                        selected.iter().fold(RulesInteger::from(0), |acc, &id| {
+                            let c = match kind {
+                                Some(k) => self.characteristics.permanent_counter_count(id, *k),
+                                None => self
+                                    .characteristics
+                                    .present_permanent_counter_kinds(id)
+                                    .into_iter()
+                                    .fold(RulesInteger::from(0), |s, k| {
+                                        s.plus(&self.characteristics.permanent_counter_count(id, k))
+                                    }),
+                            };
+                            acc.plus(&c)
+                        });
+                    if available >= needed {
+                        let mut remaining = needed.clone();
+                        for &id in &selected {
+                            if !remaining.is_positive() {
+                                break;
+                            }
+                            let cap_expr = crate::program::ValueExpr::literal(remaining.clone());
+                            let removed = self.remove_counters_from_objects(
+                                entry,
+                                index,
+                                &[id],
+                                *kind,
+                                Some(&cap_expr),
+                                ctx.append,
+                            )?;
+                            if removed.is_positive() {
+                                total_removed = total_removed.plus(&removed);
+                                remaining = remaining.minus(&removed);
+                                mutated.push(id);
+                            }
+                        }
+                        succeeded = total_removed >= needed;
+                    }
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_action_succeeded = succeeded;
+                    cur.results.last_action_count = Some(total_removed);
+                }
+            }
             ObjectMutation::Counters(CounterOp::Clear { kind }) => {
                 let total = self.remove_counters_from_objects(
                     entry, index, &selected, *kind, None, ctx.append,
@@ -1214,6 +1304,152 @@ impl EffectWindow {
                     mutated.push(id);
                 }
             }
+            ObjectMutation::Counters(CounterOp::EachKind(each_op)) => match each_op {
+                crate::toolbox::EachCounterKindOp::AddOrRemoveOne => {
+                    for id in selected {
+                        let kinds: Vec<CounterKind> = self
+                            .characteristics
+                            .present_permanent_counter_kinds(id)
+                            .into_iter()
+                            .collect();
+                        for k in kinds {
+                            self.place_divided_counters(
+                                k,
+                                vec![(id, RulesInteger::from(1))],
+                                cause.clone(),
+                                ctx.append,
+                            )?;
+                            succeeded = true;
+                        }
+                        mutated.push(id);
+                    }
+                }
+                crate::toolbox::EachCounterKindOp::AddOneChosenPresent => {
+                    for id in selected {
+                        if let Some(k) = self
+                            .characteristics
+                            .present_permanent_counter_kinds(id)
+                            .into_iter()
+                            .next()
+                        {
+                            self.place_divided_counters(
+                                k,
+                                vec![(id, RulesInteger::from(1))],
+                                cause.clone(),
+                                ctx.append,
+                            )?;
+                            succeeded = true;
+                            mutated.push(id);
+                        }
+                    }
+                }
+                crate::toolbox::EachCounterKindOp::FromObjects {
+                    from,
+                    missing_only,
+                    move_from_source,
+                } => {
+                    let donors = self.eval_object_query_at(
+                        controller,
+                        Some(entry),
+                        from,
+                        self.resolution_cursor(),
+                    )?;
+                    let mut donor_kinds: std::collections::BTreeMap<CounterKind, ObjectId> =
+                        std::collections::BTreeMap::new();
+                    for donor_id in donors {
+                        for k in self
+                            .characteristics
+                            .present_permanent_counter_kinds(donor_id)
+                        {
+                            donor_kinds.entry(k).or_insert(donor_id);
+                        }
+                    }
+                    for id in selected {
+                        let existing = if *missing_only {
+                            self.characteristics.present_permanent_counter_kinds(id)
+                        } else {
+                            std::collections::BTreeSet::new()
+                        };
+                        let mut moved_map = std::collections::BTreeMap::new();
+                        for (&k, &donor_id) in &donor_kinds {
+                            if *missing_only && existing.contains(&k) {
+                                continue;
+                            }
+                            if *move_from_source {
+                                if donor_id == id {
+                                    continue;
+                                }
+                                let one = crate::program::ValueExpr::literal(1);
+                                let removed = self.remove_counters_from_objects(
+                                    entry,
+                                    index,
+                                    &[donor_id],
+                                    Some(k),
+                                    Some(&one),
+                                    ctx.append,
+                                )?;
+                                if removed.is_positive() {
+                                    moved_map.insert(k, removed);
+                                }
+                            } else {
+                                self.place_divided_counters(
+                                    k,
+                                    vec![(id, RulesInteger::from(1))],
+                                    cause.clone(),
+                                    ctx.append,
+                                )?;
+                                succeeded = true;
+                            }
+                        }
+                        if !moved_map.is_empty() {
+                            self.place_moved_counters(
+                                entry.id(),
+                                index,
+                                id,
+                                &moved_map,
+                                ctx.append,
+                            )?;
+                            succeeded = true;
+                        }
+                        mutated.push(id);
+                    }
+                }
+                crate::toolbox::EachCounterKindOp::CopyFromTriggerEvent => {
+                    let triggered: Vec<(CounterKind, RulesInteger)> = self
+                        .execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .map(|binding| {
+                            binding
+                                .causes
+                                .members()
+                                .iter()
+                                .filter_map(|m| match &m.related {
+                                    crate::occurrence::TriggerRelated::CounterDelta {
+                                        delta,
+                                        kind: Some(k),
+                                        ..
+                                    } if delta.is_positive() && !k.is_player_counter() => {
+                                        Some((*k, delta.clone()))
+                                    }
+                                    _ => None,
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    for id in selected {
+                        for (k, amt) in &triggered {
+                            self.place_divided_counters(
+                                *k,
+                                vec![(id, amt.clone())],
+                                cause.clone(),
+                                ctx.append,
+                            )?;
+                            succeeded = true;
+                        }
+                        mutated.push(id);
+                    }
+                }
+            },
             ObjectMutation::Counters(CounterOp::TransferFromTriggeringLki) => {
                 let lki_counters: std::collections::BTreeMap<CounterKind, RulesInteger> = self
                     .execution_bindings(entry.id())

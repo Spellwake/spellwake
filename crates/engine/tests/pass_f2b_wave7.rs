@@ -1262,6 +1262,7 @@ fn create_token_copy_ext_applies_nonlegendary_pt_keywords_and_colors() {
                             extra_supertypes: BTreeSet::new(),
                             override_name: None,
                             attach_to: None,
+                            mod_ext: spellwake_engine::toolbox::TokenCopyModification::default(),
                         }),
                     ),
                 ))],

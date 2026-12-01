@@ -69,6 +69,7 @@ pub(crate) struct LowerCtx<'a> {
     pub last_unchosen_binding: Option<BindingId>,
     pub one_of_them_pool: Option<(BindingId, BindingId)>,
     pub last_succeeded_binding: Option<BindingId>,
+    pub exact_remove_counters: bool,
     pub self_antecedent: bool,
     pub last_antecedent_is_source: bool,
     pub attached_host_antecedent: bool,
@@ -144,6 +145,7 @@ pub(crate) struct BindingEnv {
     pub last_partition: Option<(TagKey, u8)>,
     /// Most recent chosen/other pile pair `(chosen_pile, other_pile)` from `ChoosePile` or `OnePile`.
     pub last_chosen_pile: Option<(BindingId, BindingId)>,
+    pub last_explicit_piles: Option<(BindingId, BindingId)>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -195,6 +197,7 @@ impl<'a> LowerCtx<'a> {
             last_unchosen_binding: None,
             one_of_them_pool: None,
             last_succeeded_binding: None,
+            exact_remove_counters: false,
             self_antecedent: false,
             last_antecedent_is_source: false,
             attached_host_antecedent: false,

@@ -1036,6 +1036,55 @@ impl EffectWindow {
                     }
                     collected
                 }
+                (QueryZone::Library(players), QuerySlice::AllButBottom(expr)) => {
+                    let keep = self
+                        .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                        .to_usize()
+                        .unwrap_or(0);
+                    let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
+                    let cards = self.window.cards();
+                    let mut collected = Vec::new();
+                    for seat in seats {
+                        let lib = cards.library(seat);
+                        let take = lib.len().saturating_sub(keep);
+                        for &id in lib.iter().take(take) {
+                            if self.object_passes_filter(
+                                id, **filter, controller, source_id, &evaluated,
+                            ) {
+                                collected.push(id);
+                            }
+                        }
+                    }
+                    collected
+                }
+                (QueryZone::Library(players), QuerySlice::UntilTotalManaValue(expr)) => {
+                    let target_mv = self
+                        .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                        .to_usize()
+                        .unwrap_or(0);
+                    let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
+                    let cards = self.window.cards();
+                    let mut collected = Vec::new();
+                    for seat in seats {
+                        let mut sum_mv = 0usize;
+                        for &id in cards.library(seat) {
+                            if sum_mv >= target_mv {
+                                break;
+                            }
+                            let mv = self
+                                .copiable_program(id)
+                                .and_then(|p| p.mana_value().to_usize())
+                                .unwrap_or(0);
+                            sum_mv = sum_mv.saturating_add(mv);
+                            if self.object_passes_filter(
+                                id, **filter, controller, source_id, &evaluated,
+                            ) {
+                                collected.push(id);
+                            }
+                        }
+                    }
+                    collected
+                }
                 (
                     QueryZone::Library(players),
                     QuerySlice::UntilMatch {
@@ -1125,6 +1174,49 @@ impl EffectWindow {
                                     )
                                 })
                                 .collect()
+                        }
+                        QuerySlice::AllButBottom(expr) => {
+                            let keep = self
+                                .resolve_value_expr_with_source(
+                                    controller, expr, cursor, source_id,
+                                )?
+                                .to_usize()
+                                .unwrap_or(0);
+                            let take = raw.len().saturating_sub(keep);
+                            raw.into_iter()
+                                .take(take)
+                                .filter(|&id| {
+                                    self.object_passes_filter(
+                                        id, **filter, controller, source_id, &evaluated,
+                                    )
+                                })
+                                .collect()
+                        }
+                        QuerySlice::UntilTotalManaValue(expr) => {
+                            let target_mv = self
+                                .resolve_value_expr_with_source(
+                                    controller, expr, cursor, source_id,
+                                )?
+                                .to_usize()
+                                .unwrap_or(0);
+                            let mut sum_mv = 0usize;
+                            let mut collected = Vec::new();
+                            for id in raw {
+                                if sum_mv >= target_mv {
+                                    break;
+                                }
+                                let mv = self
+                                    .copiable_program(id)
+                                    .and_then(|p| p.mana_value().to_usize())
+                                    .unwrap_or(0);
+                                sum_mv = sum_mv.saturating_add(mv);
+                                if self.object_passes_filter(
+                                    id, **filter, controller, source_id, &evaluated,
+                                ) {
+                                    collected.push(id);
+                                }
+                            }
+                            collected
                         }
                         QuerySlice::UntilMatch {
                             filter: match_filter,

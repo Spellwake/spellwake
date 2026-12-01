@@ -3063,6 +3063,7 @@ fn phase10_mutate_object_create_token_copy_clones_target_creature() {
                             extra_supertypes: BTreeSet::new(),
                             override_name: None,
                             attach_to: None,
+                            mod_ext: spellwake_engine::toolbox::TokenCopyModification::default(),
                         }),
                     ),
                 ))],

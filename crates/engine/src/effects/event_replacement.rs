@@ -66,6 +66,7 @@ fn is_supported_inline_object_query(query: &crate::toolbox::ObjectQuery) -> bool
                     crate::toolbox::QuerySlice::All
                         | crate::toolbox::QuerySlice::Top(_)
                         | crate::toolbox::QuerySlice::Bottom(_)
+                        | crate::toolbox::QuerySlice::AllButBottom(_)
                 )
         }
         crate::toolbox::ObjectQuery::Filtered { source, .. }
@@ -1856,7 +1857,16 @@ impl EffectWindow {
                         let skip = ids.len().saturating_sub(n);
                         ids = ids.into_iter().skip(skip).collect();
                     }
-                    crate::toolbox::QuerySlice::UntilMatch { .. } => {
+                    crate::toolbox::QuerySlice::AllButBottom(expr) => {
+                        let keep = self
+                            .resolve_inline_value_expr_env(rep, expr, event_amount, inline_env)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let take = ids.len().saturating_sub(keep);
+                        ids.truncate(take);
+                    }
+                    crate::toolbox::QuerySlice::UntilMatch { .. }
+                    | crate::toolbox::QuerySlice::UntilTotalManaValue(_) => {
                         return Err(EffectError::InconsistentProgram);
                     }
                 }

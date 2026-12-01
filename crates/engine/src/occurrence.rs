@@ -577,6 +577,7 @@ pub enum TriggerRelated {
     CounterDelta {
         object: ObjectId,
         delta: RulesInteger,
+        kind: Option<crate::effects::CounterKind>,
     },
     StateTriggerSource(ObjectId),
     Phased(ObjectId),

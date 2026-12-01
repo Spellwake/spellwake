@@ -336,7 +336,9 @@ fn rewrite_object_query(change: CreatureTypeTextChange, query: &mut crate::toolb
             filter.rewrite_creature_type(change.from, change.to);
             match slice {
                 crate::toolbox::QuerySlice::Top(expr)
-                | crate::toolbox::QuerySlice::Bottom(expr) => {
+                | crate::toolbox::QuerySlice::Bottom(expr)
+                | crate::toolbox::QuerySlice::AllButBottom(expr)
+                | crate::toolbox::QuerySlice::UntilTotalManaValue(expr) => {
                     expr.rewrite_creature_type(change.from, change.to);
                 }
                 crate::toolbox::QuerySlice::UntilMatch { filter, count, .. } => {

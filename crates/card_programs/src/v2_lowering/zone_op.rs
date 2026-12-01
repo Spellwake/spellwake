@@ -630,6 +630,7 @@ fn lower_exile(
     {
         return Err(LoweringError::Unsupported("v2:exile-non-exile-dest"));
     }
+    let prev_exile_binding = ctx.last_moved_binding;
     let is_face_down = face_down || modifiers.face_down;
     let built = build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?;
     let destination = EngineZoneDest::Exile {
@@ -648,6 +649,12 @@ fn lower_exile(
             ObjectQuery::Bound(moved_slot),
             ObjectMutation::Counters(CounterOp::Add { kind, amount }),
         ))));
+    }
+    if let (Some(prev), Some(curr)) = (prev_exile_binding, ctx.last_moved_binding)
+        && prev != curr
+        && ctx.bindings.last_partition.is_none()
+    {
+        ctx.bindings.last_explicit_piles = Some((prev, curr));
     }
     Ok(())
 }
@@ -723,7 +730,10 @@ fn lower_sacrifice(
         semantics: GraveyardSemantics::Sacrifice,
     };
 
-    if matches!(subject, v2::SubjectRef::OneOfThem(_)) || subject_has_among_prior(subject) {
+    if matches!(subject, v2::SubjectRef::OneOfThem(_))
+        || subject_has_among_prior(subject)
+        || subject_has_in_chosen_pile(subject)
+    {
         return if is_multi_player_ref(actor) && !ctx.in_loop_player {
             let group_sel = atoms::lower_player_ref(actor, acc, ctx)?;
             let prev_loop = ctx.in_loop_player;
@@ -2146,50 +2156,78 @@ pub(crate) fn emit_choose_pile(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(BindingId, BindingId)> {
-    let Some((tag_key, pile_count)) = ctx.bindings.last_partition.clone() else {
-        return Err(LoweringError::Unsupported("v2:zone-op:choose-pile"));
-    };
-    if pile_count != 2 {
-        return Err(LoweringError::Unsupported("v2:zone-op:choose-pile"));
-    }
     let choice_slot = ctx.alloc_binding()?;
     let chosen_slot = ctx.alloc_binding()?;
     let other_slot = ctx.alloc_binding()?;
 
-    let make_bind_branch = |first_pile: i64, second_pile: i64| -> ExecutableBody {
-        let mut s1 = ZoneOpSpec::move_all(
-            ObjectQuery::Tagged {
-                key: tag_key.clone(),
-                value: Some(spellwake_engine::toolbox::TagValue::Int(first_pile.into())),
-                zone: None,
-                filter: None,
-            },
-            EngineZoneDest::None,
-        );
-        s1.bind_moved = Some(chosen_slot);
-        let mut s2 = ZoneOpSpec::move_all(
-            ObjectQuery::Tagged {
-                key: tag_key.clone(),
-                value: Some(spellwake_engine::toolbox::TagValue::Int(second_pile.into())),
-                zone: None,
-                filter: None,
-            },
-            EngineZoneDest::None,
-        );
-        s2.bind_moved = Some(other_slot);
-        ExecutableBody::new(
-            BodyTarget::None,
-            vec![
-                Instruction::ZoneOp(Box::new(s1)),
-                Instruction::ZoneOp(Box::new(s2)),
-            ],
-        )
-    };
+    let (labels, option_branches) =
+        if let Some((tag_key, pile_count)) = ctx.bindings.last_partition.clone() {
+            if pile_count < 2 {
+                return Err(LoweringError::Unsupported("v2:zone-op:choose-pile"));
+            }
+            let labels: Vec<String> = (1..=pile_count).map(|n| format!("Pile {n}")).collect();
+            let branches: Vec<ExecutableBody> = (0..i64::from(pile_count))
+                .map(|picked| {
+                    let mut s1 = ZoneOpSpec::move_all(
+                        ObjectQuery::Tagged {
+                            key: tag_key.clone(),
+                            value: Some(spellwake_engine::toolbox::TagValue::Int(picked.into())),
+                            zone: None,
+                            filter: None,
+                        },
+                        EngineZoneDest::None,
+                    );
+                    s1.bind_moved = Some(chosen_slot);
+                    let mut instrs = vec![Instruction::ZoneOp(Box::new(s1))];
+                    if pile_count == 2 {
+                        let other_pile = 1 - picked;
+                        let mut s2 = ZoneOpSpec::move_all(
+                            ObjectQuery::Tagged {
+                                key: tag_key.clone(),
+                                value: Some(spellwake_engine::toolbox::TagValue::Int(
+                                    other_pile.into(),
+                                )),
+                                zone: None,
+                                filter: None,
+                            },
+                            EngineZoneDest::None,
+                        );
+                        s2.bind_moved = Some(other_slot);
+                        instrs.push(Instruction::ZoneOp(Box::new(s2)));
+                    }
+                    ExecutableBody::new(BodyTarget::None, instrs)
+                })
+                .collect();
+            (labels, branches)
+        } else if let Some((pile_a, pile_b)) = ctx.bindings.last_explicit_piles {
+            let make_explicit_branch = |first: BindingId, second: BindingId| -> ExecutableBody {
+                let mut s1 = ZoneOpSpec::move_all(ObjectQuery::Bound(first), EngineZoneDest::None);
+                s1.bind_moved = Some(chosen_slot);
+                let mut s2 = ZoneOpSpec::move_all(ObjectQuery::Bound(second), EngineZoneDest::None);
+                s2.bind_moved = Some(other_slot);
+                ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![
+                        Instruction::ZoneOp(Box::new(s1)),
+                        Instruction::ZoneOp(Box::new(s2)),
+                    ],
+                )
+            };
+            (
+                vec!["Pile 1".to_string(), "Pile 2".to_string()],
+                vec![
+                    make_explicit_branch(pile_a, pile_b),
+                    make_explicit_branch(pile_b, pile_a),
+                ],
+            )
+        } else {
+            return Err(LoweringError::Unsupported("v2:zone-op:choose-pile"));
+        };
 
     acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
         chooser,
         domain: PromptDomain::Options {
-            labels: vec!["Pile 1".to_string(), "Pile 2".to_string()],
+            labels,
             min: 1,
             max: 1,
             allow_repeat: false,
@@ -2202,7 +2240,7 @@ pub(crate) fn emit_choose_pile(
         bind_unchosen: None,
         tag_partition: None,
         auto_resolve_trivial: false,
-        option_branches: vec![make_bind_branch(0, 1), make_bind_branch(1, 0)],
+        option_branches,
     })));
     ctx.last_moved_binding = Some(chosen_slot);
     ctx.last_unchosen_binding = Some(other_slot);
@@ -2266,6 +2304,7 @@ fn lower_separate_into_piles(
     ctx.last_moved_binding = Some(bind_to);
     ctx.bindings.last_partition = Some((TagKey::Partition(bind_to.0), pile_count));
     ctx.bindings.last_chosen_pile = None;
+    ctx.bindings.last_explicit_piles = None;
     Ok(())
 }
 
@@ -2312,6 +2351,7 @@ fn lower_exile_until_reveal(
         {
             Some(c)
         }
+        (c_opt, v2::SubjectRef::Group(filter)) if is_plain_generic_card_filter(filter) => c_opt,
         _ => {
             return Err(LoweringError::Unsupported(
                 "v2:exile-until-reveal-unsupported-subject",
@@ -2421,6 +2461,15 @@ fn build_source_and_selection(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<BuiltZoneSource> {
+    if subject_has_in_chosen_pile(subject) && count.is_none() {
+        let query = build_source_query(subject, from, except, acc, ctx)?;
+        return Ok(BuiltZoneSource {
+            source: query,
+            selection: ZoneSelection::All,
+            prior_source_binding: None,
+            is_one_of_them: false,
+        });
+    }
     let hidden_prompt = hidden_prompt || is_outside_the_game_source(from, subject);
     if matches!(
         actor,
@@ -3245,7 +3294,7 @@ fn build_source_query(
             }
         }
         ObjectQuery::Union(parts)
-    } else if from.is_empty() {
+    } else if from.is_empty() || subject_has_in_chosen_pile(subject) {
         atoms::lower_subject_to_query(subject, acc, ctx)?
     } else {
         match subject {
@@ -5348,5 +5397,220 @@ fn extract_generic_library_count<'a>(
             Ok(c)
         }
         _ => Err(LoweringError::Unsupported(err_code)),
+    }
+}
+
+/// Lower `Effect::ExileAllButBottom { player, keep_count, face_down }`.
+pub(crate) fn lower_exile_all_but_bottom(
+    player: v2::PlayerRef,
+    keep_count: &v2::ValueExpr,
+    face_down: bool,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    effect::register_value_expr_player_targets(keep_count, acc, ctx)?;
+    let keep = value::lower_value_expr(keep_count, ctx)?;
+    let players = atoms::lower_player_ref(player, acc, ctx)?;
+    let moved_slot = ctx.alloc_binding()?;
+    let mut spec = ZoneOpSpec::move_all(
+        ObjectQuery::ZoneScan {
+            zone: QueryZone::Library(Box::new(players)),
+            filter: Box::new(EngineObjectFilter::any()),
+            slice: QuerySlice::AllButBottom(Box::new(keep)),
+        },
+        EngineZoneDest::Exile {
+            face_down,
+            viewer: None,
+            link_to_source: false,
+            delayed_return: None,
+            link_group: None,
+        },
+    );
+    spec.bind_moved = Some(moved_slot);
+    acc.push(Instruction::ZoneOp(Box::new(spec)));
+    ctx.last_moved_binding = Some(moved_slot);
+    Ok(())
+}
+
+/// Lower `Effect::ExileOrRevealUntil` (e.g., Tasha's Hideous Laughter, Dream Harvest, Thought Dissector).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn lower_exile_or_reveal_until(
+    actor: v2::PlayerRef,
+    target_player: v2::PlayerRef,
+    reveal_only: bool,
+    until_filter: Option<&v2::ObjectFilter>,
+    until_count: Option<&v2::ValueExpr>,
+    or_total_cards: Option<&v2::ValueExpr>,
+    until_total_mv: Option<&v2::ValueExpr>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let lib_owner = if matches!(target_player, v2::PlayerRef::ThatPlayer) {
+        actor
+    } else {
+        target_player
+    };
+    let players = atoms::lower_player_ref(lib_owner, acc, ctx)?;
+    let slice = if let Some(mv_expr) = until_total_mv {
+        effect::register_value_expr_player_targets(mv_expr, acc, ctx)?;
+        let mv = value::lower_value_expr(mv_expr, ctx)?;
+        QuerySlice::UntilTotalManaValue(Box::new(mv))
+    } else if let Some(flt) = until_filter {
+        if or_total_cards.is_some() {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:effect-exile-or-reveal-until",
+            ));
+        }
+        effect::register_filter_player_targets(flt, acc, ctx)?;
+        let ef = filter::lower_object_filter(flt, ctx)?;
+        let cnt = match until_count {
+            Some(c) => {
+                effect::register_value_expr_player_targets(c, acc, ctx)?;
+                value::lower_value_expr(c, ctx)?
+            }
+            None => EngineValueExpr::literal(1),
+        };
+        QuerySlice::UntilMatch {
+            filter: Box::new(ef),
+            count: Box::new(cnt),
+            include_non_matches: true,
+        }
+    } else {
+        return Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-exile-or-reveal-until",
+        ));
+    };
+
+    let dest = if reveal_only {
+        EngineZoneDest::None
+    } else {
+        EngineZoneDest::Exile {
+            face_down: false,
+            viewer: None,
+            link_to_source: false,
+            delayed_return: None,
+            link_group: None,
+        }
+    };
+    let moved_slot = ctx.alloc_binding()?;
+    let mut spec = ZoneOpSpec::move_all(
+        ObjectQuery::ZoneScan {
+            zone: QueryZone::Library(Box::new(players)),
+            filter: Box::new(EngineObjectFilter::any()),
+            slice,
+        },
+        dest,
+    );
+    spec.bind_moved = Some(moved_slot);
+    acc.push(Instruction::ZoneOp(Box::new(spec)));
+    ctx.last_moved_binding = Some(moved_slot);
+    Ok(())
+}
+
+/// Lower `Effect::ExileFromLibraryPosition` (e.g., The Temporal Anchor, Breeches, Brazen Plunderer).
+pub(crate) fn lower_exile_from_library_position(
+    actor: v2::PlayerRef,
+    zone: &v2::ZoneRef,
+    position: v2::LibraryPosition,
+    count: &v2::CountSpec,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if zone.zone != v2::ZoneKind::Library || count.up_to || count.any_number {
+        return Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-exile-from-library-position",
+        ));
+    }
+    effect::register_value_expr_player_targets(&count.count, acc, ctx)?;
+    let n = value::lower_value_expr(&count.count, ctx)?;
+    let slice = match position {
+        v2::LibraryPosition::Top => QuerySlice::Top(Box::new(n)),
+        v2::LibraryPosition::Bottom => QuerySlice::Bottom(Box::new(n)),
+        _ => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:effect-exile-from-library-position",
+            ));
+        }
+    };
+    let players = lower_zone_owner_selector(zone.owner, actor, acc, ctx)?;
+    let moved_slot = ctx.alloc_binding()?;
+    let mut spec = ZoneOpSpec::move_all(
+        ObjectQuery::ZoneScan {
+            zone: QueryZone::Library(Box::new(players)),
+            filter: Box::new(EngineObjectFilter::any()),
+            slice,
+        },
+        EngineZoneDest::Exile {
+            face_down: false,
+            viewer: None,
+            link_to_source: true,
+            delayed_return: None,
+            link_group: None,
+        },
+    );
+    spec.bind_moved = Some(moved_slot);
+    acc.push(Instruction::ZoneOp(Box::new(spec)));
+    ctx.last_moved_binding = Some(moved_slot);
+    Ok(())
+}
+
+/// Lower `Effect::ReorderGraveyard` (e.g., Search for Survivors, Fossil Find).
+pub(crate) fn lower_reorder_graveyard(
+    actor: v2::PlayerRef,
+    graveyard: &v2::ZoneRef,
+    _at_random: bool,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if graveyard.zone != v2::ZoneKind::Graveyard {
+        return Err(LoweringError::Unsupported("v2:effect-reorder-graveyard"));
+    }
+    let players = lower_zone_owner_selector(graveyard.owner, actor, acc, ctx)?;
+    let spec = ZoneOpSpec::move_all(
+        ObjectQuery::ZoneScan {
+            zone: QueryZone::Graveyard(Box::new(players)),
+            filter: Box::new(EngineObjectFilter::any()),
+            slice: QuerySlice::All,
+        },
+        EngineZoneDest::None,
+    );
+    acc.push(Instruction::ZoneOp(Box::new(spec)));
+    Ok(())
+}
+
+fn lower_zone_owner_selector(
+    owner: v2::ZoneOwner,
+    fallback_actor: v2::PlayerRef,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<PlayerSelector> {
+    let pref = match owner {
+        v2::ZoneOwner::Default => fallback_actor,
+        v2::ZoneOwner::You => v2::PlayerRef::You,
+        v2::ZoneOwner::EachPlayer => v2::PlayerRef::EachPlayer,
+        v2::ZoneOwner::Opponents | v2::ZoneOwner::Opponent => v2::PlayerRef::EachOpponent,
+        v2::ZoneOwner::ThoseOpponents => v2::PlayerRef::ThatPlayer,
+        v2::ZoneOwner::ThosePlayers => v2::PlayerRef::ThatPlayer,
+        v2::ZoneOwner::TargetPlayer => v2::PlayerRef::TargetPlayer,
+        v2::ZoneOwner::TargetOpponent => v2::PlayerRef::TargetOpponent,
+        v2::ZoneOwner::ThatPlayer => v2::PlayerRef::ThatPlayer,
+        v2::ZoneOwner::DefendingPlayer => v2::PlayerRef::DefendingPlayer,
+        v2::ZoneOwner::ItsController => v2::PlayerRef::ItsController,
+        v2::ZoneOwner::ItsOwner => v2::PlayerRef::ItsOwner,
+        _ => return Err(LoweringError::Unsupported("v2:zone-owner-unsupported")),
+    };
+    atoms::lower_player_ref(pref, acc, ctx)
+}
+
+fn subject_has_in_chosen_pile(subject: &v2::SubjectRef) -> bool {
+    match subject {
+        v2::SubjectRef::All(f)
+        | v2::SubjectRef::Group(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Counted { filter: f, .. } => f
+            .predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::InChosenPile)),
+        _ => false,
     }
 }

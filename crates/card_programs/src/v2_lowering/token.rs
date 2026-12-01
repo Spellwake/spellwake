@@ -45,10 +45,10 @@ use spellwake_engine::{
         TokenSize, TokenSubtype,
     },
     toolbox::{
-        AdjustLifeSpec, ApplyContinuousSpec, BindingId, CounterOp, DrawCardsSpec, MutateObjectSpec,
-        MutatePlayerSpec, ObjectMutation as EngineObjectMutation, ObjectQuery, OrientationOp,
-        PlayerSelector, QuerySlice, QueryZone, StackOpSpec, TokenCopySpec,
-        ZoneDest as EngineZoneDest, ZoneOpSpec,
+        AdjustLifeSpec, ApplyContinuousSpec, BindingId, CopyPtTransform, CounterOp, DrawCardsSpec,
+        MutateObjectSpec, MutatePlayerSpec, ObjectMutation as EngineObjectMutation, ObjectQuery,
+        OrientationOp, PlayerSelector, QuerySlice, QueryZone, StackOpSpec, TokenCopyModification,
+        TokenCopySpec, ZoneDest as EngineZoneDest, ZoneOpSpec,
     },
 };
 use spellwake_oracle_compiler::{ast, v2::ir as v2};
@@ -190,6 +190,7 @@ fn lower_copy_object_inner(
         extra_supertypes: BTreeSet::new(),
         override_name: None,
         attach_to,
+        mod_ext: TokenCopyModification::default(),
     };
 
     if let Some((counter_kind, counter_count)) = &modifiers.with_counter {
@@ -1330,23 +1331,7 @@ fn apply_copy_exceptions_to_token_copy(
                         return Err(LoweringError::Unsupported("v2:token-copy-partial-pt"));
                     }
                 }
-                if !types.is_empty() {
-                    if !*keep_existing_types {
-                        return Err(LoweringError::Unsupported("v2:token-copy-replace-types"));
-                    }
-                    spec.extra_types.extend(atoms::lower_card_type_set(*types));
-                }
-                for raw in subtypes {
-                    if !*keep_existing_types {
-                        return Err(LoweringError::Unsupported("v2:token-copy-replace-subtypes"));
-                    }
-                    let Some(ct) = ctx.lookup_creature_type(raw) else {
-                        return Err(LoweringError::Unsupported(
-                            "v2:token-copy-non-creature-subtype",
-                        ));
-                    };
-                    spec.extra_subtypes.insert(ct);
-                }
+                apply_copy_types_and_subtypes(spec, *types, subtypes, *keep_existing_types, ctx)?;
             }
             v2::CopyException::HasThisAbility => {
                 return Err(LoweringError::Unsupported("v2:token-copy-has-this-ability"));
@@ -1356,8 +1341,9 @@ fn apply_copy_exceptions_to_token_copy(
                     "v2:token-copy-conditional-keywords",
                 ));
             }
-            v2::CopyException::AddSupertypes { .. } => {
-                return Err(LoweringError::Unsupported("v2:token-copy-add-supertypes"));
+            v2::CopyException::AddSupertypes { supertypes, .. } => {
+                spec.extra_supertypes
+                    .extend(atoms::lower_supertype_set(*supertypes));
             }
             v2::CopyException::KeepOwnOtherAbilities => {
                 return Err(LoweringError::Unsupported(
@@ -1415,32 +1401,32 @@ fn apply_copy_exceptions_to_token_copy(
                     spec.extra_colors.clear();
                     spec.override_colors = Some(lowered_colors);
                 }
-                if !types.is_empty() {
-                    if !*keep_existing_types {
-                        return Err(LoweringError::Unsupported("v2:token-copy-replace-types"));
-                    }
-                    spec.extra_types.extend(atoms::lower_card_type_set(*types));
-                }
-                for raw in subtypes {
-                    if !*keep_existing_types {
-                        return Err(LoweringError::Unsupported("v2:token-copy-replace-subtypes"));
-                    }
-                    let Some(ct) = ctx.lookup_creature_type(raw) else {
-                        return Err(LoweringError::Unsupported(
-                            "v2:token-copy-non-creature-subtype",
-                        ));
-                    };
-                    spec.extra_subtypes.insert(ct);
-                }
+                apply_copy_types_and_subtypes(spec, *types, subtypes, *keep_existing_types, ctx)?;
             }
             v2::CopyException::RemoveSubtypes(_) => {
                 return Err(LoweringError::Unsupported("v2:token-copy-remove-subtypes"));
             }
-            v2::CopyException::RemoveKeywords(_) => {
-                return Err(LoweringError::Unsupported("v2:token-copy-remove-keywords"));
+            v2::CopyException::RemoveKeywords(kws) => {
+                for kw_spec in kws {
+                    if kw_spec.param.is_some() {
+                        return Err(LoweringError::Unsupported("v2:token-copy-remove-keywords"));
+                    }
+                    if let Ok(kw) = atoms::lower_keyword_kind_plain(kw_spec.kind) {
+                        spec.mod_ext.remove_keywords.insert(kw);
+                    } else if kw_spec.kind == v2::KeywordKind::Soulbond {
+                        spec.mod_ext
+                            .remove_keyword_tags
+                            .insert(spellwake_engine::program::KeywordTag::Soulbond);
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:token-copy-remove-keywords"));
+                    }
+                }
             }
-            v2::CopyException::SetName(_) => {
-                return Err(LoweringError::Unsupported("v2:token-copy-set-name"));
+            v2::CopyException::SetName(name) => {
+                if name.trim().is_empty() {
+                    return Err(LoweringError::Unsupported("v2:token-copy-set-name"));
+                }
+                spec.override_name = Some(name.clone().into_boxed_str());
             }
             v2::CopyException::DontCopyColor => {
                 return Err(LoweringError::Unsupported(
@@ -1452,20 +1438,30 @@ fn apply_copy_exceptions_to_token_copy(
                     "v2:stage4c:token-copy-keep-self-power-toughness",
                 ));
             }
-            v2::CopyException::HalfSourcePowerToughness { .. } => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:token-copy-half-source-power-toughness",
-                ));
+            v2::CopyException::HalfSourcePowerToughness { round_up } => {
+                spec.mod_ext.pt_transform = Some(if *round_up {
+                    CopyPtTransform::HalfRoundUp
+                } else {
+                    CopyPtTransform::HalfRoundDown
+                });
             }
             v2::CopyException::TotalPowerToughnessOf(_) => {
                 return Err(LoweringError::Unsupported(
                     "v2:stage4c:token-copy-total-power-toughness-of",
                 ));
             }
-            v2::CopyException::StartingLoyalty(_) => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:token-copy-starting-loyalty",
-                ));
+            v2::CopyException::StartingLoyalty(val_expr) => {
+                let Some(n) = value::lower_value_const(val_expr) else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:token-copy-starting-loyalty",
+                    ));
+                };
+                if n < 0 {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:token-copy-starting-loyalty",
+                    ));
+                }
+                spec.mod_ext.override_starting_loyalty = Some(RulesInteger::from(i64::from(n)));
             }
             v2::CopyException::ConditionalExceptions { .. } => {
                 return Err(LoweringError::Unsupported(
@@ -1475,6 +1471,99 @@ fn apply_copy_exceptions_to_token_copy(
             v2::CopyException::EntersWithAdditionalCountersOfOtherPower => {
                 return Err(LoweringError::Unsupported(
                     "v2:stage4c:token-copy-enters-with-additional-counters-of-other-power",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Fuse `[CreateToken(Creature { power: None, toughness: None, .. }), MutateObject(It, SetDynamicBasePT { power, toughness, .. }, Permanent)]`
+/// so tokens whose P/T is stated in the following sentence enter with that dynamic P/T directly.
+pub(crate) fn try_fuse_token_dynamic_pt(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::CreateToken {
+        controller,
+        count,
+        spec:
+            v2::TokenSpec::Creature {
+                power: None,
+                toughness: None,
+                colors,
+                card_types,
+                subtypes,
+                keywords,
+                abilities,
+            },
+        modifiers,
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::MutateObject {
+        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+        mutation:
+            v2::ObjectMutation::SetDynamicBasePT {
+                power,
+                toughness,
+                add_types,
+                ..
+            },
+        duration: v2::Duration::Permanent,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    if !add_types.is_empty() {
+        return Ok(None);
+    }
+    let fused_spec = v2::TokenSpec::Creature {
+        power: Some(power.clone()),
+        toughness: Some(toughness.clone()),
+        colors: *colors,
+        card_types: *card_types,
+        subtypes: subtypes.clone(),
+        keywords: keywords.clone(),
+        abilities: abilities.clone(),
+    };
+    lower_token_creation(*controller, count, &fused_spec, modifiers, acc, ctx)?;
+    Ok(Some(i + 2))
+}
+
+fn apply_copy_types_and_subtypes(
+    spec: &mut TokenCopySpec,
+    types: ast::CardTypeMask,
+    subtypes: &[String],
+    keep_existing_types: bool,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<()> {
+    if !types.is_empty() {
+        let lowered = atoms::lower_card_type_set(types);
+        if !keep_existing_types {
+            spec.replace_types = true;
+            spec.extra_types = lowered;
+        } else {
+            spec.extra_types.extend(lowered);
+        }
+    }
+    if !subtypes.is_empty() {
+        if !keep_existing_types {
+            spec.replace_subtypes = true;
+        }
+        for raw in subtypes {
+            if let Some(ct) = ctx.lookup_creature_type(raw) {
+                spec.extra_subtypes.insert(ct);
+            } else if let Some(art) = LowerCtx::lookup_artifact_subtype(raw) {
+                spec.mod_ext.extra_artifact_subtypes.insert(art);
+            } else if let Some(ench) = LowerCtx::lookup_enchantment_subtype(raw) {
+                spec.mod_ext.extra_enchantment_subtypes.insert(ench);
+            } else {
+                return Err(LoweringError::Unsupported(
+                    "v2:token-copy-non-creature-subtype",
                 ));
             }
         }
