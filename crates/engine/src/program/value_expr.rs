@@ -3335,6 +3335,8 @@ impl ValueExpr {
                                 grouping,
                                 TriggerGrouping::OneOrMoreTogether
                                     | TriggerGrouping::OneOrMoreOnceEachTurn
+                                    | TriggerGrouping::MaxPerTurn(_)
+                                    | TriggerGrouping::OncePerInstance
                                     | TriggerGrouping::OneOrMoreByPlayer
                             ))
                         && trigger_event_all(&condition.event, &|event| {
@@ -3761,7 +3763,10 @@ where
 const fn is_single_event_grouping(grouping: TriggerGrouping) -> bool {
     matches!(
         grouping,
-        TriggerGrouping::EachOccurrence | TriggerGrouping::OneOrMoreOnceEachTurn
+        TriggerGrouping::EachOccurrence
+            | TriggerGrouping::OneOrMoreOnceEachTurn
+            | TriggerGrouping::MaxPerTurn(_)
+            | TriggerGrouping::OncePerInstance
     )
 }
 

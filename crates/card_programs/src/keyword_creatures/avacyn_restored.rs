@@ -723,8 +723,9 @@ fn aura(cost: ManaCost, rules: &str, vocabulary: &CreatureTypeVocabulary) -> Opt
                     spellwake_engine::program::TriggerEvent::Targeted {
                         subject: spellwake_engine::program::ObjectFilter::any().attached_to_self(),
                         by_opponent: false,
-                        spell_only: true,
-                        instant_or_sorcery_only: false,
+                        source_kind: spellwake_engine::program::TargetSourceKind::SpellOnly,
+                        source_filter: None,
+                        only_target: false,
                     },
                 ),
                 BodyTarget::None,
@@ -895,8 +896,9 @@ fn enchantment(
                     spellwake_engine::program::TriggerEvent::Targeted {
                         subject: spellwake_engine::program::ObjectFilter::creature().controlled(),
                         by_opponent: false,
-                        spell_only: true,
-                        instant_or_sorcery_only: true,
+                        source_kind: spellwake_engine::program::TargetSourceKind::InstantOrSorcery,
+                        source_filter: None,
+                        only_target: false,
                     },
                 ),
                 BodyTarget::None,

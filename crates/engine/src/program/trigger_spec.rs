@@ -98,6 +98,8 @@ pub enum TriggerPlayerScope {
     AttachedHostController,
     /// The player who is currently the monarch.
     Monarch,
+    /// The player chosen for this permanent (for example, "As ~ enters, choose a player").
+    ChosenPlayer,
 }
 
 /// Attack-declaration matching mode.
@@ -139,6 +141,8 @@ pub enum AttackTriggerMode {
     AtEnchantedPlayer,
     /// At least `u8` matching creatures attack together in a single attack declaration.
     GroupAtLeast(u8),
+    /// At least `u8` matching creatures attack a player in a single attack declaration.
+    GroupAtLeastAtPlayer(u8),
     /// A matching creature attacks the player who is currently the monarch.
     AtMonarch,
     /// A matching creature attacks the player who currently has the initiative.
@@ -195,6 +199,12 @@ pub enum DamageTriggerRecipient {
     PlaneswalkerOrBattle,
     OpponentOrBattle,
     PlayerPlaneswalkerOrBattle,
+    /// Any permanent matching `ObjectFilter` (for example, a non-Wall creature or white creature you control).
+    MatchingObject(ObjectFilter),
+    /// Either the ability's controller or any permanent matching `ObjectFilter`.
+    ControllerOrMatchingPermanent(ObjectFilter),
+    /// The owner of the damage source (for example, "deals combat damage to its owner").
+    SourceOwner,
 }
 
 /// Counter-change trigger kind.
@@ -210,6 +220,8 @@ pub enum CounterTriggerKind {
     },
     /// Last defense counter removed from source battle.
     LastDefenseRemoved,
+    /// Last counter of `kind` (or any kind if `None`) removed from `subject`.
+    LastCounterRemoved(Option<CounterKind>),
     /// Lore counter count crossed chapter `u8` on source Saga.
     SagaChapter(u8),
     /// Triggers when placing `kind` counters crosses `threshold`.
@@ -260,7 +272,10 @@ pub enum PlayerTriggerAction {
     CommittedCrime,
     LandPlayed,
     /// Player played a land matching `ObjectFilter`.
-    LandPlayedFiltered(ObjectFilter),
+    LandPlayedFiltered {
+        filter: ObjectFilter,
+        from_zone: TriggerFromZone,
+    },
     /// Player drew a card other than the first card they draw in each of their draw steps.
     DrewCardExceptFirstInDrawStep,
     Proliferated,
@@ -365,6 +380,50 @@ pub enum PlanarTriggerEvent {
     EncounterPhenomenon,
 }
 
+/// Kind filter for `TriggerEvent::AbilityActivated`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ActivatedAbilityKindFilter {
+    /// Any non-mana activated ability.
+    #[default]
+    Any,
+    /// A planeswalker loyalty ability (CR 606).
+    Loyalty,
+    /// An activated ability that does not have `{T}` in its activation cost.
+    WithoutTapCost,
+    /// A boast activated ability (CR 702.142).
+    Boast,
+    /// A ninjutsu or commander ninjutsu activated ability (CR 702.49).
+    Ninjutsu,
+    /// A power-up activated ability (CR 702.193).
+    PowerUp,
+    /// An eternalize or embalm activated ability (CR 702.128 / 702.129).
+    EternalizeOrEmbalm,
+    /// An equip activated ability (CR 702.6).
+    Equip,
+    /// An unearth activated ability (CR 702.84).
+    Unearth,
+    /// An encore activated ability (CR 702.141).
+    Encore,
+    /// An outlast activated ability (CR 702.107).
+    Outlast,
+}
+
+/// Kind of stack object targeting the subject in `TriggerEvent::Targeted` / `PlayerTargeted`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TargetSourceKind {
+    /// Any spell or ability.
+    #[default]
+    Any,
+    /// Any spell (not an ability).
+    SpellOnly,
+    /// An instant or sorcery spell.
+    InstantOrSorcery,
+    /// An activated or triggered ability (not a spell).
+    AbilityOnly,
+    /// An Aura spell.
+    AuraSpell,
+}
+
 /// Core orthogonal trigger event replacing the flat 135-variant `OrdinaryCondition` enum.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TriggerEvent {
@@ -440,10 +499,12 @@ pub enum TriggerEvent {
     AbilityActivated {
         player: PlayerRelation,
         source_filter: ObjectFilter,
+        kind: ActivatedAbilityKindFilter,
     },
-    /// An Aura or Equipment matching `subject` becomes attached to a permanent or player.
+    /// An Aura or Equipment matching `subject` becomes attached to a permanent or player (optionally matching `target_filter`).
     BecomesAttached {
         subject: ObjectFilter,
+        target_filter: Option<ObjectFilter>,
     },
     /// An object matching `subject` is put into a library.
     PutIntoLibrary {
@@ -462,21 +523,22 @@ pub enum TriggerEvent {
     Targeted {
         subject: ObjectFilter,
         by_opponent: bool,
-        spell_only: bool,
-        instant_or_sorcery_only: bool,
+        source_kind: TargetSourceKind,
+        source_filter: Option<ObjectFilter>,
+        only_target: bool,
     },
     /// A permanent matching `subject` becomes the target of a spell or ability controlled by the ability's controller.
     TargetedByController {
         subject: ObjectFilter,
-        spell_only: bool,
-        instant_or_sorcery_only: bool,
+        source_kind: TargetSourceKind,
+        source_filter: Option<ObjectFilter>,
+        only_target: bool,
     },
     /// A player matching `player` becomes the target of a spell or ability.
     PlayerTargeted {
         player: PlayerRelation,
-        by_opponent: bool,
-        spell_only: bool,
-        instant_or_sorcery_only: bool,
+        source_controller: Option<PlayerRelation>,
+        source_kind: TargetSourceKind,
     },
     CountersChanged {
         subject: ObjectFilter,
@@ -630,25 +692,64 @@ impl TriggerEvent {
             | Self::ReturnedToHand { subject }
             | Self::LeavesGraveyard { subject, .. }
             | Self::DealtDamage { subject, .. }
-            | Self::Targeted { subject, .. }
-            | Self::TargetedByController { subject, .. }
             | Self::CountersChanged { subject, .. }
             | Self::StatusChanged { subject, .. }
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
             | Self::PutSticker { subject }
             | Self::PlayerTapsPermanent { subject, .. } => subject.rewrite_creature_type(from, to),
-            Self::DealsDamage { source, .. }
-            | Self::DealsNoncombatDamage { source, .. }
-            | Self::DealsAtLeastDamage { source, .. }
-            | Self::DealsExcessDamage { source, .. } => source.rewrite_creature_type(from, to),
+            Self::Targeted {
+                subject,
+                source_filter,
+                ..
+            }
+            | Self::TargetedByController {
+                subject,
+                source_filter,
+                ..
+            } => {
+                subject.rewrite_creature_type(from, to);
+                if let Some(sf) = source_filter {
+                    sf.rewrite_creature_type(from, to);
+                }
+            }
+            Self::DealsDamage {
+                source, recipient, ..
+            }
+            | Self::DealsNoncombatDamage {
+                source, recipient, ..
+            }
+            | Self::DealsAtLeastDamage {
+                source, recipient, ..
+            }
+            | Self::DealsExcessDamage {
+                source, recipient, ..
+            } => {
+                source.rewrite_creature_type(from, to);
+                match recipient {
+                    DamageTriggerRecipient::MatchingObject(f)
+                    | DamageTriggerRecipient::ControllerOrMatchingPermanent(f) => {
+                        f.rewrite_creature_type(from, to);
+                    }
+                    _ => {}
+                }
+            }
             Self::AttractionVisited | Self::PlayerCountersChanged { .. } => {}
             Self::AbilityActivated { source_filter, .. } => {
                 source_filter.rewrite_creature_type(from, to);
             }
-            Self::BecomesAttached { subject }
-            | Self::PutIntoLibrary { subject }
-            | Self::Exploits { subject } => subject.rewrite_creature_type(from, to),
+            Self::BecomesAttached {
+                subject,
+                target_filter,
+            } => {
+                subject.rewrite_creature_type(from, to);
+                if let Some(tf) = target_filter {
+                    tf.rewrite_creature_type(from, to);
+                }
+            }
+            Self::PutIntoLibrary { subject } | Self::Exploits { subject } => {
+                subject.rewrite_creature_type(from, to);
+            }
             Self::SpellCast { filter, .. } => filter.rewrite_creature_type(from, to),
             Self::Attacks { subject, mode } => {
                 subject.rewrite_creature_type(from, to);
@@ -686,7 +787,7 @@ impl TriggerEvent {
                     | PlayerTriggerAction::PermanentTappedForMana(filter)
                     | PlayerTriggerAction::DiscardedMatching(filter)
                     | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
-                    | PlayerTriggerAction::LandPlayedFiltered(filter),
+                    | PlayerTriggerAction::LandPlayedFiltered { filter, .. },
                 ..
             }
             | Self::ScopedPlayerAction {
@@ -695,7 +796,7 @@ impl TriggerEvent {
                     | PlayerTriggerAction::PermanentTappedForMana(filter)
                     | PlayerTriggerAction::DiscardedMatching(filter)
                     | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
-                    | PlayerTriggerAction::LandPlayedFiltered(filter),
+                    | PlayerTriggerAction::LandPlayedFiltered { filter, .. },
                 ..
             } => filter.rewrite_creature_type(from, to),
             Self::AnyOf(events) => {
@@ -742,25 +843,67 @@ impl TriggerEvent {
             | Self::ReturnedToHand { subject }
             | Self::LeavesGraveyard { subject, .. }
             | Self::DealtDamage { subject, .. }
-            | Self::Targeted { subject, .. }
-            | Self::TargetedByController { subject, .. }
             | Self::CountersChanged { subject, .. }
             | Self::StatusChanged { subject, .. }
             | Self::DoorUnlocked { subject, .. }
             | Self::EntersWithoutBeingPlayed { subject }
             | Self::PutSticker { subject }
             | Self::PlayerTapsPermanent { subject, .. } => subject.validate_vocabulary(vocabulary),
-            Self::DealsDamage { source, .. }
-            | Self::DealsNoncombatDamage { source, .. }
-            | Self::DealsAtLeastDamage { source, .. }
-            | Self::DealsExcessDamage { source, .. } => source.validate_vocabulary(vocabulary),
+            Self::Targeted {
+                subject,
+                source_filter,
+                ..
+            }
+            | Self::TargetedByController {
+                subject,
+                source_filter,
+                ..
+            } => {
+                subject.validate_vocabulary(vocabulary)?;
+                if let Some(sf) = source_filter {
+                    sf.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
+            Self::DealsDamage {
+                source, recipient, ..
+            }
+            | Self::DealsNoncombatDamage {
+                source, recipient, ..
+            }
+            | Self::DealsAtLeastDamage {
+                source, recipient, ..
+            }
+            | Self::DealsExcessDamage {
+                source, recipient, ..
+            } => {
+                source.validate_vocabulary(vocabulary)?;
+                match recipient {
+                    DamageTriggerRecipient::MatchingObject(f)
+                    | DamageTriggerRecipient::ControllerOrMatchingPermanent(f) => {
+                        f.validate_vocabulary(vocabulary)?;
+                    }
+                    _ => {}
+                }
+                Ok(())
+            }
             Self::AttractionVisited | Self::PlayerCountersChanged { .. } => Ok(()),
             Self::AbilityActivated { source_filter, .. } => {
                 source_filter.validate_vocabulary(vocabulary)
             }
-            Self::BecomesAttached { subject }
-            | Self::PutIntoLibrary { subject }
-            | Self::Exploits { subject } => subject.validate_vocabulary(vocabulary),
+            Self::BecomesAttached {
+                subject,
+                target_filter,
+            } => {
+                subject.validate_vocabulary(vocabulary)?;
+                if let Some(tf) = target_filter {
+                    tf.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
+            Self::PutIntoLibrary { subject } | Self::Exploits { subject } => {
+                subject.validate_vocabulary(vocabulary)
+            }
             Self::SpellCast { filter, .. } => filter.validate_vocabulary(vocabulary),
             Self::Attacks { subject, mode } => {
                 subject.validate_vocabulary(vocabulary)?;
@@ -798,7 +941,7 @@ impl TriggerEvent {
                     | PlayerTriggerAction::PermanentTappedForMana(filter)
                     | PlayerTriggerAction::DiscardedMatching(filter)
                     | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
-                    | PlayerTriggerAction::LandPlayedFiltered(filter),
+                    | PlayerTriggerAction::LandPlayedFiltered { filter, .. },
                 ..
             }
             | Self::ScopedPlayerAction {
@@ -807,7 +950,7 @@ impl TriggerEvent {
                     | PlayerTriggerAction::PermanentTappedForMana(filter)
                     | PlayerTriggerAction::DiscardedMatching(filter)
                     | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
-                    | PlayerTriggerAction::LandPlayedFiltered(filter),
+                    | PlayerTriggerAction::LandPlayedFiltered { filter, .. },
                 ..
             } => filter.validate_vocabulary(vocabulary),
             Self::AnyOf(events) => {

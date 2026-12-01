@@ -106,8 +106,9 @@ fn build_ward_triggered_ability(
         condition: TriggerSpec::new(TriggerEvent::Targeted {
             subject: ObjectFilter::self_object(),
             by_opponent: true,
-            spell_only: false,
-            instant_or_sorcery_only: false,
+            source_kind: spellwake_engine::program::TargetSourceKind::Any,
+            source_filter: None,
+            only_target: false,
         }),
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(BodyTarget::None, instructions),

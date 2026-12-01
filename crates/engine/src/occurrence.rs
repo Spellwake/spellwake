@@ -2242,7 +2242,15 @@ pub(crate) struct TriggerState {
     speed_triggered_turn: Option<(u64, SeatId)>,
     current_speed_turn: Option<(u64, SeatId)>,
     declared_attackers_this_turn: BTreeSet<ObjectId>,
-    once_this_turn: BTreeSet<(
+    once_this_turn: BTreeMap<
+        (
+            ObjectId,
+            Option<crate::characteristics::EffectInstanceKey>,
+            TriggeredAbilityId,
+        ),
+        u8,
+    >,
+    once_ever: BTreeSet<(
         ObjectId,
         Option<crate::characteristics::EffectInstanceKey>,
         TriggeredAbilityId,
@@ -2273,7 +2281,8 @@ impl Default for TriggerState {
             speed_triggered_turn: None,
             current_speed_turn: None,
             declared_attackers_this_turn: BTreeSet::new(),
-            once_this_turn: BTreeSet::new(),
+            once_this_turn: BTreeMap::new(),
+            once_ever: BTreeSet::new(),
             delayed_steps: vec![],
             delayed_event_triggers: vec![],
             next_spell_or_loyalty: Vec::new(),
@@ -3073,8 +3082,18 @@ impl TriggerState {
                 continue;
             }
             let once_key = (object, granting_effect, ability_id);
-            let once_each_turn = ability.grouping == TriggerGrouping::OneOrMoreOnceEachTurn;
-            if once_each_turn && self.once_this_turn.contains(&once_key) {
+            let turn_cap: Option<u8> = match ability.grouping {
+                TriggerGrouping::OneOrMoreOnceEachTurn => Some(1),
+                TriggerGrouping::MaxPerTurn(limit) => Some(limit),
+                _ => None,
+            };
+            let once_per_instance = ability.grouping == TriggerGrouping::OncePerInstance;
+            if once_per_instance && self.once_ever.contains(&once_key) {
+                continue;
+            }
+            if let Some(limit) = turn_cap
+                && self.once_this_turn.get(&once_key).copied().unwrap_or(0) >= limit
+            {
                 continue;
             }
             let mut members = Vec::new();
@@ -3098,8 +3117,14 @@ impl TriggerState {
                     &mut members,
                 )?;
             }
-            if once_each_turn && !members.is_empty() {
-                self.once_this_turn.insert(once_key);
+            if !members.is_empty() {
+                if turn_cap.is_some() {
+                    let count = self.once_this_turn.entry(once_key).or_insert(0);
+                    *count = count.saturating_add(1);
+                }
+                if once_per_instance {
+                    self.once_ever.insert(once_key);
+                }
             }
             for causes in causes::group_matches(id, ability.grouping, members)? {
                 let extra = additional_trigger_count(
@@ -4098,6 +4123,8 @@ impl TriggerState {
                         .collect(),
                     crate::program::TriggerGrouping::OneOrMoreTogether
                     | crate::program::TriggerGrouping::OneOrMoreOnceEachTurn
+                    | crate::program::TriggerGrouping::MaxPerTurn(_)
+                    | crate::program::TriggerGrouping::OncePerInstance
                     | crate::program::TriggerGrouping::OneOrMoreByPlayer => {
                         vec![(TriggerCauseKey::Together, members)]
                     }

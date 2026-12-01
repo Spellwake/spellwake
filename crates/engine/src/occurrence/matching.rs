@@ -1,10 +1,11 @@
 //! Composable trigger-event and intervening-if matcher over transition occurrences.
 use super::*;
 use crate::program::{
-    AttackTriggerMode, BlockTriggerKind, CastEntryKind, CounterTriggerKind, DamageTriggerRecipient,
-    DiesTriggerMode, ObjectFilterFlags, PlayerTriggerAction, SpellCastZoneFilter,
-    SpellSpecialFilter, SpellTargetShape, StateThresholdKind, StatusTriggerKind, SubtypeFilter,
-    TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
+    ActivatedAbilityKindFilter, AttackTriggerMode, BlockTriggerKind, CastEntryKind,
+    CounterTriggerKind, DamageTriggerRecipient, DiesTriggerMode, ObjectFilterFlags,
+    PlayerTriggerAction, SpellCastZoneFilter, SpellSpecialFilter, SpellTargetShape,
+    StateThresholdKind, StatusTriggerKind, SubtypeFilter, TargetSourceKind, TriggerEvent,
+    TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
 };
 
 pub(super) fn player_matches(
@@ -55,6 +56,241 @@ fn player_scope_matches(
             )
         }
         TriggerPlayerScope::Monarch => after.characteristics.monarch == Some(player),
+        TriggerPlayerScope::ChosenPlayer => {
+            after
+                .characteristics
+                .entry_player_choices
+                .get(&source.object.id())
+                == Some(&player)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn target_source_matches(
+    source_kind: TargetSourceKind,
+    source_filter: Option<ObjectFilter>,
+    only_target: bool,
+    target_id: ObjectId,
+    entry: StackEntryId,
+    instant_or_sorcery: bool,
+    source: &SupportedAppearance,
+    controller: SeatId,
+    after: &RulesView<'_>,
+) -> bool {
+    let stack_entry = after
+        .window
+        .entries()
+        .iter()
+        .chain(after.window.resolving())
+        .find(|item| item.id() == entry);
+    let kind_ok = match source_kind {
+        TargetSourceKind::Any => true,
+        TargetSourceKind::InstantOrSorcery => instant_or_sorcery,
+        TargetSourceKind::SpellOnly => stack_entry.is_some_and(|item| {
+            matches!(
+                item.kind(),
+                crate::stack_window::StackKind::CardSpell(_)
+                    | crate::stack_window::StackKind::SpellCopy { .. }
+            )
+        }),
+        TargetSourceKind::AbilityOnly => stack_entry.is_some_and(|item| {
+            matches!(
+                item.kind(),
+                crate::stack_window::StackKind::ActivatedAbility { .. }
+                    | crate::stack_window::StackKind::TriggeredAbility { .. }
+                    | crate::stack_window::StackKind::Emblem { .. }
+                    | crate::stack_window::StackKind::DelayedCopy { .. }
+            )
+        }),
+        TargetSourceKind::AuraSpell => stack_entry.is_some_and(|item| {
+            matches!(
+                item.kind(),
+                crate::stack_window::StackKind::CardSpell(oid)
+                    if after.appearance(*oid).is_some_and(|app| {
+                        ObjectFilter::any().aura()
+                            .matches_appearance_with_names(source, controller, &app, after)
+                    })
+            )
+        }),
+    };
+    if !kind_ok {
+        return false;
+    }
+    if only_target {
+        let Some(item) = stack_entry else {
+            return false;
+        };
+        let targets = item.targets().targets();
+        if targets.len() != 1
+            || targets[0].choice().target != crate::targets::TargetRef::Object(target_id)
+        {
+            return false;
+        }
+    }
+    if let Some(sf) = source_filter {
+        let Some(item) = stack_entry else {
+            return false;
+        };
+        let src_obj_id = match item.kind() {
+            crate::stack_window::StackKind::CardSpell(oid) => Some(*oid),
+            crate::stack_window::StackKind::ActivatedAbility { source: src }
+            | crate::stack_window::StackKind::TriggeredAbility { source: src } => Some(src.id()),
+            _ => None,
+        };
+        let Some(src_obj_id) = src_obj_id else {
+            return false;
+        };
+        let matched =
+            after.evaluated.get(src_obj_id).is_some_and(|view| {
+                matches_evaluated_permanent(sf, source, controller, view, after)
+            }) || after.appearance(src_obj_id).is_some_and(|app| {
+                sf.matches_appearance_with_names(source, controller, &app, after)
+            });
+        if !matched {
+            return false;
+        }
+    }
+    true
+}
+
+fn activated_ability_matches_kind(
+    kind: ActivatedAbilityKindFilter,
+    act_src: &GameObject,
+    ability: crate::activated::ActivatedAbilityId,
+    after: &RulesView<'_>,
+) -> bool {
+    if kind == ActivatedAbilityKindFilter::Any {
+        return true;
+    }
+    let eval_view = after.evaluated.get(act_src.id());
+    let fallback_prog = act_src.card_id().and_then(|cid| after.programs.get(&cid));
+    let tables = eval_view
+        .map(|v| &v.printed_text.activation_tables)
+        .or_else(|| fallback_prog.map(|p| &p.activation_tables));
+    let activated_ab = eval_view
+        .and_then(|v| {
+            v.printed_text
+                .activated
+                .iter()
+                .find(|a| a.id == ability)
+                .or_else(|| v.granted_activated.values().find(|a| a.id == ability))
+        })
+        .or_else(|| fallback_prog.and_then(|p| p.activated.iter().find(|a| a.id == ability)));
+
+    match kind {
+        ActivatedAbilityKindFilter::Any => true,
+        ActivatedAbilityKindFilter::Loyalty => {
+            tables.is_some_and(|t| {
+                t.loyalty_costs.contains_key(&ability)
+                    || t.variable_loyalty_costs.contains(&ability)
+            }) || eval_view.is_some_and(|v| {
+                v.granted_activated.values().any(|a| {
+                    a.id == ability
+                        && matches!(
+                            a.source_cost,
+                            crate::activated::SourceCost::Counter {
+                                kind: crate::effects::CounterKind::Loyalty,
+                                ..
+                            }
+                        )
+                })
+            })
+        }
+        ActivatedAbilityKindFilter::WithoutTapCost => {
+            activated_ab.is_some_and(|ab| !ab.source_cost.taps_source())
+        }
+        ActivatedAbilityKindFilter::Boast => tables.is_some_and(|t| {
+            t.restrictions
+                .get(&ability)
+                .is_some_and(crate::activated::ActivationRestriction::is_boast)
+        }),
+        ActivatedAbilityKindFilter::PowerUp => tables.is_some_and(|t| {
+            t.restrictions
+                .get(&ability)
+                .is_some_and(crate::activated::ActivationRestriction::has_power_up)
+        }),
+        ActivatedAbilityKindFilter::Ninjutsu => activated_ab.is_some_and(|ab| {
+            matches!(
+                ab.source_cost,
+                crate::activated::SourceCost::Ninjutsu { .. }
+            )
+        }),
+        ActivatedAbilityKindFilter::Unearth => activated_ab.is_some_and(|ab| {
+            matches!(
+                ab.source_cost,
+                crate::activated::SourceCost::GraveyardSelf { unearth: true }
+            )
+        }),
+        ActivatedAbilityKindFilter::EternalizeOrEmbalm => activated_ab.is_some_and(|ab| {
+            matches!(
+                ab.source_cost,
+                crate::activated::SourceCost::Exile {
+                    from_graveyard: true,
+                    ..
+                }
+            ) && tables.is_some_and(|t| {
+                t.restrictions
+                    .get(&ability)
+                    .is_some_and(|r| matches!(r, crate::activated::ActivationRestriction::Sorcery))
+            })
+        }),
+        ActivatedAbilityKindFilter::Equip => {
+            eval_view.is_some_and(|v| {
+                v.attachment_kind == Some(crate::attachment::AttachmentKind::Equipment)
+            }) && tables.is_some_and(|t| {
+                t.restrictions
+                    .get(&ability)
+                    .is_some_and(|r| matches!(r, crate::activated::ActivationRestriction::Sorcery))
+            })
+        }
+        ActivatedAbilityKindFilter::Encore => activated_ab.is_some_and(|ab| {
+            matches!(
+                ab.source_cost,
+                crate::activated::SourceCost::Exile {
+                    from_graveyard: true,
+                    ..
+                }
+            )
+        }),
+        ActivatedAbilityKindFilter::Outlast => activated_ab.is_some_and(|ab| {
+            ab.source_cost == crate::activated::SourceCost::Tap
+                && tables.is_some_and(|t| {
+                    t.restrictions.get(&ability).is_some_and(|r| {
+                        matches!(r, crate::activated::ActivationRestriction::Sorcery)
+                    })
+                })
+        }),
+    }
+}
+
+fn damage_recipient_matches_object(
+    target: crate::damage::DamageRecipient,
+    filter: ObjectFilter,
+    source: &SupportedAppearance,
+    controller: SeatId,
+    after: &RulesView<'_>,
+) -> Option<ObjectId> {
+    let id = match target {
+        DamageRecipient::Creature(id)
+        | DamageRecipient::Planeswalker(id)
+        | DamageRecipient::Battle(id) => id,
+        DamageRecipient::Player(_) => return None,
+    };
+    let ok = after
+        .evaluated
+        .get(id)
+        .is_some_and(|view| matches_evaluated_permanent(filter, source, controller, view, after));
+    ok.then_some(id)
+}
+
+fn damage_source_owner(
+    damage: &crate::damage::AppliedDamage,
+    after: &RulesView<'_>,
+) -> Option<SeatId> {
+    match damage.source.id() {
+        crate::damage::DamageSourceId::Object(id) => after.cards.get(id).map(GameObject::owner),
+        _ => None,
     }
 }
 
@@ -1024,6 +1260,29 @@ pub(super) fn match_trigger_event(
                         | DamageRecipient::Battle(id)
                         if id == source.object.id()
                 ),
+                DamageTriggerRecipient::MatchingObject(filter) => damage_recipient_matches_object(
+                    damage.target,
+                    filter,
+                    source,
+                    controller,
+                    after,
+                )
+                .is_some(),
+                DamageTriggerRecipient::ControllerOrMatchingPermanent(filter) => {
+                    damage.target == DamageRecipient::Player(controller)
+                        || damage_recipient_matches_object(
+                            damage.target,
+                            filter,
+                            source,
+                            controller,
+                            after,
+                        )
+                        .is_some()
+                }
+                DamageTriggerRecipient::SourceOwner => matches!(
+                    damage.target,
+                    DamageRecipient::Player(p) if damage_source_owner(damage, after) == Some(p)
+                ),
                 DamageTriggerRecipient::AnyPlayer
                 | DamageTriggerRecipient::Opponent
                 | DamageTriggerRecipient::Controller
@@ -1244,6 +1503,101 @@ pub(super) fn match_trigger_event(
                         occurrence: occurrence.id,
                         related_player: Some(controller),
                         related: TriggerRelated::CounterSource(*target),
+                    });
+                }
+            }
+            CounterTriggerKind::LastCounterRemoved(req_kind) => {
+                let removed_last: Option<ObjectId> = match value {
+                    RulesOccurrence::PermanentCounterChanged {
+                        object,
+                        kind: occ_kind,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if req_kind.is_none_or(|want| want == *occ_kind)
+                        && old_cnt.is_positive()
+                        && !new_cnt.is_positive() =>
+                    {
+                        Some(*object)
+                    }
+                    RulesOccurrence::PowerToughnessCountersRemoved {
+                        object,
+                        before: old_pt,
+                        after: new_pt,
+                    } => {
+                        let hit = match req_kind {
+                            None => {
+                                (old_pt.plus_one.is_positive() && !new_pt.plus_one.is_positive())
+                                    || (old_pt.minus_one.is_positive()
+                                        && !new_pt.minus_one.is_positive())
+                            }
+                            Some(crate::effects::CounterKind::PlusOne) => {
+                                old_pt.plus_one.is_positive() && !new_pt.plus_one.is_positive()
+                            }
+                            Some(crate::effects::CounterKind::MinusOne) => {
+                                old_pt.minus_one.is_positive() && !new_pt.minus_one.is_positive()
+                            }
+                            Some(_) => false,
+                        };
+                        hit.then_some(*object)
+                    }
+                    RulesOccurrence::LoreCountersChanged {
+                        object,
+                        before: old_cnt,
+                        after: new_cnt,
+                        ..
+                    } if req_kind.is_none_or(|want| want == crate::effects::CounterKind::Lore)
+                        && old_cnt.is_positive()
+                        && !new_cnt.is_positive() =>
+                    {
+                        Some(*object)
+                    }
+                    RulesOccurrence::ChargeCountersChanged {
+                        object,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if req_kind
+                        .is_none_or(|want| want == crate::effects::CounterKind::Charge)
+                        && old_cnt.is_positive()
+                        && !new_cnt.is_positive() =>
+                    {
+                        Some(*object)
+                    }
+                    RulesOccurrence::StorageCountersChanged {
+                        object,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if req_kind
+                        .is_none_or(|want| want == crate::effects::CounterKind::Storage)
+                        && old_cnt.is_positive()
+                        && !new_cnt.is_positive() =>
+                    {
+                        Some(*object)
+                    }
+                    RulesOccurrence::LoyaltyCountersChanged {
+                        object,
+                        before: old_cnt,
+                        after: new_cnt,
+                    } if req_kind
+                        .is_none_or(|want| want == crate::effects::CounterKind::Loyalty)
+                        && old_cnt.is_positive()
+                        && !new_cnt.is_positive() =>
+                    {
+                        Some(*object)
+                    }
+                    _ => None,
+                };
+                if let Some(target_id) = removed_last
+                    && after
+                        .appearance(target_id)
+                        .or_else(|| before.appearance(target_id))
+                        .is_some_and(|app| {
+                            subject.matches_appearance_with_names(source, controller, &app, after)
+                        })
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(controller),
+                        related: TriggerRelated::CounterSource(target_id),
                     });
                 }
             }
@@ -1950,6 +2304,36 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
+                AttackTriggerMode::GroupAtLeastAtPlayer(minimum) => {
+                    let mut by_player: BTreeMap<SeatId, Vec<ObjectId>> = BTreeMap::new();
+                    for attack in selected {
+                        if attack.defending_planeswalker.is_some() {
+                            continue;
+                        }
+                        let defender = attack.defender;
+                        let attacker = after
+                            .evaluated
+                            .get(attack.attacker)
+                            .ok_or(TriggerError::InvalidWorld)?;
+                        if matches_evaluated_permanent(
+                            *subject, source, controller, attacker, after,
+                        ) {
+                            by_player.entry(defender).or_default().push(attack.attacker);
+                        }
+                    }
+                    for (defender, matching) in by_player {
+                        if matching.len() >= usize::from(minimum) {
+                            members.push(TriggerCauseMember {
+                                occurrence: occurrence.id,
+                                related_player: Some(defender),
+                                related: TriggerRelated::AttackGroup {
+                                    attacked: crate::targets::TargetRef::Player(defender),
+                                    creatures: matching,
+                                },
+                            });
+                        }
+                    }
+                }
             }
         }
         TriggerEvent::BlocksOrBlocked { subject, kind } => {
@@ -2477,28 +2861,38 @@ pub(super) fn match_trigger_event(
             }
         },
         TriggerEvent::Targeted { .. } | TriggerEvent::TargetedByController { .. } => {
-            let (subject, by_opponent, by_controller, spell_only, instant_or_sorcery_only) =
+            let (subject, by_opponent, by_controller, source_kind, source_filter, only_target) =
                 if let TriggerEvent::Targeted {
                     subject,
                     by_opponent,
-                    spell_only,
-                    instant_or_sorcery_only,
+                    source_kind,
+                    source_filter,
+                    only_target,
                 } = event
                 {
                     (
                         *subject,
                         *by_opponent,
                         false,
-                        *spell_only,
-                        *instant_or_sorcery_only,
+                        *source_kind,
+                        *source_filter,
+                        *only_target,
                     )
                 } else if let TriggerEvent::TargetedByController {
                     subject,
-                    spell_only,
-                    instant_or_sorcery_only,
+                    source_kind,
+                    source_filter,
+                    only_target,
                 } = event
                 {
-                    (*subject, false, true, *spell_only, *instant_or_sorcery_only)
+                    (
+                        *subject,
+                        false,
+                        true,
+                        *source_kind,
+                        *source_filter,
+                        *only_target,
+                    )
                 } else {
                     return Ok(());
                 };
@@ -2517,19 +2911,17 @@ pub(super) fn match_trigger_event(
             if by_controller && *targeter != controller {
                 return Ok(());
             }
-            if instant_or_sorcery_only && !*instant_or_sorcery {
-                return Ok(());
-            }
-            if spell_only
-                && !after.window.entries().iter().any(|item| {
-                    item.id() == *entry
-                        && matches!(
-                            item.kind(),
-                            crate::stack_window::StackKind::CardSpell(_)
-                                | crate::stack_window::StackKind::SpellCopy { .. }
-                        )
-                })
-            {
+            if !target_source_matches(
+                source_kind,
+                source_filter,
+                only_target,
+                *target,
+                *entry,
+                *instant_or_sorcery,
+                source,
+                controller,
+                after,
+            ) {
                 return Ok(());
             }
             let watched = if subject == ObjectFilter::self_object() {
@@ -2544,7 +2936,11 @@ pub(super) fn match_trigger_event(
                 })
             };
             if watched {
-                let (related_player, related) = if by_controller || instant_or_sorcery_only {
+                let is_instant_or_sorcery_only = source_kind == TargetSourceKind::InstantOrSorcery;
+                let (related_player, related) = if (by_controller || is_instant_or_sorcery_only)
+                    && !only_target
+                    && source_kind != TargetSourceKind::AbilityOnly
+                {
                     (controller, TriggerRelated::TargetedPermanent(*target))
                 } else {
                     (*targeter, TriggerRelated::TargetingEntry(*entry))
@@ -2558,9 +2954,8 @@ pub(super) fn match_trigger_event(
         }
         TriggerEvent::PlayerTargeted {
             player,
-            by_opponent,
-            spell_only,
-            instant_or_sorcery_only,
+            source_controller,
+            source_kind,
         } => {
             let RulesOccurrence::PlayerTargeted {
                 player: target_player,
@@ -2575,13 +2970,19 @@ pub(super) fn match_trigger_event(
             if !player_matches(*player, controller, *target_player, after) {
                 return Ok(());
             }
-            if *by_opponent && *actor_controller == controller {
+            if let Some(rel) = source_controller
+                && !player_matches(*rel, controller, *actor_controller, after)
+            {
                 return Ok(());
             }
-            if *spell_only && !*spell {
-                return Ok(());
-            }
-            if *instant_or_sorcery_only && !*instant_or_sorcery {
+            let kind_ok = match source_kind {
+                TargetSourceKind::Any => true,
+                TargetSourceKind::SpellOnly => *spell,
+                TargetSourceKind::InstantOrSorcery => *instant_or_sorcery,
+                TargetSourceKind::AbilityOnly => !*spell,
+                TargetSourceKind::AuraSpell => *spell,
+            };
+            if !kind_ok {
                 return Ok(());
             }
             members.push(TriggerCauseMember {
@@ -3668,6 +4069,70 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
+                DamageTriggerRecipient::MatchingObject(filter) => {
+                    if let Some(id) = damage_recipient_matches_object(
+                        damage.target,
+                        filter,
+                        source,
+                        controller,
+                        after,
+                    ) {
+                        let seat = after
+                            .evaluated
+                            .get(id)
+                            .and_then(|p| p.controller)
+                            .unwrap_or(controller);
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(seat),
+                            related: TriggerRelated::DamageDealtToPermanent {
+                                recipient: id,
+                                attempt: damage.attempt,
+                                amount: damage.amount.clone(),
+                            },
+                        });
+                    }
+                }
+                DamageTriggerRecipient::ControllerOrMatchingPermanent(filter) => {
+                    let hit = damage.target == DamageRecipient::Player(controller)
+                        || damage_recipient_matches_object(
+                            damage.target,
+                            filter,
+                            source,
+                            controller,
+                            after,
+                        )
+                        .is_some();
+                    if hit {
+                        let src_ctrl = damage.source.controller();
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(src_ctrl),
+                            related: TriggerRelated::CombatDamageToPlayer {
+                                source: dealer,
+                                amount: damage.amount.clone(),
+                                player: src_ctrl,
+                                attempt: damage.attempt,
+                            },
+                        });
+                    }
+                }
+                DamageTriggerRecipient::SourceOwner => {
+                    if let DamageRecipient::Player(player) = damage.target
+                        && damage_source_owner(damage, after) == Some(player)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(player),
+                            related: TriggerRelated::CombatDamageToPlayer {
+                                source: dealer,
+                                amount: damage.amount.clone(),
+                                player,
+                                attempt: damage.attempt,
+                            },
+                        });
+                    }
+                }
             }
         }
         TriggerEvent::DealsNoncombatDamage {
@@ -3791,6 +4256,29 @@ pub(super) fn match_trigger_event(
                         | DamageRecipient::Battle(id)
                         if id == source.object.id()
                 ),
+                DamageTriggerRecipient::MatchingObject(filter) => damage_recipient_matches_object(
+                    damage.target,
+                    filter,
+                    source,
+                    controller,
+                    after,
+                )
+                .is_some(),
+                DamageTriggerRecipient::ControllerOrMatchingPermanent(filter) => {
+                    damage.target == DamageRecipient::Player(controller)
+                        || damage_recipient_matches_object(
+                            damage.target,
+                            filter,
+                            source,
+                            controller,
+                            after,
+                        )
+                        .is_some()
+                }
+                DamageTriggerRecipient::SourceOwner => matches!(
+                    damage.target,
+                    DamageRecipient::Player(p) if damage_source_owner(damage, after) == Some(p)
+                ),
             };
             if rec_ok {
                 let (related_player, related) = match damage.target {
@@ -3824,24 +4312,52 @@ pub(super) fn match_trigger_event(
         TriggerEvent::AbilityActivated {
             player: relation,
             source_filter,
+            kind,
         } => {
             if let RulesOccurrence::ActivatedAbility {
-                source: act_src, ..
+                entry,
+                source: act_src,
+                ability,
             } = value
-                && let Some(actor) = act_src.controller()
-                && player_matches(*relation, controller, actor, after)
-                && after.evaluated.get(act_src.id()).is_some_and(|view| {
-                    matches_evaluated_permanent(*source_filter, source, controller, view, after)
-                })
             {
-                members.push(TriggerCauseMember {
-                    occurrence: occurrence.id,
-                    related_player: Some(actor),
-                    related: TriggerRelated::ManaSource(act_src.id()),
-                });
+                let actor = after
+                    .window
+                    .entries()
+                    .iter()
+                    .chain(after.window.resolving())
+                    .find(|item| item.id() == *entry)
+                    .map(crate::stack_window::StackEntry::controller)
+                    .unwrap_or_else(|| act_src.controller().unwrap_or_else(|| act_src.owner()));
+                let source_ok = if *source_filter == ObjectFilter::any() {
+                    true
+                } else if let Some(view) = after.evaluated.get(act_src.id()) {
+                    matches_evaluated_permanent(*source_filter, source, controller, view, after)
+                } else if let Some(app) = after.appearance(act_src.id()) {
+                    source_filter.matches_appearance_with_names(source, controller, &app, after)
+                } else {
+                    false
+                };
+                if player_matches(*relation, controller, actor, after)
+                    && source_ok
+                    && activated_ability_matches_kind(*kind, act_src, *ability, after)
+                {
+                    let related = if *kind == ActivatedAbilityKindFilter::Loyalty {
+                        TriggerRelated::TargetingEntry(*entry)
+                    } else {
+                        TriggerRelated::ManaSource(act_src.id())
+                    };
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(actor),
+                        related,
+                    });
+                }
             }
         }
-        TriggerEvent::BecomesAttached { subject } => {
+        TriggerEvent::BecomesAttached {
+            subject,
+            target_filter,
+        } => {
             if let RulesOccurrence::AttachmentChanged {
                 source: att_id,
                 before,
@@ -3852,18 +4368,31 @@ pub(super) fn match_trigger_event(
                     matches_evaluated_permanent(*subject, source, controller, view, after)
                 })
             {
-                let host_player = match host_ref {
-                    crate::targets::TargetRef::Player(p) => Some(*p),
-                    crate::targets::TargetRef::Object(hid) => {
-                        after.evaluated.get(*hid).and_then(|v| v.controller)
-                    }
-                    crate::targets::TargetRef::Stack(_) => None,
+                let target_ok = match target_filter {
+                    None => true,
+                    Some(tf) => match host_ref {
+                        crate::targets::TargetRef::Object(hid) => {
+                            after.evaluated.get(*hid).is_some_and(|view| {
+                                matches_evaluated_permanent(*tf, source, controller, view, after)
+                            })
+                        }
+                        _ => false,
+                    },
                 };
-                members.push(TriggerCauseMember {
-                    occurrence: occurrence.id,
-                    related_player: host_player.or(Some(controller)),
-                    related: TriggerRelated::ManaSource(*att_id),
-                });
+                if target_ok {
+                    let host_player = match host_ref {
+                        crate::targets::TargetRef::Player(p) => Some(*p),
+                        crate::targets::TargetRef::Object(hid) => {
+                            after.evaluated.get(*hid).and_then(|v| v.controller)
+                        }
+                        crate::targets::TargetRef::Stack(_) => None,
+                    };
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: host_player.or(Some(controller)),
+                        related: TriggerRelated::ManaSource(*att_id),
+                    });
+                }
             }
         }
         TriggerEvent::PutIntoLibrary { subject } => {
@@ -3919,20 +4448,7 @@ pub(super) fn match_trigger_event(
             } = value
                 && category.is_none_or(|want| want == *actual_category)
             {
-                let scope_ok = match player {
-                    TriggerPlayerScope::Relation(crate::program::PlayerRelation::Controller) => {
-                        *chooser == controller
-                    }
-                    TriggerPlayerScope::Relation(crate::program::PlayerRelation::Opponent) => {
-                        *chooser != controller
-                    }
-                    TriggerPlayerScope::Relation(
-                        crate::program::PlayerRelation::AnyParticipant,
-                    ) => true,
-                    TriggerPlayerScope::EnchantedPlayer
-                    | TriggerPlayerScope::AttachedHostController
-                    | TriggerPlayerScope::Monarch => *chooser == controller,
-                };
+                let scope_ok = player_scope_matches(*player, source, controller, *chooser, after);
                 if scope_ok {
                     members.push(TriggerCauseMember {
                         occurrence: occurrence.id,
@@ -4702,11 +5218,43 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
-                PlayerTriggerAction::LandPlayedFiltered(filter) => {
+                PlayerTriggerAction::LandPlayedFiltered { filter, from_zone } => {
                     if let RulesOccurrence::ZoneChange(change) = value
                         && matches!(change.reason, ZoneReason::LandPlay)
                         && let Some(actor) = change.after.object.controller()
                         && player_matches(*relation, controller, actor, after)
+                        && match *from_zone {
+                            TriggerFromZone::Any => true,
+                            TriggerFromZone::Graveyard => {
+                                matches!(change.before.object.zone(), ObjectZone::Graveyard(_))
+                            }
+                            TriggerFromZone::ControllerGraveyard => {
+                                change.before.object.zone() == ObjectZone::Graveyard(controller)
+                            }
+                            TriggerFromZone::OpponentGraveyard => matches!(
+                                change.before.object.zone(),
+                                ObjectZone::Graveyard(owner) if owner != controller
+                            ),
+                            TriggerFromZone::Hand => {
+                                matches!(change.before.object.zone(), ObjectZone::Hand(_))
+                            }
+                            TriggerFromZone::Exile => {
+                                change.before.object.zone() == ObjectZone::Exile
+                            }
+                            TriggerFromZone::Library => {
+                                matches!(change.before.object.zone(), ObjectZone::Library(_))
+                            }
+                            TriggerFromZone::Battlefield => {
+                                change.before.object.zone() == ObjectZone::Battlefield
+                            }
+                            TriggerFromZone::NotGraveyardOrExile => !matches!(
+                                change.before.object.zone(),
+                                ObjectZone::Graveyard(_) | ObjectZone::Exile
+                            ),
+                            TriggerFromZone::NotBattlefield => {
+                                change.before.object.zone() != ObjectZone::Battlefield
+                            }
+                        }
                         && filter.matches_appearance_with_names(
                             source,
                             controller,
@@ -5264,6 +5812,29 @@ pub(super) fn match_trigger_event(
                         | DamageRecipient::Planeswalker(id)
                         | DamageRecipient::Battle(id)
                         if id == source.object.id()
+                ),
+                DamageTriggerRecipient::MatchingObject(filter) => damage_recipient_matches_object(
+                    damage.target,
+                    filter,
+                    source,
+                    controller,
+                    after,
+                )
+                .is_some(),
+                DamageTriggerRecipient::ControllerOrMatchingPermanent(filter) => {
+                    damage.target == DamageRecipient::Player(controller)
+                        || damage_recipient_matches_object(
+                            damage.target,
+                            filter,
+                            source,
+                            controller,
+                            after,
+                        )
+                        .is_some()
+                }
+                DamageTriggerRecipient::SourceOwner => matches!(
+                    damage.target,
+                    DamageRecipient::Player(p) if damage_source_owner(damage, after) == Some(p)
                 ),
             };
             if rec_ok {

@@ -1540,6 +1540,13 @@ impl EffectWindow {
                                                         crate::program::TriggerPlayerScope::Monarch => {
                                                             current.characteristics.monarch == Some(player)
                                                         }
+                                                        crate::program::TriggerPlayerScope::ChosenPlayer => {
+                                                            current
+                                                                .characteristics
+                                                                .entry_player_choices
+                                                                .get(&source.object)
+                                                                == Some(&player)
+                                                        }
                                                     }
                                                 }
                                                 _ => false,
@@ -4297,11 +4304,15 @@ impl EffectWindow {
         instant_or_sorcery: bool,
     ) -> bool {
         match event {
-            crate::program::TriggerEvent::TargetedByController {
-                spell_only,
-                instant_or_sorcery_only,
-                ..
-            } => (!*spell_only || is_spell) && (!*instant_or_sorcery_only || instant_or_sorcery),
+            crate::program::TriggerEvent::TargetedByController { source_kind, .. } => {
+                match source_kind {
+                    crate::program::TargetSourceKind::Any => true,
+                    crate::program::TargetSourceKind::SpellOnly
+                    | crate::program::TargetSourceKind::AuraSpell => is_spell,
+                    crate::program::TargetSourceKind::InstantOrSorcery => instant_or_sorcery,
+                    crate::program::TargetSourceKind::AbilityOnly => !is_spell,
+                }
+            }
             crate::program::TriggerEvent::AnyOf(events) => events.iter().any(|sub| {
                 Self::trigger_watches_targeted_by_controller(sub, is_spell, instant_or_sorcery)
             }),

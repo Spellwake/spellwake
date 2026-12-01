@@ -172,7 +172,10 @@ pub(super) fn group_matches(
                 )?);
             }
         }
-        TriggerGrouping::OneOrMoreTogether | TriggerGrouping::OneOrMoreOnceEachTurn => {
+        TriggerGrouping::OneOrMoreTogether
+        | TriggerGrouping::OneOrMoreOnceEachTurn
+        | TriggerGrouping::MaxPerTurn(_)
+        | TriggerGrouping::OncePerInstance => {
             groups.push(TriggerCauseSet::new(
                 event,
                 TriggerCauseKey::Together,

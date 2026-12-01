@@ -52,8 +52,8 @@ impl EffectWindow {
                                     let TriggerEvent::Targeted {
                                         subject,
                                         by_opponent,
-                                        spell_only,
-                                        instant_or_sorcery_only,
+                                        source_kind,
+                                        ..
                                     } = ability.condition.event
                                     else {
                                         return false;
@@ -61,11 +61,24 @@ impl EffectWindow {
                                     if by_opponent && controller == entry.controller() {
                                         return false;
                                     }
-                                    if spell_only && !is_spell {
-                                        return false;
-                                    }
-                                    if instant_or_sorcery_only && !instant_or_sorcery {
-                                        return false;
+                                    match source_kind {
+                                        crate::program::TargetSourceKind::Any => {}
+                                        crate::program::TargetSourceKind::SpellOnly
+                                        | crate::program::TargetSourceKind::AuraSpell => {
+                                            if !is_spell {
+                                                return false;
+                                            }
+                                        }
+                                        crate::program::TargetSourceKind::InstantOrSorcery => {
+                                            if !instant_or_sorcery {
+                                                return false;
+                                            }
+                                        }
+                                        crate::program::TargetSourceKind::AbilityOnly => {
+                                            if is_spell {
+                                                return false;
+                                            }
+                                        }
                                     }
                                     if subject == ObjectFilter::self_object() {
                                         watcher.object == object

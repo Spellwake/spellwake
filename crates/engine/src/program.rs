@@ -454,10 +454,10 @@ pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,
 };
 pub use trigger_spec::{
-    AttackTriggerMode, BlockTriggerKind, CastEntryKind, CounterTriggerKind, DamageTriggerRecipient,
-    DiesTriggerMode, PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind,
-    StatusTriggerKind, TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
-    TriggerSpec, TriggerZone,
+    ActivatedAbilityKindFilter, AttackTriggerMode, BlockTriggerKind, CastEntryKind,
+    CounterTriggerKind, DamageTriggerRecipient, DiesTriggerMode, PlanarTriggerEvent,
+    PlayerTriggerAction, StateThresholdKind, StatusTriggerKind, TargetSourceKind, TriggerEvent,
+    TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec, TriggerZone,
 };
 pub use value_expr::{
     AttachedCountKind, CounterSubjectRef, EventValueKind, MatchObjectRef, ObjectStatKind,
@@ -674,7 +674,9 @@ impl ResolvingPlayer {
                     let singular = match grouping {
                         TriggerGrouping::EachOccurrence
                         | TriggerGrouping::OneOrMoreByPlayer
-                        | TriggerGrouping::OneOrMoreOnceEachTurn => true,
+                        | TriggerGrouping::OneOrMoreOnceEachTurn
+                        | TriggerGrouping::MaxPerTurn(_)
+                        | TriggerGrouping::OncePerInstance => true,
                         TriggerGrouping::OneOrMoreTogether => false,
                     };
                     if singular && condition.captures_related_player() {
@@ -5009,7 +5011,7 @@ impl ExecutableBody {
                         condition,
                         grouping: TriggerGrouping::EachOccurrence
                             | TriggerGrouping::OneOrMoreByPlayer
-                            | TriggerGrouping::OneOrMoreOnceEachTurn,
+                            | TriggerGrouping::OneOrMoreOnceEachTurn | TriggerGrouping::MaxPerTurn(_) | TriggerGrouping::OncePerInstance,
                     } if condition.captures_related_player()
                 ))
                 || filter.has_concrete_player()
@@ -10115,8 +10117,9 @@ impl TriggeredAbility {
             TriggerSpec::new(TriggerEvent::Targeted {
                 subject: ObjectFilter::self_object(),
                 by_opponent: true,
-                spell_only: false,
-                instant_or_sorcery_only: false,
+                source_kind: TargetSourceKind::Any,
+                source_filter: None,
+                only_target: false,
             }),
             cost,
         )
@@ -10133,8 +10136,9 @@ impl TriggeredAbility {
             TriggerSpec::new(TriggerEvent::Targeted {
                 subject: ObjectFilter::creature().controlled().with_subtype(subtype),
                 by_opponent: true,
-                spell_only: false,
-                instant_or_sorcery_only: false,
+                source_kind: TargetSourceKind::Any,
+                source_filter: None,
+                only_target: false,
             }),
             cost,
         )
@@ -10331,6 +10335,10 @@ pub enum TriggerGrouping {
     /// One instance owning every match in this publication.
     OneOrMoreTogether,
     OneOrMoreOnceEachTurn,
+    /// Triggers at most `u8` times each turn (for example, Nadu: twice each turn).
+    MaxPerTurn(u8),
+    /// Triggers at most once for this permanent instance (for example, Acrobatic Cheerleader).
+    OncePerInstance,
     /// One instance for each actual participant captured by the condition.
     OneOrMoreByPlayer,
 }
