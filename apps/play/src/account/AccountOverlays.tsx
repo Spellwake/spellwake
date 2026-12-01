@@ -1,4 +1,5 @@
 import type { ReactElement, RefObject } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   parseAsBoolean,
   parseAsString,
@@ -6,7 +7,7 @@ import {
   useQueryState,
 } from "nuqs";
 import { useAccount } from "../auth/AccountProvider";
-import type { ApplicationServices } from "../auth/services";
+import { endCurrentSession, type ApplicationServices } from "../auth/services";
 import type { SourceGap } from "../decks/deck-sources";
 import {
   ACCOUNT_SECTIONS,
@@ -101,10 +102,17 @@ function SignedInSettings({
   owner: RegisteredSession;
   services: ApplicationServices;
 }): ReactElement {
+  const navigate = useNavigate();
   return (
     <AccountSettingsDialog
       {...props}
       source={useConnectedAccountSettings(owner, services)}
+      onSignOut={() => {
+        props.onClose();
+        void endCurrentSession(services).then((ok) => {
+          if (ok) void navigate("/sign-in", { replace: true });
+        });
+      }}
     />
   );
 }

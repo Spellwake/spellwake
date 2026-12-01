@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { assignInlineVars } from "@vanilla-extract/dynamic";
-import { useAllowsControlMotion } from "@spellwake/ui";
+import { Paintbrush } from "lucide-react";
 import type { BackdropArt } from "../../lib/backdrop-art";
 import * as s from "./backdrop.css";
 
@@ -50,103 +50,12 @@ export function scrimFor(image: HTMLImageElement): number {
   }
 }
 
-const MOTE_COUNT = 34;
-/** Milliseconds between dust frames. */
-const MOTE_INTERVAL = 50;
-type Mote = {
-  x: number;
-  y: number;
-  radius: number;
-  drift: number;
-  rise: number;
-  phase: number;
-};
-
-/** Dust catching the light. Slow, sparse and low contrast: texture, never a focal point. */
-function Motes(): ReactElement {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const element = canvas.current;
-    const context = element?.getContext("2d");
-    if (!element || !context) return;
-    let width = 0;
-    let height = 0;
-    let frame = 0;
-    let previous = performance.now();
-    const motes: Mote[] = Array.from({ length: MOTE_COUNT }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      radius: 0.6 + Math.random() * 1.5,
-      drift: (Math.random() - 0.5) * 0.006,
-      rise: 0.004 + Math.random() * 0.01,
-      phase: Math.random() * Math.PI * 2,
-    }));
-    const resize = (): void => {
-      const density = Math.min(window.devicePixelRatio, 2);
-      width = element.clientWidth;
-      height = element.clientHeight;
-      element.width = Math.round(width * density);
-      element.height = Math.round(height * density);
-      context.setTransform(density, 0, 0, density, 0, 0);
-    };
-    const draw = (now: number): void => {
-      frame = requestAnimationFrame(draw);
-      // Glass surfaces re-blur on every change beneath them, so dust updates at a third of the display rate.
-      if (now - previous < MOTE_INTERVAL) return;
-      const elapsed = Math.min(0.1, (now - previous) / 1000);
-      previous = now;
-      context.clearRect(0, 0, width, height);
-      for (const mote of motes) {
-        mote.y -= mote.rise * elapsed;
-        mote.x +=
-          (mote.drift + Math.sin(now / 2400 + mote.phase) * 0.004) * elapsed;
-        if (mote.y < -0.02) {
-          mote.y = 1.02;
-          mote.x = Math.random();
-        }
-        const twinkle = 0.5 + 0.5 * Math.sin(now / 1300 + mote.phase);
-        context.globalAlpha = 0.1 + 0.32 * twinkle;
-        context.fillStyle = "#ffd9a3";
-        context.beginPath();
-        context.arc(
-          mote.x * width,
-          mote.y * height,
-          mote.radius,
-          0,
-          Math.PI * 2,
-        );
-        context.fill();
-      }
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(element);
-    resize();
-    const visibility = (): void => {
-      cancelAnimationFrame(frame);
-      if (document.visibilityState === "visible") {
-        previous = performance.now();
-        frame = requestAnimationFrame(draw);
-      }
-    };
-    document.addEventListener("visibilitychange", visibility);
-    visibility();
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", visibility);
-    };
-  }, []);
-  return <canvas ref={canvas} className={s.motes} aria-hidden="true" />;
-}
-
 /**
  * The surroundings behind every screen. It accepts any artwork: the image is
  * cropped around its own focal point, and a scrim sized to its brightness keeps
- * controls legible. Ambient motion is limited to slow drifting dust. Screens own
- * all primary motion.
+ * controls legible. Screens own all primary motion.
  */
 export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
-  const animate = useAllowsControlMotion();
   const [ready, setReady] = useState<{ url: string; scrim: number } | null>(
     null,
   );
@@ -167,6 +76,7 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
           className={s.art}
           src={art.url}
           alt=""
+          crossOrigin="anonymous"
           draggable={false}
           data-ready={isReady}
           onLoad={(event) =>
@@ -175,8 +85,13 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
           onError={() => console.error("Backdrop artwork failed to load.")}
         />
       )}
-      {animate && <Motes />}
       <div className={s.veil} />
+      {art?.artist && (
+        <div className={s.credit} data-ready={isReady}>
+          <Paintbrush className={s.creditIcon} strokeWidth={1.75} />
+          <span>{art.artist}</span>
+        </div>
+      )}
     </div>
   );
 }

@@ -6,17 +6,14 @@ import {
 } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
-import { frost, touch, TOUCH_TARGET } from "../../components/shell/glass.css";
+import { touch, TOUCH_TARGET } from "../../components/shell/glass.css";
 
 /**
- * Account entry, following `account-entry-desktop-approved-v1`: one compact
- * card over the backdrop, a modest serif heading, sans form type and quiet
- * controls. The card keeps its approved near-solid fill so its text holds over
- * any artwork, and frosts what little shows through.
+ * Account entry: clean Prebreak-inspired inset panel built with Spellwake's
+ * unified smoked-obsidian surface & warm-ivory primary CTA system.
  */
 const sans = '"Inter", system-ui, -apple-system, sans-serif';
 const heading = "Lora, Georgia, serif";
-// The app is served from "/" natively and "/play/" on the web, so the address carries the base.
 const fontUrl = (file: string): string =>
   `url("${import.meta.env.BASE_URL}fonts/${file}") format("woff2")`;
 globalFontFace("Lora", {
@@ -30,166 +27,210 @@ export const scene = style({
   minHeight: 0,
   overflowY: "auto",
   display: "grid",
-  // "safe" keeps the top of a card taller than the screen reachable by scrolling.
   placeItems: "safe center",
   padding:
-    "max(24px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(24px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px))",
+    "max(24px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(10dvh, 32px) max(16px, env(safe-area-inset-left, 0px))",
 });
+
 export const stack = style({
-  width: "min(490px, 100%)",
+  width: "min(440px, 100%)",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "20px",
+  gap: "18px",
 });
+
 export const card = style({
-  // Shared controls inside the card take the card's sans type and its smaller scale.
   vars: {
     [t.font.face]: sans,
-    [t.font.size]: "18px",
-    [t.font.small]: "17px",
-    [t.font.hint]: "16px",
-    [t.size.control]: "48px",
+    [t.font.size]: "14.5px",
+    [t.font.small]: "13px",
+    [t.font.hint]: "12.5px",
+    [t.size.control]: "44px",
   },
   boxSizing: "border-box",
   width: "100%",
-  padding: "29px 45px 40px",
-  border: "1px solid #6370789c",
-  borderRadius: "34px",
-  background: "linear-gradient(135deg, #1a2938ea, #101d29f0)",
-  backdropFilter: `blur(${frost})`,
-  boxShadow: "0 12px 48px #0005",
-  color: "#f3e7cd",
-  font: `18px/1.4 ${sans}`,
+  padding: "36px 36px 34px",
+  border: "1px solid rgba(255, 255, 255, 0.10)",
+  borderRadius: "18px",
+  background: "rgba(16, 19, 26, 0.92)",
+  backdropFilter: "blur(24px) saturate(140%)",
+  WebkitBackdropFilter: "blur(24px) saturate(140%)",
+  boxShadow: "0 24px 64px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.06)",
+  color: "#ede6d6",
+  font: `14.5px/1.45 ${sans}`,
   textAlign: "center",
   WebkitFontSmoothing: "antialiased",
   "@media": {
-    // Fields keep to a fingertip where the screen is touched.
-    [touch]: { vars: { [t.size.control]: `max(48px, ${TOUCH_TARGET})` } },
-    "(max-width: 430PX)": { padding: "26px 28px 32px", borderRadius: "28px" },
+    [touch]: { vars: { [t.size.control]: `max(44px, ${TOUCH_TARGET})` } },
+    "(max-width: 460PX)": { padding: "28px 22px 26px", borderRadius: "16px" },
     "(forced-colors: active)": {
       background: "Canvas",
       borderColor: "CanvasText",
     },
   },
 });
+
 export const mark = style({
   display: "block",
-  width: "40px",
-  height: "44px",
+  width: "38px",
+  height: "42px",
   margin: "0 auto",
 });
+
 export const title = style({
-  margin: "14px 0 24px",
-  font: `26px/1.28 ${heading}`,
+  margin: "16px 0 22px",
+  font: `500 24px/1.24 ${heading}`,
+  letterSpacing: "-0.01em",
+  color: "#f4efe4",
   textWrap: "balance",
   selectors: { "&:focus-visible": { outline: "none" } },
 });
+
 /** A heading with a line of context under it sits closer to that line. */
-export const titleWithLede = style({ marginBottom: "10px" });
-export const lede = style({ margin: "0 0 24px", overflowWrap: "anywhere" });
+export const titleWithLede = style({ marginBottom: "8px" });
+
+export const lede = style({
+  margin: "0 0 22px",
+  fontSize: "14px",
+  lineHeight: 1.45,
+  color: "#9aa3b2",
+  overflowWrap: "anywhere",
+});
+
 export const or = style({
   display: "flex",
   alignItems: "center",
-  gap: "28px",
-  padding: "17px 0",
-  color: "#e4d9c8",
+  gap: "12px",
+  padding: "18px 0",
+  color: "#768092",
+  font: `500 12px/1 ${sans}`,
+  letterSpacing: "0.08em",
   selectors: {
     "&::before, &::after": {
       content: '""',
       flex: 1,
       height: "1px",
-      background: "#6370789c",
+      background: "rgba(255, 255, 255, 0.10)",
     },
   },
 });
-export const form = style({ display: "grid", gap: "16px", textAlign: "left" });
-/**
- * A refused field reads red in this card, as approved in AE-05 and as the code
- * slots already do. The shared field's own error colour is gold.
- */
+
+export const form = style({ display: "grid", gap: "14px", textAlign: "left" });
+
 export const field = style({});
 globalStyle(`${field} div:has(> input[aria-invalid="true"])`, {
-  borderColor: "#ff795f",
-  boxShadow: "inset 0 0 0 .5px #ff8978, 0 0 9px #ff755f5c",
-  outlineColor: "#ff795f",
+  borderColor: "#ef6c66",
+  boxShadow: "0 0 0 2px rgba(239, 108, 102, 0.18)",
+  outlineColor: "#ef6c66",
 });
 globalStyle(`${field}:has(input[aria-invalid="true"]) > :last-child`, {
-  color: "#ff7767",
+  color: "#f28e85",
 });
-/** The approved cream primary action, held to the card's width. */
+
+/** Warm-ivory primary action, held to the card's width. */
 export const submit = style({
   selectors: {
     "&&": {
       width: "100%",
-      minHeight: "52px",
+      minHeight: "44px",
       border: 0,
-      borderRadius: "12px",
-      background: "#edddbd",
-      color: "#1e1912",
-      font: `600 18px/1.1 ${sans}`,
+      borderRadius: "10px",
+      background: "#ede3cf",
+      color: "#141210",
+      font: `600 14.5px/1.1 ${sans}`,
       textShadow: "none",
       boxShadow: "none",
     },
-    "&&:enabled:hover": { background: "#f6e8cb" },
-    "&&:disabled": { background: "#8d8676", color: "#2c2a25", opacity: 1 },
+    "&&:enabled:hover": { background: "#f7f0e2" },
+    "&&:enabled:active": { background: "#e2d6be" },
+    "&&:disabled": {
+      background: "rgba(255, 255, 255, 0.08)",
+      color: "#7f8899",
+      opacity: 1,
+      cursor: "default",
+    },
     "&&:focus-visible": focus,
   },
   "@media": { [touch]: { selectors: { "&&": { minHeight: TOUCH_TARGET } } } },
 });
-/** A text action outside or under the card: switch mode, change email. */
+
+/** Quiet footer link under the card: switch mode, change email. */
 export const link = style({
   appearance: "none",
   display: "inline-flex",
   alignItems: "center",
-  gap: "8px",
-  // 32 design pixels, but never below a 24 px pointer target at small scales.
+  justifyContent: "center",
+  flexWrap: "wrap",
+  gap: "6px",
   minHeight: "max(32px, 24PX)",
-  padding: "5px 6px",
+  padding: "5px 8px",
   border: 0,
-  borderRadius: "6px",
+  borderRadius: "8px",
   background: "transparent",
-  color: "#f3e7cd",
-  font: `17px/1.2 ${sans}`,
+  color: "#9aa3b2",
+  font: `13.5px/1.25 ${sans}`,
   textDecoration: "none",
-  textShadow: "0 1px 3px #05090f",
+  textShadow: "0 1px 4px rgba(0, 0, 0, 0.65)",
   cursor: "pointer",
   selectors: {
     "&:focus-visible": focus,
-    "&:disabled": { opacity: 0.5, cursor: "default" },
+    "&:disabled": { opacity: 0.45, cursor: "default" },
   },
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
 });
-export const linkAccent = style({ color: "#ffd98f", fontWeight: 600 });
+
+globalStyle(`${link} svg`, {
+  transition: "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
+});
+
+globalStyle(`${link}:hover:not(:disabled) svg:last-child`, {
+  transform: "translateX(4px)",
+});
+
+globalStyle(`${link}:hover:not(:disabled) svg:first-child`, {
+  transform: "translateX(-4px)",
+});
+
+export const linkAccent = style({
+  color: "#ede3cf",
+  fontWeight: 500,
+});
+
 const spin = keyframes({ to: { rotate: "1turn" } });
+
 /** A passive status line at the foot of the card. It never carries a control. */
 export const notice = style({
   display: "flex",
   alignItems: "center",
-  gap: "12px",
-  margin: "20px 0 0",
-  padding: "9px 16px",
-  border: "1px solid #3d4a57",
+  gap: "10px",
+  margin: "16px 0 0",
+  padding: "9px 13px",
+  border: "1px solid rgba(255, 255, 255, 0.10)",
   borderRadius: "10px",
-  background: "#16222dcc",
-  color: "#f3e5c4",
-  font: `16px/1.3 ${sans}`,
+  background: "rgba(255, 255, 255, 0.04)",
+  color: "#d9d2c3",
+  font: `13px/1.35 ${sans}`,
   textAlign: "left",
 });
+
 export const noticeIcon = style({
   flexShrink: 0,
-  width: "20px",
-  height: "20px",
+  width: "16px",
+  height: "16px",
+  color: "#ede3cf",
 });
+
 export const spinner = style({
   "@media": { [standardMotion]: { animation: `${spin} 0.9s linear infinite` } },
 });
+
 /** The large ring on the checking card. */
 export const bigSpinner = style({
   display: "block",
-  width: "36px",
-  height: "36px",
-  margin: "22px auto 4px",
-  color: "#c9bfa8",
+  width: "32px",
+  height: "32px",
+  margin: "18px auto 4px",
+  color: "#ede3cf",
   "@media": { [standardMotion]: { animation: `${spin} 0.9s linear infinite` } },
 });

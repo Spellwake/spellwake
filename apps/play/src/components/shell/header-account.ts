@@ -28,6 +28,8 @@ export function useHeaderAccount(): HeaderAccount {
     signOut:
       services && state.status === "ready"
         ? () => endCurrentSession(services)
-        : null,
+        : state.status === "unconfigured"
+          ? async () => true
+          : null,
   };
 }

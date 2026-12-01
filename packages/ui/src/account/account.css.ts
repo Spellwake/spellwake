@@ -20,25 +20,25 @@ export const provider = style({
       justifyContent: "center",
       width: "100%",
       height: "44px",
-      gap: "11px",
+      gap: "10px",
       padding: "0 16px",
-      border: `1px solid ${t.color.edge}`,
+      border: "1px solid rgba(255, 255, 255, 0.11)",
       borderRadius: "10px",
-      background: "rgba(13, 17, 25, 0.52)",
-      backdropFilter: "blur(18px) saturate(165%)",
-      WebkitBackdropFilter: "blur(18px) saturate(165%)",
-      boxShadow:
-        "inset 0 1px 0 rgba(255, 244, 214, 0.14), 0 6px 18px rgba(0, 0, 0, 0.28)",
+      background: "rgba(255, 255, 255, 0.04)",
+      boxShadow: "none",
       font: `500 14.5px/1.15 ${font}`,
-      color: t.color.ink,
-      textShadow: "0 1px 2px rgba(0, 0, 0, 0.45)",
+      color: "#ede6d6",
+      textShadow: "none",
     },
     "&&:enabled:hover": {
-      background: "rgba(24, 31, 44, 0.72)",
-      borderColor: t.color.goldEdge,
+      background: "rgba(255, 255, 255, 0.085)",
+      borderColor: "rgba(255, 255, 255, 0.2)",
+    },
+    "&&:enabled:active": {
+      background: "rgba(255, 255, 255, 0.06)",
     },
     "&&:focus-visible": ring,
-    "&&:disabled": { opacity: 0.48, cursor: "default" },
+    "&&:disabled": { opacity: 0.45, cursor: "default" },
   },
   "@media": {
     "(pointer: coarse)": { selectors: { "&&": { minHeight: "44PX" } } },
@@ -46,15 +46,15 @@ export const provider = style({
 });
 
 globalStyle(`${provider} img`, {
-  width: "20px",
-  height: "20px",
+  width: "18px",
+  height: "18px",
   objectFit: "contain",
 });
 
 export const codeForm = style({
   containerType: "inline-size",
   fontFamily: font,
-  color: t.color.ink,
+  color: "#ede6d6",
   width: "100%",
   margin: 0,
   WebkitFontSmoothing: "antialiased",
@@ -71,12 +71,12 @@ export const hidden = style({
 
 export const label = style({
   display: "block",
-  fontSize: "17px",
-  fontWeight: 600,
-  letterSpacing: "0.02em",
+  fontSize: "13px",
+  fontWeight: 500,
+  letterSpacing: "0.01em",
   lineHeight: 1.25,
-  color: t.color.muted,
-  marginBottom: "12px",
+  color: "#9aa3b2",
+  marginBottom: "10px",
 });
 
 export const inputWrap = style({ position: "relative" });
@@ -84,7 +84,7 @@ export const inputWrap = style({ position: "relative" });
 export const slots = style({
   display: "grid",
   gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
-  gap: "10px",
+  gap: "8px",
 });
 
 export const slot = style({
@@ -92,27 +92,27 @@ export const slot = style({
   display: "grid",
   placeItems: "center",
   boxSizing: "border-box",
-  height: "58px",
-  border: `1px solid ${t.color.edge}`,
-  borderRadius: "11px",
-  background: t.color.field,
-  backdropFilter: t.effect.backdrop,
-  WebkitBackdropFilter: t.effect.backdrop,
-  boxShadow: "inset 0 1px 0 rgba(255, 248, 228, 0.14)",
-  color: t.color.ink,
-  font: `600 24px/1 ${t.font.mono}`,
+  height: "52px",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  borderRadius: "10px",
+  background: "#0d1017",
+  boxShadow: "none",
+  color: "#f2ece0",
+  font: `600 22px/1 ${t.font.mono}`,
   fontVariantNumeric: "tabular-nums",
-  textShadow: "0 1px 2px rgba(0, 0, 0, 0.45)",
+  textShadow: "none",
   selectors: {
-    "&[data-selected=true]": { background: "rgba(215, 183, 124, 0.16)" },
+    "&[data-selected=true]": { background: "rgba(237, 227, 207, 0.12)" },
     "&[data-active=true]": {
-      borderColor: t.color.gold,
-      boxShadow:
-        "inset 0 0 0 1px rgba(244, 223, 166, 0.4), 0 0 14px rgba(215, 183, 124, 0.24)",
+      borderColor: "rgba(237, 227, 207, 0.55)",
+      boxShadow: "0 0 0 2px rgba(237, 227, 207, 0.12)",
+    },
+    "&[data-invalid=true]": {
+      borderColor: "rgba(239, 108, 102, 0.65)",
     },
     "&[data-invalid=true][data-active=true]": {
-      borderColor: "#d96057",
-      boxShadow: "0 0 12px rgba(240, 117, 108, 0.35)",
+      borderColor: "#ef6c66",
+      boxShadow: "0 0 0 2px rgba(239, 108, 102, 0.2)",
     },
   },
   "@media": {
@@ -142,7 +142,7 @@ export const caret = style({
   height: "46%",
   width: 2,
   borderRadius: 1,
-  background: t.color.gold,
+  background: "#ede3cf",
 });
 
 export const error = style({
@@ -156,28 +156,26 @@ export const verify = style({
   selectors: {
     "&&": {
       width: "100%",
-      marginTop: "18px",
-      height: "50px",
+      marginTop: "16px",
+      height: "44px",
       minHeight: 0,
       padding: "0 18px",
-      border: `1px solid ${t.color.gold}`,
+      border: "none",
       borderRadius: "10px",
-      font: `600 18.5px/1 ${font}`,
-      color: "#15120c",
-      background:
-        "linear-gradient(180deg, rgba(246, 224, 170, 0.96), rgba(203, 169, 102, 0.96))",
-      boxShadow:
-        "inset 0 1px 0 rgba(255, 250, 232, 0.55), 0 8px 20px rgba(0, 0, 0, 0.34)",
+      font: `600 14.5px/1 ${font}`,
+      color: "#141210",
+      background: "#ede3cf",
+      boxShadow: "none",
       textShadow: "none",
     },
     "&&:enabled:hover": {
-      filter: "brightness(1.06)",
+      background: "#f7f0e2",
     },
     "&&:disabled": {
-      opacity: 0.45,
-      color: t.color.muted,
-      background: "rgba(22, 27, 37, 0.55)",
-      borderColor: t.color.edge,
+      opacity: 0.42,
+      color: "#9aa3b2",
+      background: "rgba(255, 255, 255, 0.06)",
+      border: "1px solid rgba(255, 255, 255, 0.08)",
       boxShadow: "none",
       cursor: "default",
     },
@@ -196,10 +194,10 @@ export const resend = style({
   justifyContent: "center",
   alignItems: "baseline",
   gap: "5px",
-  marginTop: "12px",
+  marginTop: "14px",
   fontSize: "13px",
   lineHeight: 1.35,
-  color: t.color.muted,
+  color: "#8e97a8",
   selectors: { "&:has(button:disabled)": { opacity: 0.6 } },
 });
 
@@ -212,8 +210,8 @@ globalStyle(`${resend} button`, {
   border: 0,
   background: "transparent",
   font: "inherit",
-  fontWeight: 600,
-  color: t.color.gold,
+  fontWeight: 500,
+  color: "#ede3cf",
   textDecoration: "underline",
   textUnderlineOffset: 3,
 });

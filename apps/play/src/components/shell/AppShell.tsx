@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { FeedbackMessages, OverlayPresentation } from "@spellwake/ui";
-import { useLocation, useOutlet } from "react-router-dom";
+import { useLocation, useNavigate, useOutlet } from "react-router-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { backdropArt } from "../../lib/backdrop-art";
+import { useRandomNonbasicBackdrop } from "../../lib/random-backdrop-art";
 import {
   useDeviceClass,
   useOrientation,
@@ -46,6 +47,7 @@ import * as s from "./shell.css";
  */
 export function AppShell(): ReactElement {
   const location = useLocation();
+  const navigate = useNavigate();
   const outlet = useOutlet();
   const routeFrame = useFrameMode();
   // Until the account has settled, the screen is an entry step and shows no navigation.
@@ -88,15 +90,18 @@ export function AppShell(): ReactElement {
   const onSignOut = signOut
     ? (): void =>
         void signOut().then((isSignedOut) => {
-          if (!isSignedOut) setHasSignOutFailed(true);
+          if (isSignedOut) void navigate("/sign-in", { replace: true });
+          else setHasSignOutFailed(true);
         })
     : null;
+  const randomBackdrop = useRandomNonbasicBackdrop(backdropArt === null);
+  const activeBackdrop = backdropArt ?? randomBackdrop;
   return (
     <MotionConfig reducedMotion="user">
       <OverlayPresentation value={overlays}>
         <div className={s.scene} data-frame-mode={frame}>
           <NativeAuthReturn />
-          {frame !== "immersive" && <Backdrop art={backdropArt} />}
+          {frame !== "immersive" && <Backdrop art={activeBackdrop} />}
           {hasChrome && (
             <motion.div
               initial={{ opacity: 0, y: -10 }}

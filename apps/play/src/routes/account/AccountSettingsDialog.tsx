@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
+  LogOut,
   ReceiptText,
   ShieldAlert,
 } from "lucide-react";
@@ -285,6 +286,7 @@ function OverviewPane({
   onSelectBadge,
   onOpenPurchases,
   onOpenDanger,
+  onSignOut,
   say,
   clear,
 }: {
@@ -295,6 +297,7 @@ function OverviewPane({
   onSelectBadge: (next: BadgeChoice) => void;
   onOpenPurchases: () => void;
   onOpenDanger: () => void;
+  onSignOut?: (() => void) | null;
   say: ReturnType<typeof useNotice>["say"];
   clear: () => void;
 }): ReactElement {
@@ -432,6 +435,21 @@ function OverviewPane({
             />
           </button>
 
+          {onSignOut && (
+            <button
+              type="button"
+              className={s.interactiveRow}
+              onClick={onSignOut}
+            >
+              <span className={s.rowLeft}>
+                <span className={s.rowIcon} aria-hidden="true">
+                  <LogOut size={20} strokeWidth={1.7} />
+                </span>
+                <span className={s.rowTitle}>Sign out</span>
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             className={`${s.interactiveRow} ${s.dangerRow}`}
@@ -472,12 +490,14 @@ export function AccountSettingsDialog({
   section,
   onSectionChange,
   onClose,
+  onSignOut,
   returnFocusRef,
 }: {
   source: AccountSettingsSource;
   section: AccountSection;
   onSectionChange: (section: AccountSection) => void;
   onClose: () => void;
+  onSignOut?: (() => void) | null;
   /** The control to return focus to on closing, when the opener is gone. */
   returnFocusRef?: RefObject<HTMLElement | null>;
 }): ReactElement {
@@ -652,6 +672,7 @@ export function AccountSettingsDialog({
           setIsArtworkOpen(false);
           onSectionChange("account");
         }}
+        onSignOut={onSignOut ?? null}
         say={say}
         clear={clear}
       />

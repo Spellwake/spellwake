@@ -6,13 +6,12 @@ export type BackdropArt = {
    * as fractions from the top left. Wide windows and tall phones crop around it.
    */
   focus: { x: number; y: number };
+  /** Illustrator credit shown quietly in the bottom-right corner when known. */
+  artist?: string | null;
 };
 
 /**
- * In local dev, serves the moonlit gothic hall backdrop from the dev-only
- * middleware so glassmorphism is verified directly on real screens without
- * bundling private artwork into production builds.
+ * Optional static backdrop override. When null, the shell picks a random
+ * high-resolution nonbasic land from Scryfall on load.
  */
-export const backdropArt: BackdropArt | null = import.meta.env.DEV
-  ? { url: "/__dev-refs/moonlit-hall-bg.jpg", focus: { x: 0.5, y: 0.5 } }
-  : null;
+export const backdropArt: BackdropArt | null = null;

@@ -243,8 +243,6 @@ export function EntryRoute({
     return () => window.clearTimeout(timer);
   }, [resendAt, now]);
 
-  if (state.status === "unconfigured" || !services)
-    return <Navigate to="/" replace />;
   if (state.status === "ready")
     return (
       <Navigate
@@ -253,7 +251,10 @@ export function EntryRoute({
       />
     );
   // An accepted code, or a session found on arrival, waits on the account itself.
-  if (busy === "verified" || state.status !== "signed_out")
+  if (
+    busy === "verified" ||
+    (state.status !== "signed_out" && state.status !== "unconfigured")
+  )
     return state.status === "loading" && busy !== "verified" ? null : (
       <AccountReturn />
     );
@@ -269,6 +270,12 @@ export function EntryRoute({
     if (problem) {
       setError(problem);
       setFocusField((value) => value + 1);
+      return;
+    }
+    if (!live) {
+      setNotice(
+        passive("Authentication service is not configured in this build."),
+      );
       return;
     }
     if (!begin("sending")) return;
@@ -289,7 +296,7 @@ export function EntryRoute({
     setSentTo(address);
   }
   async function verify(candidate: string): Promise<void> {
-    if (sentTo === null || candidate.length !== CODE_LENGTH) return;
+    if (!live || sentTo === null || candidate.length !== CODE_LENGTH) return;
     if (!begin("checking")) return;
     const mine = ++attempt.current;
     setNotice(working("Checking code…"));
@@ -314,7 +321,7 @@ export function EntryRoute({
     } else setNotice(passive("Couldn’t verify code."));
   }
   async function resend(): Promise<void> {
-    if (sentTo === null || !begin("resending")) return;
+    if (!live || sentTo === null || !begin("resending")) return;
     const mine = ++attempt.current;
     const result = await sendEmailCode({ auth: live.auth }, sentTo);
     if (mine !== attempt.current) return;
@@ -330,6 +337,12 @@ export function EntryRoute({
     setNotice({ text: "Code resent.", tone: "done" });
   }
   async function openProvider(provider: SignInProvider): Promise<void> {
+    if (!live) {
+      setNotice(
+        passive("Authentication service is not configured in this build."),
+      );
+      return;
+    }
     if (!begin("provider")) return;
     const native = isTauri();
     const mine = ++attempt.current;

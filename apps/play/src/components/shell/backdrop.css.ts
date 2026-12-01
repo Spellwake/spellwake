@@ -29,8 +29,18 @@ const reveal = keyframes({
   to: { opacity: 1 },
 });
 /**
- * Artwork fills the frame statically around its focal point. No pointer lean
- * or camera drift, keeping glass surfaces behind controls completely still.
+ * Gentle Ken Burns drift: stays zoomed in slightly (>= 1.06) so the edges
+ * never pull into view while the painting slowly wanders and breathes.
+ */
+const drift = keyframes({
+  "0%": { transform: "scale(1.06) translate3d(0%, 0%, 0)" },
+  "33%": { transform: "scale(1.105) translate3d(-1.6%, -1%, 0)" },
+  "66%": { transform: "scale(1.085) translate3d(1.4%, -0.6%, 0)" },
+  "100%": { transform: "scale(1.06) translate3d(0%, 0%, 0)" },
+});
+/**
+ * Artwork fills the frame around its focal point and slowly drifts when motion
+ * is allowed.
  */
 export const art = style({
   position: "absolute",
@@ -41,9 +51,50 @@ export const art = style({
   objectPosition: `${focusX} ${focusY}`,
   opacity: 0,
   userSelect: "none",
+  willChange: "transform",
   selectors: { "&[data-ready=true]": { opacity: 1 } },
   "@media": {
     // Forced colours drop the scrim, so artwork would sit at full brightness behind text.
+    "(forced-colors: active)": { display: "none" },
+    [standardMotion]: {
+      selectors: {
+        "&[data-ready=true]": {
+          animation: `${reveal} 0.45s ${cssEase(m.ease.arrive)} both, ${drift} 42s ease-in-out infinite`,
+        },
+      },
+    },
+  },
+});
+
+/**
+ * Keeps controls legible over any artwork. The flat layer darkens bright art
+ * toward the ground colour; the gradients add the header shade and a vignette.
+ * Applied immediately without a background transition so artwork never flashes
+ * bright before settling into its darkened state.
+ */
+export const veil = style({
+  position: "absolute",
+  inset: 0,
+  background: `linear-gradient(180deg,#05090fbf 0%,#05090f38 26%,#05090f1f 62%,#05090f8c 100%),radial-gradient(ellipse 80% 70% at 50% 46%,transparent 40%,#04070c99 100%),color-mix(in srgb,${shellTokens.ground} calc(${scrim} * 100%),transparent)`,
+});
+
+export const credit = style({
+  position: "absolute",
+  right: "22PX",
+  bottom: "16PX",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8PX",
+  fontFamily: '"Albert Sans", system-ui, sans-serif',
+  fontSize: "15PX",
+  fontWeight: 500,
+  lineHeight: 1,
+  color: "rgba(238, 231, 219, 0.78)",
+  textShadow: "0 1px 6px rgba(0, 0, 0, 0.85)",
+  userSelect: "none",
+  opacity: 0,
+  selectors: { "&[data-ready=true]": { opacity: 1 } },
+  "@media": {
     "(forced-colors: active)": { display: "none" },
     [standardMotion]: {
       selectors: {
@@ -54,25 +105,10 @@ export const art = style({
     },
   },
 });
-export const motes = style({
-  position: "absolute",
-  inset: 0,
-  width: "100%",
-  height: "100%",
-  mixBlendMode: "screen",
-  "@media": { "(forced-colors: active)": { display: "none" } },
-});
-/**
- * Keeps controls legible over any artwork. The flat layer darkens bright art
- * toward the ground colour; the gradients add the header shade and a vignette.
- */
-export const veil = style({
-  position: "absolute",
-  inset: 0,
-  background: `linear-gradient(180deg,#05090fbf 0%,#05090f38 26%,#05090f1f 62%,#05090f8c 100%),radial-gradient(ellipse 80% 70% at 50% 46%,transparent 40%,#04070c99 100%),color-mix(in srgb,${shellTokens.ground} calc(${scrim} * 100%),transparent)`,
-  "@media": {
-    [standardMotion]: {
-      transition: `background ${m.duration.hero}s ${cssEase(m.ease.arrive)}`,
-    },
-  },
+
+export const creditIcon = style({
+  width: "16PX",
+  height: "16PX",
+  flexShrink: 0,
+  opacity: 0.9,
 });
