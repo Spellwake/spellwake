@@ -1204,6 +1204,11 @@ fn matches_world_clause_with_loop(
     if !source_ok {
         return false;
     }
+    if let Some(expected_tapped) = clause.tapped
+        && p.tapped != Some(expected_tapped)
+    {
+        return false;
+    }
     let controller_ok = match clause.controller {
         ControllerFilter::Any => true,
         ControllerFilter::You => p.controller == Some(ctx.controller),

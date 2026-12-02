@@ -560,7 +560,13 @@ impl EffectWindow {
                         ctx.append,
                     )?;
                     ids
-                } else if candidates.is_empty() && clamped_min == 0 {
+                } else if (matches!(spec.destination, ZoneDest::Exile { .. })
+                    && spec.bind_succeeded.is_some()
+                    && raw_min > 0
+                    && raw_min == raw_max
+                    && candidates.len() < raw_min)
+                    || (candidates.is_empty() && clamped_min == 0)
+                {
                     Vec::new()
                 } else if clamped_min == clamped_max
                     && clamped_min == candidates.len()

@@ -7644,7 +7644,9 @@ impl EffectWindow {
                 optional: false,
                 body: (*spec.body).clone(),
             };
-            self.execute_inline_replacement_body(&rep, cause, append)?;
+            if let Some(redirect) = self.execute_as_enters_replacement_body(&rep, cause, append)? {
+                return Ok(Some(redirect));
+            }
         }
         if let Some(cond) = spec.require_condition.as_deref() {
             let satisfied =

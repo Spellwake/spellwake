@@ -38,6 +38,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Army".to_string(),
         "Assassin".to_string(),
         "Bear".to_string(),
+        "Squirrel".to_string(),
         "Beast".to_string(),
         "Berserker".to_string(),
         "Bird".to_string(),
@@ -39980,10 +39981,20 @@ fn wave_a21_doomsday_searches_library_and_graveyard_exiles_rest_and_halves_life(
         "Expected PromptChoice for Doomsday, got {:?}",
         pending.frame()
     );
-    let g_after = reply(
+    let mut g_after = reply(
         &g_prompt,
         DecisionReply::PromptChoice(PromptChoiceReply::Objects(chosen_ids)),
     );
+    if let Some(order_pending) = g_after.pending_decision()
+        && let RuleFrame::PromptChoice(frame) = order_pending.frame()
+        && let spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } =
+            &frame.domain
+    {
+        g_after = reply(
+            &g_after,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(candidates.clone())),
+        );
+    }
     assert!(
         g_after.pending_decision().is_none(),
         "Unexpected pending decision after Doomsday: {:?}",
@@ -44122,5 +44133,410 @@ fn wave_c24_risky_move_gained_control_trigger() {
         game.execution().window().entries().len(),
         1,
         "Gaining control of Risky Move from another player must trigger its second ability"
+    );
+}
+
+#[test]
+fn qa_manual_b24_paradise_druid_loses_hexproof_when_tapped() {
+    let vocab = test_vocab();
+    let druid = compile_card(
+        &vocab,
+        "Paradise Druid",
+        "Creature \u{2014} Elf Druid",
+        Some("{1}{G}"),
+        Some(("2", "1")),
+        "This creature has hexproof as long as it's untapped.\n{T}: Add one mana of any color.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: druid.clone(),
+        }],
+        &[],
+        2,
+    );
+    let druid_id = object(&game, 1).id();
+    let before = game
+        .execution()
+        .current_characteristics(druid_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        before.has_keyword(spellwake_engine::characteristics::KeywordAbility::Hexproof),
+        "Untapped Paradise Druid must have Hexproof"
+    );
+    // Advance to Alice's next main phase so Paradise Druid no longer has summoning sickness.
+    while !(game.turn().unwrap().position().step == spellwake_engine::turn::Step::PrecombatMain
+        && game.turn().unwrap().position().number >= 3)
+    {
+        game = pass(&game);
+    }
+    // Tap Paradise Druid for mana -> must immediately lose Hexproof while tapped!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: druid_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    if let Some(pending) = game.pending_decision()
+        && matches!(pending.frame(), RuleFrame::ManaColor(_))
+    {
+        game = reply(&game, DecisionReply::ManaColor(ManaType::White));
+    }
+    let after = game
+        .execution()
+        .current_characteristics(druid_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        object(&game, 1).tapped(),
+        Some(true),
+        "Paradise Druid must be tapped"
+    );
+    assert!(
+        !after.has_keyword(spellwake_engine::characteristics::KeywordAbility::Hexproof),
+        "Tapped Paradise Druid must NOT have Hexproof; continuous={:?} static_conditions={:?}",
+        druid.continuous,
+        druid.static_conditions,
+    );
+}
+
+#[test]
+fn qa_manual_b24_emancipation_angel_prompts_for_one_permanent() {
+    let vocab = test_vocab();
+    let angel = compile_card(
+        &vocab,
+        "Emancipation Angel",
+        "Creature \u{2014} Angel",
+        Some("{1}{W}{W}"),
+        Some(("3", "3")),
+        "Flying\nWhen this creature enters, return a permanent you control to its owner's hand.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: angel,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        2,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Angel enters -> ETB triggers
+    game = resolve_top(&game); // ETB resolves -> must prompt to choose 1 permanent!
+    let pending = game
+        .pending_decision()
+        .expect("Emancipation Angel ETB must prompt to choose 1 permanent");
+    let RuleFrame::PromptChoice(frame) = pending.frame() else {
+        panic!("expected PromptChoice, got {:?}", pending.frame());
+    };
+    let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+        candidates,
+        min,
+        max,
+        ..
+    } = &frame.domain
+    else {
+        panic!("expected Objects prompt domain, got {:?}", frame.domain);
+    };
+    assert_eq!(*min, 1);
+    assert_eq!(*max, 1);
+    assert_eq!(candidates.len(), 2);
+}
+
+#[test]
+fn qa_manual_b24_prairie_dog_temporary_counter_replacement_adds_one() {
+    let vocab = test_vocab();
+    let dog = compile_card(
+        &vocab,
+        "Prairie Dog",
+        "Creature \u{2014} Squirrel",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "Lifelink\nAt the beginning of your end step, if you haven't cast a spell from your hand this turn, put a +1/+1 counter on this creature.\n{4}{W}: Until end of turn, if you would put one or more +1/+1 counters on a creature you control, put that many plus one +1/+1 counters on it instead.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: dog,
+        }],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        2,
+    );
+    let dog_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: dog_id,
+            ability: spellwake_engine::activated::ActivatedAbilityId(1000),
+            payment: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 4)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Activate and resolve Prairie Dog's replacement ability
+    // Advance to Alice's end step so the end-step trigger fires and resolves.
+    while game.turn().unwrap().position().step != spellwake_engine::turn::Step::End {
+        game = pass(&game);
+    }
+    game = resolve_top(&game); // Resolve end-step trigger
+    let dog_chars = game
+        .execution()
+        .current_characteristics(dog_id)
+        .unwrap()
+        .unwrap();
+    let pt = dog_chars.power_toughness.as_ref().unwrap();
+    assert_eq!(
+        pt.derived.power,
+        4.into(),
+        "Prairie Dog must get 1+1 = 2 +1/+1 counters (becoming 4/4)"
+    );
+    assert_eq!(pt.derived.toughness, 4.into());
+}
+
+#[test]
+fn qa_manual_b24_corruption_of_towashi_does_not_trigger_on_untransformed_entry() {
+    let vocab = test_vocab();
+    let towashi = compile_card(
+        &vocab,
+        "Corruption of Towashi",
+        "Enchantment",
+        Some("{4}{U}"),
+        None,
+        "When this enchantment enters, incubate 4.\nWhenever a permanent you control transforms or a permanent you control enters transformed, you may draw a card. Do this only once each turn.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: towashi.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: towashi,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 4)],
+        2,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // Only the single Incubate 4 trigger should go on the stack (NO TriggerOrder from the existing copy's enters-transformed trigger).
+    assert!(
+        game.pending_decision().is_none(),
+        "Ordinary untransformed entry must NOT trigger 'enters transformed' (got {:?})",
+        game.pending_decision().map(|d| d.frame())
+    );
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Exactly 1 incubate trigger should be on the stack"
+    );
+}
+
+#[test]
+fn qa_manual_b24_killmonger_offers_take_when_other_creature_exists() {
+    let vocab = test_vocab();
+    let killmonger = compile_card(
+        &vocab,
+        "Killmonger, Scourge of Wakanda",
+        "Legendary Creature \u{2014} Human Soldier",
+        Some("{2}{B}"),
+        Some(("3", "2")),
+        "When Killmonger enters, you may sacrifice another creature. When you do, destroy target nonland permanent an opponent controls.\nAs long as there are two or more creature cards in your graveyard, Killmonger gets +2/+1.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: killmonger,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        2,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Killmonger enters -> ETB triggers
+    game = resolve_top(&game); // ETB resolves -> OptionalEffect must offer Take!
+    let pending = game
+        .pending_decision()
+        .expect("Killmonger ETB must offer OptionalEffect");
+    let RuleFrame::OptionalEffect(opt) = pending.frame() else {
+        panic!("expected OptionalEffect, got {:?}", pending.frame());
+    };
+    assert!(
+        opt.options().contains(&OptionalEffectChoice::Take),
+        "Killmonger must offer Take when Alice controls another creature"
+    );
+}
+
+#[test]
+fn qa_manual_b24_frankensteins_monster_puts_into_graveyard_when_fewer_than_x_cards() {
+    let vocab = test_vocab();
+    let monster = compile_card(
+        &vocab,
+        "Frankenstein's Monster",
+        "Creature \u{2014} Zombie",
+        Some("{X}{B}{B}"),
+        Some(("0", "1")),
+        "As this creature enters, exile X creature cards from your graveyard. If you can't, put this creature into its owner's graveyard instead of onto the battlefield. For each creature card exiled this way, this creature enters with a +2/+0, +1/+1, or +0/+2 counter on it.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: monster,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+        2,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(3.into()),
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // Only 1 creature in graveyard, X=3 -> cannot exile 3 -> exile 0 and put Monster in graveyard!
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "The single graveyard creature must NOT be exiled when fewer than X=3 exist"
+    );
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Frankenstein's Monster must go to graveyard instead of battlefield"
     );
 }

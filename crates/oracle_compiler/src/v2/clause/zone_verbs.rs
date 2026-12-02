@@ -1147,6 +1147,10 @@ fn parse_zone_verb_frame_inner(
                 None
             }
         };
+        let starts_indefinite_singular = return_count.is_none()
+            && ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("an"));
         let first_subj = parse_subject_ref(ts)?;
         let subject = {
             let ccp = ts.checkpoint();
@@ -1163,6 +1167,14 @@ fn parse_zone_verb_frame_inner(
                 ts.restore(ccp);
                 first_subj
             }
+        };
+        let return_count = if return_count.is_none()
+            && starts_indefinite_singular
+            && matches!(subject, SubjectRef::Group(_))
+        {
+            Some(exact_count(ValueExpr::Const(1)))
+        } else {
+            return_count
         };
         let mut from = parse_from_zone_list(ts)?;
         let mut except = {
