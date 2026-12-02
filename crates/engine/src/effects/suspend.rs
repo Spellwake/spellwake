@@ -95,6 +95,7 @@ pub struct ExileCastOffer {
 pub(super) struct ImmediateCastOverride {
     pub(super) without_paying_mana_cost: bool,
     pub(super) extra_mana_cost: Option<ManaCost>,
+    pub(super) cost_reduction: Option<ManaCost>,
     pub(super) pay_life_equal_to_mv: bool,
     pub(super) exile_if_would_go_to_graveyard: bool,
 }

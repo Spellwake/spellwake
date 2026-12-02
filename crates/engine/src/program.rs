@@ -7999,6 +7999,8 @@ impl ExecutableBody {
                                             | StaticContinuousAbility::CommandZoneActive { .. }
                                             | StaticContinuousAbility::Companion { .. }
                                             | StaticContinuousAbility::DeckMaxCopies { .. }
+                                            | StaticContinuousAbility::AlternativePowerCost { .. }
+                                            | StaticContinuousAbility::PayLifeAsManaAbility { .. }
                                             | StaticContinuousAbility::GraveyardCountAsNamed { .. } => {
                                                 false
                                             }
@@ -10229,7 +10231,8 @@ impl ExecutableBody {
                     | StaticContinuousAbility::OpponentEffectProhibition { .. }
                     | StaticContinuousAbility::CountersRemainOnZoneChange { .. }
                     | StaticContinuousAbility::CostSacrificeRestriction { .. }
-                    | StaticContinuousAbility::CastTargetRestriction { .. } => true,
+                    | StaticContinuousAbility::CastTargetRestriction { .. }
+                    | StaticContinuousAbility::PayLifeAsManaAbility { .. } => true,
                     StaticContinuousAbility::ControlChangeProhibition { selector, .. }
                     | StaticContinuousAbility::CombatTargetRule { selector, .. }
                     | StaticContinuousAbility::FlexibleCombatDamage { selector, .. } => {
@@ -10239,6 +10242,7 @@ impl ExecutableBody {
                     | StaticContinuousAbility::CommandZoneActive { .. }
                     | StaticContinuousAbility::Companion { .. }
                     | StaticContinuousAbility::DeckMaxCopies { .. }
+                    | StaticContinuousAbility::AlternativePowerCost { .. }
                     | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
                 };
                 if !allowed {

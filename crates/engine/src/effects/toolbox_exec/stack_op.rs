@@ -963,6 +963,17 @@ impl EffectWindow {
                 *slot = slot.plus(amount);
             }
         }
+        if let Some(red) = &spec.cost_reduction {
+            price.generic = price.generic.minus(&red.generic).max(0.into());
+            for (&color, amount) in &red.required {
+                if let Some(slot) = price.required.get_mut(&color) {
+                    *slot = slot.minus(amount).max(0.into());
+                    if !slot.is_positive() {
+                        price.required.remove(&color);
+                    }
+                }
+            }
+        }
         if self.allocate_mana_from_pool(caster, &price).is_none() {
             return Ok(false);
         }
@@ -1158,6 +1169,17 @@ impl EffectWindow {
                 *slot = slot.plus(amount);
             }
         }
+        if let Some(red) = &spec.cost_reduction {
+            price.generic = price.generic.minus(&red.generic).max(0.into());
+            for (&color, amount) in &red.required {
+                if let Some(slot) = price.required.get_mut(&color) {
+                    *slot = slot.minus(amount).max(0.into());
+                    if !slot.is_positive() {
+                        price.required.remove(&color);
+                    }
+                }
+            }
+        }
         let Some(mana_payment) = self.allocate_mana_from_pool(caster, &price) else {
             if let Some(cursor) = self.resolution_cursor_mut() {
                 cursor.results.last_action_succeeded = false;
@@ -1183,9 +1205,91 @@ impl EffectWindow {
             mana: mana_payment,
             ..Default::default()
         };
+        if spec.copy_card {
+            // CR 707.12: Create a copy of the card and cast the copy, leaving the original card in its zone.
+            let crate::program::ProgramKind::Spell(spell) = &program.kind else {
+                return Err(EffectError::NotCastableSpell);
+            };
+            let spend: Vec<crate::mana::ManaSpend> = payment
+                .mana
+                .as_ref()
+                .map(|p| p.spend.clone())
+                .unwrap_or_default();
+            if !spend.is_empty() {
+                self.spend_mana_lots(caster, &spend, &[], None)?;
+                self.debit_mana(caster, &spend);
+            }
+            let before = self.rules_snapshot(None)?;
+            let (mut next_window, copy_id) =
+                self.window
+                    .push_card_spell_copy(self.window.revision(), entry.id(), caster)?;
+            let mut target_choices = Vec::new();
+            if let Some(target_ref) = auto_target {
+                let clause_id = crate::targets::TargetClauseId(0);
+                let target_id = crate::TargetId(1);
+                next_window.bind_targets(
+                    copy_id,
+                    vec![crate::targets::TargetClause {
+                        id: clause_id,
+                        minimum: 1,
+                        maximum: 1,
+                    }],
+                    vec![crate::targets::TargetChoice {
+                        id: target_id,
+                        clause: clause_id,
+                        target: target_ref,
+                    }],
+                )?;
+                target_choices.push(crate::targets::TargetChoice {
+                    id: target_id,
+                    clause: clause_id,
+                    target: target_ref,
+                });
+            }
+            self.window = next_window;
+            let traits = CopiableSpellTraits::from_program(&program);
+            let mut payload = StackPayload::from_body(spell.body.clone(), Some(traits.clone()));
+            if let StackPayload::Instructions(p) = &mut payload {
+                p.copied_mana_value = Some(program.mana_value());
+            }
+            self.payloads.insert(copy_id, payload);
+            self.emit_from(
+                EventCause::Instruction {
+                    entry: entry.id(),
+                    instruction: index,
+                },
+                &before,
+                None,
+                ctx.append,
+                |_, _, _| {
+                    Ok(vec![crate::occurrence::RulesOccurrence::CopyCreated {
+                        copiable_card_types: traits.card_types.clone(),
+                        copiable_creature_subtypes: traits.creature_subtypes.clone(),
+                        copiable_spell_subtypes: traits.spell_subtypes.clone(),
+                        copiable_artifact_subtypes: traits.artifact_subtypes.clone(),
+                        copiable_enchantment_subtypes: traits.enchantment_subtypes.clone(),
+                        copiable_names: traits.names.clone(),
+                        copiable_supertypes: traits.supertypes.clone(),
+                        copiable_keywords: traits.keywords.clone(),
+                        copiable_triggered: traits.triggered.clone(),
+                        entry: copy_id,
+                        original: entry.id(),
+                        controller: caster,
+                        targets: target_choices.clone(),
+                    }])
+                },
+            )?;
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.last_action_succeeded = true;
+                cursor.results.last_action_count = Some(1.into());
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
         let ov = suspend::ImmediateCastOverride {
             without_paying_mana_cost: spec.without_paying_mana_cost,
             extra_mana_cost: spec.extra_mana_cost.clone(),
+            cost_reduction: spec.cost_reduction.clone(),
             pay_life_equal_to_mv: spec.pay_life_equal_to_mv,
             exile_if_would_go_to_graveyard: spec.exile_if_would_go_to_graveyard,
         };

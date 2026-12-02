@@ -79,7 +79,55 @@ impl EffectWindow {
         (use_toughness, total_bonus)
     }
 
-    pub(super) fn validate_power_contributors(
+    /// Check whether `contributors` (a single permanent) can pay an active
+    /// `StaticContinuousAbility::AlternativePowerCost` on `source` instead of normal crew/saddle.
+    pub(super) fn matching_alternative_power_cost(
+        &self,
+        kind: PowerAbility,
+        source: ObjectId,
+        actor: SeatId,
+        contributors: &[ObjectId],
+        current: &EvaluatedCharacteristics,
+    ) -> Option<(crate::effects::CounterKind, u8)> {
+        let [target] = contributors else {
+            return None;
+        };
+        let target_view = current.get(*target)?;
+        if target_view.zone != ObjectZone::Battlefield {
+            return None;
+        }
+        let source_view = current.get(source)?;
+        let source_ctrl = source_view.controller?;
+        if source_ctrl != actor {
+            return None;
+        }
+        for rule in source_view.active_battlefield_rules() {
+            if let StaticContinuousAbility::AlternativePowerCost {
+                kind: rule_kind,
+                remove_counter,
+                amount,
+                from_filter,
+                ..
+            } = rule
+                && *rule_kind == kind
+                && self.matches_object_filter(
+                    **from_filter,
+                    target_view,
+                    actor,
+                    Some(source),
+                    &BTreeSet::new(),
+                    current,
+                )
+                && self.counters_of_kind(*target, *remove_counter)
+                    >= RulesInteger::from(i64::from(*amount))
+            {
+                return Some((*remove_counter, *amount));
+            }
+        }
+        None
+    }
+
+    pub(super) fn validate_normal_power_contributors(
         &self,
         cost: SourceCost,
         source: ObjectId,
@@ -137,6 +185,34 @@ impl EffectWindow {
             return Err(EffectError::InvalidPowerContributors);
         }
         Ok(())
+    }
+
+    pub(super) fn validate_power_contributors(
+        &self,
+        cost: SourceCost,
+        source: ObjectId,
+        actor: SeatId,
+        contributors: &[ObjectId],
+        current: &EvaluatedCharacteristics,
+        turn: Option<&TurnScheduler>,
+    ) -> Result<(), EffectError> {
+        let (kind, _) = cost.power_cost().ok_or(EffectError::NotAbilitySource)?;
+        if self
+            .validate_normal_power_contributors(cost, source, actor, contributors, current, turn)
+            .is_ok()
+        {
+            return Ok(());
+        }
+        if matches!(kind, PowerAbility::Saddle) {
+            validate_main_phase(&self.window, turn, actor)?;
+        }
+        if self
+            .matching_alternative_power_cost(kind, source, actor, contributors, current)
+            .is_some()
+        {
+            return Ok(());
+        }
+        Err(EffectError::InvalidPowerContributors)
     }
 
     pub(super) fn resolve_power_ability(

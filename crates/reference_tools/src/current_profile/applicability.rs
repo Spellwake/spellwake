@@ -259,6 +259,8 @@ native!(StaticContinuousAbility, self, {
         | Self::CostSacrificeRestriction { .. }
         | Self::CastTargetRestriction { .. }
         | Self::DeckMaxCopies { .. }
+        | Self::AlternativePowerCost { .. }
+        | Self::PayLifeAsManaAbility { .. }
         | Self::GraveyardCountAsNamed { .. }
         | Self::FlexibleCombatDamage { .. } => false,
     };

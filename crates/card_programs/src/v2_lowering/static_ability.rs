@@ -3229,9 +3229,9 @@ pub(crate) fn lower_static_into_program(
             });
             Ok(())
         }
-        v2::StaticAbility::MayRevealFirstCardDrawn { .. } => Err(LoweringError::Unsupported(
-            "v2:static-may-reveal-first-card-drawn",
-        )),
+        v2::StaticAbility::MayRevealFirstCardDrawn { rider } => {
+            lower_may_reveal_first_card_drawn(rider, program, ctx, None)
+        }
         v2::StaticAbility::ContinuesUntilEndOfTurnIfLeaves => Err(LoweringError::Unsupported(
             "v2:static-continues-until-eot-if-leaves",
         )),
@@ -3547,9 +3547,22 @@ pub(crate) fn lower_static_into_program(
             },
             None,
         ),
-        v2::StaticAbility::PayAlternativeKeywordCost { .. } => Err(LoweringError::Unsupported(
-            "v2:static-pay-alternative-keyword-cost",
-        )),
+        v2::StaticAbility::PayAlternativeKeywordCost {
+            subject,
+            keyword,
+            category,
+            first_each_turn,
+            alt_cost,
+        } => lower_pay_alternative_keyword_cost(
+            subject.as_ref(),
+            *keyword,
+            *category,
+            *first_each_turn,
+            alt_cost,
+            program,
+            ctx,
+            None,
+        ),
         v2::StaticAbility::CastFromHandWithCostReduction { .. } => Err(LoweringError::Unsupported(
             "v2:static-cast-from-hand-with-cost-reduction",
         )),
@@ -5613,6 +5626,8 @@ fn temporary_static_allowed_in_context(
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. }
         | StaticContinuousAbility::DeckMaxCopies { .. }
+        | StaticContinuousAbility::AlternativePowerCost { .. }
+        | StaticContinuousAbility::PayLifeAsManaAbility { .. }
         | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
     }
 }
@@ -9223,6 +9238,8 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. }
         | StaticContinuousAbility::DeckMaxCopies { .. }
+        | StaticContinuousAbility::AlternativePowerCost { .. }
+        | StaticContinuousAbility::PayLifeAsManaAbility { .. }
         | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
     }
 }
@@ -23725,4 +23742,288 @@ fn static_ability_uses_attached_host(ability: &v2::StaticAbility) -> bool {
         v2::StaticAbility::Conditional { inner, .. } => static_ability_uses_attached_host(inner),
         _ => false,
     }
+}
+
+fn try_lower_copy_revealed_card_and_cast(
+    effects: &[v2::Effect],
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<ExecutableBody>> {
+    let Some(v2::Effect::CopyObject {
+        actor: v2::PlayerRef::You,
+        subject,
+        count,
+        modifiers,
+        exceptions,
+    }) = effects.first()
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        subject,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ThatCard
+                | v2::AnaphoraRef::It
+                | v2::AnaphoraRef::ThatObject
+                | v2::AnaphoraRef::RevealedCard
+        )
+    ) || !matches!(count, v2::ValueExpr::Const(1))
+        || modifiers != &v2::EntryModifiers::default()
+        || !exceptions.is_empty()
+    {
+        return Ok(None);
+    }
+    let Some(second) = effects.get(1) else {
+        return Ok(None);
+    };
+    let (optional, grant_eff) = match second {
+        v2::Effect::Optional {
+            actor: v2::PlayerRef::You,
+            body,
+        } if body.len() == 1 => (true, &body[0]),
+        other => (false, other),
+    };
+    let v2::Effect::MutatePlayer {
+        player: v2::PlayerRef::You,
+        mutation:
+            v2::PlayerMutation::GrantPlayPermission {
+                subject: cast_subj,
+                cast_only: _,
+                free,
+                ..
+            },
+        duration: v2::Duration::Instant,
+    } = grant_eff
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        cast_subj.as_ref(),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::TheCopy | v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCard
+        )
+    ) {
+        return Ok(None);
+    }
+    let cost_reduction = match effects.get(2) {
+        None => None,
+        Some(v2::Effect::ApplyContinuous {
+            effect,
+            duration: v2::Duration::UntilEndOfTurn | v2::Duration::Instant,
+        }) if effects.len() == 3 => {
+            if let v2::StaticAbility::CostModifier {
+                delta,
+                less: true,
+                scale: None,
+                min_mana: None,
+                condition: None,
+                ..
+            } = effect.as_ref()
+            {
+                Some(super::cost::lower_v2_fixed_mana_cost(delta)?)
+            } else {
+                return Ok(None);
+            }
+        }
+        _ => return Ok(None),
+    };
+    let _ = ctx;
+    let mut spec = spellwake_engine::toolbox::ImmediateCastSpec::new(
+        ObjectQuery::TriggerSubject,
+        spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        optional,
+        *free,
+        false,
+    );
+    spec.cost_reduction = cost_reduction;
+    spec.copy_card = true;
+    Ok(Some(ExecutableBody::new(
+        BodyTarget::None,
+        vec![Instruction::StackOp(Box::new(
+            spellwake_engine::toolbox::StackOpSpec::immediate_cast(spec),
+        ))],
+    )))
+}
+
+fn lower_may_reveal_first_card_drawn(
+    rider: &[v2::Effect],
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+    cond: Option<spellwake_engine::toolbox::ConditionExpr>,
+) -> LowerResult<()> {
+    if rider.is_empty() {
+        return Err(LoweringError::Unsupported(
+            "v2:static-may-reveal-first-card-drawn",
+        ));
+    }
+    for branch in rider {
+        let v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::PriorActionMatched {
+                    action: v2::PriorActionKind::RevealedThisWay,
+                    filter,
+                },
+            then_body,
+            else_body,
+        } = branch
+        else {
+            return Err(LoweringError::Unsupported(
+                "v2:static-may-reveal-first-card-drawn",
+            ));
+        };
+        if !else_body.is_empty() {
+            return Err(LoweringError::Unsupported(
+                "v2:static-may-reveal-first-card-drawn",
+            ));
+        }
+        let inner_effects: &[v2::Effect] = match then_body.as_slice() {
+            [v2::Effect::ReflexiveTrigger(inner)] => inner.as_slice(),
+            other => other,
+        };
+        if inner_effects.is_empty() {
+            return Err(LoweringError::Unsupported(
+                "v2:static-may-reveal-first-card-drawn",
+            ));
+        }
+        let engine_filter = super::filter::lower_object_filter(filter, ctx)?;
+        let prev_in_trigger = ctx.in_trigger;
+        let prev_has_obj = ctx.trigger_has_object_subject;
+        ctx.in_trigger = true;
+        ctx.trigger_has_object_subject = true;
+        let body_res =
+            if let Some(copy_body) = try_lower_copy_revealed_card_and_cast(inner_effects, ctx)? {
+                Ok(copy_body)
+            } else {
+                super::effect::lower_effect_body(inner_effects, ctx)
+            };
+        ctx.in_trigger = prev_in_trigger;
+        ctx.trigger_has_object_subject = prev_has_obj;
+        let body = body_res?;
+        push_static_ability(
+            program,
+            StaticContinuousAbility::DrawRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDrawRule::RevealFirstCardDrawn {
+                    filter: Box::new(engine_filter),
+                    body: Box::new(body),
+                },
+            },
+            cond.clone(),
+        )?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_pay_alternative_keyword_cost(
+    subject: Option<&v2::SubjectRef>,
+    keyword: Option<v2::KeywordKind>,
+    category: Option<v2::ActivationAbilityCategory>,
+    first_each_turn: bool,
+    alt_cost: &[v2::Cost],
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+    cond: Option<spellwake_engine::toolbox::ConditionExpr>,
+) -> LowerResult<()> {
+    // Pattern 1: "You may pay {0} rather than pay the power-up cost of the first power-up ability you activate..."
+    if subject.is_none()
+        && keyword.is_none()
+        && let Some(cat) = category
+        && let [v2::Cost::Mana(mc)] = alt_cost
+        && super::cost::lower_v2_fixed_mana_cost(mc)
+            .ok()
+            .is_some_and(|c| c == ManaCost::free())
+    {
+        let scope = match cat {
+            v2::ActivationAbilityCategory::PowerUp => ActivatedCostScope::PowerUp,
+            v2::ActivationAbilityCategory::Equip => ActivatedCostScope::Equip,
+            v2::ActivationAbilityCategory::Exhaust => ActivatedCostScope::Exhaust,
+            v2::ActivationAbilityCategory::Boast => ActivatedCostScope::Boast,
+            v2::ActivationAbilityCategory::Ninjutsu => ActivatedCostScope::Ninjutsu,
+            v2::ActivationAbilityCategory::Unearth => ActivatedCostScope::Unearth,
+            v2::ActivationAbilityCategory::Encore => ActivatedCostScope::Encore,
+            v2::ActivationAbilityCategory::Loyalty => ActivatedCostScope::Loyalty,
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-pay-alternative-keyword-cost",
+                ));
+            }
+        };
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::ActivatedAbilityCost {
+                    scope,
+                    controller: PlayerRelation::Controller,
+                    delta: 0,
+                    less: true,
+                    scale: None,
+                    minimum_total_mana: 0,
+                    except_mana: false,
+                    first_each_turn,
+                    zero_cost: true,
+                },
+            },
+            cond,
+        );
+    }
+
+    // Pattern 2: "You may remove a <counter> from <filter> rather than pay <self>'s crew/saddle cost."
+    if matches!(subject, Some(v2::SubjectRef::SelfObject))
+        && !first_each_turn
+        && let Some(kw) = keyword
+        && let [
+            v2::Cost::RemoveCounters {
+                kind: counter_kind,
+                count,
+                subject: Some(from_subj),
+            },
+        ] = alt_cost
+    {
+        let power_kind = match kw {
+            v2::KeywordKind::Crew => spellwake_engine::activated::PowerAbility::Crew,
+            v2::KeywordKind::Saddle => spellwake_engine::activated::PowerAbility::Saddle,
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-pay-alternative-keyword-cost",
+                ));
+            }
+        };
+        let Some(amount) = super::value::lower_value_const(count)
+            .and_then(|v| u8::try_from(v).ok())
+            .filter(|&a| a > 0)
+        else {
+            return Err(LoweringError::Unsupported(
+                "v2:static-pay-alternative-keyword-cost",
+            ));
+        };
+        let engine_counter = super::atoms::lower_counter_kind(counter_kind)?;
+        let from_flt = match from_subj {
+            v2::SubjectRef::Group(f)
+            | v2::SubjectRef::Each(f)
+            | v2::SubjectRef::All(f)
+            | v2::SubjectRef::Counted { filter: f, .. } => f.as_ref(),
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-pay-alternative-keyword-cost",
+                ));
+            }
+        };
+        let engine_filter = super::filter::lower_object_filter(from_flt, ctx)?;
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::AlternativePowerCost {
+                id: ctx.alloc_static_id(),
+                kind: power_kind,
+                remove_counter: engine_counter,
+                amount,
+                from_filter: Box::new(engine_filter),
+            },
+            cond,
+        );
+    }
+
+    Err(LoweringError::Unsupported(
+        "v2:static-pay-alternative-keyword-cost",
+    ))
 }

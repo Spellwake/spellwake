@@ -2588,6 +2588,17 @@ impl EffectWindow {
                     *slot = slot.plus(amount);
                 }
             }
+            if let Some(red) = &ov.cost_reduction {
+                price.generic = price.generic.minus(&red.generic).max(0.into());
+                for (&color, amount) in &red.required {
+                    if let Some(slot) = price.required.get_mut(&color) {
+                        *slot = slot.minus(amount).max(0.into());
+                        if !slot.is_positive() {
+                            price.required.remove(&color);
+                        }
+                    }
+                }
+            }
             price
         } else if from_free_exile
             || from_plot

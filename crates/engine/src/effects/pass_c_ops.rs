@@ -3117,6 +3117,8 @@ impl EffectWindow {
                                             without_paying_mana_cost: true,
                                             allow_lands: false,
                                             extra_mana_cost: None,
+                                            cost_reduction: None,
+                                            copy_card: false,
                                             pay_life_equal_to_mv: false,
                                             exile_if_would_go_to_graveyard: false,
                                         },

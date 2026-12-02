@@ -29,6 +29,9 @@ impl EffectWindow {
         {
             self.ensure_resolution_or_idle()?;
         }
+        if let crate::mana::ManaAbilityRef::PayLifeRule(rule_id) = ability {
+            return self.activate_pay_life_mana_rule(revision, actor, source, rule_id);
+        }
         let card = self
             .window
             .cards()
@@ -205,6 +208,7 @@ impl EffectWindow {
                 (30_000 + u64::from(color as u8), Some(effect))
             }
             crate::mana::ManaAbilityRef::Inherited(effect) => (40_000, Some(effect)),
+            crate::mana::ManaAbilityRef::PayLifeRule(id) => (50_000 + id.0, None),
         };
         let mana_synth_id =
             crate::activated::ActivatedAbilityId(u64::MAX.saturating_sub(mana_ordinal));
@@ -1898,5 +1902,137 @@ impl EffectWindow {
                 Err(EffectError::InconsistentProgram)
             }
         }
+    }
+}
+
+impl EffectWindow {
+    /// Active CR 605 pay-life mana rules currently usable by `player` (`(source_object, static_id, life, add)`).
+    pub fn active_pay_life_mana_rules(
+        &self,
+        player: SeatId,
+    ) -> Vec<(
+        ObjectId,
+        crate::characteristics::StaticAbilityId,
+        u16,
+        ManaCost,
+    )> {
+        let Ok(evaluated) = self.evaluated_characteristics() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::PayLifeAsManaAbility {
+                id,
+                life,
+                add,
+            }) = self.active_temporary_static(active, &evaluated)
+            {
+                let applies = if active.resolved_players.is_empty() {
+                    active.controller == player
+                } else {
+                    active.resolved_players.contains(&player)
+                };
+                if applies {
+                    out.push((
+                        active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        *id,
+                        *life,
+                        add.clone(),
+                    ));
+                }
+            }
+        }
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield || perm.controller != Some(player) {
+                continue;
+            }
+            for rule in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::PayLifeAsManaAbility {
+                    id,
+                    life,
+                    add,
+                } = rule
+                {
+                    out.push((perm.object, *id, *life, add.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    fn activate_pay_life_mana_rule(
+        &self,
+        revision: u64,
+        actor: SeatId,
+        source: ObjectId,
+        rule_id: crate::characteristics::StaticAbilityId,
+    ) -> Result<ManaActivationProgress, EffectError> {
+        // Check player-wide mana-ability activation prohibition.
+        if self.temporary_rules.iter().any(|active| {
+            !active.consumed
+                && active.resolved_players.contains(&actor)
+                && matches!(
+                    active.rule,
+                    crate::program::TemporaryRuleKind::CantActivateAbilities {
+                        nonmana_only: false,
+                        ..
+                    }
+                )
+        }) {
+            return Err(EffectError::ManaActivationConditionNotMet);
+        }
+        let Some((matched_src, _, life, add)) = self
+            .active_pay_life_mana_rules(actor)
+            .into_iter()
+            .find(|(src, id, _, _)| {
+                *id == rule_id && (*src == source || source == ObjectId::SENTINEL)
+            })
+        else {
+            return Err(EffectError::UnknownManaAbility);
+        };
+        let cost_life = RulesInteger::from(i64::from(life));
+        if !self
+            .life
+            .get(actor)
+            .is_some_and(|current_life| *current_life >= cost_life)
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let mut next = self.clone();
+        next.revision = revision;
+        let mut append = RulesJournal::default();
+        let ability = crate::mana::ManaAbilityRef::PayLifeRule(rule_id);
+        next.pay_life_at_cut(
+            actor,
+            cost_life,
+            crate::occurrence::EventCause::ManaAbilityCost {
+                source: matched_src,
+                ability,
+            },
+            None,
+            &mut append,
+        )?;
+        let mut produced = add.required.clone();
+        if add.generic.is_positive() {
+            let entry = produced
+                .entry(ManaType::Colourless)
+                .or_insert_with(|| 0.into());
+            *entry = entry.plus(&add.generic);
+        }
+        let production = next.credit_mana_at_cut(
+            matched_src,
+            ability,
+            (actor, actor),
+            produced,
+            None,
+            false,
+            None,
+            &mut append,
+        )?;
+        Ok(ManaActivationProgress::new(
+            next,
+            ManaActivationResult::Complete { production },
+            append,
+        ))
     }
 }

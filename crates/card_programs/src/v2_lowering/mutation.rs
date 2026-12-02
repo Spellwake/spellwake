@@ -3604,9 +3604,37 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::RepeatProcessSameWay { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-repeat-process-same-way",
         )),
-        v2::PlayerMutation::PayLifeAnyTimeAsManaAbility { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-pay-life-any-time-as-mana-ability",
-        )),
+        v2::PlayerMutation::PayLifeAnyTimeAsManaAbility { life, add } => {
+            if *life == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-pay-life-any-time-as-mana-ability",
+                ));
+            }
+            let add_mana = super::cost::lower_v2_fixed_mana_cost(add)?;
+            if add_mana.required.is_empty() && !add_mana.generic.is_positive() {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-pay-life-any-time-as-mana-ability",
+                ));
+            }
+            let dur = atoms::lower_duration(duration)?;
+            let players = atoms::lower_affected_players(player, acc, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::TemporaryStatic {
+                        ability: Box::new(StaticContinuousAbility::PayLifeAsManaAbility {
+                            id: ctx.alloc_static_id(),
+                            life: *life,
+                            add: add_mana,
+                        }),
+                        condition: None,
+                        one_shot: false,
+                        players: Some(players),
+                    },
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
         v2::PlayerMutation::PayCostAnyTimeAsInstant { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-pay-cost-any-time-as-instant",
         )),
@@ -4160,6 +4188,8 @@ pub(crate) fn lower_grant_play_permission(
                     without_paying_mana_cost: free,
                     allow_lands: !cast_only,
                     extra_mana_cost: None,
+                    cost_reduction: None,
+                    copy_card: false,
                     pay_life_equal_to_mv: false,
                     exile_if_would_go_to_graveyard: false,
                 },
@@ -4195,6 +4225,8 @@ pub(crate) fn lower_grant_play_permission(
                     without_paying_mana_cost: free,
                     allow_lands: !cast_only,
                     extra_mana_cost: None,
+                    cost_reduction: None,
+                    copy_card: false,
                     pay_life_equal_to_mv: false,
                     exile_if_would_go_to_graveyard: false,
                 })));
@@ -4240,6 +4272,8 @@ pub(crate) fn lower_grant_play_permission(
                 without_paying_mana_cost: free,
                 allow_lands: !cast_only,
                 extra_mana_cost: None,
+                cost_reduction: None,
+                copy_card: false,
                 pay_life_equal_to_mv: false,
                 exile_if_would_go_to_graveyard: false,
             },
@@ -9095,6 +9129,8 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. }
         | StaticContinuousAbility::DeckMaxCopies { .. }
+        | StaticContinuousAbility::AlternativePowerCost { .. }
+        | StaticContinuousAbility::PayLifeAsManaAbility { .. }
         | StaticContinuousAbility::GraveyardCountAsNamed { .. }
         | StaticContinuousAbility::ZoneEntryProhibition { .. } => false,
     }

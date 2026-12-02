@@ -307,6 +307,7 @@ impl EffectWindow {
                             rule,
                             crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::SplitOpponentsMultipleDraw, .. }
                                 | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::ReplaceWithLandKind, .. }
+                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::RevealFirstCardDrawn { .. }, .. }
                         )
                     })
             })
@@ -633,6 +634,32 @@ impl EffectWindow {
         }
         Ok(None)
     }
+    fn has_reveal_first_card_drawn(&self, player: SeatId) -> bool {
+        let Ok(current) = self.evaluated_characteristics() else {
+            return false;
+        };
+        current.controlled_rules(player, |rule| {
+            matches!(
+                rule,
+                crate::characteristics::StaticContinuousAbility::DrawRule {
+                    rule: crate::characteristics::StaticDrawRule::RevealFirstCardDrawn { .. },
+                    ..
+                }
+            )
+        }) > 0
+            || self.temporary_rules.iter().any(|active| {
+                active.controller == player
+                    && self.active_temporary_static(active, &current).is_some_and(|rule| {
+                        matches!(
+                            rule,
+                            crate::characteristics::StaticContinuousAbility::DrawRule {
+                                rule: crate::characteristics::StaticDrawRule::RevealFirstCardDrawn { .. },
+                                ..
+                            }
+                        )
+                    })
+            })
+    }
     fn offer_miracle(&self, player: SeatId, work: &mut DrawReplacement) -> Option<EffectDecision> {
         if matches!(work.origin, DrawOrigin::Opening)
             || self.cards_drawn_this_turn.contains_key(&player)
@@ -640,7 +667,12 @@ impl EffectWindow {
             return None;
         }
         let &card = self.window.cards().library(player).first()?;
-        self.copiable_program(card)?.miracle.as_ref()?;
+        let has_miracle = self
+            .copiable_program(card)
+            .is_some_and(|program| program.miracle.is_some());
+        if !has_miracle && !self.has_reveal_first_card_drawn(player) {
+            return None;
+        }
         work.miracle = Some(card);
         Some(work.prompt(
             self.revision,
