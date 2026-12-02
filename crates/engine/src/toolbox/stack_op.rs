@@ -72,7 +72,11 @@ impl StackTargetSelector {
 pub enum CounterDestination {
     Graveyard,
     Exile,
-    Library { top: bool },
+    Library {
+        top: bool,
+    },
+    /// Countered spell goes onto the battlefield under the countering spell/ability's controller (e.g. Desertion).
+    BattlefieldUnderController,
 }
 
 /// CR 608.2g immediate cast/play specification executed during resolution.

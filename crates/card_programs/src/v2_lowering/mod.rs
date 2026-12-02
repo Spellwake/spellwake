@@ -8170,6 +8170,115 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+    #[test]
+    fn wave_c16_cross_lane_sweep_lower_and_validate() {
+        let vocab = test_vocab();
+        let cases = [
+            (
+                "Desertion",
+                "Instant",
+                Some("{3}{U}{U}"),
+                None,
+                "Counter target spell. If an artifact or creature spell is countered this way, put that card onto the battlefield under your control instead of into its owner's graveyard.",
+            ),
+            (
+                "Goblin Lyre",
+                "Artifact",
+                Some("{1}"),
+                None,
+                "Sacrifice this artifact: Flip a coin. If you win the flip, this artifact deals damage to target opponent or planeswalker equal to the number of creatures you control. If you lose the flip, this artifact deals damage to you equal to the number of creatures that opponent or that planeswalker's controller controls.",
+            ),
+            (
+                "Silver Surfer, Galactus's Herald",
+                "Legendary Creature — Human",
+                Some("{2}{W}{U}"),
+                Some(("3", "3")),
+                "Flying\nWhen Silver Surfer enters, you may search your library for a card named Galactus, Devourer of Worlds, reveal it, put it into your hand, then shuffle.\nWhenever Silver Surfer deals combat damage to a player, until the end of your next turn, target creature attacks that player each combat if able.",
+            ),
+            (
+                "Gaze of Pain",
+                "Sorcery",
+                Some("{1}{B}"),
+                None,
+                "Until end of turn, whenever a creature you control attacks and isn't blocked, you may choose to have it deal damage equal to its power to a target creature. If you do, it assigns no combat damage this turn.",
+            ),
+            (
+                "Immard, the Stormcleaver",
+                "Legendary Creature — Human Soldier",
+                Some("{1}{U}{R}{W}"),
+                Some(("4", "4")),
+                "Whenever Immard, the Stormcleaver enters or attacks, put a charge counter on it or remove one from it. When you remove a counter this way, choose one —\n• Immard deals 4 damage to any target.\n• Immard gains lifelink and indestructible until end of turn.",
+            ),
+            (
+                "Memory Vessel",
+                "Artifact",
+                Some("{5}"),
+                None,
+                "{T}, Exile this artifact: Each player exiles the top seven cards of their library. Until your next turn, players may play cards they exiled this way, and they can't play cards from their hand. Activate only as a sorcery.",
+            ),
+            (
+                "Loot, Exuberant Explorer",
+                "Legendary Creature — Beast",
+                Some("{2}{G}"),
+                Some(("1", "4")),
+                "You may play an additional land on each of your turns.\n{4}{G}{G}, {T}: Look at the top six cards of your library. You may reveal a creature card with mana value less than or equal to the number of lands you control from among them and put it onto the battlefield. Put the rest on the bottom in a random order.",
+            ),
+            (
+                "Radagast the Brown",
+                "Legendary Creature — Human",
+                Some("{2}{G}{G}"),
+                Some(("2", "5")),
+                "Whenever Radagast or another nontoken creature you control enters, look at the top X cards of your library, where X is that creature's mana value. You may reveal a creature card that doesn't share a creature type with a creature you control from among those cards and put it into your hand. Put the rest on the bottom of your library in a random order.",
+            ),
+            (
+                "Dodgy Jalopy",
+                "Artifact — Vehicle",
+                Some("{2}{G}"),
+                Some(("*", "5")),
+                "Trample\nDodgy Jalopy's power is equal to the greatest mana value among creatures you control.\nCrew 3\nScavenge {2}{G}",
+            ),
+            (
+                "Boneyard Mycodrax",
+                "Creature — Human",
+                Some("{3}{B}"),
+                Some(("*", "*")),
+                "Boneyard Mycodrax's power and toughness are each equal to the number of other creature cards in your graveyard.\nScavenge {4}{B}",
+            ),
+            (
+                "Parnesse, the Subtle Brush",
+                "Legendary Creature — Human",
+                Some("{2}{U}{B}{R}"),
+                Some(("4", "4")),
+                "Whenever you or a permanent you control becomes the target of a spell or ability an opponent controls, counter that spell or ability unless that player pays 4 life.\nWhenever you copy a spell, up to one target opponent may also copy that spell. They may choose new targets for that copy.",
+            ),
+            (
+                "Chiss-Goria, Forge Tyrant",
+                "Legendary Creature — Human",
+                Some("{6}{R}{R}{R}"),
+                Some(("5", "4")),
+                "Affinity for artifacts\nFlying, haste\nWhenever Chiss-Goria attacks, exile the top five cards of your library. You may cast an artifact spell from among them this turn. If you do, it has affinity for artifacts.",
+            ),
+        ];
+        let mut failures: Vec<String> = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let spec = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_inventory(&spec, None, &vocab, true) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 16 (C16) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
 
 #[cfg(test)]

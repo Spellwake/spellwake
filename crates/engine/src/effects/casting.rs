@@ -978,6 +978,20 @@ impl EffectWindow {
                     return true;
                 }
             }
+            if matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                    kind: crate::program::TempPlayerRestrictionKind::CantPlayFromHand,
+                    ..
+                }
+            ) && active.resolved_players.contains(&actor)
+                && matches!(
+                    self.window.cards().get(spell).map(GameObject::zone),
+                    Some(ObjectZone::Hand(_))
+                )
+            {
+                return true;
+            }
             if let crate::program::TemporaryRuleKind::CantCastSpells { zone, filter, .. } =
                 &active.rule
             {

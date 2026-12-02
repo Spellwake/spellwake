@@ -977,6 +977,190 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 3a2a1. Fuse `[ApplyReplacement(EventInstead { instead }), DelayedTrigger(Step(EndStep, Next), body)]`
+        //        when the delayed trigger refers to the replaced object (e.g. Cosmic Intervention).
+        if let v2::Effect::ApplyReplacement {
+            replacement: repl,
+            duration: repl_dur,
+        } = &effects[i]
+            && let v2::Replacement::EventInstead { event, instead } = repl.as_ref()
+            && ctx.last_moved_binding.is_none()
+            && let Some(
+                dt @ v2::Effect::DelayedTrigger {
+                    trigger:
+                        v2::DelayedTriggerKind::Step {
+                            step: ast::TurnStepAst::EndStep,
+                            owner: v2::StepOwner::Next,
+                        },
+                    ..
+                },
+            ) = effects.get(i + 1)
+        {
+            let mut combined_instead = instead.clone();
+            combined_instead.push(dt.clone());
+            let fused = v2::Effect::ApplyReplacement {
+                replacement: Box::new(v2::Replacement::EventInstead {
+                    event: event.clone(),
+                    instead: combined_instead,
+                }),
+                duration: repl_dur.clone(),
+            };
+            lower_step_with_target_dispatch(&fused, acc, ctx)?;
+            i += 2;
+            continue;
+        }
+
+        // 3a2a2. Fuse `[ScopedDuration(dur, [DelayedTrigger(Event(ev), body)]), IfPrevious(true, followup)]`
+        //        when `body` ends with `Optional` (e.g. Gaze of Pain).
+        if let v2::Effect::ScopedDuration {
+            duration: sd_dur,
+            body: sd_body,
+        } = &effects[i]
+            && let [
+                v2::Effect::DelayedTrigger {
+                    trigger: dt @ v2::DelayedTriggerKind::Event(_),
+                    body: dt_body,
+                },
+            ] = sd_body.as_slice()
+            && matches!(dt_body.last(), Some(v2::Effect::Optional { .. }))
+            && let Some(
+                ifp @ v2::Effect::IfPrevious {
+                    succeeded: true, ..
+                },
+            ) = effects.get(i + 1)
+        {
+            let mut combined_dt_body = dt_body.clone();
+            combined_dt_body.push(ifp.clone());
+            let fused = v2::Effect::ScopedDuration {
+                duration: sd_dur.clone(),
+                body: vec![v2::Effect::DelayedTrigger {
+                    trigger: dt.clone(),
+                    body: combined_dt_body,
+                }],
+            };
+            lower_step_with_target_dispatch(&fused, acc, ctx)?;
+            i += 2;
+            continue;
+        }
+
+        // 3a2a3. Fuse `[PromptChoice(ChooseBranch(branches)), DelayedTrigger(WhenCounterRemovedThisWay, body)]`
+        //        by attaching `IfPrevious(true, [ReflexiveTrigger(body)])` to the branch that removes counters
+        //        (e.g. Immard, the Stormcleaver).
+        if let v2::Effect::PromptChoice {
+            chooser,
+            kind: v2::ChoiceKind::ChooseBranch(branches),
+        } = &effects[i]
+            && let Some(v2::Effect::DelayedTrigger {
+                trigger: v2::DelayedTriggerKind::WhenCounterRemovedThisWay { .. },
+                body: dt_body,
+            }) = effects.get(i + 1)
+            && branches.iter().any(|b| {
+                b.iter().any(|e| {
+                    matches!(
+                        e,
+                        v2::Effect::MutateObject {
+                            mutation: v2::ObjectMutation::RemoveCounters { .. },
+                            ..
+                        }
+                    )
+                })
+            })
+        {
+            let new_branches: Vec<Vec<v2::Effect>> = branches
+                .iter()
+                .map(|b| {
+                    let mut nb = b.clone();
+                    if nb.iter().any(|e| {
+                        matches!(
+                            e,
+                            v2::Effect::MutateObject {
+                                mutation: v2::ObjectMutation::RemoveCounters { .. },
+                                ..
+                            }
+                        )
+                    }) {
+                        nb.push(v2::Effect::IfPrevious {
+                            succeeded: true,
+                            body: vec![v2::Effect::ReflexiveTrigger(dt_body.clone())],
+                        });
+                    }
+                    nb
+                })
+                .collect();
+            let fused = v2::Effect::PromptChoice {
+                chooser: *chooser,
+                kind: v2::ChoiceKind::ChooseBranch(new_branches),
+            };
+            lower_step_with_target_dispatch(&fused, acc, ctx)?;
+            i += 2;
+            continue;
+        }
+
+        // 3a2a4. Fuse `[Optional([MutatePlayer(You, GrantPlayPermission { subject: Group(flt), .. }, dur)]), IfPrevious(true, [MutateObject(Anaphora(It), GrantKeywords([Affinity(aff_flt)]))])]`
+        //        (e.g. Chiss-Goria, Forge Tyrant).
+        if let v2::Effect::Optional {
+            actor: v2::PlayerRef::You,
+            body: opt_body,
+        } = &effects[i]
+            && let [
+                v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::You,
+                    mutation:
+                        v2::PlayerMutation::GrantPlayPermission {
+                            subject: play_subj, ..
+                        },
+                    duration: play_dur,
+                },
+            ] = opt_body.as_slice()
+            && let v2::SubjectRef::Group(play_flt) = play_subj.as_ref()
+            && let Some(v2::Effect::IfPrevious {
+                succeeded: true,
+                body: if_body,
+            }) = effects.get(i + 1)
+            && let [
+                v2::Effect::MutateObject {
+                    subject:
+                        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSpell),
+                    mutation: v2::ObjectMutation::GrantKeywords(kws),
+                    ..
+                },
+            ] = if_body.as_slice()
+            && let [
+                v2::KeywordSpec {
+                    kind: v2::KeywordKind::Affinity,
+                    param: Some(v2::KeywordParam::Filter(aff_flt)),
+                },
+            ] = kws.as_slice()
+        {
+            let mut clean_play = (**play_flt).clone();
+            clean_play
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+            let matching = filter::lower_spell_filter(&clean_play, ctx)?;
+            let aff_ef = filter::lower_object_filter(aff_flt, ctx)?;
+            let grant_dur = atoms::lower_duration_with_ctx(play_dur, ctx)?;
+            lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static(StaticContinuousAbility::CastPermission {
+                        id: ctx.alloc_static_id(),
+                        permission: CastPermissionRule::GrantSpellAbility {
+                            any_player: false,
+                            matching,
+                            grant: Box::new(
+                                spellwake_engine::characteristics::GrantedSpellKeyword::Affinity(
+                                    aff_ef,
+                                ),
+                            ),
+                        },
+                    }),
+                    grant_dur,
+                ),
+            )));
+            i += 2;
+            continue;
+        }
+
         // 3a2b. Fuse `[BranchCondition { else_body: [] }, IfPrevious { succeeded: false, body }]`
         //       (or `BindVariable { body: [IfPrevious { succeeded: false, body }] }`) into
         //       `BranchCondition { else_body }` (e.g. Blood Lust).
@@ -994,6 +1178,29 @@ pub(crate) fn lower_effects_into(
             {
                 lower_branch_condition(condition, then_body, otherwise_body, acc, ctx)?;
                 i += 2;
+                continue;
+            }
+            if let Some(
+                mid @ v2::Effect::MutateObject {
+                    subject:
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThoseTokens
+                            | v2::AnaphoraRef::Them
+                            | v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThoseCreatures,
+                        ),
+                    ..
+                },
+            ) = effects.get(i + 1)
+                && let Some(v2::Effect::IfPrevious {
+                    succeeded: false,
+                    body: otherwise_body,
+                }) = effects.get(i + 2)
+            {
+                let mut combined_then = then_body.clone();
+                combined_then.push(mid.clone());
+                lower_branch_condition(condition, &combined_then, otherwise_body, acc, ctx)?;
+                i += 3;
                 continue;
             }
             if let Some(v2::Effect::BindVariable { var, expr, body }) = effects.get(i + 1)
@@ -4046,7 +4253,8 @@ fn try_fuse_counter_spell_destination(
     };
     if let Some((filter, then_body)) = conditional_counter_branch
         && let Some((dest, rest)) = extract_counter_exile_dest_from_body(then_body)
-        && dest.zone != v2::ZoneKind::Battlefield
+        && (dest.zone != v2::ZoneKind::Battlefield
+            || matches!(dest.under_control, None | Some(v2::ZoneOwner::You)))
         && let v2::Effect::ZoneOp {
             actor,
             op: v2::ZoneOpKind::CounterSpell { unless_pay },
@@ -19587,6 +19795,32 @@ fn lower_scoped_duration(
         return Err(LoweringError::Unsupported("v2:scoped-duration-empty"));
     }
     if body.len() > 1 {
+        let mut body_owned: Option<Vec<v2::Effect>> = None;
+        for j in 1..body.len() {
+            if matches!(
+                &body[j - 1],
+                v2::Effect::Optional {
+                    actor: v2::PlayerRef::EachPlayer,
+                    ..
+                } | v2::Effect::ZoneOp {
+                    actor: v2::PlayerRef::EachPlayer,
+                    ..
+                }
+            ) && let v2::Effect::ApplyContinuous { effect, .. } = &body[j]
+                && let v2::StaticAbility::PlayerRestriction {
+                    player: v2::PlayerRef::ThatPlayer,
+                    ..
+                } = effect.as_ref()
+            {
+                let v = body_owned.get_or_insert_with(|| body.to_vec());
+                if let v2::Effect::ApplyContinuous { effect, .. } = &mut v[j]
+                    && let v2::StaticAbility::PlayerRestriction { player, .. } = effect.as_mut()
+                {
+                    *player = v2::PlayerRef::EachPlayer;
+                }
+            }
+        }
+        let body: &[v2::Effect] = body_owned.as_deref().unwrap_or(body);
         let mut idx = 0;
         while idx < body.len() {
             if is_face_down_exile_look_at_for_you(&body[idx])
@@ -21495,6 +21729,8 @@ fn merge_scoped_duration<'a>(
                     | v2::Duration::UntilEndOfNextTurn
                     | v2::Duration::UntilSourceLeaves
             ))
+        || (matches!(outer, v2::Duration::UntilEndOfNextTurn)
+            && matches!(inner, v2::Duration::UntilYourNextTurn))
     {
         Ok(outer)
     } else {

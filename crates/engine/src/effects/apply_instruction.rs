@@ -198,6 +198,13 @@ impl EffectWindow {
                             } else {
                                 ObjectDestination::LibraryBottom
                             }
+                        } else if matches!(
+                            destination,
+                            CounterDestination::BattlefieldUnderController
+                        ) {
+                            ObjectDestination::Battlefield {
+                                controller: entry.controller(),
+                            }
                         } else {
                             ObjectDestination::Graveyard
                         };
@@ -208,6 +215,13 @@ impl EffectWindow {
                                 dest,
                             )?;
                         self.window = window;
+                        if let crate::stack_window::StackExit::Object(movement) = &exit
+                            && movement.after.zone() == ObjectZone::Battlefield
+                        {
+                            let new_id = movement.after.id();
+                            self.characteristics.register_battlefield_entry(new_id)?;
+                            self.apply_battlefield_entry_replacements(&[new_id])?;
+                        }
                         self.resolution_cursor_mut()
                             .ok_or(EffectError::WrongResolutionFrame)?
                             .results

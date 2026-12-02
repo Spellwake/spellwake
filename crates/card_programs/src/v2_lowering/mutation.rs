@@ -8010,6 +8010,32 @@ fn lower_granted_static_continuous(
                 dur,
             ))
         }
+        StaticContinuousAbility::CastPermission {
+            permission: spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(perm),
+            ..
+        } if let ObjectQuery::ZoneScan {
+            zone: QueryZone::Graveyard(player_sel),
+            filter: gy_filter,
+            slice: QuerySlice::All,
+        } = query
+            && matches!(
+                player_sel.as_ref(),
+                PlayerSelector::Resolving(ResolvingPlayer::Controller)
+            )
+            && perm.zones == [spellwake_engine::characteristics::CastPermissionZone::Graveyard] =>
+        {
+            let mut merged = perm.clone();
+            *merged.filter = **gy_filter;
+            Ok(ApplyContinuousSpec::temporary_rule(
+                TemporaryRuleKind::temporary_static(StaticContinuousAbility::CastPermission {
+                    id: ctx.alloc_static_id(),
+                    permission: spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(
+                        merged,
+                    ),
+                }),
+                dur,
+            ))
+        }
         _ => Err(LoweringError::Unsupported(
             "v2:grant-ability-static-unsupported",
         )),

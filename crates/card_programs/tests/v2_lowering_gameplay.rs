@@ -29642,6 +29642,211 @@ fn lane_a_wave_a13_cemetery_illuminator_casts_matching_type_from_top_of_library(
     );
 }
 
+#[test]
+fn wave_c16_desertion_counters_creature_onto_your_battlefield() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c16-gp1".to_string(),
+            [0u8; 32],
+            ["Bear"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let desertion = compile_card(
+        &vocab,
+        "Desertion",
+        "Instant",
+        Some("{3}{U}{U}"),
+        None,
+        "Counter target spell. If an artifact or creature spell is countered this way, put that card onto the battlefield under your control instead of into its owner's graveyard.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: desertion,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 1),
+            (BOB, ManaType::Blue, 2),
+            (BOB, ManaType::Colourless, 3),
+        ],
+        8,
+    );
+    let bears_id = object(&game, 1).id();
+    let desertion_id = object(&game, 2).id();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bears_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Alice passes priority so Bob can respond with Desertion.
+    let game = pass(&game);
+    let bears_stack_entry = game
+        .execution()
+        .window()
+        .entries()
+        .last()
+        .expect("Grizzly Bears on stack")
+        .id();
+    let game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: desertion_id,
+            target: Some(TargetRef::Stack(bears_stack_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "Desertion must put countered creature spell onto the battlefield"
+    );
+    let bears_ctrl = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics")
+        .get(object(&game, 1).id())
+        .and_then(|v| v.controller);
+    assert_eq!(
+        bears_ctrl,
+        Some(BOB),
+        "Desertion must put countered creature onto the battlefield under Desertion's controller"
+    );
+}
+
+#[test]
+fn wave_c16_memory_vessel_exiles_seven_and_blocks_playing_from_hand() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c16-gp2".to_string(),
+            [0u8; 32],
+            ["Bear"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let vessel = compile_card(
+        &vocab,
+        "Memory Vessel",
+        "Artifact",
+        Some("{5}"),
+        None,
+        "{T}, Exile this artifact: Each player exiles the top seven cards of their library. Until your next turn, players may play cards they exiled this way, and they can't play cards from their hand. Activate only as a sorcery.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: vessel,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        10,
+    );
+    let vessel_id = object(&game, 1).id();
+    let bolt_id = object(&game, 2).id();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: vessel_id,
+            ability: first_activated_id(&game, 1),
+            payment: None,
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Exile,
+        "Memory Vessel must be exiled as part of its activation cost"
+    );
+    let exiled_count = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|obj| obj.zone() == ObjectZone::Exile)
+        .count();
+    assert!(
+        exiled_count >= 15,
+        "Memory Vessel itself plus 7 cards from each player's library must be exiled, got {exiled_count}"
+    );
+
+    let cast_from_hand_res = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        cast_from_hand_res.is_err(),
+        "Memory Vessel must prohibit casting spells from hand until controller's next turn"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;
 #[test]

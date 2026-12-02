@@ -4346,18 +4346,36 @@ impl EffectWindow {
                             .window
                             .resolving()
                             .ok_or(EffectError::WrongResolutionFrame)?;
-                        let TargetRef::Object(object) =
-                            self.instruction_target(entry)?.choice().target
-                        else {
-                            return Err(EffectError::InconsistentProgram);
-                        };
                         let evaluated = self.evaluated_characteristics()?;
                         let excluded = BTreeSet::new();
-                        evaluated.get(object).is_some_and(|permanent| {
-                            self.matches_object_filter(
-                                **filter, permanent, controller, None, &excluded, &evaluated,
-                            )
-                        })
+                        match self.instruction_target(entry)?.choice().target {
+                            TargetRef::Object(object) => {
+                                evaluated.get(object).is_some_and(|permanent| {
+                                    self.matches_object_filter(
+                                        **filter, permanent, controller, None, &excluded,
+                                        &evaluated,
+                                    )
+                                })
+                            }
+                            TargetRef::Stack(sid) => self
+                                .window
+                                .entries()
+                                .iter()
+                                .find(|se| se.id() == sid)
+                                .is_some_and(|se| match se.kind() {
+                                    crate::stack_window::StackKind::CardSpell(card_id) => self
+                                        .object_passes_filter(
+                                            *card_id, **filter, controller, None, &evaluated,
+                                        ),
+                                    crate::stack_window::StackKind::SpellCopy { .. } => {
+                                        self.stack_copiable_traits(sid).is_some_and(|traits| {
+                                            filter.matches_card_types_only(traits.card_types)
+                                        })
+                                    }
+                                    _ => false,
+                                }),
+                            _ => return Err(EffectError::InconsistentProgram),
+                        }
                     }
                     MatchObjectRef::TriggerSubject => {
                         let binding = cursor
