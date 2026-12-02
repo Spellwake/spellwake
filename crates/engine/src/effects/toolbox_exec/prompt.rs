@@ -443,6 +443,34 @@ impl EffectWindow {
         Ok(Some(resolved))
     }
 
+    fn distinct_power_count(&self, ids: &[ObjectId]) -> Result<usize, EffectError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        let mut seen = BTreeSet::new();
+        for &id in ids {
+            let Some(obj) = evaluated.get(id) else {
+                continue;
+            };
+            let Some(power) = obj
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.derived.power.clone())
+                .or_else(|| {
+                    obj.defined
+                        .printed_pt
+                        .as_ref()
+                        .map(|pt| pt.baseline().power)
+                })
+            else {
+                continue;
+            };
+            seen.insert(power);
+        }
+        Ok(seen.len())
+    }
+
     pub(super) fn resolve_prompt_domain(
         &self,
         entry: &StackEntry,
@@ -456,6 +484,7 @@ impl EffectWindow {
                 query,
                 min,
                 max,
+                constraint,
                 min_total_power,
                 hidden,
                 ..
@@ -470,7 +499,12 @@ impl EffectWindow {
                     .resolve_value_expr_with_source(controller, max, cursor, source_id)?
                     .to_usize()
                     .unwrap_or(candidates.len());
-                let clamped_max = raw_max.min(candidates.len());
+                let feasible_cap = if *constraint == Some(SelectionConstraint::DistinctPowers) {
+                    self.distinct_power_count(&candidates)?
+                } else {
+                    candidates.len()
+                };
+                let clamped_max = raw_max.min(feasible_cap);
                 let clamped_min = raw_min.min(clamped_max);
                 if let Some(expr) = min_total_power
                     && !self.can_satisfy_min_total_power(entry, &candidates, clamped_max, expr)?

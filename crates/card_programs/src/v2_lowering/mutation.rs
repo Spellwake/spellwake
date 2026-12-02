@@ -2503,9 +2503,63 @@ pub(crate) fn lower_object_mutation(
                 ctx,
             )
         }
-        v2::ObjectMutation::BecomeFoodArtifactWithAbility(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-become-food-artifact-with-ability",
-        )),
+        v2::ObjectMutation::BecomeFoodArtifactWithAbility(face) => {
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let (granted, activated_restricted) = ctx
+                .with_granted_ability_ctx(true, |inner_ctx| {
+                    card::lower_granted_face_with_restrictions(face, inner_ctx)
+                })?;
+            if !granted.static_conditions.is_empty()
+                || !granted.statics.is_empty()
+                || !granted.keywords.is_empty()
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:object-mutation-become-food-artifact-with-ability",
+                ));
+            }
+            let mut parts = vec![ResolvedPartSpec::TypeWithSubtypes {
+                base: TypeChangeSpec {
+                    land_subtypes: SubtypeOperation::Set(BTreeSet::new()),
+                    supertypes: TypeOperation::Keep,
+                    types: TypeOperation::Set(BTreeSet::from([CardType::Artifact])),
+                    subtypes: SubtypeOperation::Set(
+                        spellwake_engine::characteristics::InstructionSubtypeOperand::Literal(
+                            BTreeSet::new(),
+                        ),
+                    ),
+                },
+                artifact_subtypes: SubtypeOperation::Set(BTreeSet::from([ArtifactSubtype::Food])),
+                enchantment_subtypes: SubtypeOperation::Set(BTreeSet::new()),
+            }];
+            for mut act in granted.activated {
+                act.id = ActivatedAbilityId(0);
+                parts.push(ResolvedPartSpec::GrantActivated(Box::new(act)));
+            }
+            for mut entry in activated_restricted {
+                entry.ability.id = ActivatedAbilityId(0);
+                parts.push(ResolvedPartSpec::GrantActivatedRestricted {
+                    ability: Box::new(entry.ability),
+                    restriction: entry.restriction.map(Box::new),
+                    extra_costs: entry.extra_costs,
+                    hybrid_symbols: entry.hybrid_symbols,
+                });
+            }
+            for trig in granted.triggered {
+                parts.push(ResolvedPartSpec::GrantTrigger(Box::new(trig)));
+            }
+            for mana in granted.mana {
+                parts.push(ResolvedPartSpec::GrantMana(Box::new(mana.output)));
+            }
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(parts),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
         v2::ObjectMutation::SetBasePTFromStickers { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-set-base-pt-from-stickers",
         )),

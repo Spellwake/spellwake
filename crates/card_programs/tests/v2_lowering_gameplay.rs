@@ -63752,3 +63752,574 @@ fn wave_b29_aetherplasm_enters_blocking_attacker() {
     assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
     assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
 }
+
+#[test]
+fn lane_c_w33_distinct_power_choice_loop_live_gameplay() {
+    let vocab = test_vocab();
+    let judgment = compile_card(
+        &vocab,
+        "Celestial Judgment",
+        "Sorcery",
+        Some("{2}{W}{W}"),
+        None,
+        "For each different power among creatures on the battlefield, choose a creature with that power. Destroy each creature not chosen this way.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let wurm = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature — Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+
+    let g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: judgment,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: wurm,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::White, 2), (ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+
+    let dec = g
+        .pending_decision()
+        .expect("Celestial Judgment must prompt for one creature per distinct power");
+    let RuleFrame::PromptChoice(p) = dec.frame() else {
+        panic!("expected PromptChoice, got {:?}", dec.frame());
+    };
+    let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+        candidates,
+        min,
+        max,
+        ..
+    } = &p.domain
+    else {
+        panic!("expected Objects prompt domain, got {:?}", p.domain);
+    };
+    assert_eq!(candidates.len(), 3, "all 3 creatures must be candidates");
+    assert_eq!(*min, 2, "must choose exactly 2 creatures (powers 2 and 6)");
+    assert_eq!(*max, 2, "must choose at most 2 creatures (powers 2 and 6)");
+
+    let alice_bear = object(&g, 2).id();
+    let bob_bear = object(&g, 3).id();
+    let bob_wurm = object(&g, 4).id();
+
+    // Negative: choosing both 2-power creatures violates DistinctPowers.
+    let bad = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: dec.id(),
+            choice: DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                alice_bear, bob_bear,
+            ])),
+        },
+    });
+    assert!(
+        bad.is_err(),
+        "Celestial Judgment must reject choosing two creatures with the same power"
+    );
+
+    // Positive: choose Alice's 2/2 and Bob's 6/4 -> Bob's unchosen 2/2 is destroyed.
+    let g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![alice_bear, bob_wurm])),
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "chosen 2/2 creature must survive"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "chosen 6/4 creature must survive"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "unchosen 2/2 creature must be destroyed"
+    );
+}
+
+#[test]
+fn lane_c_w33_opponent_who_didnt_discard_filtered_outcome_live_gameplay() {
+    let vocab = test_vocab();
+    let edict = compile_card(
+        &vocab,
+        "Veiled Discard Test",
+        "Sorcery",
+        Some("{2}{B}"),
+        None,
+        "Each opponent discards two cards. For each opponent who didn't discard two nonland cards this way, you draw a card.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        Some(""),
+        None,
+        "({T}: Add {R}.)",
+    );
+
+    let run_case = |bob_hand: Vec<Program>| -> usize {
+        let mut seeds = vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: edict.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+        ];
+        for (idx, prog) in bob_hand.into_iter().enumerate() {
+            seeds.push(SeedCard {
+                card: CardId(10 + idx as u64),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: prog,
+            });
+        }
+        let mut g = start_game(
+            Arc::clone(&vocab),
+            seeds,
+            &[
+                (ALICE, ManaType::Black, 1),
+                (ALICE, ManaType::Colourless, 2),
+            ],
+        );
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::CastUntargeted {
+                spell: object(&g, 1).id(),
+                payment: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 2)]),
+            },
+        )
+        .into_state();
+        g = resolve_top(&g);
+        if let Some(dec) = g.pending_decision()
+            && let RuleFrame::PromptChoice(p) = dec.frame()
+            && let spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } =
+                &p.domain
+        {
+            let cands = candidates.clone();
+            g = reply(
+                &g,
+                DecisionReply::PromptChoice(PromptChoiceReply::Objects(cands)),
+            );
+        }
+        assert!(g.pending_decision().is_none(), "no pending decision");
+        [4, 5]
+            .into_iter()
+            .filter(|&cid| object(&g, cid).zone() == ObjectZone::Hand(ALICE))
+            .count()
+    };
+
+    // Case A: Bob discards 2 nonland cards -> Alice draws 0 cards.
+    assert_eq!(
+        run_case(vec![bear.clone(), bear.clone()]),
+        0,
+        "Alice must draw 0 cards when Bob discards two nonland cards"
+    );
+
+    // Case B: Bob discards 1 land + 1 nonland -> Alice draws 1 card.
+    assert_eq!(
+        run_case(vec![mountain, bear.clone()]),
+        1,
+        "Alice must draw 1 card when Bob discards a land and a nonland (fewer than two nonland cards)"
+    );
+
+    // Case C: Bob has only 1 nonland card in hand -> discards 1 (< 2) -> Alice draws 1 card.
+    assert_eq!(
+        run_case(vec![bear.clone()]),
+        1,
+        "Alice must draw 1 card when Bob only had one card to discard"
+    );
+}
+
+#[test]
+fn lane_c_w33_permanent_type_domain_loop_and_returned_count_live_gameplay() {
+    let vocab = test_vocab();
+    let revival = compile_card(
+        &vocab,
+        "Revival Experiment",
+        "Sorcery",
+        Some("{4}{B}{G}"),
+        None,
+        "For each permanent type, return up to one card of that type from your graveyard to the battlefield. You lose 3 life for each card returned this way. Exile Revival Experiment.",
+    );
+    let sol_ring = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        Some(""),
+        None,
+        "({T}: Add {R}.)",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: revival,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: shock,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[
+                (ManaType::Black, 1),
+                (ManaType::Green, 1),
+                (ManaType::Colourless, 4),
+            ]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let mut prompts = 0usize;
+    while let Some(dec) = g.pending_decision() {
+        let RuleFrame::PromptChoice(p) = dec.frame() else {
+            panic!("unexpected decision: {:?}", dec.frame());
+        };
+        let spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } = &p.domain
+        else {
+            panic!("expected Objects prompt, got {:?}", p.domain);
+        };
+        let pick = candidates[0];
+        prompts += 1;
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pick])),
+        );
+    }
+
+    assert_eq!(
+        prompts, 3,
+        "Revival Experiment must prompt once for each present permanent type (Artifact, Creature, Land)"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Artifact returned"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Creature returned"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Land returned"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Instant is not a permanent type and must remain in graveyard"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        11.into(),
+        "Alice must lose 3 life for each of the 3 returned cards (20 - 9 = 11)"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Exile,
+        "Revival Experiment must exile itself on resolution"
+    );
+}
+
+#[test]
+fn lane_c_w33_become_food_artifact_with_ability_live_gameplay() {
+    let vocab = test_vocab();
+    let supper = compile_card(
+        &vocab,
+        "Supper for Spiders",
+        "Instant",
+        Some("{3}{B}"),
+        None,
+        "Put onto the battlefield under your control all creature cards in your opponents' graveyards that were put there from the battlefield this turn. They are Food artifacts with \"{2}, {T}, Sacrifice this artifact: You gain 3 life.\" (They lose all other types and subtypes.)",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let centaur = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature — Centaur Warrior",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: supper,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: centaur,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 3),
+            (ALICE, ManaType::Colourless, 6),
+        ],
+    );
+
+    // First, Alice destroys Bob's Grizzly Bears so it died from the battlefield this turn.
+    let bear_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Graveyard(BOB));
+
+    // Next, Alice casts Supper for Spiders.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 2).id(),
+            payment: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Grizzly Bears (died this turn) must enter the battlefield"
+    );
+    assert_eq!(
+        object(&g, 3).controller(),
+        Some(ALICE),
+        "Grizzly Bears must enter under Alice's control"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Centaur Courser (did not die from battlefield this turn) must stay in Bob's graveyard"
+    );
+
+    // Verify characteristics: ONLY Artifact + Food subtype, NO Creature type, NO Bear subtype.
+    let bear_food_id = object(&g, 3).id();
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    let chars = eval.get(bear_food_id).expect("bear-food chars");
+    assert_eq!(
+        chars.current_types,
+        std::collections::BTreeSet::from([spellwake_engine::program::CardType::Artifact]),
+        "Supper for Spiders permanent must be only an Artifact (losing Creature)"
+    );
+    assert_eq!(
+        chars.current_artifact_subtypes,
+        std::collections::BTreeSet::from([spellwake_engine::program::ArtifactSubtype::Food]),
+        "Supper for Spiders permanent must have Food artifact subtype"
+    );
+    assert!(
+        chars.current_creature_subtypes.is_empty(),
+        "Supper for Spiders permanent must lose all creature subtypes"
+    );
+
+    // Activate the granted Food ability ({2}, {T}, Sacrifice: gain 3 life).
+    let (&food_effect, _) = chars
+        .granted_activated
+        .iter()
+        .next()
+        .expect("granted Food activated ability");
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateGranted {
+            source: bear_food_id,
+            effect: food_effect,
+            target: None,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "sacrificed Food artifact must return to its owner's graveyard"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        23.into(),
+        "activating the granted Food ability must gain Alice 3 life (20 -> 23)"
+    );
+}
