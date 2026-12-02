@@ -58147,3 +58147,817 @@ fn wave_c30_linked_exile_other_card_spellweaver_helix() {
         "Original Lava Spike must deal 3 damage to Bob (and NOT be double-copied)"
     );
 }
+
+#[test]
+fn wave_a28_flame_of_anor_conditional_modal_upgrade() {
+    let vocab = test_vocab();
+    let flame_of_anor = compile_card(
+        &vocab,
+        "Flame of Anor",
+        "Instant",
+        Some("{1}{U}{R}"),
+        None,
+        "Choose one. If you control a Wizard as you cast this spell, you may choose two instead.\n\
+         \u{2022} Target player draws two cards.\n\
+         \u{2022} Destroy target artifact.\n\
+         \u{2022} Flame of Anor deals 5 damage to target creature.",
+    );
+    // Program sanity audit against Oracle text and MTG CR (700.2a / 601.2b):
+    let spell_def = match &flame_of_anor.kind {
+        spellwake_engine::program::ProgramKind::Spell(s) => s,
+        other => panic!("Flame of Anor must lower as a Spell, got {other:?}"),
+    };
+    let modes = spell_def
+        .modes
+        .as_ref()
+        .expect("Flame of Anor must lower to SpellModes");
+    assert_eq!(modes.minimum, 1, "Flame of Anor base minimum is 1 mode");
+    assert_eq!(modes.maximum, 1, "Flame of Anor base maximum is 1 mode");
+    assert_eq!(
+        modes.additional.len(),
+        2,
+        "Flame of Anor must have 3 total modes (first + 2 additional)"
+    );
+    assert_eq!(
+        modes.conditional_maximum.as_ref().map(|(_, cap)| *cap),
+        Some(2),
+        "Flame of Anor must have conditional_maximum = Some((_, 2)) for controlling a Wizard"
+    );
+    assert!(flame_of_anor.activated.is_empty());
+    assert!(flame_of_anor.triggered.is_empty());
+
+    let artifact = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let creature = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let wizard = compile_card(
+        &vocab,
+        "Fugitive Wizard",
+        "Creature \u{2014} Human Wizard",
+        Some("{U}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    // Case A: Alice controls NO Wizard -> choosing 2 modes is rejected; choosing 1 mode works.
+    let g_no_wiz = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flame_of_anor.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: artifact.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: creature.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+    );
+    let spell_no_wiz = object(&g_no_wiz, 1).id();
+    let art_no_wiz = object(&g_no_wiz, 2).id();
+    let crit_no_wiz = object(&g_no_wiz, 3).id();
+    let rejected_two = g_no_wiz.advance(GameInput {
+        basis: g_no_wiz.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: spell_no_wiz,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Colourless, 1),
+                ]),
+                modes: vec![
+                    spellwake_engine::mana::CastMode {
+                        mode: 0,
+                        target: Some(TargetRef::Player(ALICE)),
+                        targets: vec![],
+                    },
+                    spellwake_engine::mana::CastMode {
+                        mode: 1,
+                        target: Some(TargetRef::Object(art_no_wiz)),
+                        targets: vec![],
+                    },
+                ],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        rejected_two.is_err(),
+        "Without a Wizard, Flame of Anor must reject choosing 2 modes"
+    );
+
+    // Choosing 1 mode (mode 2: deal 5 damage to Hill Giant) succeeds and destroys it.
+    let g_no_wiz = advance(
+        &g_no_wiz,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_no_wiz,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Colourless, 1),
+                ]),
+                modes: vec![spellwake_engine::mana::CastMode {
+                    mode: 2,
+                    target: Some(TargetRef::Object(crit_no_wiz)),
+                    targets: vec![],
+                }],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g_no_wiz = resolve_top(&g_no_wiz);
+    assert_eq!(
+        object(&g_no_wiz, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Single-mode Flame of Anor (mode 2) must deal 5 damage and destroy Hill Giant"
+    );
+
+    // Case B: Alice controls a Wizard -> choosing 2 modes succeeds; choosing 3 modes is still rejected.
+    let g_wiz = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flame_of_anor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: artifact,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: creature,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wizard,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+    );
+    let spell_wiz = object(&g_wiz, 1).id();
+    let art_wiz = object(&g_wiz, 2).id();
+    let crit_wiz = object(&g_wiz, 3).id();
+
+    // Choosing 3 modes must still be rejected (upgraded max is 2).
+    let rejected_three = g_wiz.advance(GameInput {
+        basis: g_wiz.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: spell_wiz,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Colourless, 1),
+                ]),
+                modes: vec![
+                    spellwake_engine::mana::CastMode {
+                        mode: 0,
+                        target: Some(TargetRef::Player(ALICE)),
+                        targets: vec![],
+                    },
+                    spellwake_engine::mana::CastMode {
+                        mode: 1,
+                        target: Some(TargetRef::Object(art_wiz)),
+                        targets: vec![],
+                    },
+                    spellwake_engine::mana::CastMode {
+                        mode: 2,
+                        target: Some(TargetRef::Object(crit_wiz)),
+                        targets: vec![],
+                    },
+                ],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        rejected_three.is_err(),
+        "Even with a Wizard, Flame of Anor must reject choosing 3 modes"
+    );
+
+    // Choosing 2 modes (mode 0: Alice draws 2 cards, mode 1: destroy Bob's Sol Ring) succeeds!
+    let g_wiz = advance(
+        &g_wiz,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_wiz,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Colourless, 1),
+                ]),
+                modes: vec![
+                    spellwake_engine::mana::CastMode {
+                        mode: 0,
+                        target: Some(TargetRef::Player(ALICE)),
+                        targets: vec![],
+                    },
+                    spellwake_engine::mana::CastMode {
+                        mode: 1,
+                        target: Some(TargetRef::Object(art_wiz)),
+                        targets: vec![],
+                    },
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g_wiz = resolve_top(&g_wiz);
+    assert_eq!(
+        hand_count(&g_wiz, ALICE),
+        2,
+        "Two-mode Flame of Anor (mode 0) must draw 2 cards for Alice"
+    );
+    assert_eq!(
+        object(&g_wiz, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Two-mode Flame of Anor (mode 1) must destroy Bob's Sol Ring"
+    );
+}
+
+#[test]
+fn wave_a28_hot_pursuit_players_lost_game_condition() {
+    let vocab = test_vocab();
+    let hot_pursuit = compile_card(
+        &vocab,
+        "Hot Pursuit",
+        "Enchantment",
+        Some("{1}{R}"),
+        None,
+        "When this enchantment enters, suspect target creature an opponent controls. As long as this enchantment remains on the battlefield, that creature is also goaded.\n\
+         At the beginning of combat on your turn, if two or more players have lost the game, gain control of all goaded and/or suspected creatures until end of turn. Untap them. They gain haste until end of turn.",
+    );
+    // Program sanity audit against Oracle text and MTG CR (104.5):
+    assert_eq!(
+        hot_pursuit.triggered.len(),
+        2,
+        "Hot Pursuit must have 2 triggered abilities (ETB suspect/goad + beginning-of-combat)"
+    );
+    assert!(hot_pursuit.activated.is_empty());
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let carol = SeatId(2);
+    let dave = SeatId(3);
+
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: hot_pursuit,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: bear.clone(),
+        },
+        // Library padding so no player decks out during step advances
+        SeedCard {
+            card: CardId(10),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: bear.clone(),
+        },
+        SeedCard {
+            card: CardId(11),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: bear.clone(),
+        },
+        SeedCard {
+            card: CardId(12),
+            owner: BOB,
+            destination: ObjectDestination::LibraryTop,
+            program: bear.clone(),
+        },
+        SeedCard {
+            card: CardId(13),
+            owner: BOB,
+            destination: ObjectDestination::LibraryTop,
+            program: bear,
+        },
+    ];
+    let seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB, carol, dave],
+        ALICE,
+        cards,
+        vec![CardId(2)],
+        vec![
+            FloatingMana {
+                player: ALICE,
+                mana_type: ManaType::Red,
+                amount: 1.into(),
+            },
+            FloatingMana {
+                player: ALICE,
+                mana_type: ManaType::Colourless,
+                amount: 1.into(),
+            },
+        ],
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    let mut g = GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("4-player game init")
+    .into_state();
+
+    // Cast Hot Pursuit -> ETB triggers and suspects/goads Bob's Grizzly Bears.
+    let hp_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: hp_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Pass priority across all 4 players to resolve Hot Pursuit onto the battlefield.
+    for _ in 0..4 {
+        g = pass(&g);
+    }
+    // ETB trigger asks for target creature an opponent controls -> choose Bob's Bear.
+    g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Object(bear_id)));
+    for _ in 0..4 {
+        g = pass(&g);
+    }
+    assert_eq!(
+        object(&g, 2).controller(),
+        Some(BOB),
+        "Bob still controls Grizzly Bears before combat"
+    );
+
+    // Negative: only 1 player (Carol) concedes -> fewer than 2 players have lost.
+    g = advance(&g, carol, GameCommand::Concede).into_state();
+    // Pass priority across remaining 3 players to advance from PrecombatMain to BeginningCombat.
+    while g.turn().expect("turn").position().step != Step::BeginningCombat {
+        g = pass(&g);
+    }
+    // If a trigger was put on the stack, resolve it; either way Bob keeps control.
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+    assert_eq!(
+        g.execution()
+            .current_characteristics(bear_id)
+            .unwrap()
+            .unwrap()
+            .controller,
+        Some(BOB),
+        "With only 1 player lost, Hot Pursuit must NOT steal Bob's suspected/goaded creature"
+    );
+
+    // Positive: Dave also concedes -> now 2 players have lost the game!
+    // Advance to Alice's next turn BeginningCombat.
+    g = advance(&g, dave, GameCommand::Concede).into_state();
+    // Advance until Alice's next BeginningCombat (turn > 1).
+    for _ in 0..80 {
+        let pos = g.turn().expect("turn").position();
+        let active = g.execution().window().active_player();
+        if active == ALICE && pos.number > 1 && pos.step == Step::BeginningCombat {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            let chooser = pending.chooser();
+            let id = pending.id();
+            if matches!(
+                pending.frame(),
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_))
+            ) {
+                // On Bob's turn, Bob's Grizzly Bears is goaded by Hot Pursuit, so Bob MUST attack Alice!
+                let attackers = if chooser == BOB {
+                    vec![spellwake_engine::combat::AttackDeclaration {
+                        attacker: bear_id,
+                        defender: ALICE,
+                        defending_planeswalker: None,
+                    }]
+                } else {
+                    vec![]
+                };
+                g = g
+                    .advance(GameInput {
+                        basis: g.basis().clone(),
+                        actor: chooser,
+                        command: GameCommand::Reply {
+                            decision: id,
+                            choice: DecisionReply::DeclareAttackers(attackers),
+                        },
+                    })
+                    .expect("declare attackers")
+                    .into_state();
+                continue;
+            }
+            if matches!(
+                pending.frame(),
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_))
+            ) {
+                g = g
+                    .advance(GameInput {
+                        basis: g.basis().clone(),
+                        actor: chooser,
+                        command: GameCommand::Reply {
+                            decision: id,
+                            choice: DecisionReply::DeclareBlockers(vec![]),
+                        },
+                    })
+                    .expect("declare no blockers")
+                    .into_state();
+                continue;
+            }
+        }
+        g = pass(&g);
+    }
+    assert_eq!(g.execution().window().active_player(), ALICE);
+    assert_eq!(
+        g.turn().expect("turn").position().step,
+        Step::BeginningCombat
+    );
+    // Resolve Hot Pursuit's beginning-of-combat trigger!
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+    let bear_chars = g
+        .execution()
+        .current_characteristics(bear_id)
+        .unwrap()
+        .expect("evaluated bear");
+    assert_eq!(
+        bear_chars.controller,
+        Some(ALICE),
+        "With 2 players lost, Hot Pursuit must give Alice control of Bob's suspected/goaded creature"
+    );
+    assert!(
+        bear_chars
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Haste),
+        "Hot Pursuit must grant haste to the stolen creature until end of turn"
+    );
+}
+
+#[test]
+fn wave_a28_planar_chaos_any_player_coin_flip_counter() {
+    let vocab = test_vocab();
+    let planar_chaos = compile_card(
+        &vocab,
+        "Planar Chaos",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "At the beginning of your upkeep, flip a coin. If you lose the flip, sacrifice this enchantment.\n\
+         Whenever a player casts a spell, that player flips a coin. If they lose the flip, counter that spell.",
+    );
+    // Program sanity audit against Oracle text and MTG CR (705.1):
+    assert_eq!(
+        planar_chaos.triggered.len(),
+        2,
+        "Planar Chaos must have 2 triggered abilities (upkeep self-flip + spell-cast flip/counter)"
+    );
+    assert!(planar_chaos.activated.is_empty());
+
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    // Entropy stream: first flip = 0 (lose -> counter Shock #1), second flip = 1 (win -> Shock #2 resolves).
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: planar_chaos,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[(BOB, ManaType::Red, 2)],
+        vec![0, 1],
+    );
+
+    // Pass priority from Alice to Bob so Bob can cast Shock #1.
+    g = pass(&g);
+
+    // Case A: Bob casts Shock #1 targeting Alice -> Planar Chaos triggers, Bob loses flip -> countered!
+    let shock1_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: shock1_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Shock #1 + Planar Chaos trigger must both be on the stack"
+    );
+    // Resolve Planar Chaos trigger (Bob loses flip -> Shock #1 is countered).
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "When Bob loses Planar Chaos's coin flip, Shock #1 must be countered into Bob's graveyard"
+    );
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Stack must be empty after Shock #1 is countered"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "Alice must take 0 damage when Shock #1 is countered"
+    );
+
+    // Case B: Pass priority to Bob, Bob casts Shock #2 targeting Alice -> Bob wins flip -> resolves!
+    g = pass(&g);
+    let shock2_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: shock2_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Planar Chaos trigger (Bob wins flip -> Shock #2 stays on stack).
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "When Bob wins Planar Chaos's coin flip, Shock #2 must remain on the stack"
+    );
+    // Resolve Shock #2 -> deals 2 damage to Alice.
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        18.into(),
+        "Shock #2 must resolve and deal 2 damage to Alice (20 -> 18)"
+    );
+}
+
+#[test]
+fn wave_a28_antagonism_per_player_opponents_dealt_damage() {
+    let vocab = test_vocab();
+    let antagonism = compile_card(
+        &vocab,
+        "Antagonism",
+        "Enchantment",
+        Some("{3}{R}"),
+        None,
+        "At the beginning of each player's end step, this enchantment deals 2 damage to that player unless one of their opponents was dealt damage this turn.",
+    );
+    // Program sanity audit against Oracle text and MTG CR (120.3):
+    assert_eq!(
+        antagonism.triggered.len(),
+        1,
+        "Antagonism must have exactly 1 triggered ability (each player's end step)"
+    );
+    assert!(antagonism.activated.is_empty());
+
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let make_bob_turn = |cards: Vec<SeedCard>, mana: &[(SeatId, ManaType, i64)]| -> GameState {
+        let battlefield_order = cards
+            .iter()
+            .filter(|c| matches!(c.destination, ObjectDestination::Battlefield { .. }))
+            .map(|c| c.card)
+            .collect();
+        let names = Arc::new(NameRules::literal_names());
+        let context = GameContext::new(
+            "v2-lowering-gameplay".into(),
+            vocab.rules_revision().into(),
+            "0000000000000000000000000000000000000000000000000000000000000000".into(),
+            "v2-lowering-gameplay-v1".into(),
+            "v2-lowering-gameplay".into(),
+            vocab.id(),
+            names.id(),
+        )
+        .expect("context");
+        GameState::initialize_scheduled(
+            GameId(1),
+            context,
+            GameSeed::with_uniform_life(
+                vec![ALICE, BOB],
+                BOB,
+                cards,
+                battlefield_order,
+                mana.iter()
+                    .map(|&(player, mana_type, amount)| FloatingMana {
+                        player,
+                        mana_type,
+                        amount: amount.into(),
+                    })
+                    .collect(),
+                20.into(),
+                CombatRules::UnrestrictedFreeForAll,
+                Arc::clone(&vocab),
+                names,
+            ),
+            TurnStart {
+                number: 1,
+                step: Step::PostcombatMain,
+            },
+        )
+        .expect("init bob turn")
+        .into_state()
+    };
+
+    // Case A: Bob's turn, NO opponent of Bob (Alice) was dealt damage -> Bob takes 2 damage at Bob's end step.
+    let mut g_bob_no_dmg = make_bob_turn(
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: antagonism.clone(),
+        }],
+        &[],
+    );
+    while g_bob_no_dmg.turn().expect("turn").position().step != Step::End {
+        g_bob_no_dmg = pass(&g_bob_no_dmg);
+    }
+    assert_eq!(
+        g_bob_no_dmg.execution().window().entries().len(),
+        1,
+        "Antagonism must trigger at the beginning of Bob's end step"
+    );
+    g_bob_no_dmg = resolve_top(&g_bob_no_dmg);
+    assert_eq!(
+        life(&g_bob_no_dmg, BOB),
+        18.into(),
+        "Because no opponent of Bob was dealt damage this turn, Antagonism must deal 2 damage to Bob (20 -> 18)"
+    );
+    assert_eq!(life(&g_bob_no_dmg, ALICE), 20.into());
+
+    // Case B: Bob's turn, Bob's opponent (Alice) WAS dealt damage via Shock -> Bob takes 0 damage from Antagonism!
+    let mut g_bob_opp_dmg = make_bob_turn(
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: antagonism,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[(BOB, ManaType::Red, 1)],
+    );
+    let shock_id = object(&g_bob_opp_dmg, 2).id();
+    g_bob_opp_dmg = advance(
+        &g_bob_opp_dmg,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: shock_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_bob_opp_dmg = resolve_top(&g_bob_opp_dmg);
+    assert_eq!(
+        life(&g_bob_opp_dmg, ALICE),
+        18.into(),
+        "Shock deals 2 damage to Alice (Bob's opponent)"
+    );
+    while g_bob_opp_dmg.turn().expect("turn").position().step != Step::End {
+        g_bob_opp_dmg = pass(&g_bob_opp_dmg);
+    }
+    assert_eq!(
+        g_bob_opp_dmg.execution().window().entries().len(),
+        1,
+        "Antagonism still triggers at Bob's end step"
+    );
+    g_bob_opp_dmg = resolve_top(&g_bob_opp_dmg);
+    assert_eq!(
+        life(&g_bob_opp_dmg, BOB),
+        20.into(),
+        "Because Bob's opponent (Alice) was dealt damage this turn, Antagonism must NOT damage Bob"
+    );
+}

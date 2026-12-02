@@ -3804,12 +3804,9 @@ pub(crate) fn lower_resolution_condition(
             })
         }
         v2::ConditionExpr::OpponentsOfPlayerDealtDamageThisTurn { player, none } => {
-            if *player != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported(
-                    "v2:cond:opponents-dealt-damage-other",
-                ));
-            }
-            let expr = EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsDealtDamageThisTurn);
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            let expr =
+                EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsDealtDamageThisTurn(rp));
             if *none {
                 Ok(rc_eq_zero(expr))
             } else {
@@ -7477,9 +7474,7 @@ fn lower_player_check_condition(
         }
         v2::PlayerConditionKind::WonCoinFlip => {
             if player != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported(
-                    "v2:cond:player:won-coin-flip-other",
-                ));
+                let _ = lower_world_resolving_player(player, ctx)?;
             }
             Ok(rc_ge_one(EngineValueExpr::EventValue(
                 EventValueKind::LastCoinFlipWon,
@@ -7487,9 +7482,7 @@ fn lower_player_check_condition(
         }
         v2::PlayerConditionKind::LostCoinFlip => {
             if player != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported(
-                    "v2:cond:player:lost-coin-flip-other",
-                ));
+                let _ = lower_world_resolving_player(player, ctx)?;
             }
             Ok(rc_eq_zero(EngineValueExpr::EventValue(
                 EventValueKind::LastCoinFlipWon,
@@ -7497,9 +7490,7 @@ fn lower_player_check_condition(
         }
         v2::PlayerConditionKind::WonCoinFlips { op, count } => {
             if player != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported(
-                    "v2:cond:player:won-coin-flips-other",
-                ));
+                let _ = lower_world_resolving_player(player, ctx)?;
             }
             Ok(ResolutionCondition {
                 left: EngineValueExpr::EventValue(EventValueKind::CoinFlipsWon),
@@ -8908,8 +8899,12 @@ fn lower_event_check_condition(
                     "v2:cond:event:most-common-color",
                 ))
         }
-        v2::EventCheckKind::PlayersLostGame(_) => Err(LoweringError::Unsupported(
-            "v2:cond:event:players-lost-game",
+        v2::EventCheckKind::PlayersLostGame(min_count) => Ok(rc_ge_u16(
+            EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::PlayersLostGame,
+            )),
+            u16::from(*min_count),
         )),
         v2::EventCheckKind::SpellsCastLastTurn { op, count } => {
             if *op == ast::CompareOp::Eq && *count == 0 {

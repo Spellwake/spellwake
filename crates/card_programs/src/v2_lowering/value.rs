@@ -2910,7 +2910,7 @@ fn lower_count_players_with_condition(
                 kind: v2::PlayerConditionKind::DealtDamageThisTurn { combat_only: false },
             },
         ) => Ok(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentsDealtDamageThisTurn,
+            PlayerStatExpr::OpponentsDealtDamageThisTurn(ResolvingPlayer::Controller),
         )),
         (
             true,

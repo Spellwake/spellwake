@@ -5896,6 +5896,33 @@ pub(crate) fn extract_conditional_modal_choice(
     for (idx, eff) in effects.iter().enumerate() {
         if let v2::Effect::PromptChoice {
             chooser: v2::PlayerRef::You,
+            kind:
+                v2::ChoiceKind::ModalConditionalUpgrade {
+                    base,
+                    upgraded,
+                    alt_chooser,
+                    alt_optional,
+                    condition,
+                    modes,
+                },
+        } = eff
+            && alt_chooser.is_none_or(|p| p == v2::PlayerRef::You)
+            && !modes.is_empty()
+        {
+            return Some(ConditionalModalChoice {
+                prefix: &effects[..idx],
+                base_count: v2::ChoiceCount::Exact(*base),
+                modes: modes.as_slice(),
+                suffix: &effects[idx + 1..],
+                conditional_alt: Some((
+                    condition.as_ref(),
+                    v2::ChoiceCount::Exact(*upgraded),
+                    *alt_optional,
+                )),
+            });
+        }
+        if let v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::You,
             kind: v2::ChoiceKind::Modal { count, modes },
         } = eff
             && !modes.is_empty()

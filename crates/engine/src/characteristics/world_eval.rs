@@ -6001,8 +6001,15 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .count();
                 RulesInteger::from_usize(count)
             }
-            PlayerStatExpr::OpponentsDealtDamageThisTurn => {
-                let count = opponents()
+            PlayerStatExpr::OpponentsDealtDamageThisTurn(role) => {
+                let Some(seat) = resolve_world_player(ctx, *role) else {
+                    return 0.into();
+                };
+                let count = ctx
+                    .participants
+                    .iter()
+                    .copied()
+                    .filter(|&p| p != seat)
                     .filter(|opp| ctx.state.players_dealt_damage_this_turn.contains(opp))
                     .count();
                 RulesInteger::from_usize(count)
