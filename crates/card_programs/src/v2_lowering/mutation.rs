@@ -8975,7 +8975,10 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         | StaticContinuousAbility::AdditionalVotes { .. }
         | StaticContinuousAbility::CombatTargetRule { .. }
         | StaticContinuousAbility::MustTargetFilter { .. }
-        | StaticContinuousAbility::OpponentEffectProhibition { .. } => true,
+        | StaticContinuousAbility::OpponentEffectProhibition { .. }
+        | StaticContinuousAbility::CountersRemainOnZoneChange { .. }
+        | StaticContinuousAbility::CostSacrificeRestriction { .. }
+        | StaticContinuousAbility::CastTargetRestriction { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. }

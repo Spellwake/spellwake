@@ -58,7 +58,10 @@ impl EffectWindow {
             && self.copiable_program(object).is_some_and(|p| {
                 matches!(
                     p.conditional_cost,
-                    Some(crate::program::ConditionalCastCost::Mutate(_))
+                    Some(
+                        crate::program::ConditionalCastCost::Mutate(_)
+                            | crate::program::ConditionalCastCost::MutateHybrid(_)
+                    )
                 )
             }))
         .then_some(object)

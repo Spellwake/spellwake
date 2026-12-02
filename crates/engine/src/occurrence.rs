@@ -4805,6 +4805,7 @@ fn additional_trigger_count(
                     _ => false,
                 }
             }),
+            TriggerMultiplierEvent::DungeonRoom => false,
             TriggerMultiplierEvent::AnyOf(items) => items
                 .iter()
                 .any(|item| check_ev(item, mult_source, controller, causes, before, after, cut)),

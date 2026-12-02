@@ -16331,6 +16331,11 @@ impl EffectWindow {
                 });
         let referenced: BTreeSet<_> = waiting.chain(stacked).collect();
         let mut linked_counter_sources = BTreeSet::new();
+        for card in self.window.cards().physical_objects() {
+            if self.program_retains_counters_on_zone_change(card.id(), card.zone()) {
+                linked_counter_sources.insert(card.id());
+            }
+        }
         if !self.characteristics.named_counters.is_empty() {
             linked_counter_sources.extend(referenced.iter().copied());
             for card in self.window.cards().physical_objects() {
@@ -16374,6 +16379,79 @@ impl EffectWindow {
         self.entry_creature_type_choices
             .retain(|object, _| current.contains(object) || referenced.contains(object));
         self.damage_state.retain_recipients(&current);
+    }
+
+    pub(super) fn program_retains_counters_on_zone_change(
+        &self,
+        id: ObjectId,
+        dest_zone: ObjectZone,
+    ) -> bool {
+        let Some(program) = self.copiable_program(id) else {
+            return false;
+        };
+        program
+            .continuous
+            .iter()
+            .chain(&program.additional_battlefield_abilities)
+            .any(|rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticContinuousAbility::CountersRemainOnZoneChange {
+                        exclude_hand_and_library,
+                        ..
+                    } if !*exclude_hand_and_library
+                        || !matches!(dest_zone, ObjectZone::Hand(_) | ObjectZone::Library(_))
+                )
+            })
+    }
+
+    pub(super) fn cost_sacrifice_prohibited(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        id: ObjectId,
+    ) -> bool {
+        let Some(target_view) = evaluated.get(id) else {
+            return false;
+        };
+        let excluded = BTreeSet::new();
+        evaluated
+            .objects
+            .values()
+            .filter(|o| o.zone == ObjectZone::Battlefield)
+            .any(|perm| {
+                let Some(perm_controller) = perm.controller else {
+                    return false;
+                };
+                perm.printed_text
+                    .continuous
+                    .iter()
+                    .chain(&perm.printed_text.additional_battlefield_abilities)
+                    .any(|rule| {
+                        if !(perm.abilities.continuous == Some(rule.id())
+                            || perm
+                                .abilities
+                                .additional_battlefield_abilities
+                                .contains(&rule.id()))
+                        {
+                            return false;
+                        }
+                        let crate::characteristics::StaticContinuousAbility::CostSacrificeRestriction {
+                            filter,
+                            ..
+                        } = rule
+                        else {
+                            return false;
+                        };
+                        self.matches_object_filter(
+                            **filter,
+                            target_view,
+                            perm_controller,
+                            Some(perm.object),
+                            &excluded,
+                            evaluated,
+                        )
+                    })
+            })
     }
 }
 

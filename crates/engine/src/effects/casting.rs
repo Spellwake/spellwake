@@ -605,6 +605,8 @@ impl EffectWindow {
                         .ok()
                         .zip(self.resolve_value_expr_at(actor, &condition.right, None).ok())
                         .is_some_and(|(lhs, rhs)| condition.comparison.evaluate(&lhs, &rhs)),
+                    crate::program::GraveyardSelfCast::BestowOnly => cast_bestowed,
+                    crate::program::GraveyardSelfCast::MutateOnly => cast_mutating,
                 })
                 || (payment.use_alternative
                     && (matches!(
@@ -1575,6 +1577,7 @@ impl EffectWindow {
             }
         }
         let mut flash_extra_mana: Option<ManaCost> = None;
+        let mut flash_extra_cost_active = false;
         let mut flash = sneak_defender.is_some()
             || current_spell.has_keyword(KeywordAbility::Flash)
             || self.spell_has_granted_keyword_in(
@@ -1676,6 +1679,15 @@ impl EffectWindow {
                     {
                         flash = true;
                         flash_extra_mana = Some(extra.clone());
+                    }
+                }
+                crate::program::SelfFlashPermission::PayExtraCost(_) => {
+                    if resolving_parent.is_none()
+                        && !current_spell.has_type(CardType::Instant)
+                        && validate_main_phase(&self.window, turn, actor).is_err()
+                    {
+                        flash = true;
+                        flash_extra_cost_active = true;
                     }
                 }
                 crate::program::SelfFlashPermission::IfTargets(filter) => {
@@ -2292,6 +2304,35 @@ impl EffectWindow {
                 };
                 if !legal {
                     return Err(EffectError::IllegalTarget);
+                }
+                if let TargetRef::Object(target_obj) = target
+                    && let Some(target_view) = current.get(target_obj)
+                {
+                    let excluded = BTreeSet::new();
+                    let forbidden = program
+                        .continuous
+                        .iter()
+                        .chain(&program.additional_battlefield_abilities)
+                        .any(|rule| {
+                            let crate::characteristics::StaticContinuousAbility::CastTargetRestriction {
+                                forbidden_filter,
+                                ..
+                            } = rule
+                            else {
+                                return false;
+                            };
+                            self.matches_object_filter(
+                                **forbidden_filter,
+                                target_view,
+                                actor,
+                                Some(spell),
+                                &excluded,
+                                &current,
+                            )
+                        });
+                    if forbidden {
+                        return Err(EffectError::IllegalTarget);
+                    }
                 }
                 if enchant.is_none()
                     && let Some(body) = payload.body()
@@ -4727,6 +4768,9 @@ impl EffectWindow {
         };
         if cast_for_madness {
             next.window.mark_cast_with_madness(entry);
+        }
+        if flash_extra_cost_active {
+            next.window.mark_cast_with_flash_extra_cost(entry);
         }
         if cast_bestowed {
             next.characteristics.bestowed_spells.insert(admitted_object);

@@ -179,6 +179,7 @@ impl EffectWindow {
                 let id = source.ok_or(EffectError::InvalidCastResource)?;
                 let evaluated = self.evaluated_characteristics()?;
                 if evaluated.sacrifice_prohibited(id)
+                    || self.cost_sacrifice_prohibited(&evaluated, id)
                     || evaluated.get(id).is_none_or(|v| {
                         v.zone != ObjectZone::Battlefield || v.controller != Some(actor)
                     })
@@ -613,7 +614,8 @@ impl EffectWindow {
                 let evaluated = self.evaluated_characteristics()?;
                 let excluded = BTreeSet::new();
                 for &id in &ids {
-                    if evaluated.sacrifice_prohibited(id)
+                    if (evaluated.sacrifice_prohibited(id)
+                        || self.cost_sacrifice_prohibited(&evaluated, id))
                         || !evaluated.get(id).is_some_and(|view| {
                             view.zone == ObjectZone::Battlefield
                                 && view.controller == Some(actor)
@@ -1128,7 +1130,9 @@ impl EffectWindow {
                                 .contains(&crate::program::ArtifactSubtype::Food)
                     })
                 {
-                    if evaluated.sacrifice_prohibited(first) {
+                    if evaluated.sacrifice_prohibited(first)
+                        || self.cost_sacrifice_prohibited(&evaluated, first)
+                    {
                         return Err(EffectError::InvalidCastResource);
                     }
                     *cursor += 1;
@@ -1659,7 +1663,8 @@ impl EffectWindow {
                 let evaluated = self.evaluated_characteristics()?;
                 let excluded = BTreeSet::new();
                 for &id in &ids {
-                    if evaluated.sacrifice_prohibited(id)
+                    if (evaluated.sacrifice_prohibited(id)
+                        || self.cost_sacrifice_prohibited(&evaluated, id))
                         || !evaluated.get(id).is_some_and(|view| {
                             view.zone == ObjectZone::Battlefield
                                 && view.controller == Some(actor)

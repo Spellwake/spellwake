@@ -2132,7 +2132,71 @@ impl EffectWindow {
                             )?;
                         }
                         if !room_ops.is_empty() {
-                            self.splice_replacing_current(entry.id(), index, &room_ops)?;
+                            let extra_room_triggers = self
+                                .evaluated_characteristics()
+                                .map(|eval| {
+                                    let mut extra = 0usize;
+                                    for permanent in eval.objects.values().filter(|o| {
+                                        o.zone == ObjectZone::Battlefield
+                                            && o.controller == Some(actor)
+                                    }) {
+                                        for rule in permanent
+                                            .printed_text
+                                            .continuous
+                                            .iter()
+                                            .chain(&permanent.printed_text.additional_battlefield_abilities)
+                                        {
+                                            if !(permanent.abilities.continuous == Some(rule.id())
+                                                || permanent
+                                                    .abilities
+                                                    .additional_battlefield_abilities
+                                                    .contains(&rule.id()))
+                                            {
+                                                continue;
+                                            }
+                                            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                                                rule: crate::characteristics::StaticModifierRule::AdditionalTrigger(mult),
+                                                ..
+                                            } = rule
+                                                && matches!(
+                                                    mult.event,
+                                                    crate::characteristics::TriggerMultiplierEvent::DungeonRoom
+                                                )
+                                            {
+                                                extra = extra.saturating_add(usize::from(mult.additional));
+                                            }
+                                        }
+                                    }
+                                    for (owner, rule) in &eval.emblem_rules {
+                                        if *owner != actor {
+                                            continue;
+                                        }
+                                        if let crate::characteristics::StaticContinuousAbility::Modifier {
+                                            rule: crate::characteristics::StaticModifierRule::AdditionalTrigger(mult),
+                                            ..
+                                        } = rule
+                                            && matches!(
+                                                mult.event,
+                                                crate::characteristics::TriggerMultiplierEvent::DungeonRoom
+                                            )
+                                        {
+                                            extra = extra.saturating_add(usize::from(mult.additional));
+                                        }
+                                    }
+                                    extra
+                                })
+                                .unwrap_or(0);
+                            if extra_room_triggers == 0 {
+                                self.splice_replacing_current(entry.id(), index, &room_ops)?;
+                            } else {
+                                let repeat_count = 1usize.saturating_add(extra_room_triggers);
+                                let mut expanded =
+                                    Vec::with_capacity(room_ops.len().saturating_mul(repeat_count));
+                                for _ in 0..repeat_count {
+                                    expanded.extend(room_ops.iter().cloned());
+                                }
+                                self.splice_replacing_current(entry.id(), index, &expanded)?;
+                            }
                         } else {
                             self.advance_instruction()?;
                         }

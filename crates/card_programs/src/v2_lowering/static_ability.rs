@@ -2783,6 +2783,31 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::CompanionRestriction(cond) => {
             lower_companion_restriction(cond, false, program, ctx)
         }
+        v2::StaticAbility::CountersRemainOnZoneChange {
+            subject: v2::SubjectRef::SelfObject,
+            exclude_zones,
+        } => {
+            let exclude_hand_and_library = if exclude_zones.is_empty() {
+                false
+            } else if exclude_zones.len() == 2
+                && exclude_zones.contains(&v2::ZoneKind::Hand)
+                && exclude_zones.contains(&v2::ZoneKind::Library)
+            {
+                true
+            } else {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-counters-remain-on-zone-change",
+                ));
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CountersRemainOnZoneChange {
+                    id: ctx.alloc_static_id(),
+                    exclude_hand_and_library,
+                },
+                None,
+            )
+        }
         v2::StaticAbility::CountersRemainOnZoneChange { .. } => Err(LoweringError::Unsupported(
             "v2:static-counters-remain-on-zone-change",
         )),
@@ -2948,6 +2973,49 @@ pub(crate) fn lower_static_into_program(
             }
             program.graveyard_self_cast =
                 Some(spellwake_engine::program::GraveyardSelfCast::Unconditional);
+            Ok(())
+        }
+        v2::StaticAbility::CastFromZoneUsingKeyword {
+            filter: None,
+            zones,
+            keyword: v2::KeywordKind::Bestow,
+        } if zones.len() == 1
+            && zones[0].0.zone == v2::ZoneKind::Graveyard
+            && matches!(
+                program.conditional_cost,
+                Some(spellwake_engine::program::ConditionalCastCost::Bestow { .. })
+            ) =>
+        {
+            if program.graveyard_self_cast.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-cast-from-zone-using-keyword",
+                ));
+            }
+            program.graveyard_self_cast =
+                Some(spellwake_engine::program::GraveyardSelfCast::BestowOnly);
+            Ok(())
+        }
+        v2::StaticAbility::CastFromZoneUsingKeyword {
+            filter: None,
+            zones,
+            keyword: v2::KeywordKind::Mutate,
+        } if zones.len() == 1
+            && zones[0].0.zone == v2::ZoneKind::Graveyard
+            && matches!(
+                program.conditional_cost,
+                Some(
+                    spellwake_engine::program::ConditionalCastCost::Mutate(_)
+                        | spellwake_engine::program::ConditionalCastCost::MutateHybrid(_)
+                )
+            ) =>
+        {
+            if program.graveyard_self_cast.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-cast-from-zone-using-keyword",
+                ));
+            }
+            program.graveyard_self_cast =
+                Some(spellwake_engine::program::GraveyardSelfCast::MutateOnly);
             Ok(())
         }
         v2::StaticAbility::CastFromZoneUsingKeyword { .. } => Err(LoweringError::Unsupported(
@@ -3545,12 +3613,96 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::DrawDuringStep { .. } => {
             Err(LoweringError::Unsupported("v2:static-draw-during-step"))
         }
+        v2::StaticAbility::PlayerCantSacrificeForCosts {
+            player: v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer,
+            filter,
+            except_mana,
+            condition: None,
+        } => {
+            let ef = lower_object_filter(filter, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CostSacrificeRestriction {
+                    id: ctx.alloc_static_id(),
+                    filter: Box::new(ef),
+                    except_mana: *except_mana,
+                },
+                None,
+            )
+        }
         v2::StaticAbility::PlayerCantSacrificeForCosts { .. } => Err(LoweringError::Unsupported(
             "v2:static-player-cant-sacrifice-for-costs",
         )),
+        v2::StaticAbility::PlayerCantChooseUntappedTarget {
+            player: v2::PlayerRef::You,
+            filter,
+            condition: None,
+        } => {
+            let mut untapped_filter = (**filter).clone();
+            untapped_filter.tapped = Some(false);
+            let ef = lower_object_filter(&untapped_filter, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CastTargetRestriction {
+                    id: ctx.alloc_static_id(),
+                    forbidden_filter: Box::new(ef),
+                },
+                None,
+            )
+        }
         v2::StaticAbility::PlayerCantChooseUntappedTarget { .. } => Err(
             LoweringError::Unsupported("v2:static-player-cant-choose-untapped-target"),
         ),
+        v2::StaticAbility::PlayerMustAttackWithAtLeastOne {
+            player: v2::PlayerRef::EachOpponent,
+            filter,
+            target,
+            condition: None,
+        } => {
+            let filter_ok = match filter {
+                None => true,
+                Some(f) => {
+                    f.any_types == spellwake_oracle_compiler::ast::CardTypeMask::CREATURE
+                        && f.all_types.is_empty()
+                        && f.forbidden_types.is_empty()
+                        && f.subtypes.is_empty()
+                        && f.predicates.is_empty()
+                        && f.flags.is_empty()
+                }
+            };
+            let must_attack_controller = match target.as_deref() {
+                None => Some(false),
+                Some(v2::SubjectRef::Player(v2::PlayerRef::You)) => Some(true),
+                Some(v2::SubjectRef::Compound(parts))
+                    if parts.len() == 2
+                        && matches!(parts[0], v2::SubjectRef::Player(v2::PlayerRef::You))
+                        && matches!(
+                            &parts[1],
+                            v2::SubjectRef::Group(f)
+                                if f.any_types
+                                    == spellwake_oracle_compiler::ast::CardTypeMask::PLANESWALKER
+                                    && f.predicates.is_empty()
+                                    && f.flags.is_empty()
+                        ) =>
+                {
+                    Some(true)
+                }
+                _ => None,
+            };
+            if filter_ok && let Some(must_attack_controller) = must_attack_controller {
+                push_attack_requirement(
+                    program,
+                    AttackRequirement::EachOpponentMustAttackWithAtLeastOne {
+                        must_attack_controller,
+                    },
+                );
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:static-player-must-attack-with-at-least-one",
+                ))
+            }
+        }
         v2::StaticAbility::PlayerMustAttackWithAtLeastOne { .. } => Err(
             LoweringError::Unsupported("v2:static-player-must-attack-with-at-least-one"),
         ),
@@ -5193,7 +5345,10 @@ fn temporary_static_allowed_in_context(
         | StaticContinuousAbility::AsBecomesAttachedChoice { .. }
         | StaticContinuousAbility::AdditionalVotes { .. }
         | StaticContinuousAbility::MustTargetFilter { .. }
-        | StaticContinuousAbility::OpponentEffectProhibition { .. } => true,
+        | StaticContinuousAbility::OpponentEffectProhibition { .. }
+        | StaticContinuousAbility::CountersRemainOnZoneChange { .. }
+        | StaticContinuousAbility::CostSacrificeRestriction { .. }
+        | StaticContinuousAbility::CastTargetRestriction { .. } => true,
         StaticContinuousAbility::ControlChangeProhibition { selector, .. }
         | StaticContinuousAbility::CombatTargetRule { selector, .. } => {
             selector_allowed_in_temp_static(selector, is_spell_body)
@@ -8784,7 +8939,10 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::AdditionalVotes { .. }
         | StaticContinuousAbility::CombatTargetRule { .. }
         | StaticContinuousAbility::MustTargetFilter { .. }
-        | StaticContinuousAbility::OpponentEffectProhibition { .. } => true,
+        | StaticContinuousAbility::OpponentEffectProhibition { .. }
+        | StaticContinuousAbility::CountersRemainOnZoneChange { .. }
+        | StaticContinuousAbility::CostSacrificeRestriction { .. }
+        | StaticContinuousAbility::CastTargetRestriction { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. } => false,
@@ -11902,6 +12060,12 @@ fn lower_player_restriction_into_program(
                 permission: CastPermissionRule::UnlimitedLandPlays { player: rel },
             }
         }
+        v2::PlayerRestrictionKind::AttackOnlyChosenDirection {
+            include_planeswalkers: true,
+        } if player == v2::PlayerRef::EachPlayer && cond.is_none() => {
+            push_attack_requirement(program, AttackRequirement::AttackOnlyChosenDirection);
+            return Ok(());
+        }
         v2::PlayerRestrictionKind::AttackOnlyChosenDirection { .. } => {
             return Err(LoweringError::Unsupported(
                 "v2:static-attack-only-chosen-direction",
@@ -13570,6 +13734,19 @@ fn lower_zone_cast_permission_into_program(
                         if program
                             .conditional_flash
                             .replace(SelfFlashPermission::PayExtraMana(mana))
+                            .is_some()
+                        {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-duplicate-self-flash",
+                            ));
+                        }
+                        return Ok(());
+                    }
+                    (Some(cost), None) => {
+                        let extra = lower_extra_cost_atom(cost, ctx)?;
+                        if program
+                            .conditional_flash
+                            .replace(SelfFlashPermission::PayExtraCost(vec![extra]))
                             .is_some()
                         {
                             return Err(LoweringError::Unsupported(
@@ -15892,9 +16069,36 @@ fn lower_trigger_modifier_into_program(
         v2::TriggerModifierKind::AdditionalOnTurnFaceUp => Err(LoweringError::Unsupported(
             "v2:static-trigger-modifier-turn-face-up",
         )),
-        v2::TriggerModifierKind::AdditionalOnDungeonRoom => Err(LoweringError::Unsupported(
-            "v2:static-trigger-modifier-dungeon-room",
-        )),
+        v2::TriggerModifierKind::AdditionalOnDungeonRoom => {
+            if permanent_filter.is_some()
+                || extra_count == 0
+                || !filter.predicates.is_empty()
+                || !filter.flags.is_empty()
+                || !filter.zones.is_empty()
+                || !matches!(
+                    filter.owner,
+                    None | Some(ControllerRelation::You | ControllerRelation::OwnerYou)
+                )
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-trigger-modifier-dungeon-room",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::AdditionalTrigger(Box::new(TriggerMultiplierRule {
+                        additional: extra_count,
+                        event: TriggerMultiplierEvent::DungeonRoom,
+                        triggering_source: None,
+                        exclude_self: false,
+                        exclude_sacrifice_triggers: false,
+                    })),
+                },
+                None,
+            )
+        }
         v2::TriggerModifierKind::WardDontTrigger => {
             Err(LoweringError::Unsupported("v2:static-ward-dont-trigger"))
         }
@@ -20254,6 +20458,11 @@ fn lower_static_zone_and_filter(
                 StaticZone::LinkedExile
             } else if *owner == v2::ZoneOwner::You {
                 StaticZone::OwnExile
+            } else if matches!(
+                owner,
+                v2::ZoneOwner::Default | v2::ZoneOwner::Any | v2::ZoneOwner::All
+            ) {
+                StaticZone::AllExile
             } else {
                 return Err(LoweringError::Unsupported("v2:static-inherit-zone"));
             }

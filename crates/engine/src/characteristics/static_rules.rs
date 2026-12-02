@@ -1295,6 +1295,8 @@ pub enum TriggerMultiplierEvent {
         to_player_only: bool,
         source_controller: crate::program::ControllerFilter,
     },
+    /// A room ability of a dungeon you own triggers (CR 309.4c; Hama Pashar, Dungeon Delver).
+    DungeonRoom,
     /// Disjunction of multiplier cause events (Gandalf the White: enters OR leaves).
     AnyOf(Vec<TriggerMultiplierEvent>),
 }
@@ -1302,7 +1304,7 @@ pub enum TriggerMultiplierEvent {
 impl TriggerMultiplierEvent {
     pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
         match self {
-            Self::Any | Self::DealsDamage { .. } => {}
+            Self::Any | Self::DealsDamage { .. } | Self::DungeonRoom => {}
             Self::Enters(f) | Self::Dies(f) | Self::LeavesBattlefield(f) | Self::Attacks(f) => {
                 f.rewrite_creature_type(from, to)
             }
@@ -1320,7 +1322,7 @@ impl TriggerMultiplierEvent {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), CharacteristicDefinitionError> {
         match self {
-            Self::Any | Self::DealsDamage { .. } => Ok(()),
+            Self::Any | Self::DealsDamage { .. } | Self::DungeonRoom => Ok(()),
             Self::Enters(f) | Self::Dies(f) | Self::LeavesBattlefield(f) | Self::Attacks(f) => f
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
@@ -1491,6 +1493,24 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         kind: OpponentEffectProhibitionKind,
     },
+    /// Counters remain on this object as it moves between zones (CR 122.2; Skullbriar, Me the Immortal).
+    CountersRemainOnZoneChange {
+        id: StaticAbilityId,
+        exclude_hand_and_library: bool,
+    },
+    /// Players can't sacrifice permanents matching `filter` to cast spells or activate abilities
+    /// (CR 118.12; Angel of Jubilation, Yasharn).
+    CostSacrificeRestriction {
+        id: StaticAbilityId,
+        filter: Box<crate::program::ObjectFilter>,
+        except_mana: bool,
+    },
+    /// While casting this spell, objects matching `forbidden_filter` cannot be chosen as targets
+    /// (CR 303.4a; Enthralling Hold, Dream Leash). Does not restrict non-cast attachment or SBA.
+    CastTargetRestriction {
+        id: StaticAbilityId,
+        forbidden_filter: Box<crate::program::ObjectFilter>,
+    },
 }
 
 /// Which action spells and abilities opponents control cannot cause.
@@ -1548,7 +1568,10 @@ impl StaticContinuousAbility {
             | Self::AdditionalVotes { id, .. }
             | Self::CombatTargetRule { id, .. }
             | Self::MustTargetFilter { id, .. }
-            | Self::OpponentEffectProhibition { id, .. } => *id,
+            | Self::OpponentEffectProhibition { id, .. }
+            | Self::CountersRemainOnZoneChange { id, .. }
+            | Self::CostSacrificeRestriction { id, .. }
+            | Self::CastTargetRestriction { id, .. } => *id,
         }
     }
 
@@ -1578,7 +1601,10 @@ impl StaticContinuousAbility {
             | Self::AdditionalVotes { id, .. }
             | Self::CombatTargetRule { id, .. }
             | Self::MustTargetFilter { id, .. }
-            | Self::OpponentEffectProhibition { id, .. } => *id = new_id,
+            | Self::OpponentEffectProhibition { id, .. }
+            | Self::CountersRemainOnZoneChange { id, .. }
+            | Self::CostSacrificeRestriction { id, .. }
+            | Self::CastTargetRestriction { id, .. } => *id = new_id,
         }
         self
     }
@@ -1589,7 +1615,9 @@ impl StaticContinuousAbility {
         match self {
             Self::CharacteristicDefining { .. }
             | Self::CommandZoneActive { .. }
-            | Self::Companion { .. } => false,
+            | Self::Companion { .. }
+            | Self::CountersRemainOnZoneChange { .. }
+            | Self::CastTargetRestriction { .. } => false,
             Self::Battlefield { .. }
             | Self::UntapRule { .. }
             | Self::DamageRule { .. }
@@ -1605,7 +1633,8 @@ impl StaticContinuousAbility {
             | Self::AdditionalVotes { .. }
             | Self::CombatTargetRule { .. }
             | Self::MustTargetFilter { .. }
-            | Self::OpponentEffectProhibition { .. } => true,
+            | Self::OpponentEffectProhibition { .. }
+            | Self::CostSacrificeRestriction { .. } => true,
             Self::CostModifier { modifier, .. } => !matches!(
                 modifier,
                 SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
@@ -1696,6 +1725,9 @@ impl StaticContinuousAbility {
                 | Self::CombatTargetRule { .. }
                 | Self::MustTargetFilter { .. }
                 | Self::OpponentEffectProhibition { .. }
+                | Self::CountersRemainOnZoneChange { .. }
+                | Self::CostSacrificeRestriction { .. }
+                | Self::CastTargetRestriction { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
                         | StaticDrawRule::AllPlayersNoMaximumHandSize
@@ -2507,13 +2539,19 @@ impl StaticContinuousAbility {
             | Self::ManaSpendConversion { .. }
             | Self::AsBecomesAttachedChoice { .. }
             | Self::AdditionalVotes { .. }
-            | Self::OpponentEffectProhibition { .. } => {
+            | Self::OpponentEffectProhibition { .. }
+            | Self::CountersRemainOnZoneChange { .. } => {
                 return Ok(());
             }
             Self::CombatTargetRule { selector, .. } => {
                 return selector.validate(vocabulary);
             }
-            Self::MustTargetFilter { filter, .. } => {
+            Self::MustTargetFilter { filter, .. }
+            | Self::CostSacrificeRestriction { filter, .. }
+            | Self::CastTargetRestriction {
+                forbidden_filter: filter,
+                ..
+            } => {
                 return filter
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);

@@ -855,7 +855,10 @@ pub(super) fn object_has_keyword_tag(
             cast_ok
                 && matches!(
                     p.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::Mutate(_))
+                    Some(
+                        ConditionalCastCost::Mutate(_)
+                            | crate::program::ConditionalCastCost::MutateHybrid(_)
+                    )
                 )
         }
         KeywordTag::Bestow => {
@@ -6548,6 +6551,9 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::IgnorableStatic { .. }
         | super::StaticContinuousAbility::AsBecomesAttachedChoice { .. }
         | super::StaticContinuousAbility::AdditionalVotes { .. }
+        | super::StaticContinuousAbility::CountersRemainOnZoneChange { .. }
+        | super::StaticContinuousAbility::CostSacrificeRestriction { .. }
+        | super::StaticContinuousAbility::CastTargetRestriction { .. }
         | super::StaticContinuousAbility::CombatTargetRule { .. }
         | super::StaticContinuousAbility::MustTargetFilter { .. }
         | super::StaticContinuousAbility::OpponentEffectProhibition { .. } => {}

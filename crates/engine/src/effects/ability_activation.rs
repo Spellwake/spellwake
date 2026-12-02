@@ -163,7 +163,9 @@ impl EffectWindow {
                         && self.attached_to(grantor) == Some(TargetRef::Object(source))
                 })
                 .ok_or(EffectError::InvalidCastResource)?;
-            if evaluated.sacrifice_prohibited(grantor) {
+            if evaluated.sacrifice_prohibited(grantor)
+                || self.cost_sacrifice_prohibited(&evaluated, grantor)
+            {
                 return Err(EffectError::InvalidCastResource);
             }
             Some(DamageSource::Object {
@@ -3146,6 +3148,13 @@ impl EffectWindow {
                     crate::occurrence::ZoneReason::SacrificeCost,
                 ),
             };
+            if action == crate::program::ZoneActionKind::SacrificeCost
+                && objects
+                    .iter()
+                    .any(|&id| self.cost_sacrifice_prohibited(&evaluated, id))
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
             let mut batch =
                 next.begin_zone_replacements(zone_replacement::AuthorizedZoneBatch {
                     cause: crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability },
@@ -3206,6 +3215,11 @@ impl EffectWindow {
                 },
                 append,
             ));
+        }
+        if selected.source_cost.sacrifices_source()
+            && self.cost_sacrifice_prohibited(&evaluated, source)
+        {
+            return Err(EffectError::InvalidCastResource);
         }
         let mut sacrifice_destination = None;
         if (selected.source_cost.sacrifices_source() || selected.source_cost.exiles_source())
