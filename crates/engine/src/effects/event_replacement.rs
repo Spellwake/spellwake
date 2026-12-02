@@ -3674,8 +3674,8 @@ impl EffectWindow {
                                     continue;
                                 }
                                 let permission = (obj, grantee);
-                                if let Some(imp_dur) = *impulse_duration {
-                                    if imp_dur
+                                if let Some(imp_dur) = impulse_duration.as_ref() {
+                                    if *imp_dur
                                         == crate::program::ImpulsePlayDuration::UntilNextFromSource
                                         && zone == CardPlayZone::Exile
                                         && let Some(source) = rep.source
@@ -3687,8 +3687,8 @@ impl EffectWindow {
                                         continue;
                                     }
                                     let play_duration =
-                                        self.map_impulse_play_duration(imp_dur, grantee);
-                                    self.card_play_permissions.insert(CardPlayPermission {
+                                        self.map_impulse_play_duration(imp_dur.clone(), grantee);
+                                    self.grant_card_play_permission(CardPlayPermission {
                                         zone,
                                         object: obj,
                                         player: grantee,
@@ -3701,11 +3701,11 @@ impl EffectWindow {
                                         self.free_exiled_cards.insert(permission);
                                     }
                                 } else {
-                                    self.card_play_permissions.insert(CardPlayPermission {
+                                    self.grant_card_play_permission(CardPlayPermission {
                                         zone,
                                         object: obj,
                                         player: grantee,
-                                        duration: fallback_duration,
+                                        duration: fallback_duration.clone(),
                                         any_color: *any_color,
                                         free: *free,
                                         cast_only: *cast_only,

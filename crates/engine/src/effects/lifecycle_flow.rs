@@ -580,7 +580,7 @@ impl EffectWindow {
                 && ended.position().step == Step::End
             {
                 let ended_active = self.window.active_player();
-                let mut updated_permissions = BTreeSet::new();
+                let mut updated_permissions = Vec::new();
                 for mut grant in std::mem::take(&mut next.card_play_permissions) {
                     match grant.duration {
                         super::CardPlayDuration::UntilEndOfNextEndStep(owner)
@@ -589,10 +589,10 @@ impl EffectWindow {
                             if owner == ended_active =>
                         {
                             grant.duration = super::CardPlayDuration::UntilEndOfNextEndStep(owner);
-                            updated_permissions.insert(grant);
+                            updated_permissions.push(grant);
                         }
                         _ => {
-                            updated_permissions.insert(grant);
+                            updated_permissions.push(grant);
                         }
                     }
                 }
@@ -727,14 +727,14 @@ impl EffectWindow {
                 .retain(|tg| !tg.duration.expires_at_turn_start(active, position.number));
             next.forced_attack_targets
                 .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
-            let mut promoted_permissions = BTreeSet::new();
+            let mut promoted_permissions = Vec::new();
             for mut grant in std::mem::take(&mut next.card_play_permissions) {
                 if let super::CardPlayDuration::DuringNextTurnWaiting(owner) = grant.duration
                     && owner == active
                 {
                     grant.duration = super::CardPlayDuration::DuringNextTurnActive(owner);
                 }
-                promoted_permissions.insert(grant);
+                promoted_permissions.push(grant);
             }
             next.card_play_permissions = promoted_permissions;
             next.permanent_goaded.retain(|id, players| {

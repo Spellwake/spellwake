@@ -3355,6 +3355,66 @@ pub(crate) fn lower_grant_play_permission(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let ps = atoms::lower_player_ref(player, acc, ctx)?;
+    if *duration == v2::Duration::Instant
+        && !any_color
+        && let Some((exile_query, max_n, up_to)) =
+            try_lower_exile_among_prior_cast_subject(subject, cast_only, acc, ctx)?
+    {
+        if max_n == 1 && !up_to {
+            acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
+                ImmediateCastSpec {
+                    query: exile_query,
+                    caster: ps,
+                    optional: false,
+                    without_paying_mana_cost: free,
+                    allow_lands: !cast_only,
+                    extra_mana_cost: None,
+                    pay_life_equal_to_mv: false,
+                    exile_if_would_go_to_graveyard: false,
+                },
+            ))));
+        } else {
+            let chosen_slot = ctx.alloc_binding()?;
+            let item_slot = ctx.alloc_binding()?;
+            let min_v = if up_to { 0 } else { max_n };
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps.clone(),
+                domain: PromptDomain::Objects {
+                    query: exile_query,
+                    min: Box::new(EngineValueExpr::literal(RulesInteger::from(min_v))),
+                    max: Box::new(EngineValueExpr::literal(RulesInteger::from(max_n))),
+                    constraint: None,
+                    max_total_power: None,
+                    min_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: chosen_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            let cast_ins =
+                Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(ImmediateCastSpec {
+                    query: ObjectQuery::Bound(item_slot),
+                    caster: ps,
+                    optional: false,
+                    without_paying_mana_cost: free,
+                    allow_lands: !cast_only,
+                    extra_mana_cost: None,
+                    pay_life_equal_to_mv: false,
+                    exile_if_would_go_to_graveyard: false,
+                })));
+            acc.push(Instruction::ForEach {
+                query: Box::new(ObjectQuery::Bound(chosen_slot)),
+                bind_item: item_slot,
+                body: Box::new(ExecutableBody::new(BodyTarget::None, vec![cast_ins])),
+            });
+        }
+        return Ok(());
+    }
     let (query, _max_plays_limit) = if let v2::SubjectRef::OneOfThem(val_expr) = subject {
         let limit = value::lower_value_const(val_expr)
             .and_then(|n| u8::try_from(n).ok())
@@ -3398,12 +3458,85 @@ pub(crate) fn lower_grant_play_permission(
         }
         return Ok(());
     }
-    let impulse = atoms::lower_impulse_duration(duration)?;
+    let impulse = atoms::lower_impulse_duration_with_ctx(duration, ctx)?;
     let spec = ApplyContinuousSpec::impulse_play_permission(
         query, ps, impulse, cast_only, free, any_color,
     );
     acc.push(Instruction::ApplyContinuous(Box::new(spec)));
     Ok(())
+}
+
+fn try_lower_exile_among_prior_cast_subject(
+    subject: &v2::SubjectRef,
+    cast_only: bool,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(ObjectQuery, i64, bool)>> {
+    let (outer_flt, max_n, up_to) = match subject {
+        v2::SubjectRef::Group(f) => (f.as_ref(), 1i64, false),
+        v2::SubjectRef::Counted { filter, count } if !count.any_number => {
+            let Some(n) = value::lower_value_const(&count.count).filter(|&v| v >= 1) else {
+                return Ok(None);
+            };
+            (filter.as_ref(), i64::from(n), count.up_to)
+        }
+        _ => return Ok(None),
+    };
+    if !outer_flt.zones.is_empty()
+        || !outer_flt.all_types.is_empty()
+        || !outer_flt.any_types.is_empty()
+        || !outer_flt.forbidden_types.is_empty()
+        || !outer_flt.required_supertypes.is_empty()
+        || !outer_flt.forbidden_supertypes.is_empty()
+        || !outer_flt.subtypes.is_empty()
+        || !outer_flt.forbidden_subtypes.is_empty()
+        || !outer_flt.any_colors.is_empty()
+        || !outer_flt.forbidden_colors.is_empty()
+        || outer_flt.color_arity.is_some()
+        || outer_flt.controller.is_some()
+        || outer_flt.owner.is_some()
+        || outer_flt.combat.is_some()
+        || outer_flt.tapped.is_some()
+        || outer_flt.token.is_some()
+        || !outer_flt.required_keywords.is_empty()
+        || !outer_flt.forbidden_keywords.is_empty()
+        || !outer_flt.stat_bounds.is_empty()
+        || !outer_flt.flags.is_empty()
+    {
+        return Ok(None);
+    }
+    let mut has_among_prior = false;
+    let mut inner_opt: Option<&v2::ObjectFilter> = None;
+    for pred in &outer_flt.predicates {
+        match pred {
+            v2::FilterPredicate::AmongPriorCards => has_among_prior = true,
+            v2::FilterPredicate::AnyOf(alts) if alts.len() == 1 && inner_opt.is_none() => {
+                inner_opt = Some(&alts[0]);
+            }
+            _ => return Ok(None),
+        }
+    }
+    let (true, Some(inner)) = (has_among_prior, inner_opt) else {
+        return Ok(None);
+    };
+    let [zone_ref] = inner.zones.as_slice() else {
+        return Ok(None);
+    };
+    if zone_ref.zone != v2::ZoneKind::Exile {
+        return Ok(None);
+    }
+    let mut cleaned = inner.clone();
+    cleaned.zones.clear();
+    if cast_only || outer_flt.any_spell {
+        cleaned.forbidden_types.0 |= ast::CardTypeMask::LAND.0;
+    }
+    effect::register_filter_player_targets(&cleaned, acc, ctx)?;
+    let ef = filter::lower_object_filter(&cleaned, ctx)?;
+    Ok(Some((
+        ObjectQuery::zone(QueryZone::Exile, ef),
+        max_n,
+        up_to,
+    )))
 }
 
 fn lower_grant_play_subject_query(
@@ -5129,6 +5262,7 @@ fn lower_unlock_or_lock_door(
                     max,
                     constraint,
                     max_total_power: None,
+                    min_total_power: None,
                     hidden,
                     append_bindings: false,
                 },
@@ -5962,6 +6096,7 @@ fn lower_scaled_player_action(
                     max: Box::new(EngineValueExpr::literal(1)),
                     constraint: None,
                     max_total_power: None,
+                    min_total_power: None,
                     hidden: false,
                     append_bindings: false,
                 },
@@ -6088,6 +6223,7 @@ fn lower_scaled_player_action(
                     max: Box::new(amt),
                     constraint: None,
                     max_total_power: None,
+                    min_total_power: None,
                     hidden: true,
                     append_bindings: false,
                 },
@@ -6533,7 +6669,60 @@ fn lower_inline_pay_cost(
             filter: obj_filter,
         } => {
             let (f1, chosen_player) = strip_of_chosen_player_local(obj_filter);
-            let (f_clean, is_random) = strip_at_random_local(&f1);
+            let (mut f_clean, is_random) = strip_at_random_local(&f1);
+            if !is_random
+                && matches!(count, v2::ValueExpr::Var(v2::VarName::X))
+                && let Some((cmp_op, bound_val)) =
+                    effect::extract_min_total_power_bound(&mut f_clean.stat_bounds)
+            {
+                effect::register_value_expr_player_targets(&bound_val, acc, ctx)?;
+                effect::register_filter_player_targets(&f_clean, acc, ctx)?;
+                let mut min_power_expr = value::lower_value_expr(&bound_val, ctx)?;
+                if cmp_op == ast::CompareOp::Gt {
+                    min_power_expr = EngineValueExpr::Add(
+                        Box::new(min_power_expr),
+                        Box::new(EngineValueExpr::literal(RulesInteger::from(1i64))),
+                    );
+                }
+                let ef = filter::lower_object_filter(&f_clean, ctx)?;
+                let ps = atoms::lower_player_ref(player, acc, ctx)?;
+                let chooser = match chosen_player {
+                    None | Some(v2::PlayerRef::ThatPlayer) => ps.clone(),
+                    Some(cp) if cp == player => ps.clone(),
+                    Some(cp) => lower_player_ref_or_choose_opponent(cp, acc, ctx)?,
+                };
+                let source =
+                    ObjectQuery::zone(QueryZone::BattlefieldControlledBy(Box::new(ps)), ef);
+                let chosen_slot = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser,
+                    domain: PromptDomain::Objects {
+                        query: source.clone(),
+                        min: Box::new(EngineValueExpr::literal(RulesInteger::from(1i64))),
+                        max: Box::new(EngineValueExpr::QueryCount(Box::new(source))),
+                        constraint: selection_constraint_local(&f_clean),
+                        max_total_power: None,
+                        min_total_power: Some(Box::new(min_power_expr)),
+                        hidden: false,
+                        append_bindings: false,
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to: chosen_slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: true,
+                    option_branches: Vec::new(),
+                })));
+                return emit_cost_zone_op(
+                    ObjectQuery::Bound(chosen_slot),
+                    ZoneSelection::All,
+                    EngineZoneDest::Graveyard {
+                        semantics: GraveyardSemantics::Sacrifice,
+                    },
+                    acc,
+                    ctx,
+                );
+            }
             effect::register_value_expr_player_targets(count, acc, ctx)?;
             effect::register_filter_player_targets(&f_clean, acc, ctx)?;
             let ef = filter::lower_object_filter(&f_clean, ctx)?;

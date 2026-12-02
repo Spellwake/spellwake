@@ -8606,6 +8606,131 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a15_cards_lower_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-a15-inline".to_string(),
+            [0u8; 32],
+            [
+                "Demon",
+                "Dreadnought",
+                "Goblin",
+                "Human",
+                "Knight",
+                "Minion",
+                "Nightmare",
+                "Phyrexian",
+                "Troll",
+                "Wizard",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        )
+        .expect("inline vocab");
+
+        let cases = [
+            (
+                "Xantcha, Sleeper Agent",
+                "Legendary Creature \u{2014} Phyrexian Minion",
+                Some("{1}{B}{R}"),
+                Some(("5", "5")),
+                "Xantcha enters under the control of an opponent of your choice.\nXantcha attacks each combat if able and can't attack its owner or planeswalkers its owner controls.\n{3}: Xantcha's controller loses 2 life and you draw a card. Any player may activate this ability.",
+            ),
+            (
+                "Tasha, the Witch Queen",
+                "Legendary Planeswalker \u{2014} Tasha",
+                Some("{3}{U}{B}"),
+                None,
+                "Whenever you cast a spell you don't own, create a 3/3 black Demon creature token.\n+1: Draw a card. For each opponent, exile up to one target instant or sorcery card from that player's graveyard and put a page counter on it.\n\u{2212}3: You may cast a spell from among cards in exile with page counters on them without paying its mana cost.\nTasha, the Witch Queen can be your commander.",
+            ),
+            (
+                "Ashiok, Nightmare Muse",
+                "Legendary Planeswalker \u{2014} Ashiok",
+                Some("{3}{U}{B}"),
+                None,
+                "+1: Create a 2/3 blue and black Nightmare creature token with \"Whenever this token attacks or blocks, each opponent exiles the top two cards of their library.\"\n\u{2212}3: Return target nonland permanent to its owner's hand, then that player exiles a card from their hand.\n\u{2212}7: You may cast up to three spells from among face-up cards your opponents own from exile without paying their mana costs.",
+            ),
+            (
+                "Mossbridge Troll",
+                "Creature \u{2014} Troll",
+                Some("{5}{G}{G}"),
+                Some(("5", "5")),
+                "If this creature would be destroyed, regenerate it.\nTap any number of untapped creatures you control other than this creature with total power 10 or greater: This creature gets +20/+20 until end of turn.",
+            ),
+            (
+                "Phyrexian Dreadnought",
+                "Artifact Creature \u{2014} Phyrexian Dreadnought",
+                Some("{1}"),
+                Some(("12", "12")),
+                "Trample\nWhen this creature enters, sacrifice it unless you sacrifice any number of creatures with total power 12 or greater.",
+            ),
+            (
+                "Goblin Researcher",
+                "Creature \u{2014} Goblin Wizard",
+                Some("{1}{R}"),
+                Some(("2", "1")),
+                "When this creature enters, exile the top card of your library. During any turn you attacked with this creature, you may play that card.",
+            ),
+            (
+                "Summon: Brynhildr",
+                "Enchantment Creature \u{2014} Saga Knight",
+                Some("{1}{R}"),
+                Some(("2", "1")),
+                "I \u{2014} Chain \u{2014} Exile the top card of your library. During any turn you put a lore counter on this Saga, you may play that card.\nII, III \u{2014} Gestalt Mode \u{2014} When you next cast a creature spell this turn, it gains haste until end of turn.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in &cases {
+            if type_line.contains("Planeswalker") {
+                let input = crate::custom_card::CustomCardCompileInput {
+                    layout: "normal".to_string(),
+                    rarity: "mythic".to_string(),
+                    faces: vec![crate::custom_card::CustomCardFaceRules {
+                        name: name.to_string(),
+                        mana_cost: mana_cost.map(str::to_string),
+                        type_line: type_line.to_string(),
+                        oracle_text: oracle.to_string(),
+                        power: None,
+                        toughness: None,
+                        loyalty: Some("5".to_string()),
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                };
+                let res = crate::custom_card::compile_custom_card(&input, &vocab);
+                match res.program {
+                    Some(prog) => {
+                        if let Err(err) = prog.validate(&vocab) {
+                            failures.push(format!("{name}: validate err = {err:?}"));
+                        }
+                    }
+                    None => {
+                        failures.push(format!("{name}: custom err = {:?}", res.report));
+                    }
+                }
+                continue;
+            }
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A15 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
 
 #[cfg(test)]

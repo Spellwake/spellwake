@@ -650,6 +650,7 @@ pub(crate) fn lower_effects_into(
                     max: Box::new(amt),
                     constraint: None,
                     max_total_power: None,
+                    min_total_power: None,
                     hidden: true,
                     append_bindings: false,
                 },
@@ -12905,6 +12906,7 @@ fn lower_prompt_choice(
                     max: Box::new(max),
                     constraint,
                     max_total_power,
+                    min_total_power: None,
                     hidden: false,
                     append_bindings: false,
                 },
@@ -13056,6 +13058,7 @@ fn lower_prompt_choice(
                         max: Box::new(max_e),
                         constraint,
                         max_total_power: None,
+                        min_total_power: None,
                         hidden: false,
                         append_bindings: false,
                     },
@@ -15301,6 +15304,7 @@ fn try_fuse_enters_tapped_and_attacking_followup(
                     max: Box::new(EngineValueExpr::literal(1)),
                     constraint: None,
                     max_total_power: None,
+                    min_total_power: None,
                     hidden: false,
                     append_bindings: false,
                 },
@@ -15488,6 +15492,7 @@ fn try_fuse_enters_tapped_and_attacking_followup(
                 max: Box::new(EngineValueExpr::literal(1)),
                 constraint: None,
                 max_total_power: None,
+                min_total_power: None,
                 hidden: false,
                 append_bindings: false,
             },
@@ -22320,6 +22325,7 @@ fn merge_scoped_duration<'a>(
                 | v2::Duration::DuringNextTurnOf(_)
                 | v2::Duration::ForAsLongAs(_)
                 | v2::Duration::ForAsLongAsExiled
+                | v2::Duration::DuringAnyTurnWhenCondition(_)
         ))
         || (matches!(outer, v2::Duration::ForAsLongAs(_))
             && matches!(
@@ -26527,6 +26533,35 @@ pub(crate) fn extract_max_total_power_bound(
     Some((sb.op, bound_val))
 }
 
+pub(crate) fn extract_min_total_power_bound(
+    stat_bounds: &mut Vec<v2::StatBound>,
+) -> Option<(ast::CompareOp, v2::ValueExpr)> {
+    let is_sum_power = |e: &v2::ValueExpr| {
+        matches!(
+            e,
+            v2::ValueExpr::AggregateStat {
+                op: v2::AggregateOp::Sum,
+                stat: ast::StatKind::Power,
+                filter,
+            } if filter.is_empty()
+        )
+    };
+    let idx = stat_bounds.iter().position(|sb| {
+        sb.stat == ast::StatKind::Power
+            && matches!(sb.op, ast::CompareOp::Ge | ast::CompareOp::Gt)
+            && matches!(
+                sb.value.as_ref(),
+                v2::ValueExpr::Add(a, b) if is_sum_power(a) || is_sum_power(b)
+            )
+    })?;
+    let sb = stat_bounds.remove(idx);
+    let v2::ValueExpr::Add(a, b) = *sb.value else {
+        return None;
+    };
+    let bound_val = if is_sum_power(&b) { *a } else { *b };
+    Some((sb.op, bound_val))
+}
+
 fn normalize_create_aura_attached_host(acc: &mut BodyAcc, start_idx: usize) {
     let mut idx = start_idx;
     while idx < acc.instructions.len() {
@@ -26584,6 +26619,7 @@ fn emit_choose_one_from_of_chosen_filter(
             max: Box::new(EngineValueExpr::literal(1)),
             constraint: None,
             max_total_power: None,
+            min_total_power: None,
             hidden: false,
             append_bindings: false,
         },
@@ -30151,6 +30187,7 @@ fn emit_balance_keep_fewest_step(
             max: Box::new(min_across_players),
             constraint: None,
             max_total_power: None,
+            min_total_power: None,
             hidden: is_hand,
             append_bindings: false,
         },
@@ -30420,6 +30457,7 @@ fn try_fuse_choose_counter_and_sacrifice_rest(
             max: Box::new(EngineValueExpr::literal(1)),
             constraint: None,
             max_total_power: None,
+            min_total_power: None,
             hidden: false,
             append_bindings: false,
         },
@@ -30686,6 +30724,7 @@ fn try_lower_extremum_tie_choice_effects(
                 max: Box::new(EngineValueExpr::literal(1)),
                 constraint: None,
                 max_total_power: None,
+                min_total_power: None,
                 hidden: false,
                 append_bindings: false,
             },

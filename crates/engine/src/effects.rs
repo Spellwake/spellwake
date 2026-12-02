@@ -1196,7 +1196,7 @@ pub struct EffectCounters {
     pub next_attempt: u64,
 }
 /// Permission to play an exact card from a specified zone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct CardPlayPermission {
     zone: CardPlayZone,
     object: ObjectId,
@@ -1207,13 +1207,7 @@ struct CardPlayPermission {
     cast_only: bool,
 }
 
-impl CardPlayPermission {
-    const fn is_active_now(&self) -> bool {
-        !matches!(self.duration, CardPlayDuration::DuringNextTurnWaiting(_))
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum CardPlayDuration {
     ThroughTurn,
     ThroughNextOwnTurn(SeatId),
@@ -1231,6 +1225,10 @@ enum CardPlayDuration {
         controller: SeatId,
     },
     WhileSourceOnBattlefield(ObjectId),
+    WhileCondition {
+        source: Option<ObjectId>,
+        condition: Box<crate::toolbox::ConditionExpr>,
+    },
 }
 
 /// Active requirement forcing specific creatures (or all creatures controlled by specific
@@ -1495,7 +1493,7 @@ pub struct EffectWindow {
         BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
     pending_proliferates: Option<u8>,
     adventured: BTreeSet<(ObjectId, SeatId)>,
-    card_play_permissions: BTreeSet<CardPlayPermission>,
+    card_play_permissions: Vec<CardPlayPermission>,
     temporary_any_color_exile_cast: BTreeSet<(ObjectId, SeatId)>,
     any_type_exile_cast: BTreeSet<(ObjectId, SeatId)>,
     exile_play_until_next: BTreeMap<ObjectId, (ObjectId, SeatId)>,
@@ -2668,7 +2666,7 @@ impl EffectWindow {
             active_event_replacements: BTreeSet::new(),
             pending_proliferates: None,
             adventured:BTreeSet::new(),
-            card_play_permissions: BTreeSet::new(),
+            card_play_permissions: Vec::new(),
             temporary_any_color_exile_cast:BTreeSet::new(),
             any_type_exile_cast:BTreeSet::new(),
             exile_play_until_next:BTreeMap::new(),
@@ -3862,7 +3860,7 @@ impl EffectWindow {
             Some(true)
         } else {
             (self.card_play_permissions.iter().any(|grant| {
-                grant.is_active_now()
+                self.card_play_permission_active(grant)
                     && grant.zone == CardPlayZone::Exile
                     && grant.object == object
                     && grant.player == player
@@ -3885,6 +3883,25 @@ impl EffectWindow {
                 .is_some_and(|card| card.zone() == ObjectZone::Graveyard(player))
     }
 
+    pub(in crate::effects) fn grant_card_play_permission(&mut self, grant: CardPlayPermission) {
+        if !self.card_play_permissions.contains(&grant) {
+            self.card_play_permissions.push(grant);
+        }
+    }
+
+    pub(in crate::effects) fn card_play_permission_active(
+        &self,
+        grant: &CardPlayPermission,
+    ) -> bool {
+        match &grant.duration {
+            CardPlayDuration::DuringNextTurnWaiting(_) => false,
+            CardPlayDuration::WhileCondition { source, condition } => self
+                .eval_condition_expr_with_source(grant.player, None, condition, None, *source, None)
+                .unwrap_or(false),
+            _ => true,
+        }
+    }
+
     /// Whether this exact graveyard card has an ordinary-price cast permission for the player.
     pub fn may_cast_from_graveyard_by_permission(&self, object: ObjectId, player: SeatId) -> bool {
         self.window
@@ -3892,7 +3909,7 @@ impl EffectWindow {
             .get(object)
             .is_some_and(|card| CardPlayZone::Graveyard.allows(card.zone()))
             && self.card_play_permissions.iter().any(|grant| {
-                grant.is_active_now()
+                self.card_play_permission_active(grant)
                     && grant.zone == CardPlayZone::Graveyard
                     && grant.object == object
                     && grant.player == player
@@ -3917,7 +3934,7 @@ impl EffectWindow {
         let mut free = false;
         let mut any_color = false;
         for grant in &self.card_play_permissions {
-            if grant.is_active_now()
+            if self.card_play_permission_active(grant)
                 && grant.object == object
                 && grant.player == player
                 && grant.zone.allows(card.zone())
@@ -4061,7 +4078,7 @@ impl EffectWindow {
             .is_some_and(|card| card.zone() == ObjectZone::Exile)
             && (self.free_exiled_cards.contains(&(object, player))
                 || self.card_play_permissions.iter().any(|grant| {
-                    grant.is_active_now()
+                    self.card_play_permission_active(grant)
                         && grant.zone == CardPlayZone::Exile
                         && grant.object == object
                         && grant.player == player
@@ -4151,7 +4168,7 @@ impl EffectWindow {
                 .is_some_and(|program| program.cast_from_own_exile))
             || (normal_face && self.adventured.contains(&(object, player))
                 || self.card_play_permissions.iter().any(|grant| {
-                    grant.is_active_now()
+                    self.card_play_permission_active(grant)
                         && grant.zone == CardPlayZone::Exile
                         && grant.object == object
                         && grant.player == player
@@ -4735,35 +4752,36 @@ impl EffectWindow {
         next.free_exiled_noncreature_spells.clear();
         next.typed_exile_cohorts.clear();
         let active_player = next.window.active_player();
-        let mut updated_permissions = BTreeSet::new();
+        let mut updated_permissions = Vec::new();
         for mut grant in std::mem::take(&mut next.card_play_permissions) {
             match grant.duration {
                 CardPlayDuration::WhileInZone
+                | CardPlayDuration::WhileCondition { .. }
                 | CardPlayDuration::UntilNextEndStep(_)
                 | CardPlayDuration::UntilNextUpkeep(_) => {
-                    updated_permissions.insert(grant);
+                    updated_permissions.push(grant);
                 }
                 CardPlayDuration::UntilEndOfNextEndStepSkipCurrent(owner) => {
                     if active_player == owner {
                         grant.duration = CardPlayDuration::UntilEndOfNextEndStep(owner);
                     }
-                    updated_permissions.insert(grant);
+                    updated_permissions.push(grant);
                 }
                 CardPlayDuration::UntilEndOfNextEndStep(owner) if active_player != owner => {
-                    updated_permissions.insert(grant);
+                    updated_permissions.push(grant);
                 }
                 CardPlayDuration::ThroughNextOwnTurnSkipCurrent(owner) => {
                     grant.duration = CardPlayDuration::ThroughNextOwnTurn(owner);
-                    updated_permissions.insert(grant);
+                    updated_permissions.push(grant);
                 }
                 CardPlayDuration::ThroughNextOwnTurn(owner) if active_player != owner => {
-                    updated_permissions.insert(grant);
+                    updated_permissions.push(grant);
                 }
                 CardPlayDuration::DuringNextTurnWaiting(_) => {
-                    updated_permissions.insert(grant);
+                    updated_permissions.push(grant);
                 }
                 CardPlayDuration::DuringNextTurnActive(owner) if active_player != owner => {
-                    updated_permissions.insert(grant);
+                    updated_permissions.push(grant);
                 }
                 CardPlayDuration::WhileSourceControlled { source, .. }
                 | CardPlayDuration::WhileSourceOnBattlefield(source) => {
@@ -4773,11 +4791,11 @@ impl EffectWindow {
                         .get(source)
                         .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
                     {
-                        updated_permissions.insert(grant);
+                        updated_permissions.push(grant);
                     }
                 }
                 CardPlayDuration::UntilControllerNextTurn(owner) if active_player != owner => {
-                    updated_permissions.insert(grant);
+                    updated_permissions.push(grant);
                 }
                 CardPlayDuration::ThroughTurn
                 | CardPlayDuration::ThroughNextOwnTurn(_)
@@ -4855,6 +4873,9 @@ impl EffectWindow {
             crate::program::ImpulsePlayDuration::WhileExiled
             | crate::program::ImpulsePlayDuration::UntilNextFromSource => {
                 CardPlayDuration::WhileInZone
+            }
+            crate::program::ImpulsePlayDuration::WhileCondition(condition) => {
+                CardPlayDuration::WhileCondition { source, condition }
             }
         }
     }

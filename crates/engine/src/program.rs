@@ -2949,7 +2949,7 @@ impl EffectManaYield {
 }
 
 /// Duration window for exiled impulse-play permissions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImpulsePlayDuration {
     ThisTurn,
     UntilEndOfNextTurn,
@@ -2970,6 +2970,8 @@ pub enum ImpulsePlayDuration {
     UntilControllerNextTurn,
     /// Playable only during the grantee's next turn (not the current turn, e.g. Galvanic Relay).
     DuringNextTurn,
+    /// Playable while in the granted zone whenever `condition` holds (e.g. Goblin Researcher, Summon: Brynhildr).
+    WhileCondition(Box<crate::toolbox::ConditionExpr>),
 }
 
 /// Specification for [`Instruction::RepeatLoop`]: supports fixed-count unrolling as well as
@@ -7891,11 +7893,20 @@ impl ExecutableBody {
                             min,
                             max,
                             max_total_power,
+                            min_total_power,
                             ..
                         } => {
                             min.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             max.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             if let Some(limit) = max_total_power {
+                                limit.validate_amount(
+                                    &defined_slots,
+                                    context,
+                                    &facts,
+                                    vocabulary,
+                                )?;
+                            }
+                            if let Some(limit) = min_total_power {
                                 limit.validate_amount(
                                     &defined_slots,
                                     context,
@@ -7921,6 +7932,12 @@ impl ExecutableBody {
                                 max.required_operand_family(&self.target)?,
                             )?;
                             if let Some(limit) = max_total_power {
+                                family = toolbox_merge_family(
+                                    family,
+                                    limit.required_operand_family(&self.target)?,
+                                )?;
+                            }
+                            if let Some(limit) = min_total_power {
                                 family = toolbox_merge_family(
                                     family,
                                     limit.required_operand_family(&self.target)?,

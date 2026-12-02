@@ -678,6 +678,7 @@ impl EffectWindow {
                                                     max: Box::new(ValueExpr::literal(1)),
                                                     constraint: None,
                                                     max_total_power: None,
+                                                    min_total_power: None,
                                                     hidden: false,
                                                     append_bindings: false,
                                                 },
@@ -721,6 +722,7 @@ impl EffectWindow {
                                                     max: Box::new(ValueExpr::literal(1)),
                                                     constraint: None,
                                                     max_total_power: None,
+                                                    min_total_power: None,
                                                     hidden: false,
                                                     append_bindings: false,
                                                 },
@@ -1468,16 +1470,15 @@ impl EffectWindow {
                                 ctx.append,
                             )?;
                             for card_id in matching {
-                                self.card_play_permissions
-                                    .insert(super::CardPlayPermission {
-                                        zone: super::CardPlayZone::Exile,
-                                        object: card_id,
-                                        player: controller,
-                                        duration: super::CardPlayDuration::ThroughTurn,
-                                        any_color: false,
-                                        free: true,
-                                        cast_only: true,
-                                    });
+                                self.grant_card_play_permission(super::CardPlayPermission {
+                                    zone: super::CardPlayZone::Exile,
+                                    object: card_id,
+                                    player: controller,
+                                    duration: super::CardPlayDuration::ThroughTurn,
+                                    any_color: false,
+                                    free: true,
+                                    cast_only: true,
+                                });
                                 self.free_exiled_cards.insert((card_id, controller));
                             }
                         }
