@@ -543,6 +543,9 @@ pub enum StaticDamageKind {
     Any,
     CombatOnly,
     NoncombatOnly,
+    /// Matches damage dealt to a permanent by a different permanent that shares at least one color
+    /// with it (e.g. Well-Laid Plans).
+    OtherPermanentSharingColor,
 }
 
 /// Amount of damage prevented by [`StaticDamageOp::PreventAndFollowup`].

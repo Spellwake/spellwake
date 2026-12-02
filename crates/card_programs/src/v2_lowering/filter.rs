@@ -5154,9 +5154,144 @@ fn apply_combat_targets_subject(
                 .union(ObjectFilterFlags::TARGETS_CONTROLLED_PERMANENT);
             return Ok(());
         }
+        CombatFilter::Any
+            if clause.target_requirement.is_none()
+                && let Some(req) = try_lower_spell_target_requirement(subj) =>
+        {
+            clause.target_requirement = Some(req);
+            return Ok(());
+        }
         _ => {}
     }
     Err(LoweringError::Unsupported("v2:filter:pred:targets-subject"))
+}
+
+fn try_lower_spell_target_requirement(
+    subj: &v2::SubjectRef,
+) -> Option<spellwake_engine::program::SpellTargetRequirement> {
+    use spellwake_engine::program::{CardTypeMask, ControllerFilter, SpellTargetRequirement};
+    fn lower_player_cf(p: v2::PlayerRef) -> Option<ControllerFilter> {
+        match p {
+            v2::PlayerRef::You => Some(ControllerFilter::You),
+            v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => Some(ControllerFilter::Any),
+            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                Some(ControllerFilter::Opponent)
+            }
+            _ => None,
+        }
+    }
+    fn lower_controller_rel(rel: ast::ControllerRelation) -> Option<ControllerFilter> {
+        match rel {
+            ast::ControllerRelation::You => Some(ControllerFilter::You),
+            ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents => {
+                Some(ControllerFilter::Opponent)
+            }
+            _ => None,
+        }
+    }
+    fn lower_obj_part(
+        flt: &v2::ObjectFilter,
+    ) -> Option<(bool, CardTypeMask, ControllerFilter, Option<i16>)> {
+        if !flt.forbidden_types.is_empty()
+            || !flt.required_supertypes.is_empty()
+            || !flt.forbidden_supertypes.is_empty()
+            || !flt.subtypes.is_empty()
+            || !flt.forbidden_subtypes.is_empty()
+            || !flt.any_colors.is_empty()
+            || !flt.forbidden_colors.is_empty()
+            || flt.color_arity.is_some()
+            || flt.owner.is_some()
+            || !flt.zones.is_empty()
+            || flt.combat.is_some()
+            || flt.tapped.is_some()
+            || flt.token.is_some()
+            || !flt.required_keywords.is_empty()
+            || !flt.forbidden_keywords.is_empty()
+            || !flt.flags.is_empty()
+            || !flt.predicates.is_empty()
+            || flt.any_card
+            || flt.any_spell
+            || flt.is_ability
+        {
+            return None;
+        }
+        let ctrl = match flt.controller {
+            None => ControllerFilter::Any,
+            Some(rel) => lower_controller_rel(rel)?,
+        };
+        let min_power = match flt.stat_bounds.as_slice() {
+            [] => None,
+            [bound]
+                if bound.stat == ast::StatKind::Power
+                    && bound.op == ast::CompareOp::Ge
+                    && let v2::ValueExpr::Const(n) = *bound.value =>
+            {
+                Some(i16::try_from(n).ok()?)
+            }
+            _ => return None,
+        };
+        let types = if flt.any_permanent {
+            CardTypeMask::EMPTY
+        } else {
+            let raw = if !flt.any_types.is_empty() && flt.all_types.is_empty() {
+                flt.any_types
+            } else if !flt.all_types.is_empty() && flt.any_types.is_empty() {
+                flt.all_types
+            } else {
+                return None;
+            };
+            let mask = lower_card_type_set(raw)
+                .into_iter()
+                .fold(CardTypeMask::EMPTY, CardTypeMask::with);
+            if mask.is_empty() {
+                return None;
+            }
+            mask
+        };
+        Some((flt.any_permanent, types, ctrl, min_power))
+    }
+
+    let mut player: Option<ControllerFilter> = None;
+    let mut obj: Option<(bool, CardTypeMask, ControllerFilter, Option<i16>)> = None;
+    let parts: &[v2::SubjectRef] = match subj {
+        v2::SubjectRef::Compound(parts) if !parts.is_empty() => parts.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    for part in parts {
+        match part {
+            v2::SubjectRef::Player(p) => {
+                if player.is_some() {
+                    return None;
+                }
+                player = Some(lower_player_cf(*p)?);
+            }
+            v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt) => {
+                let parsed = lower_obj_part(flt)?;
+                if let Some((any_p, types, ctrl, mp)) = &mut obj {
+                    if *ctrl != parsed.2 || *mp != parsed.3 {
+                        return None;
+                    }
+                    *any_p |= parsed.0;
+                    *types = types.union(parsed.1);
+                } else {
+                    obj = Some(parsed);
+                }
+            }
+            _ => return None,
+        }
+    }
+    let (any_permanent, object_types, object_controller, min_power) =
+        obj.unwrap_or((false, CardTypeMask::EMPTY, ControllerFilter::Any, None));
+    if player.is_none() && !any_permanent && object_types.is_empty() {
+        return None;
+    }
+    Some(SpellTargetRequirement {
+        player,
+        any_permanent,
+        object_types,
+        object_controller,
+        min_power,
+    })
 }
 
 fn is_plain_shares_ref_filter(f: &v2::ObjectFilter) -> bool {
@@ -7635,6 +7770,12 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
             return Err(LoweringError::Unsupported("v2:filter:merge-relation"));
         }
         base.relation_predicate = Some(rp);
+    }
+    if let Some(tr) = extra.target_requirement {
+        if base.target_requirement.is_some_and(|prev| prev != tr) {
+            return Err(LoweringError::Unsupported("v2:filter:merge-target-req"));
+        }
+        base.target_requirement = Some(tr);
     }
     Ok(base)
 }

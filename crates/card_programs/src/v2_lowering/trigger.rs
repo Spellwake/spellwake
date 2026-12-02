@@ -3229,6 +3229,20 @@ fn lower_single_trigger_event(
                     "v2:trigger-player-attacks-with-defender",
                 ));
             }
+            if *player == v2::PlayerRef::You
+                && *min_count == 1
+                && let Some((min_total, cleaned)) = extract_attack_min_total_power(filter)
+            {
+                let mut ef = lower_object_filter(&cleaned, ctx)?;
+                ef = apply_player_controller_to_filter(ef, *player)?;
+                return Ok((
+                    vec![EngineTriggerSpec::attacks(
+                        ef,
+                        AttackTriggerMode::GroupTotalPowerAtLeast(min_total),
+                    )],
+                    TriggerGrouping::OneOrMoreTogether,
+                ));
+            }
             let mut ef = lower_object_filter(filter, ctx)?;
             ef = apply_player_controller_to_filter(ef, *player)?;
             Ok((
@@ -6621,6 +6635,44 @@ fn extract_intervening_if_battlefield_filter(
         }
         _ => None,
     }
+}
+
+fn extract_attack_min_total_power(filter: &v2::ObjectFilter) -> Option<(u16, v2::ObjectFilter)> {
+    use spellwake_oracle_compiler::ast;
+    let is_sum_power = |e: &v2::ValueExpr| {
+        matches!(
+            e,
+            v2::ValueExpr::AggregateStat {
+                op: v2::AggregateOp::Sum,
+                stat: ast::StatKind::Power,
+                filter,
+            } if filter.is_empty()
+        )
+    };
+    let idx = filter.stat_bounds.iter().position(|sb| {
+        sb.stat == ast::StatKind::Power
+            && matches!(sb.op, ast::CompareOp::Ge | ast::CompareOp::Gt)
+            && matches!(
+                sb.value.as_ref(),
+                v2::ValueExpr::Add(a, b) if is_sum_power(a) || is_sum_power(b)
+            )
+    })?;
+    let mut cleaned = filter.clone();
+    let sb = cleaned.stat_bounds.remove(idx);
+    let v2::ValueExpr::Add(a, b) = *sb.value else {
+        return None;
+    };
+    let bound_val = if is_sum_power(&b) { *a } else { *b };
+    let v2::ValueExpr::Const(n) = bound_val else {
+        return None;
+    };
+    let adjusted = match sb.op {
+        ast::CompareOp::Ge => n,
+        ast::CompareOp::Gt => n.saturating_add(1),
+        _ => return None,
+    };
+    let min_total = u16::try_from(adjusted).ok()?;
+    Some((min_total, cleaned))
 }
 
 fn intervening_if_references_linked_exile(cond: &v2::ConditionExpr) -> bool {

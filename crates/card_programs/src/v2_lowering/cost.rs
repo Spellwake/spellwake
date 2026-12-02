@@ -1184,15 +1184,21 @@ pub(crate) fn lower_extra_cost_atom(
             count: None,
             whole_hand: true,
             random: false,
+            distinct_names: false,
         }),
         v2::Cost::Discard {
             count,
             filter,
             random,
         } => {
-            let obj_filter = match filter {
-                Some(f) => lower_object_filter(f, ctx)?,
-                None => ObjectFilter::any(),
+            let (obj_filter, distinct_names) = match filter {
+                Some(f) if f.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) => {
+                    let mut cleaned = f.clone();
+                    cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+                    (lower_object_filter(&cleaned, ctx)?, true)
+                }
+                Some(f) => (lower_object_filter(f, ctx)?, false),
+                None => (ObjectFilter::any(), false),
             };
             let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:discard-count")?;
             Ok(ExtraActivationCost::DiscardCards {
@@ -1200,14 +1206,23 @@ pub(crate) fn lower_extra_cost_atom(
                 count: opt_count,
                 whole_hand: false,
                 random: *random,
+                distinct_names,
             })
         }
         v2::Cost::Sacrifice { count, filter } => {
-            let obj_filter = lower_object_filter(filter, ctx)?;
+            let (obj_filter, distinct_names) =
+                if filter.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+                    let mut cleaned = filter.clone();
+                    cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+                    (lower_object_filter(&cleaned, ctx)?, true)
+                } else {
+                    (lower_object_filter(filter, ctx)?, false)
+                };
             let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:sacrifice-count")?;
             Ok(ExtraActivationCost::SacrificePermanent {
                 filter: obj_filter,
                 count: opt_count,
+                distinct_names,
             })
         }
         v2::Cost::TapUntapped { count, filter } => {
@@ -2615,7 +2630,10 @@ fn try_lower_primary_source_cost(
             count: v2::ValueExpr::Const(n),
             filter: Some(f),
             random: false,
-        } if *n > 0 && *n <= i32::from(u8::MAX) => {
+        } if *n > 0
+            && *n <= i32::from(u8::MAX)
+            && !f.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) =>
+        {
             let nz = NonZeroU8::new(*n as u8)
                 .ok_or(LoweringError::Unsupported("v2:cost:discard-count"))?;
             let obj_filter = lower_object_filter(f, ctx)?;
@@ -2631,7 +2649,11 @@ fn try_lower_primary_source_cost(
         v2::Cost::Sacrifice {
             count: v2::ValueExpr::Const(n),
             filter,
-        } if !sac_self && *n > 0 && *n <= i32::from(u8::MAX) => {
+        } if !sac_self
+            && *n > 0
+            && *n <= i32::from(u8::MAX)
+            && !filter.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) =>
+        {
             let obj_filter = lower_object_filter(filter, ctx)?;
             Ok(Some(SourceCost::SacrificeSelected {
                 filter: SelectedSacrificeFilter::Matching(obj_filter),

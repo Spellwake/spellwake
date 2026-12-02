@@ -4608,7 +4608,7 @@ impl EffectWindow {
                 next.spend_mana_lots(actor, &spend, &[], payment.map(|p| &p.from_lots))?;
                 next.debit_mana(actor, &spend);
             }
-            crate::activated::ExtraActivationCost::SacrificePermanent { filter, count } => {
+            crate::activated::ExtraActivationCost::SacrificePermanent { filter, count, .. } => {
                 let needed = count.map_or(1, |n| usize::from(n.get()));
                 let excluded = BTreeSet::new();
                 let matching: Vec<ObjectId> = evaluated

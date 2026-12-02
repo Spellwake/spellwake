@@ -578,7 +578,11 @@ impl EffectWindow {
                     append,
                 )?;
             }
-            ExtraActivationCost::SacrificePermanent { filter, count } => {
+            ExtraActivationCost::SacrificePermanent {
+                filter,
+                count,
+                distinct_names,
+            } => {
                 let needed = resolve_count(*count)?;
                 let ids = take_n(cursor, needed)?;
                 let evaluated = self.evaluated_characteristics()?;
@@ -595,6 +599,9 @@ impl EffectWindow {
                     {
                         return Err(EffectError::InvalidCastResource);
                     }
+                }
+                if *distinct_names && !self.objects_have_distinct_names(&ids, &evaluated) {
+                    return Err(EffectError::InvalidCastResource);
                 }
                 if !ids.is_empty() {
                     let moves: Vec<_> = ids
@@ -734,6 +741,7 @@ impl EffectWindow {
                 count,
                 whole_hand,
                 random,
+                distinct_names,
             } => {
                 let evaluated = self.evaluated_characteristics()?;
                 let excluded = BTreeSet::new();
@@ -779,6 +787,9 @@ impl EffectWindow {
                     }) {
                         return Err(EffectError::InvalidCastResource);
                     }
+                }
+                if *distinct_names && !self.objects_have_distinct_names(&ids, &evaluated) {
+                    return Err(EffectError::InvalidCastResource);
                 }
                 if !ids.is_empty() {
                     let moves: Vec<_> = ids
@@ -1931,5 +1942,33 @@ impl EffectWindow {
             }
         }
         Ok(removed)
+    }
+
+    pub(super) fn objects_have_distinct_names(
+        &self,
+        ids: &[ObjectId],
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        if ids.len() <= 1 {
+            return true;
+        }
+        let mut views = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let Some(view) = evaluated.get(id) else {
+                return false;
+            };
+            views.push(view);
+        }
+        for (i, left) in views.iter().enumerate() {
+            for right in &views[i + 1..] {
+                if self
+                    .name_rules
+                    .shares_name(&left.current_names, &right.current_names)
+                {
+                    return false;
+                }
+            }
+        }
+        true
     }
 }

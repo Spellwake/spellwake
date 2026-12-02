@@ -8279,6 +8279,122 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a14_cards_lower_and_validate() {
+        let mut members: Vec<String> = [
+            "Dragon", "Efreet", "Eldrazi", "Human", "Knight", "Sphinx", "Spirit", "Wurm",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        members.sort();
+        let vocab = CreatureTypeVocabulary::new(
+            "v2-lowering-wave-a14-vocab".to_string(),
+            [0u8; 32],
+            members,
+        )
+        .expect("wave a14 vocab");
+        let cases = [
+            (
+                "Shiko and Narset, Unified",
+                "Legendary Creature \u{2014} Human Spirit Dragon",
+                Some("{1}{U}{R}{W}"),
+                Some(("4", "4")),
+                "Flying, vigilance\nFlurry \u{2014} Whenever you cast your second spell each turn, copy that spell if it targets a permanent or player, and you may choose new targets for the copy. If you don't copy a spell this way, draw a card.",
+            ),
+            (
+                "Not of This World",
+                "Kindred Instant \u{2014} Eldrazi",
+                Some("{7}"),
+                None,
+                "Counter target spell or ability that targets a permanent you control.\nThis spell costs {7} less to cast if it targets a spell or ability that targets a creature you control with power 7 or greater.",
+            ),
+            (
+                "Emissary of Grudges",
+                "Creature \u{2014} Efreet",
+                Some("{5}{R}"),
+                Some(("6", "5")),
+                "Flying, haste\nAs this creature enters, secretly choose an opponent.\nReveal the player you chose: Choose new targets for target spell or ability if it's controlled by the chosen player and if it targets you or a permanent you control. Activate only once.",
+            ),
+            (
+                "Ormos, Archive Keeper",
+                "Legendary Creature \u{2014} Sphinx",
+                Some("{4}{U}{U}"),
+                Some(("5", "5")),
+                "Flying\nIf you would draw a card while your library has no cards in it, instead put five +1/+1 counters on Ormos.\n{1}{U}{U}, Discard three cards with different names: Draw five cards.",
+            ),
+            (
+                "Transmutation Font",
+                "Artifact",
+                Some("{5}"),
+                None,
+                "{T}: Create your choice of a Blood token, a Clue token, or a Food token.\n{3}, {T}, Sacrifice three artifact tokens with different names: Search your library for an artifact card, put it onto the battlefield, then shuffle. Activate only as a sorcery.",
+            ),
+            (
+                "Well-Laid Plans",
+                "Enchantment",
+                Some("{2}{U}"),
+                None,
+                "Prevent all damage that would be dealt to a creature by another creature if they share a color.",
+            ),
+            (
+                "Detection Tower",
+                "Land",
+                None,
+                None,
+                "{T}: Add {C}.\n{1}, {T}: Until end of turn, your opponents and creatures your opponents control with hexproof can be the targets of spells and abilities you control as though they didn't have hexproof.",
+            ),
+            (
+                "Seasons Past",
+                "Sorcery",
+                Some("{4}{G}{G}"),
+                None,
+                "Return any number of cards with different mana values from your graveyard to your hand. Put Seasons Past on the bottom of its owner's library.",
+            ),
+            (
+                "Moorland Rescuer",
+                "Creature \u{2014} Human Knight",
+                Some("{5}{W}"),
+                Some(("4", "4")),
+                "When this creature dies, return any number of other creature cards with total power X or less from your graveyard to the battlefield, where X is this creature's power. Exile this card.",
+            ),
+            (
+                "Desert Were-Worm",
+                "Creature \u{2014} Dragon Wurm",
+                Some("{4}{R}{R}"),
+                Some(("4", "6")),
+                "This creature gets +2/+0 for each Mountain you control.\nWhenever you attack with creatures with total power 12 or greater for the first time each turn, untap all attacking creatures. After this phase, there is an additional combat phase.",
+            ),
+            (
+                "Ugin's Mastery",
+                "Enchantment",
+                Some("{4}"),
+                None,
+                "Whenever you cast a colorless creature spell, manifest the top card of your library.\nWhenever you attack with creatures with total power 6 or greater, you may turn a face-down creature you control face up.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in &cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A14 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
 
 #[cfg(test)]

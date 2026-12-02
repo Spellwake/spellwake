@@ -16199,7 +16199,10 @@ fn last_instruction_sets_action_succeeded(ins: Option<&Instruction>) -> bool {
         Some(Instruction::StackOp(spec)) => {
             matches!(
                 spec.op,
-                StackOpKind::Counter { .. } | StackOpKind::ImmediateCast(_)
+                StackOpKind::Counter { .. }
+                    | StackOpKind::Copy { .. }
+                    | StackOpKind::Retarget { .. }
+                    | StackOpKind::ImmediateCast(_)
             )
         }
         Some(Instruction::MutatePlayer(spec)) => matches!(
@@ -25897,7 +25900,7 @@ fn try_fuse_prevent_damage_static_followup(
     Ok(Some(next_index))
 }
 
-fn extract_max_total_power_bound(
+pub(crate) fn extract_max_total_power_bound(
     stat_bounds: &mut Vec<v2::StatBound>,
 ) -> Option<(ast::CompareOp, v2::ValueExpr)> {
     let is_sum_power = |e: &v2::ValueExpr| {
