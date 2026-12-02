@@ -583,12 +583,14 @@ impl EffectWindow {
                         .is_some_and(|(lhs, rhs)| condition.comparison.evaluate(&lhs, &rhs)),
                 })
                 || (payment.use_alternative
-                    && matches!(
+                    && (matches!(
                         current
                             .get(spell)
                             .and_then(|c| c.printed_text.conditional_cost.as_ref()),
                         Some(crate::program::ConditionalCastCost::Harmonize(_))
-                    ))
+                    ) || current.get(spell).is_some_and(|v| {
+                        v.has_keyword(KeywordAbility::HarmonizeEqualToManaCost)
+                    })))
                 || current.get(spell).is_some_and(|card| {
                     card.printed_text
                         .continuous

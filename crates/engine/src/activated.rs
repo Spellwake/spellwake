@@ -21,6 +21,10 @@ pub enum ActivationRestriction {
     OnlyOpponents,
     /// Activate only as a sorcery.
     Sorcery,
+    /// CR 605.3a: Activate only as an instant (requires priority; cannot activate during mana payment).
+    Instant,
+    /// Only the player resolved by `ResolvingPlayer` (e.g. source owner, enchanted permanent's controller, or defending player) may activate this ability.
+    OnlyPlayer(crate::program::ResolvingPlayer),
     /// Activate on your turn before the declare attackers step begins.
     OwnTurnBeforeAttackers,
     /// Activate only during your turn.
@@ -124,6 +128,16 @@ impl ActivationRestriction {
             Self::OnlyOpponents => true,
             Self::All(items) => items.iter().any(Self::is_only_opponents),
             _ => false,
+        }
+    }
+
+    /// Return the specific resolving player permitted to activate this ability, if restricted.
+    #[must_use]
+    pub fn only_player(&self) -> Option<crate::program::ResolvingPlayer> {
+        match self {
+            Self::OnlyPlayer(rp) => Some(*rp),
+            Self::All(items) => items.iter().find_map(Self::only_player),
+            _ => None,
         }
     }
 

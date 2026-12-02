@@ -6578,4 +6578,264 @@ At the beginning of your end step, if two or more permanents you don't control h
             failures.join("\n")
         );
     }
+    #[test]
+    fn wave_c13_cross_lane_sweep_lower_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-c13".to_string(),
+            [0u8; 32],
+            [
+                "Avatar",
+                "Bard",
+                "Cat",
+                "Citizen",
+                "Drone",
+                "Elf",
+                "Goblin",
+                "Human",
+                "Illusion",
+                "Incarnation",
+                "Lizard",
+                "Rebel",
+                "Soldier",
+                "Warlock",
+                "Wizard",
+                "Zombie",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        )
+        .expect("vocab");
+        type CardCase<'a> = (
+            &'a str,
+            &'a str,
+            Option<&'a str>,
+            Option<(&'a str, &'a str)>,
+            &'a str,
+        );
+        let cases: &[CardCase<'_>] = &[
+            (
+                "Mind Bend",
+                "Instant",
+                Some("{U}"),
+                None,
+                "Change the text of target permanent by replacing all instances of one color word with another or one basic land type with another.",
+            ),
+            (
+                "Crystal Spray",
+                "Instant",
+                Some("{2}{U}"),
+                None,
+                "Change the text of target spell or permanent by replacing all instances of one color word with another or one basic land type with another until end of turn.
+Draw a card.",
+            ),
+            (
+                "Whim of Volrath",
+                "Instant",
+                Some("{U}"),
+                None,
+                "Buyback {2}
+Change the text of target permanent by replacing all instances of one color word with another or one basic land type with another until end of turn.",
+            ),
+            (
+                "Trait Doctoring",
+                "Sorcery",
+                Some("{U}"),
+                None,
+                "Change the text of target permanent by replacing all instances of one color word with another or one basic land type with another until end of turn.
+Cipher",
+            ),
+            (
+                "Baleful Mastery",
+                "Instant",
+                Some("{3}{B}"),
+                None,
+                "You may pay {1}{B} rather than pay this spell's mana cost.
+If the {1}{B} cost was paid, an opponent draws a card.
+Exile target creature or planeswalker.",
+            ),
+            (
+                "Fervent Mastery",
+                "Sorcery",
+                Some("{3}{R}{R}"),
+                None,
+                "You may pay {2}{R}{R} rather than pay this spell's mana cost.
+If the {2}{R}{R} cost was paid, an opponent discards any number of cards, then draws that many cards.
+Search your library for up to three cards, put them into your hand, shuffle, then discard three cards at random.",
+            ),
+            (
+                "Quicksilver Fountain",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "At the beginning of each player's upkeep, that player puts a flood counter on target non-Island land they control of their choice. That land is an Island for as long as it has a flood counter on it.
+At the beginning of each end step, if all lands on the battlefield are Islands, remove all flood counters from them.",
+            ),
+            (
+                "Inscription of Insight",
+                "Sorcery",
+                Some("{3}{U}"),
+                None,
+                "Kicker {2}{U}{U}
+Choose one. If this spell was kicked, choose any number instead.
+• Return up to two target creatures to their owners' hands.
+• Scry 2, then draw two cards.
+• Target player creates an X/X blue Illusion creature token, where X is the number of cards in their hand.",
+            ),
+            (
+                "Inscription of Ruin",
+                "Sorcery",
+                Some("{2}{B}"),
+                None,
+                "Kicker {2}{B}{B}
+Choose one. If this spell was kicked, choose any number instead.
+• Target opponent discards two cards.
+• Return target creature card with mana value 2 or less from your graveyard to the battlefield.
+• Destroy target creature with mana value 3 or less.",
+            ),
+            (
+                "Inscription of Abundance",
+                "Instant",
+                Some("{1}{G}"),
+                None,
+                "Kicker {2}{G}
+Choose one. If this spell was kicked, choose any number instead.
+• Put two +1/+1 counters on target creature.
+• Target player gains X life, where X is the greatest power among creatures they control.
+• Target creature you control fights target creature you don't control.",
+            ),
+            (
+                "Lion's Eye Diamond",
+                "Artifact",
+                Some("{0}"),
+                None,
+                "Discard your hand, Sacrifice this artifact: Add three mana of any one color. Activate only as an instant.",
+            ),
+            (
+                "Diamond Lion",
+                "Artifact Creature — Cat",
+                Some("{2}"),
+                Some(("2", "2")),
+                "{T}, Discard your hand, Sacrifice this creature: Add three mana of any one color. Activate only as an instant.",
+            ),
+            (
+                "Avacyn's Judgment",
+                "Sorcery",
+                Some("{1}{R}"),
+                None,
+                "Madness {X}{R}
+Avacyn's Judgment deals 2 damage divided as you choose among any number of targets. If this spell's madness cost was paid, it deals X damage divided as you choose among those permanents and/or players instead.",
+            ),
+            (
+                "Shatterskull Smashing",
+                "Sorcery",
+                Some("{X}{R}{R}"),
+                None,
+                "Shatterskull Smashing deals X damage divided as you choose among up to two target creatures and/or planeswalkers. If X is 6 or more, Shatterskull Smashing deals twice X damage divided as you choose among them instead.",
+            ),
+            (
+                "Animal Attendant",
+                "Creature — Human Citizen",
+                Some("{1}{G}"),
+                Some(("1", "2")),
+                "{T}: Add one mana of any color. If that mana is spent to cast a non-Human creature spell, that creature enters with an additional +1/+1 counter on it.",
+            ),
+            (
+                "Golgari Brownscale",
+                "Creature — Lizard",
+                Some("{1}{G}{G}"),
+                Some(("2", "3")),
+                "When this card is put into your hand from your graveyard, you gain 2 life.
+Dredge 2",
+            ),
+            (
+                "Rinoa, Angel Wing",
+                "Legendary Creature — Human Rebel Warlock",
+                Some("{2}{G}{W}"),
+                Some(("3", "3")),
+                "At the beginning of combat on your turn, creatures you control with flying get +1/+1 and gain vigilance until end of turn.
+Whenever one or more attacking creatures you control die, you may return one of them to the battlefield tapped under its owner's control with a flying counter on it. Do this only once each turn.",
+            ),
+            (
+                "Sinister Waltz",
+                "Sorcery",
+                Some("{3}{B}{R}"),
+                None,
+                "Choose three target creature cards in your graveyard. Return two of them at random to the battlefield and put the other on the bottom of your library.",
+            ),
+            (
+                "Confusion in the Ranks",
+                "Enchantment",
+                Some("{3}{R}{R}"),
+                None,
+                "Whenever an artifact, creature, or enchantment enters, its controller chooses target permanent another player controls that shares a card type with it. Exchange control of those permanents.",
+            ),
+            (
+                "Songcrafter Mage",
+                "Creature — Human Bard",
+                Some("{G}{U}{R}"),
+                Some(("3", "2")),
+                "Flash
+When this creature enters, target instant or sorcery card in your graveyard gains harmonize until end of turn. Its harmonize cost is equal to its mana cost.",
+            ),
+            (
+                "Lim-Dûl's Vault",
+                "Instant",
+                Some("{U}{B}"),
+                None,
+                "Look at the top five cards of your library. As many times as you choose, you may pay 1 life, put those cards on the bottom of your library in any order, then look at the top five cards of your library. Then shuffle and put the last cards you looked at this way on top in any order.",
+            ),
+            (
+                "Dance with Calamity",
+                "Sorcery",
+                Some("{7}{R}"),
+                None,
+                "Shuffle your library. As many times as you choose, you may exile the top card of your library. If the total mana value of the cards exiled this way is 13 or less, you may cast any number of spells from among those cards without paying their mana costs.",
+            ),
+        ];
+        let mut failures: Vec<String> = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in cases {
+            if type_line.contains("Planeswalker") {
+                let input = crate::custom_card::CustomCardCompileInput {
+                    layout: "normal".to_string(),
+                    rarity: "mythic".to_string(),
+                    faces: vec![crate::custom_card::CustomCardFaceRules {
+                        name: name.to_string(),
+                        mana_cost: mana_cost.map(ToString::to_string),
+                        type_line: type_line.to_string(),
+                        oracle_text: oracle.to_string(),
+                        power: None,
+                        toughness: None,
+                        loyalty: Some("3".to_string()),
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                };
+                let compiled = crate::custom_card::compile_custom_card(&input, &vocab);
+                if compiled.program.is_none() {
+                    failures.push(format!(
+                        "{name}: custom compile failed: {:?}",
+                        compiled.report.diagnostics
+                    ));
+                }
+            } else {
+                let spec = test_card(name, type_line, mana_cost, pt, oracle);
+                match compile_v2_with_inventory(&spec, None, &vocab, true) {
+                    Ok(prog) => {
+                        if let Err(err) = prog.validate(&vocab) {
+                            failures.push(format!("{name}: validate err = {err:?}"));
+                        }
+                    }
+                    Err(err) => {
+                        failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                    }
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 13 (C13) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

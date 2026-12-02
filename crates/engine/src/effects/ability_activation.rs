@@ -858,6 +858,42 @@ impl EffectWindow {
                 if card.zone() != ObjectZone::Hand(actor) {
                     return Err(EffectError::NotOwnHand);
                 }
+            } else if let Some(only_rp) = restriction.as_ref().and_then(|r| r.only_player()) {
+                if card.zone() != ObjectZone::Battlefield {
+                    return Err(EffectError::ActivationConditionNotMet);
+                }
+                let allowed = match only_rp {
+                    crate::program::ResolvingPlayer::SourceOwner => card.owner() == actor,
+                    crate::program::ResolvingPlayer::AttachedHostController => {
+                        self.characteristics
+                            .attachments
+                            .get(&source)
+                            .copied()
+                            .and_then(|att| match att {
+                                TargetRef::Object(host) => self
+                                    .window
+                                    .cards()
+                                    .get(host)
+                                    .and_then(GameObject::controller),
+                                TargetRef::Player(_) | TargetRef::Stack(_) => None,
+                            })
+                            == Some(actor)
+                    }
+                    crate::program::ResolvingPlayer::EnchantedPlayer => {
+                        self.characteristics.attachments.get(&source).copied()
+                            == Some(TargetRef::Player(actor))
+                    }
+                    crate::program::ResolvingPlayer::DefendingPlayer => {
+                        self.combat.as_ref().is_some_and(|c| {
+                            c.attackers()
+                                .any(|a| a.combatant().object() == source && a.defender() == actor)
+                        })
+                    }
+                    _ => card.controller() == Some(actor),
+                };
+                if !allowed {
+                    return Err(EffectError::ActivationConditionNotMet);
+                }
             } else if restriction.as_ref().is_some_and(|r| r.is_only_opponents()) {
                 if card.zone() != ObjectZone::Battlefield || card.controller() == Some(actor) {
                     return Err(EffectError::ActivationConditionNotMet);
@@ -3462,6 +3498,8 @@ impl EffectWindow {
             }
             ActivationRestriction::AnyPlayer
             | ActivationRestriction::OnlyOpponents
+            | ActivationRestriction::Instant
+            | ActivationRestriction::OnlyPlayer(_)
             | ActivationRestriction::DiscountLegendaryCreaturesAndPlaneswalkers
             | ActivationRestriction::OnlySpendManaType(_)
             | ActivationRestriction::OnlySpendEntryChosenColor

@@ -457,9 +457,10 @@ pub enum TriggerEvent {
         subject: ObjectFilter,
         from_zone: TriggerFromZone,
     },
-    /// A permanent matching `subject` is returned to a player's hand from the battlefield.
+    /// An object matching `subject` is returned/put into a player's hand from `from_zone`.
     ReturnedToHand {
         subject: ObjectFilter,
+        from_zone: TriggerFromZone,
     },
     /// A card matching `subject` leaves a player's graveyard.
     LeavesGraveyard {
@@ -689,7 +690,7 @@ impl TriggerEvent {
             | Self::Dies { subject, .. }
             | Self::PutIntoGraveyard { subject, .. }
             | Self::Exiled { subject, .. }
-            | Self::ReturnedToHand { subject }
+            | Self::ReturnedToHand { subject, .. }
             | Self::LeavesGraveyard { subject, .. }
             | Self::DealtDamage { subject, .. }
             | Self::CountersChanged { subject, .. }
@@ -840,7 +841,7 @@ impl TriggerEvent {
             | Self::Dies { subject, .. }
             | Self::PutIntoGraveyard { subject, .. }
             | Self::Exiled { subject, .. }
-            | Self::ReturnedToHand { subject }
+            | Self::ReturnedToHand { subject, .. }
             | Self::LeavesGraveyard { subject, .. }
             | Self::DealtDamage { subject, .. }
             | Self::CountersChanged { subject, .. }

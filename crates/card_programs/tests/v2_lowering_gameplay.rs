@@ -27164,5 +27164,322 @@ fn lane_a_wave_a10_wick_sacrifice_snail_deals_power_and_draws() {
     );
 }
 
+#[test]
+fn wave_c13_animal_attendant_non_human_mana_rider_and_inscription_of_ruin_modal_range() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c13-gp".to_string(),
+            [0u8; 32],
+            ["Citizen", "Elf", "Human"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+
+    let attendant = compile_card(
+        &vocab,
+        "Animal Attendant",
+        "Creature — Human Citizen",
+        Some("{1}{G}"),
+        Some(("1", "2")),
+        "Haste\n{T}: Add one mana of any color. If that mana is spent to cast a non-Human creature spell, that creature enters with an additional +1/+1 counter on it.",
+    );
+    let elf = compile_card(
+        &vocab,
+        "Llanowar Scout",
+        "Creature — Elf",
+        Some("{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let human = compile_card(
+        &vocab,
+        "Village Guard",
+        "Creature — Human",
+        Some("{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let inscription = compile_card(
+        &vocab,
+        "Inscription of Ruin",
+        "Sorcery",
+        Some("{2}{B}"),
+        None,
+        "Kicker {2}{B}{B}\nChoose one. If this spell was kicked, choose any number instead.\n• Target opponent discards two cards.\n• Return target creature card with mana value 2 or less from your graveyard to the battlefield.\n• Destroy target creature with mana value 3 or less.",
+    );
+
+    // Part 1: Animal Attendant mana spent on non-Human Elf gives +1/+1 counter; spent on Human gives 0 counters.
+    let mut g_att = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attendant.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attendant,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: elf.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: human.clone(),
+            },
+        ],
+        &[],
+        20,
+    );
+    let att1 = object(&g_att, 1).id();
+    let att1_ab = g_att
+        .execution()
+        .programs()
+        .find(|(id, _)| *id == CardId(1))
+        .expect("att")
+        .1
+        .mana[0]
+        .id;
+    g_att = advance(
+        &g_att,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: att1,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(att1_ab),
+        },
+    )
+    .into_state();
+    if g_att.pending_decision().is_some() {
+        g_att = reply(&g_att, DecisionReply::ManaColor(ManaType::Green));
+    }
+    let elf_id = object(&g_att, 3).id();
+    g_att = advance(
+        &g_att,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: elf_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_att = resolve_top(&g_att);
+    assert_eq!(
+        g_att.execution().counters_of_kind(
+            object(&g_att, 3).id(),
+            spellwake_engine::effects::CounterKind::PlusOne
+        ),
+        1.into(),
+        "Non-Human creature cast with Animal Attendant mana must enter with a +1/+1 counter"
+    );
+
+    let att2 = object(&g_att, 2).id();
+    let att2_ab = g_att
+        .execution()
+        .programs()
+        .find(|(id, _)| *id == CardId(2))
+        .expect("att")
+        .1
+        .mana[0]
+        .id;
+    g_att = advance(
+        &g_att,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: att2,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(att2_ab),
+        },
+    )
+    .into_state();
+    if g_att.pending_decision().is_some() {
+        g_att = reply(&g_att, DecisionReply::ManaColor(ManaType::Green));
+    }
+    let human_id = object(&g_att, 4).id();
+    g_att = advance(
+        &g_att,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: human_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_att = resolve_top(&g_att);
+    assert_eq!(
+        g_att.execution().counters_of_kind(
+            object(&g_att, 4).id(),
+            spellwake_engine::effects::CounterKind::PlusOne
+        ),
+        0.into(),
+        "Human creature cast with Animal Attendant mana must NOT enter with a +1/+1 counter"
+    );
+
+    // Part 2: Inscription of Ruin kicked allows choosing 2 modes (DynamicModalCount::RangeExpr):
+    // Mode 1 (reanimate 1-MV Elf from Alice's graveyard) + Mode 2 (destroy Bob's 1-MV Human).
+    let g_ins = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: inscription,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: elf,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: human,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 3),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        20,
+    );
+    let ins_id = object(&g_ins, 1).id();
+    let gy_elf_id = object(&g_ins, 2).id();
+    let bob_human_id = object(&g_ins, 3).id();
+
+    let g_ins = advance(
+        &g_ins,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ins_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3), (ManaType::Colourless, 4)]),
+                modes: vec![
+                    spellwake_engine::mana::CastMode {
+                        mode: 1,
+                        target: Some(TargetRef::Object(gy_elf_id)),
+                        targets: vec![],
+                    },
+                    spellwake_engine::mana::CastMode {
+                        mode: 2,
+                        target: Some(TargetRef::Object(bob_human_id)),
+                        targets: vec![],
+                    },
+                ],
+                additional: std::collections::BTreeMap::from([(0, 1.into())]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g_ins = resolve_top(&g_ins);
+    assert_eq!(
+        object(&g_ins, 2).zone(),
+        ObjectZone::Battlefield,
+        "Kicked Inscription of Ruin Mode 1 must reanimate Alice's 1-MV Elf"
+    );
+    assert_eq!(
+        object(&g_ins, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Kicked Inscription of Ruin Mode 2 must destroy Bob's 1-MV Human"
+    );
+}
+
+#[test]
+fn wave_c13_golgari_brownscale_graveyard_to_hand_trigger_gains_life() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c13-gp2".to_string(),
+            [0u8; 32],
+            ["Lizard"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+
+    let brownscale = compile_card(
+        &vocab,
+        "Golgari Brownscale",
+        "Creature — Lizard",
+        Some("{1}{G}{G}"),
+        Some(("2", "3")),
+        "When this card is put into your hand from your graveyard, you gain 2 life.
+Dredge 2",
+    );
+    let disentomb = compile_card(
+        &vocab,
+        "Disentomb",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Return target creature card from your graveyard to your hand.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: brownscale,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: disentomb,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 1)],
+        20,
+    );
+    let bs_id = object(&game, 1).id();
+    let dis_id = object(&game, 2).id();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: dis_id,
+            target: Some(TargetRef::Object(bs_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Disentomb -> Golgari Brownscale moves from graveyard to hand -> triggers gain 2 life!
+    let game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Hand(ALICE));
+    let game = resolve_top(&game);
+    assert_eq!(
+        game.execution().life_total(ALICE),
+        Some(&22.into()),
+        "Golgari Brownscale must trigger when put into hand from graveyard and gain 2 life"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

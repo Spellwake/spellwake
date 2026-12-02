@@ -503,6 +503,7 @@ pub struct SpellManaClause {
     pub exclude_card_type: Option<crate::program::CardType>,
     pub supertype: Option<crate::program::Supertype>,
     pub creature_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
+    pub exclude_creature_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
     pub artifact_subtype: Option<crate::program::ArtifactSubtype>,
     pub enchantment_subtype: Option<crate::program::EnchantmentSubtype>,
     pub is_aura: bool,
@@ -554,6 +555,9 @@ impl SpellManaClause {
         };
         if let Some(ct) = self.creature_type {
             set_subtype(SubtypeFilter::Has(ct))?;
+        }
+        if let Some(ct) = self.exclude_creature_type {
+            set_subtype(SubtypeFilter::Lacks(ct))?;
         }
         if let Some(at) = self.artifact_subtype {
             set_subtype(SubtypeFilter::Artifact(at))?;
@@ -787,6 +791,8 @@ impl ManaSpendRider {
         self.spell_clauses.iter().all(|c| {
             c.creature_type
                 .is_none_or(|k| vocabulary.label(k).is_some())
+                && c.exclude_creature_type
+                    .is_none_or(|k| vocabulary.label(k).is_some())
         }) && self
             .to_spend_effect()
             .is_some_and(|effect| effect.valid_authored(vocabulary))
@@ -871,6 +877,8 @@ impl ManaSpendPredicate {
             && self.spell_clauses.iter().all(|c| {
                 c.creature_type
                     .is_none_or(|k| vocabulary.label(k).is_some())
+                    && c.exclude_creature_type
+                        .is_none_or(|k| vocabulary.label(k).is_some())
             })
             && self.ability_clauses.iter().all(|c| {
                 c.source_creature_type

@@ -1915,7 +1915,7 @@ pub(crate) fn lower_object_mutation(
                     )));
                     Ok(())
                 }
-                v2::CharacteristicKind::Color => {
+                v2::CharacteristicKind::Color | v2::CharacteristicKind::ColorWord => {
                     let from_slot = ctx.alloc_binding()?;
                     let to_slot = ctx.alloc_binding()?;
                     let mut p1 = PromptChoiceSpec::choose_value(
@@ -3175,9 +3175,20 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::RepeatProcessForKeywords(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-repeat-process-for-keywords",
         )),
-        v2::PlayerMutation::PutLastLookedCardsOnTopInAnyOrder => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-put-last-looked-cards-on-top-in-any-order",
-        )),
+        v2::PlayerMutation::PutLastLookedCardsOnTopInAnyOrder => {
+            let Some(slot) = ctx.last_moved_binding else {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-put-last-looked-cards-on-top-in-any-order",
+                ));
+            };
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                ObjectQuery::Bound(slot),
+                EngineZoneDest::Library {
+                    position: spellwake_engine::toolbox::LibraryOrderPos::Top,
+                },
+            ))));
+            Ok(())
+        }
         v2::PlayerMutation::CastFaceDownAsCreatureWithoutPaying { .. } => {
             Err(LoweringError::Unsupported(
                 "v2:stage4c:player-mutation-cast-face-down-as-creature-without-paying",
@@ -8997,7 +9008,7 @@ fn lower_mana_rider_spell_clauses(
     ctx: &LowerCtx<'_>,
 ) -> Option<Vec<SpellManaClause>> {
     if !flt.forbidden_supertypes.is_empty()
-        || !flt.forbidden_subtypes.is_empty()
+        || flt.forbidden_subtypes.len() > 1
         || !flt.forbidden_colors.is_empty()
         || !matches!(flt.controller, None | Some(ast::ControllerRelation::You))
         || flt.owner.is_some()
@@ -9031,6 +9042,11 @@ fn lower_mana_rider_spell_clauses(
             return None;
         }
         base.exclude_card_type = forb.into_iter().next();
+    }
+
+    if let [forb_sub] = flt.forbidden_subtypes.as_slice() {
+        let ct = ctx.lookup_creature_type(forb_sub)?;
+        base.exclude_creature_type = Some(ct);
     }
 
     if !flt.any_colors.is_empty() && flt.color_arity.is_some() {

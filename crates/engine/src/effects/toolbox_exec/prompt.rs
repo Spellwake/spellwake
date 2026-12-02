@@ -409,6 +409,22 @@ impl EffectWindow {
                         let n = u8::try_from(n).unwrap_or(u8::MAX);
                         (0, n)
                     }
+                    Some(crate::program::DynamicModalCount::RangeExpr { min, max }) => {
+                        let min_n = self
+                            .resolve_value_expr_with_source(controller, min, cursor, source_id)?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        let max_n = self
+                            .resolve_value_expr_with_source(controller, max, cursor, source_id)?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        (
+                            u8::try_from(min_n).unwrap_or(u8::MAX),
+                            u8::try_from(max_n).unwrap_or(u8::MAX),
+                        )
+                    }
                     Some(crate::program::DynamicModalCount::Random(n)) => (*n, *n),
                     Some(crate::program::DynamicModalCount::EachModeDifferentPlayer) => {
                         (*min, *max)

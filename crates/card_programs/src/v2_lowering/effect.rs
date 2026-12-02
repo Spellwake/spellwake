@@ -480,6 +480,13 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 0d. Fuse `[DealDamage { divided_by: Some(You), amount: base }, BranchCondition { cond, then: [ReplacePrevious([DealDamage { divided_by: Some(You), amount: alt }])] }]`
+        //     (Shatterskull Smashing, Avacyn's Judgment) into a single divided-damage instruction with a conditional amount.
+        if let Some(next_i) = try_fuse_conditional_divided_damage(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 1. Fuse `[base_effect, BranchCondition { cond, then: [ReplacePrevious(alt), ..], else: [] }]`.
         if let Some((mut rewritten, mut next_i)) = try_fuse_replace_previous(effects, i) {
             // If a trailing search tail (`[Reveal?, Move|Exile?, deferrable?, Shuffle, post-shuffle Move-to-top?]`)
@@ -3527,6 +3534,82 @@ fn try_fuse_two_target_damage_replace_previous(
         ],
         i + 3,
     ))
+}
+
+fn try_fuse_conditional_divided_damage(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::DealDamage {
+        source: v2::SubjectRef::SelfObject,
+        target,
+        amount: base_amount,
+        divided_by: Some(v2::PlayerRef::You),
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        target,
+        v2::SubjectRef::TargetObject { .. }
+            | v2::SubjectRef::TargetPlayer { .. }
+            | v2::SubjectRef::AnyTarget
+            | v2::SubjectRef::AnyTargetCounted { .. }
+    ) {
+        return Ok(None);
+    }
+    let Some(v2::Effect::BranchCondition {
+        condition: cond,
+        then_body,
+        else_body,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    if !else_body.is_empty() {
+        return Ok(None);
+    }
+    let [v2::Effect::ReplacePrevious(repl)] = then_body.as_slice() else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::DealDamage {
+            source: alt_source,
+            amount: alt_amount,
+            divided_by: Some(v2::PlayerRef::You),
+            ..
+        },
+    ] = repl.as_slice()
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        alt_source,
+        v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+    ) {
+        return Ok(None);
+    }
+    let Ok(rc) = condition::lower_resolution_condition(cond, ctx) else {
+        return Ok(None);
+    };
+    let base_expr = value::lower_value_expr(base_amount, ctx)?;
+    let alt_expr = value::lower_value_expr(alt_amount, ctx)?;
+    let amt = EngineValueExpr::conditional(rc.left, rc.comparison, rc.right, alt_expr, base_expr);
+    let (bt, t_count) = atoms::lower_subject_to_target(target, ctx)?;
+    acc.register_target(bt, t_count)?;
+    acc.target_bounds = None;
+    acc.up_to_one = false;
+    let max_targets = match t_count {
+        v2::TargetCount::Exact(n) | v2::TargetCount::UpTo(n) => Some(n),
+        v2::TargetCount::AnyNumber | v2::TargetCount::VariableX | v2::TargetCount::UpToX => None,
+    };
+    acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::divided(
+        amt,
+        max_targets,
+    ))));
+    Ok(Some(i + 2))
 }
 
 fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Effect, usize)> {
@@ -9306,9 +9389,32 @@ fn lower_one_effect(
         v2::Effect::GainControlOfChosenPermanent { .. } => Err(LoweringError::Unsupported(
             "v2:effect-gain-control-of-chosen-permanent",
         )),
-        v2::Effect::RepeatAsManyTimesAsYouChoose { .. } => Err(LoweringError::Unsupported(
-            "v2:effect-repeat-as-many-times-as-you-choose",
-        )),
+        v2::Effect::RepeatAsManyTimesAsYouChoose { body } => {
+            let (chooser_ref, loop_effects) = match body.as_slice() {
+                [v2::Effect::Optional { actor, body: inner }] => (*actor, inner.as_slice()),
+                other => (v2::PlayerRef::You, other),
+            };
+            let chooser = lower_player_selector(chooser_ref, acc, ctx)?;
+            let mut sub_acc = BodyAcc::new();
+            lower_effects_into(loop_effects, &mut sub_acc, ctx)?;
+            if sub_acc.target_set {
+                return Err(LoweringError::Unsupported(
+                    "v2:effect-repeat-as-many-times-as-you-choose",
+                ));
+            }
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                body: sub_body,
+                count: None,
+                continue_if: None,
+                check_before_first: true,
+                optional_repeat_by: Some(chooser),
+                reset_continue_slot: None,
+                max_iterations: 256,
+                completed_iterations: 0,
+            })));
+            Ok(())
+        }
         v2::Effect::ExileAllButBottom {
             player,
             keep_count,
@@ -13112,6 +13218,43 @@ fn is_direct_target_subject(subj: &v2::SubjectRef) -> bool {
     )
 }
 
+fn find_first_direct_player_target_in_value(expr: &v2::ValueExpr) -> Option<BodyTarget> {
+    match expr {
+        v2::ValueExpr::PlayerStat { player, .. } | v2::ValueExpr::CommanderCastCount(player) => {
+            match player {
+                v2::PlayerRef::TargetPlayer => Some(BodyTarget::SINGLE_PLAYER),
+                v2::PlayerRef::TargetOpponent => Some(BodyTarget::SINGLE_OPPONENT),
+                _ => None,
+            }
+        }
+        v2::ValueExpr::Add(a, b) | v2::ValueExpr::Sub(a, b) | v2::ValueExpr::Mul(a, b) => {
+            find_first_direct_player_target_in_value(a)
+                .or_else(|| find_first_direct_player_target_in_value(b))
+        }
+        _ => None,
+    }
+}
+
+fn find_first_direct_player_target_in_cond(cond: &v2::ConditionExpr) -> Option<BodyTarget> {
+    match cond {
+        v2::ConditionExpr::Compare { lhs, rhs, .. } => {
+            find_first_direct_player_target_in_value(lhs)
+                .or_else(|| find_first_direct_player_target_in_value(rhs))
+        }
+        v2::ConditionExpr::Controls { player, .. } => match player {
+            v2::PlayerRef::TargetPlayer => Some(BodyTarget::SINGLE_PLAYER),
+            v2::PlayerRef::TargetOpponent => Some(BodyTarget::SINGLE_OPPONENT),
+            _ => None,
+        },
+        v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+            find_first_direct_player_target_in_cond(a)
+                .or_else(|| find_first_direct_player_target_in_cond(b))
+        }
+        v2::ConditionExpr::Not(inner) => find_first_direct_player_target_in_cond(inner),
+        _ => None,
+    }
+}
+
 fn find_first_direct_target_in_cond(cond: &v2::ConditionExpr) -> Option<&v2::SubjectRef> {
     match cond {
         v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
@@ -15082,6 +15225,9 @@ fn lower_branch_condition(
             if matches!(acc.target, BodyTarget::Player { .. }) {
                 ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
             }
+        } else if let Some(pt) = find_first_direct_player_target_in_cond(cond) {
+            acc.register_target(pt, v2::TargetCount::Exact(1))?;
+            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
         } else if !else_body.is_empty()
             && find_first_direct_player_target(effective_then).is_none()
             && let Some(pt) = find_first_direct_player_target(else_body)
@@ -20058,6 +20204,36 @@ fn try_fuse_temp_cast_permission_riders(
             )));
             return Ok(Some(i + 2));
         }
+        if kw.kind == v2::KeywordKind::Harmonize
+            && let v2::StaticAbility::KeywordCostFormula {
+                keyword: v2::KeywordKind::Harmonize,
+                extra_cost: None,
+            } = next_st.as_ref()
+            && let v2::Effect::MutateObject {
+                subject, duration, ..
+            } = &effects[i]
+        {
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let target_query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            let mut kw_set = BTreeSet::new();
+            kw_set.insert(
+                spellwake_engine::characteristics::KeywordAbility::HarmonizeEqualToManaCost,
+            );
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    target_query,
+                    spellwake_engine::characteristics::ResolvedPartsSpec(vec![
+                        spellwake_engine::characteristics::ResolvedPartSpec::Abilities(
+                            spellwake_engine::characteristics::AbilityChange::grant_keywords(
+                                kw_set,
+                            ),
+                        ),
+                    ]),
+                    dur,
+                ),
+            )));
+            return Ok(Some(i + 2));
+        }
     }
 
     // 2. `[ScopedDuration(UntilEndOfTurn, body), BranchCondition(PriorActionMatched(CastThisWay), then_body)]`
@@ -20547,6 +20723,7 @@ fn merge_scoped_duration<'a>(
                 | v2::Duration::UntilEndOfCombat
                 | v2::Duration::DuringThatCombat
                 | v2::Duration::DuringNextCombatOf(_)
+                | v2::Duration::UntilEndOfThatTurn
         ) && matches!(
             outer,
             v2::Duration::UntilEndOfCombat
@@ -21048,6 +21225,25 @@ fn lower_exchange_control(
             let mutated = ctx.alloc_binding()?;
             let mut spec =
                 MutateObjectSpec::exchange_control(ObjectQuery::Targets, ObjectQuery::Targets);
+            spec.bind_mutated = Some(mutated);
+            spec.bind_succeeded = Some(ok);
+            ctx.last_moved_binding = Some(mutated);
+            ctx.last_succeeded_binding = Some(ok);
+            acc.push(Instruction::MutateObject(Box::new(spec)));
+            Ok(())
+        }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThosePermanents | v2::AnaphoraRef::Them)
+            if ctx.in_trigger
+                && ctx.trigger_has_object_subject
+                && acc.target_set
+                && atoms::target_is_object_like(&acc.target) =>
+        {
+            let ok = ctx.alloc_binding()?;
+            let mutated = ctx.alloc_binding()?;
+            let mut spec = MutateObjectSpec::exchange_control(
+                ObjectQuery::TriggerSubject,
+                ObjectQuery::Targets,
+            );
             spec.bind_mutated = Some(mutated);
             spec.bind_succeeded = Some(ok);
             ctx.last_moved_binding = Some(mutated);
