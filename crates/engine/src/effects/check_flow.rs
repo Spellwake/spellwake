@@ -761,6 +761,8 @@ impl EffectWindow {
             .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
         self.timed_goads
             .retain(|tg| !tg.duration.expires_at_cleanup(active, number));
+        self.forced_attack_targets
+            .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
         self.triggers.expire_end_of_turn_watches();
         self.regeneration_shields.clear();
         let retained_damage_ids: BTreeSet<ObjectId> = if self.damage.is_empty() {

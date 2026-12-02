@@ -1654,6 +1654,8 @@ pub enum CombatActionKind {
     PreventCombatDamageByAndTo,
     /// Cause an attacking creature to become blocked without adding a blocker (CR 509.1h).
     BecomeBlocked,
+    /// Cause an attacking creature to become unblocked (CR 509.1h).
+    BecomeUnblocked,
 }
 
 /// Triggered cast keyword granted temporarily to the next matching spell cast by the controller.
@@ -4183,6 +4185,9 @@ fn validate_toolbox_player_selector(
         PlayerSelector::Bound(_) | PlayerSelector::Fixed(_) => Ok(None),
         PlayerSelector::EachOtherOpponent => {
             ResolvingPlayer::UniqueRelatedPlayer.validate(context, target, definitely_exiled_target)
+        }
+        PlayerSelector::LifeExtremum { base, .. } => {
+            validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
         PlayerSelector::Filtered { base, condition } => {
             let b =

@@ -6146,12 +6146,27 @@ fn lower_trigger_subject_list(
                     ))
                 }
             }
-            v2::AnaphoraRef::ThatCreature => {
-                if ctx.has_object_target || ctx.in_trigger {
+            v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::ThoseCreatures => {
+                if ctx.has_object_target
+                    || ctx.in_trigger
+                    || ctx.last_moved_binding.is_some()
+                    || ctx.delayed_tag_key.is_some()
+                {
                     Ok((
                         vec![ObjectFilter::creature()],
                         TriggerGrouping::EachOccurrence,
                     ))
+                } else {
+                    Err(LoweringError::Unsupported("v2:trigger-subject-anaphora"))
+                }
+            }
+            v2::AnaphoraRef::ThosePermanents => {
+                if ctx.has_object_target
+                    || ctx.in_trigger
+                    || ctx.last_moved_binding.is_some()
+                    || ctx.delayed_tag_key.is_some()
+                {
+                    Ok((vec![ObjectFilter::any()], TriggerGrouping::EachOccurrence))
                 } else {
                     Err(LoweringError::Unsupported("v2:trigger-subject-anaphora"))
                 }

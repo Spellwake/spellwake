@@ -2640,6 +2640,18 @@ pub(crate) fn lower_player_ref(
         v2::PlayerRef::EachOtherPlayer => {
             Ok(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
         }
+        v2::PlayerRef::LowestLifePlayer => Ok(PlayerSelector::LifeExtremum {
+            base: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            highest: false,
+        }),
+        v2::PlayerRef::HighestLifePlayer => Ok(PlayerSelector::LifeExtremum {
+            base: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            highest: true,
+        }),
+        v2::PlayerRef::OpponentWithMostLife => Ok(PlayerSelector::LifeExtremum {
+            base: Box::new(PlayerSelector::Group(AffectedPlayers::EachOpponent)),
+            highest: true,
+        }),
         v2::PlayerRef::EachOtherOpponent => {
             if ctx.in_trigger && ctx.trigger_has_participant {
                 Ok(PlayerSelector::EachOtherOpponent)

@@ -48,6 +48,7 @@ pub enum ChoiceCategory {
 pub enum SubtypeChoiceKind {
     Creature,
     BasicLand,
+    Land,
     Planeswalker,
 }
 

@@ -674,6 +674,67 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::Orientation(OrientationOp::PhaseIn) => {
+                let to_phase_in: Vec<ObjectId> = if !selected.is_empty() {
+                    selected.clone()
+                } else if let crate::toolbox::ObjectQuery::ZoneScan {
+                    zone: crate::toolbox::QueryZone::Battlefield,
+                    filter,
+                    ..
+                } = &spec.source
+                {
+                    let phased = self.window.cards().phased_out_ids();
+                    phased
+                        .into_iter()
+                        .filter(|id| {
+                            self.window
+                                .cards()
+                                .physical_objects()
+                                .find(|c| c.id() == *id)
+                                .is_some_and(|card| {
+                                    let base_types = card
+                                        .card_id()
+                                        .and_then(|cid| self.programs.get(&cid))
+                                        .map(|p| &p.card_types);
+                                    if let Some(types) = base_types {
+                                        let mut mask = crate::program::CardTypeMask::EMPTY;
+                                        for t in types {
+                                            mask = mask.union(
+                                                crate::program::CardTypeMask::from_card_type(*t),
+                                            );
+                                        }
+                                        let (c0, c1) = filter.clauses();
+                                        std::iter::once(c0).chain(c1).any(|c| {
+                                            (c.any_types.is_empty()
+                                                || (c.any_types.bits() & mask.bits()) != 0)
+                                                && (c.required_types.bits() & mask.bits())
+                                                    == c.required_types.bits()
+                                                && (c.forbidden_types.bits() & mask.bits()) == 0
+                                        })
+                                    } else {
+                                        false
+                                    }
+                                })
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                if !to_phase_in.is_empty() {
+                    let before = self.rules_snapshot(None)?;
+                    let changed = self.window.phase_in(&to_phase_in)?;
+                    if !changed.is_empty() {
+                        mutated = changed.clone();
+                        succeeded = true;
+                        self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                            Ok(vec![RulesOccurrence::Phased {
+                                objects: changed,
+                                out: false,
+                            }])
+                        })?;
+                    }
+                }
+            }
             ObjectMutation::Orientation(OrientationOp::PhaseOutUntilSourceLeaves {
                 tap_on_phase_in,
             }) => {
@@ -1750,6 +1811,66 @@ impl EffectWindow {
                     succeeded = true;
                 }
             }
+            ObjectMutation::Combat(ObjectCombatOp::MustAttackTarget {
+                defender_player,
+                defender_object,
+                attacker_controller,
+                duration,
+            }) => {
+                let resolved_dur = match duration {
+                    crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                        Some(crate::characteristics::ResolvedDuration::UntilControllerNextTurn)
+                    }
+                    crate::characteristics::ResolvedDuration::NoStatedDuration => {
+                        Some(crate::characteristics::ResolvedDuration::NoStatedDuration)
+                    }
+                    other => self.resolve_duration(entry, other.clone())?,
+                };
+                if let Some(resolved_dur) = resolved_dur {
+                    let mut defenders: Vec<TargetRef> = Vec::new();
+                    let res_cursor = self.resolution_cursor();
+                    if let Some(dp) = defender_player {
+                        for seat in
+                            self.eval_player_selector_at(controller, Some(entry), dp, res_cursor)?
+                        {
+                            defenders.push(TargetRef::Player(seat));
+                        }
+                    }
+                    if let Some(do_q) = defender_object {
+                        for obj in
+                            self.eval_object_query_at(controller, Some(entry), do_q, res_cursor)?
+                        {
+                            defenders.push(TargetRef::Object(obj));
+                        }
+                    }
+                    let attacker_controllers: BTreeSet<SeatId> =
+                        if let Some(ac) = attacker_controller {
+                            self.eval_player_selector_at(controller, Some(entry), ac, res_cursor)?
+                                .into_iter()
+                                .collect()
+                        } else {
+                            BTreeSet::new()
+                        };
+                    let attackers: BTreeSet<ObjectId> = if attacker_controllers.is_empty() {
+                        selected.iter().copied().collect()
+                    } else {
+                        BTreeSet::new()
+                    };
+                    for defender in defenders {
+                        self.forced_attack_targets
+                            .push(super::super::ForcedAttackTargetRule {
+                                attackers: attackers.clone(),
+                                attacker_controllers: attacker_controllers.clone(),
+                                defender,
+                                duration: resolved_dur.clone(),
+                            });
+                        succeeded = true;
+                    }
+                    if succeeded {
+                        mutated = selected.clone();
+                    }
+                }
+            }
             ObjectMutation::Combat(ObjectCombatOp::RemoveFromCombat) => {
                 if !selected.is_empty() {
                     let affected: BTreeSet<ObjectId> = selected.iter().copied().collect();
@@ -1777,6 +1898,16 @@ impl EffectWindow {
             ObjectMutation::StateMarker(ObjectStateMarkerOp::ClearPrepared) => {
                 for &id in &selected {
                     if self.characteristics.prepared.remove(&id) {
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::ClearGoaded) => {
+                for &id in &selected {
+                    let removed = self.goaded.remove(&id).is_some()
+                        | self.characteristics.goaded_objects.remove(&id);
+                    if removed {
                         mutated.push(id);
                         succeeded = true;
                     }

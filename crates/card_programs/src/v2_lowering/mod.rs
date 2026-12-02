@@ -5891,4 +5891,159 @@ At the beginning of your upkeep, you may attach a Curse attached to you to one o
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_c11_cross_lane_sweep_lower_and_validate() {
+        let mut members: Vec<String> = test_vocab().members().to_vec();
+        for extra in [
+            "Human",
+            "Druid",
+            "Sliver",
+            "Rhino",
+            "Shaman",
+            "Elemental",
+            "Villain",
+            "Wizard",
+            "Angel",
+            "Dinosaur",
+            "Beast",
+            "Snake",
+            "Spirit",
+            "Horror",
+            "Eldrazi",
+            "Elephant",
+            "Soldier",
+            "Warrior",
+            "Barbarian",
+            "Serpent",
+        ] {
+            if !members.iter().any(|m| m == extra) {
+                members.push(extra.to_string());
+            }
+        }
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab");
+        let cases = [
+            (
+                "Infinite Obliteration",
+                "Sorcery",
+                Some("{1}{B}{B}"),
+                None,
+                "Choose a creature card name. Search target opponent's graveyard, hand, and library for any number of cards with that name and exile them. Then that player shuffles.",
+            ),
+            (
+                "Wood Sage",
+                "Creature — Human Druid",
+                Some("{G}{U}"),
+                Some(("1", "1")),
+                "{T}: Choose a creature card name. Reveal the top four cards of your library and put all of them with that name into your hand. Put the rest into your graveyard.",
+            ),
+            (
+                "The Crowd Goes Wild",
+                "Sorcery",
+                Some("{X}{G}"),
+                None,
+                "Assist
+Support X.
+Each creature with a +1/+1 counter on it gains trample until end of turn.",
+            ),
+            (
+                "Mesmeric Sliver",
+                "Creature — Sliver",
+                Some("{3}{U}"),
+                Some(("2", "2")),
+                r#"All Slivers have "When this permanent enters, you may fateseal 1.""#,
+            ),
+            (
+                "Spin into Myth",
+                "Instant",
+                Some("{4}{U}"),
+                None,
+                "Put target creature on top of its owner's library, then fateseal 2.",
+            ),
+            (
+                "Meteor Swarm",
+                "Sorcery",
+                Some("{X}{R}{R}{R}"),
+                None,
+                "Meteor Swarm deals 8 damage divided as you choose among X target creatures and/or planeswalkers.",
+            ),
+            (
+                "Ghired, Conclave Exile",
+                "Legendary Creature — Human Shaman",
+                Some("{2}{R}{G}{W}"),
+                Some(("2", "5")),
+                "When Ghired enters, create a 4/4 green Rhino creature token with trample.
+Whenever Ghired attacks, populate. The token enters tapped and attacking.",
+            ),
+            (
+                "Time and Tide",
+                "Instant",
+                Some("{U}{U}"),
+                None,
+                "Simultaneously, all phased-out creatures phase in and all creatures with phasing phase out.",
+            ),
+            (
+                "Portal Mage",
+                "Creature — Human Wizard",
+                Some("{2}{U}"),
+                Some(("2", "2")),
+                "Flash
+When this creature enters during the declare attackers step, you may reselect which player or permanent target attacking creature is attacking.",
+            ),
+            (
+                "Misleading Signpost",
+                "Artifact",
+                Some("{2}{U}"),
+                None,
+                "Flash
+When this artifact enters during the declare attackers step, you may reselect which player or permanent target attacking creature is attacking.
+{T}: Add {U}.",
+            ),
+            (
+                "Taunt",
+                "Sorcery",
+                Some("{U}"),
+                None,
+                "During target player's next turn, creatures that player controls attack you if able.",
+            ),
+            (
+                "The Serpent Society",
+                "Legendary Creature — Human Snake Villain",
+                Some("{2}{B}{B}"),
+                Some(("4", "4")),
+                "Deathtouch
+Ward—Get five poison counters.
+Whenever another creature you control with deathtouch dies, each opponent sacrifices a nontoken creature of their choice.",
+            ),
+            (
+                "Starving Revenant",
+                "Creature — Spirit Horror",
+                Some("{2}{B}{B}"),
+                Some(("4", "4")),
+                "When this creature enters, surveil 2. Then for each card you put on top of your library, you draw a card and you lose 3 life.
+Descend 8 — Whenever you draw a card, if there are eight or more permanent cards in your graveyard, target opponent loses 1 life and you gain 1 life.",
+            ),
+        ];
+        let mut failures: Vec<String> = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let spec = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_inventory(&spec, None, &vocab, true) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 11 (C11) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

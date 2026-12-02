@@ -591,6 +591,93 @@ pub(crate) fn lower_effects_into(
             i = next_i;
             continue;
         }
+        // Fuse `[Surveil(N), ForEach(CardMovedToZoneThisWay { zone: Library, library_pos: Some(Top), manifested: false })]`
+        // (e.g. Starving Revenant) by expanding Surveil into LookTop + PromptChoice(GY vs Top) so the
+        // exact top-card count is bound for RepeatLoop.
+        if let v2::Effect::MutatePlayer {
+            player: surv_player,
+            mutation:
+                v2::PlayerMutation::ScaledAction {
+                    kind: v2::ScaledPlayerAction::Surveil,
+                    amount: surv_amt,
+                },
+            duration: v2::Duration::Instant | v2::Duration::Permanent,
+        } = &effects[i]
+            && let Some(v2::Effect::ForEach {
+                over:
+                    v2::ForEachDomain::CardMovedToZoneThisWay {
+                        zone,
+                        library_pos: Some(v2::LibraryPosition::Top),
+                        manifested: false,
+                        ..
+                    },
+                body: fe_body,
+            }) = effects.get(i + 1)
+            && zone.zone == v2::ZoneKind::Library
+        {
+            let ps = atoms::lower_player_ref(*surv_player, acc, ctx)?;
+            let amt = value::lower_value_expr(surv_amt, ctx)?;
+            let looked_slot = ctx.alloc_binding()?;
+            let mut look_spec = ZoneOpSpec::move_all(
+                ObjectQuery::ZoneScan {
+                    zone: QueryZone::Library(Box::new(ps.clone())),
+                    filter: Box::new(EngineObjectFilter::any()),
+                    slice: QuerySlice::Top(Box::new(amt.clone())),
+                },
+                EngineZoneDest::LookOnly { viewer: ps.clone() },
+            );
+            look_spec.bind_moved = Some(looked_slot);
+            acc.push(Instruction::ZoneOp(Box::new(look_spec)));
+            let gy_slot = ctx.alloc_binding()?;
+            let top_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::Objects {
+                    query: ObjectQuery::Bound(looked_slot),
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(amt),
+                    constraint: None,
+                    max_total_power: None,
+                    hidden: true,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: gy_slot,
+                bind_unchosen: Some(top_slot),
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                ObjectQuery::Bound(gy_slot),
+                EngineZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Move,
+                },
+            ))));
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                ObjectQuery::Bound(top_slot),
+                EngineZoneDest::Library {
+                    position: LibraryOrderPos::Top,
+                },
+            ))));
+            let mut sub_acc = BodyAcc::new();
+            lower_effects_into(fe_body, &mut sub_acc, ctx)?;
+            if sub_acc.target_set {
+                return Err(LoweringError::Unsupported(
+                    "v2:for-each-card-moved-to-zone-this-way",
+                ));
+            }
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                EngineValueExpr::BoundCount {
+                    binding: top_slot,
+                    filter: None,
+                },
+                sub_body,
+            ))));
+            i += 2;
+            continue;
+        }
 
         // 2zd. Fuse Balance-style `[MutatePlayer(EachPlayer, BalanceKeepFewest), ZoneOp(EachPlayer, Sacrifice, TheRest), (RepeatProcessSameWay)?]`.
         if let Some(next_i) = try_fuse_balance_keep_fewest(effects, i, acc, ctx)? {
@@ -9984,9 +10071,8 @@ fn lower_deal_damage(
         acc.up_to_one = false;
         let max_targets = match t_count {
             v2::TargetCount::Exact(n) | v2::TargetCount::UpTo(n) => Some(n),
-            v2::TargetCount::AnyNumber => None,
-            v2::TargetCount::VariableX | v2::TargetCount::UpToX => {
-                return Err(LoweringError::Unsupported("v2:divided-damage-x-targets"));
+            v2::TargetCount::AnyNumber | v2::TargetCount::VariableX | v2::TargetCount::UpToX => {
+                None
             }
         };
         acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::divided(
@@ -11218,9 +11304,11 @@ fn lower_prompt_choice(
                 v2::CharacteristicKind::CardName => PromptDomain::card_name(false),
                 v2::CharacteristicKind::NonlandCardName => PromptDomain::card_name(true),
                 v2::CharacteristicKind::NonbasicLandCardName => PromptDomain::card_name(false),
-                v2::CharacteristicKind::LandType => {
-                    return Err(LoweringError::Unsupported("v2:choice-land-type"));
-                }
+                v2::CharacteristicKind::LandType => PromptDomain::Subtype {
+                    kind: SubtypeChoiceKind::Land,
+                    excluding: BTreeSet::new(),
+                    legacy_slot: None,
+                },
                 v2::CharacteristicKind::ColorWord => {
                     return Err(LoweringError::Unsupported("v2:choice-color-word"));
                 }
@@ -11252,35 +11340,19 @@ fn lower_prompt_choice(
                     CardType::Land,
                     CardType::Planeswalker,
                 ]),
-                v2::CharacteristicKind::CreatureCardName => {
-                    return Err(LoweringError::Unsupported("v2:choice-creature-card-name"));
+                v2::CharacteristicKind::CreatureCardName
+                | v2::CharacteristicKind::ArtifactCardName
+                | v2::CharacteristicKind::EnchantmentCardName
+                | v2::CharacteristicKind::InstantOrSorceryCardName
+                | v2::CharacteristicKind::NonartifactNonlandCardName => {
+                    PromptDomain::card_name(true)
                 }
+                v2::CharacteristicKind::LandCardName => PromptDomain::card_name(false),
                 v2::CharacteristicKind::NonbasicLandType => {
                     return Err(LoweringError::Unsupported("v2:choice-nonbasic-land-type"));
                 }
                 v2::CharacteristicKind::Direction => {
-                    return Err(LoweringError::Unsupported("v2:choice-direction"));
-                }
-                v2::CharacteristicKind::ArtifactCardName => {
-                    return Err(LoweringError::Unsupported("v2:choice-artifact-card-name"));
-                }
-                v2::CharacteristicKind::EnchantmentCardName => {
-                    return Err(LoweringError::Unsupported(
-                        "v2:choice-enchantment-card-name",
-                    ));
-                }
-                v2::CharacteristicKind::InstantOrSorceryCardName => {
-                    return Err(LoweringError::Unsupported(
-                        "v2:choice-instant-or-sorcery-card-name",
-                    ));
-                }
-                v2::CharacteristicKind::LandCardName => {
-                    return Err(LoweringError::Unsupported("v2:choice-land-card-name"));
-                }
-                v2::CharacteristicKind::NonartifactNonlandCardName => {
-                    return Err(LoweringError::Unsupported(
-                        "v2:choice-nonartifact-nonland-card-name",
-                    ));
+                    PromptDomain::labeled_option(vec!["Left".to_string(), "Right".to_string()])
                 }
                 v2::CharacteristicKind::Letter => {
                     return Err(LoweringError::Unsupported("v2:stage4c:choice-letter"));
@@ -14127,7 +14199,9 @@ fn is_anaphoric_enters_tapped_and_attacking(
             | v2::AnaphoraRef::ThoseCreatures
             | v2::AnaphoraRef::ThatPermanent,
         ) => true,
-        v2::SubjectRef::Group(f) => f.token == Some(true),
+        v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+            f.token == Some(true)
+        }
         _ => false,
     };
     if !is_anaphoric_or_token {
@@ -14221,6 +14295,92 @@ fn try_fuse_enters_tapped_and_attacking_followup(
         return Ok(None);
     };
     if let Some((defending, or_pw)) = is_anaphoric_enters_tapped_and_attacking(next) {
+        if let v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::Populate),
+            duration: v2::Duration::Instant | v2::Duration::Permanent,
+        } = &effects[i]
+        {
+            let token_filter = v2::ObjectFilter {
+                any_types: spellwake_oracle_compiler::ast::CardTypeMask::CREATURE,
+                controller: Some(spellwake_oracle_compiler::ast::ControllerRelation::You),
+                token: Some(true),
+                ..Default::default()
+            };
+            let chosen_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::Objects {
+                    query: ObjectQuery::ZoneScan {
+                        zone: QueryZone::Battlefield,
+                        filter: Box::new(super::filter::lower_object_filter(&token_filter, ctx)?),
+                        slice: QuerySlice::All,
+                    },
+                    min: Box::new(EngineValueExpr::literal(1)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    max_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: chosen_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            let mut copy_spec = spellwake_engine::toolbox::TokenCopySpec {
+                count: EngineValueExpr::literal(1),
+                recipients: spellwake_engine::token::TokenRecipients::Controller,
+                enters_tapped: true,
+                enters_attacking: true,
+                haste: false,
+                sacrifice_at_end_step: false,
+                exile_at_end_step: false,
+                nonlegendary: false,
+                extra_types: BTreeSet::new(),
+                extra_subtypes: BTreeSet::new(),
+                extra_keywords: BTreeSet::new(),
+                override_pt: None,
+                extra_colors: BTreeSet::new(),
+                override_colors: None,
+                strip_mana_cost: false,
+                defender_scope: spellwake_engine::token::AttackingDefenderScope::AnyLegal,
+                extra_activated: Vec::new(),
+                extra_triggered: Vec::new(),
+                extra_static: Vec::new(),
+                extra_mana: Vec::new(),
+                extra_counters: Vec::new(),
+                keep_name: false,
+                replace_subtypes: false,
+                replace_types: false,
+                extra_supertypes: BTreeSet::new(),
+                override_name: None,
+                attach_to: None,
+                mod_ext: spellwake_engine::toolbox::TokenCopyModification::default(),
+            };
+            if let Some(def_player) = defending
+                && let Ok(rp) = atoms::lower_resolving_player(def_player, acc, ctx)
+            {
+                copy_spec.defender_scope = if or_pw {
+                    spellwake_engine::token::AttackingDefenderScope::PlayerOrTheirPlaneswalker(rp)
+                } else {
+                    spellwake_engine::token::AttackingDefenderScope::Player(rp)
+                };
+            }
+            let created_slot = ctx.alloc_binding()?;
+            let mut mut_spec = MutateObjectSpec::all(
+                ObjectQuery::Bound(chosen_slot),
+                EngineObjectMutation::TokenAttach(
+                    spellwake_engine::toolbox::TokenAttachOp::CreateCopy(Box::new(copy_spec)),
+                ),
+            );
+            mut_spec.bind_mutated = Some(created_slot);
+            acc.push(Instruction::MutateObject(Box::new(mut_spec)));
+            ctx.last_moved_binding = Some(created_slot);
+            return Ok(Some(i + 2));
+        }
         let mut modified = effects[i].clone();
         if !mark_effect_enters_tapped_and_attacking(&mut modified) {
             return Ok(None);
@@ -16891,9 +17051,34 @@ fn lower_for_each(
             ))));
             Ok(())
         }
-        v2::ForEachDomain::CardMovedToZoneThisWay { .. } => Err(LoweringError::Unsupported(
-            "v2:for-each-card-moved-to-zone-this-way",
-        )),
+        v2::ForEachDomain::CardMovedToZoneThisWay { manifested, .. } => {
+            if !*manifested {
+                return Err(LoweringError::Unsupported(
+                    "v2:for-each-card-moved-to-zone-this-way",
+                ));
+            }
+            let Some(moved_slot) = ctx.last_moved_binding else {
+                return Err(LoweringError::Unsupported(
+                    "v2:for-each-card-moved-to-zone-this-way",
+                ));
+            };
+            let mut sub_acc = BodyAcc::new();
+            lower_effects_into(body, &mut sub_acc, ctx)?;
+            if sub_acc.target_set {
+                return Err(LoweringError::Unsupported(
+                    "v2:for-each-card-moved-to-zone-this-way",
+                ));
+            }
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                EngineValueExpr::BoundCount {
+                    binding: moved_slot,
+                    filter: None,
+                },
+                sub_body,
+            ))));
+            Ok(())
+        }
         v2::ForEachDomain::PlayerBeingAttacked { .. } => Err(LoweringError::Unsupported(
             "v2:for-each-player-being-attacked",
         )),
@@ -26077,6 +26262,9 @@ fn rewrite_player_selector_target_refs(
         PlayerSelector::Filtered { base, condition } => {
             rewrite_player_selector_target_refs(base, slot, is_player_slot);
             rewrite_condition_target_refs(condition, slot, is_player_slot);
+        }
+        PlayerSelector::LifeExtremum { base, .. } => {
+            rewrite_player_selector_target_refs(base, slot, is_player_slot);
         }
         PlayerSelector::Bound(_)
         | PlayerSelector::Fixed(_)

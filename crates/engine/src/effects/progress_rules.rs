@@ -3121,6 +3121,13 @@ impl EffectWindow {
                     }
                 }
             }
+            CombatActionKind::BecomeUnblocked => {
+                if let Some(combat) = &mut self.combat {
+                    for &object in affected {
+                        combat.mark_attacker_unblocked(object);
+                    }
+                }
+            }
             CombatActionKind::PreventCombatDamageByAndTo => {
                 for &object in affected {
                     let id = self.next_temp_rule_id;

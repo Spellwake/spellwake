@@ -2448,6 +2448,7 @@ impl EffectWindow {
                             }
                         }
                         crate::toolbox::SubtypeChoiceKind::BasicLand
+                        | crate::toolbox::SubtypeChoiceKind::Land
                         | crate::toolbox::SubtypeChoiceKind::Planeswalker => {
                             if let Some(src) = rep.source {
                                 self.characteristics.entry_option_choices.insert(src, 0);

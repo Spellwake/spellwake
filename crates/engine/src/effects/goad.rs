@@ -655,7 +655,25 @@ impl EffectWindow {
                         .get(&attacker)
                         .is_some_and(|player| target == TargetRef::Player(*player)),
                 );
-                scored.push((target, attack_score + score + walker_score + encore_score));
+                let forced_target_score = self
+                    .forced_attack_targets
+                    .iter()
+                    .filter(|rule| {
+                        rule.defender == target
+                            && (rule.attackers.contains(&attacker)
+                                || (!rule.attacker_controllers.is_empty()
+                                    && current
+                                        .get(attacker)
+                                        .and_then(|p| p.controller)
+                                        .is_some_and(|ctrl| {
+                                            rule.attacker_controllers.contains(&ctrl)
+                                        })))
+                    })
+                    .count();
+                scored.push((
+                    target,
+                    attack_score + score + walker_score + encore_score + forced_target_score,
+                ));
             }
             if scored.is_empty() {
                 frame.exclude_attacker(attacker);

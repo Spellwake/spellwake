@@ -475,6 +475,9 @@ impl EffectWindow {
                         LandType::Forest,
                     ],
                 },
+                SubtypeChoiceKind::Land => ResolvedPromptDomain::BasicLandType {
+                    allowed: LandType::ALL.to_vec(),
+                },
                 SubtypeChoiceKind::Planeswalker => ResolvedPromptDomain::PlaneswalkerType {
                     allowed: PlaneswalkerSubtype::ALL.to_vec(),
                 },
