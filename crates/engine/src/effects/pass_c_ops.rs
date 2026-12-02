@@ -1164,6 +1164,146 @@ impl EffectWindow {
                         Ok(StepOutcome::Continue)
                     }
                     crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::ForceActivateAllLandManaAbilities,
+                    ) => {
+                        let controller = entry.controller();
+                        let seats = self.eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            &spec.players,
+                            self.resolution_cursor(),
+                        )?;
+                        let before = self.rules_snapshot(None)?;
+                        let before_view = before.view();
+                        let mut to_tap: Vec<ObjectId> = Vec::new();
+                        let mut mana_to_add: Vec<(SeatId, crate::mana::ManaType)> = Vec::new();
+                        for seat in seats {
+                            let land_ids: Vec<ObjectId> = before_view
+                                .evaluated
+                                .objects
+                                .values()
+                                .filter(|obj| {
+                                    obj.zone == ObjectZone::Battlefield
+                                        && obj.controller == Some(seat)
+                                        && obj.has_type(crate::program::CardType::Land)
+                                        && self
+                                            .window
+                                            .cards()
+                                            .get(obj.object)
+                                            .and_then(GameObject::tapped)
+                                            == Some(false)
+                                        && self
+                                            .window
+                                            .cards()
+                                            .phased_out_under(obj.object)
+                                            .is_none()
+                                })
+                                .map(|obj| obj.object)
+                                .collect();
+                            for id in land_ids {
+                                let Some(obj) = before_view.evaluated.get(id) else {
+                                    continue;
+                                };
+                                let produced_type = obj
+                                    .intrinsic_mana
+                                    .iter()
+                                    .next()
+                                    .map(|b| b.mana_type())
+                                    .or_else(|| obj.granted_fixed_mana.values().next().copied())
+                                    .or_else(|| {
+                                        (!obj.granted_any_color_mana.is_empty())
+                                            .then_some(crate::mana::ManaType::Colourless)
+                                    })
+                                    .or_else(|| {
+                                        obj.abilities.mana.iter().find_map(|mid| {
+                                            obj.printed_text
+                                                .mana
+                                                .iter()
+                                                .find(|m| m.id == *mid)
+                                                .and_then(|m| match &m.output {
+                                                    crate::mana::ManaOutput::Fixed(bundle) => {
+                                                        bundle.keys().next().copied()
+                                                    }
+                                                    crate::mana::ManaOutput::ChooseColor {
+                                                        colors,
+                                                        ..
+                                                    } => colors.iter().next().copied(),
+                                                    crate::mana::ManaOutput::Counted {
+                                                        mana_type,
+                                                        ..
+                                                    } => Some(mana_type.unwrap_or(
+                                                        crate::mana::ManaType::Colourless,
+                                                    )),
+                                                    crate::mana::ManaOutput::TwoColors {
+                                                        ..
+                                                    } => Some(crate::mana::ManaType::White),
+                                                    _ => None,
+                                                })
+                                        })
+                                    });
+                                if let Some(mt) = produced_type {
+                                    to_tap.push(id);
+                                    mana_to_add.push((seat, mt));
+                                }
+                            }
+                        }
+                        if !to_tap.is_empty() {
+                            let (window, changes) =
+                                self.window.tap_for_effect(entry.id(), &to_tap)?;
+                            self.window = window;
+                            let occurrences = occurrence_flow::status_occurrences(
+                                changes,
+                                crate::occurrence::StatusReason::Effect,
+                            );
+                            let cause = EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            };
+                            self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                                Ok(occurrences)
+                            })?;
+                            for (seat, mt) in mana_to_add {
+                                let prior = self.mana(seat, mt);
+                                self.mana
+                                    .insert((seat, mt), prior.plus(&RulesInteger::from(1)));
+                            }
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::AddManaLostThisWay,
+                    ) => {
+                        const MANA_TAGS: [(crate::mana::ManaType, &str); 6] = [
+                            (crate::mana::ManaType::White, "mana_lost_W"),
+                            (crate::mana::ManaType::Blue, "mana_lost_U"),
+                            (crate::mana::ManaType::Black, "mana_lost_B"),
+                            (crate::mana::ManaType::Red, "mana_lost_R"),
+                            (crate::mana::ManaType::Green, "mana_lost_G"),
+                            (crate::mana::ManaType::Colourless, "mana_lost_C"),
+                        ];
+                        let controller = entry.controller();
+                        let seats = self.eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            &spec.players,
+                            self.resolution_cursor(),
+                        )?;
+                        for seat in seats {
+                            for (mt, tag) in MANA_TAGS {
+                                let amt = self.state_tracks.int_or_zero(
+                                    &crate::toolbox::StateTrackKey::Global(tag.to_owned()),
+                                );
+                                if amt.is_positive() {
+                                    let prior = self.mana(seat, mt);
+                                    self.mana.insert((seat, mt), prior.plus(&amt));
+                                }
+                            }
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
                         crate::toolbox::PlayerKeywordAction::SecretChoice {
                             domain,
                             include_target_player,

@@ -166,19 +166,30 @@ impl EffectWindow {
                     if !defender_present {
                         continue;
                     }
-                    recipients.push(attacker.defending_planeswalker().map_or(
-                        DamageRecipient::Player(attacker.defender()),
-                        |id| {
-                            if evaluated
-                                .get(id)
-                                .is_some_and(|view| view.has_type(crate::program::CardType::Battle))
-                            {
-                                DamageRecipient::Battle(id)
-                            } else {
-                                DamageRecipient::Planeswalker(id)
+                    let current = evaluated
+                        .get(source.object())
+                        .ok_or(CombatError::InvalidContext)?;
+                    let trample_pw = current.has_keyword(KeywordAbility::TrampleOverPlaneswalkers);
+                    if let Some(id) = attacker.defending_planeswalker() {
+                        if evaluated
+                            .get(id)
+                            .is_some_and(|view| view.has_type(crate::program::CardType::Battle))
+                        {
+                            recipients.push(DamageRecipient::Battle(id));
+                        } else {
+                            recipients.push(DamageRecipient::Planeswalker(id));
+                            if trample_pw {
+                                let loyalty =
+                                    self.counters_of_kind(id, crate::effects::CounterKind::Loyalty);
+                                if power > loyalty {
+                                    lethal.insert(id, loyalty);
+                                    recipients.push(DamageRecipient::Player(attacker.defender()));
+                                }
                             }
-                        },
-                    ))
+                        }
+                    } else {
+                        recipients.push(DamageRecipient::Player(attacker.defender()));
+                    }
                 }
                 BlockStatus::Blocked => {
                     let current = evaluated
@@ -230,18 +241,31 @@ impl EffectWindow {
                                 },
                             ));
                         } else if power > required {
-                            recipients.push(attacker.defending_planeswalker().map_or(
-                                DamageRecipient::Player(attacker.defender()),
-                                |id| {
-                                    if evaluated.get(id).is_some_and(|view| {
-                                        view.has_type(crate::program::CardType::Battle)
-                                    }) {
-                                        DamageRecipient::Battle(id)
-                                    } else {
-                                        DamageRecipient::Planeswalker(id)
+                            let trample_pw =
+                                current.has_keyword(KeywordAbility::TrampleOverPlaneswalkers);
+                            if let Some(id) = attacker.defending_planeswalker() {
+                                if evaluated.get(id).is_some_and(|view| {
+                                    view.has_type(crate::program::CardType::Battle)
+                                }) {
+                                    recipients.push(DamageRecipient::Battle(id));
+                                } else {
+                                    recipients.push(DamageRecipient::Planeswalker(id));
+                                    if trample_pw {
+                                        let loyalty = self.counters_of_kind(
+                                            id,
+                                            crate::effects::CounterKind::Loyalty,
+                                        );
+                                        let required_with_pw = required.plus(&loyalty);
+                                        if power > required_with_pw {
+                                            lethal.insert(id, loyalty);
+                                            recipients
+                                                .push(DamageRecipient::Player(attacker.defender()));
+                                        }
                                     }
-                                },
-                            ));
+                                }
+                            } else {
+                                recipients.push(DamageRecipient::Player(attacker.defender()));
+                            }
                         } else {
                             lethal.clear();
                         }

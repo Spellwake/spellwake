@@ -4062,6 +4062,18 @@ fn lower_zone_change_trigger(
                 .collect();
             Ok((specs, grouping))
         }
+        (None, Some(v2::ZoneKind::CommandZone)) => {
+            let specs = filters
+                .into_iter()
+                .map(|f| {
+                    EngineTriggerSpec::new(EngineTriggerEvent::Dies {
+                        subject: f,
+                        mode: DiesTriggerMode::CommandZoneFromAnywhere,
+                    })
+                })
+                .collect();
+            Ok((specs, grouping))
+        }
         _ => Err(LoweringError::Unsupported("v2:trigger-zone-change")),
     }
 }

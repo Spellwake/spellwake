@@ -1313,7 +1313,8 @@ impl EffectWindow {
                     crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }
                     | crate::program::ConditionalCastCost::EndStepExtra { extra_costs, .. }
                     | crate::program::ConditionalCastCost::Bestow { extra_costs, .. }
-                    | crate::program::ConditionalCastCost::Freerunning { extra_costs, .. },
+                    | crate::program::ConditionalCastCost::Freerunning { extra_costs, .. }
+                    | crate::program::ConditionalCastCost::Escape { extra_costs, .. },
                 ) => {
                     supplementary.extend(
                         extra_costs

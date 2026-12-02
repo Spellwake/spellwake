@@ -3536,11 +3536,16 @@ pub(super) fn match_trigger_event(
             let RulesOccurrence::ZoneChange(change) = value else {
                 return Ok(());
             };
-            if change.before.object.zone() != ObjectZone::Battlefield
-                || !(matches!(change.after.object.zone(), ObjectZone::Graveyard(_))
-                    || (*mode == DiesTriggerMode::OrCommandZone
-                        && change.after.object.zone() == ObjectZone::Command))
-            {
+            let zone_ok = if *mode == DiesTriggerMode::CommandZoneFromAnywhere {
+                change.after.object.zone() == ObjectZone::Command
+                    && change.before.object.zone() != ObjectZone::Command
+            } else {
+                change.before.object.zone() == ObjectZone::Battlefield
+                    && (matches!(change.after.object.zone(), ObjectZone::Graveyard(_))
+                        || (*mode == DiesTriggerMode::OrCommandZone
+                            && change.after.object.zone() == ObjectZone::Command))
+            };
+            if !zone_ok {
                 return Ok(());
             }
             let (matched, related_player) = match mode {
@@ -3593,7 +3598,9 @@ pub(super) fn match_trigger_event(
                     let ok = source.object.id() == change.before.object.id();
                     (ok, None)
                 }
-                DiesTriggerMode::Permanent | DiesTriggerMode::OrCommandZone => {
+                DiesTriggerMode::Permanent
+                | DiesTriggerMode::OrCommandZone
+                | DiesTriggerMode::CommandZoneFromAnywhere => {
                     let ok = subject.matches_appearance_with_views(
                         source,
                         controller,

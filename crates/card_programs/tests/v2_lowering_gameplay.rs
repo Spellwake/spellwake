@@ -34404,3 +34404,240 @@ fn wave_a19_akroma_vision_of_ixidor_buffs_other_creatures_per_keyword_at_combat(
         "Akroma must not buff herself"
     );
 }
+
+#[test]
+fn wave_c21_drain_power_taps_opponent_lands_and_steals_mana() {
+    let vocab = test_vocab();
+    let compile = |name: &str, mana: &str, type_line: &str, oracle: &str| {
+        let input = spellwake_card_programs::custom_card::CustomCardCompileInput {
+            layout: "normal".to_string(),
+            rarity: "rare".to_string(),
+            faces: vec![spellwake_card_programs::custom_card::CustomCardFaceRules {
+                name: name.to_string(),
+                mana_cost: if mana.is_empty() {
+                    None
+                } else {
+                    Some(mana.to_string())
+                },
+                type_line: type_line.to_string(),
+                oracle_text: oracle.to_string(),
+                power: None,
+                toughness: None,
+                loyalty: None,
+                defense: None,
+                color_indicator: None,
+            }],
+        };
+        *spellwake_card_programs::custom_card::compile_custom_card(&input, &vocab)
+            .program
+            .unwrap_or_else(|| panic!("{name} should compile"))
+    };
+    let drain_power = compile(
+        "Drain Power",
+        "{U}{U}",
+        "Sorcery",
+        "Target player activates a mana ability of each land they control. Then that player loses all unspent mana and you add the mana lost this way.",
+    );
+    let island = compile("Island", "", "Basic Land — Island", "({T}: Add {U}.)");
+
+    let mut game = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: drain_power,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2), (BOB, ManaType::Red, 1)],
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 2).tapped(),
+        Some(true),
+        "Bob's first Island must be tapped by Drain Power"
+    );
+    assert_eq!(
+        object(&game, 3).tapped(),
+        Some(true),
+        "Bob's second Island must be tapped by Drain Power"
+    );
+    assert_eq!(
+        game.execution().mana(BOB, ManaType::Blue),
+        0.into(),
+        "Bob must lose all unspent Blue mana"
+    );
+    assert_eq!(
+        game.execution().mana(BOB, ManaType::Red),
+        0.into(),
+        "Bob must lose all unspent Red mana"
+    );
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Blue),
+        2.into(),
+        "Alice must gain the 2 Blue mana Bob lost"
+    );
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Red),
+        1.into(),
+        "Alice must gain the 1 Red mana Bob lost"
+    );
+}
+
+#[test]
+fn wave_c21_glittering_lion_loses_damage_prevention_and_takes_damage() {
+    let vocab = test_vocab();
+    let lion_input = spellwake_card_programs::custom_card::CustomCardCompileInput {
+        layout: "normal".to_string(),
+        rarity: "uncommon".to_string(),
+        faces: vec![spellwake_card_programs::custom_card::CustomCardFaceRules {
+            name: "Glittering Lion".to_string(),
+            mana_cost: Some("{2}{W}".to_string()),
+            type_line: "Creature — Cat".to_string(),
+            oracle_text: "Prevent all damage that would be dealt to this creature.\n{3}: Until end of turn, this creature loses \"Prevent all damage that would be dealt to this creature.\" Any player may activate this ability.".to_string(),
+            power: Some("2".to_string()),
+            toughness: Some("2".to_string()),
+            loyalty: None,
+            defense: None,
+            color_indicator: None,
+        }],
+    };
+    let lion = *spellwake_card_programs::custom_card::compile_custom_card(&lion_input, &vocab)
+        .program
+        .expect("Glittering Lion should compile");
+    let bolt_input = spellwake_card_programs::custom_card::CustomCardCompileInput {
+        layout: "normal".to_string(),
+        rarity: "common".to_string(),
+        faces: vec![spellwake_card_programs::custom_card::CustomCardFaceRules {
+            name: "Lightning Bolt".to_string(),
+            mana_cost: Some("{R}".to_string()),
+            type_line: "Instant".to_string(),
+            oracle_text: "Lightning Bolt deals 3 damage to any target.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            defense: None,
+            color_indicator: None,
+        }],
+    };
+    let bolt = *spellwake_card_programs::custom_card::compile_custom_card(&bolt_input, &vocab)
+        .program
+        .expect("Lightning Bolt should compile");
+
+    let mut game = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: lion,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(BOB, ManaType::Red, 5)],
+    );
+
+    // Alice passes priority to Bob in main phase.
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+
+    // First Lightning Bolt targeting Glittering Lion: all damage is prevented.
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(object(&game, 1).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "Glittering Lion must survive while its damage prevention ability is active"
+    );
+
+    // Alice passes priority to Bob again.
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+
+    // Bob activates Glittering Lion's {3} ability to remove its damage prevention until end of turn.
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&game, 1).id(),
+            ability: first_activated_id(&game, 1),
+            payment: pay_mana(&[(ManaType::Red, 3)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Alice passes priority to Bob.
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+
+    // Second Lightning Bolt targeting Glittering Lion: damage is no longer prevented and Lion dies.
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(object(&game, 1).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Glittering Lion must die to Lightning Bolt after losing its damage prevention ability"
+    );
+}

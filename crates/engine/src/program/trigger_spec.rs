@@ -87,6 +87,8 @@ pub enum DiesTriggerMode {
     OrCommandZone,
     /// Permanent haunted by this exiled card dies (CR 702.55b/c).
     HauntedCreature,
+    /// Card matching `subject` is put into the command zone from anywhere (Myth Unbound).
+    CommandZoneFromAnywhere,
 }
 
 /// Player scope for step and spell-cast triggers.

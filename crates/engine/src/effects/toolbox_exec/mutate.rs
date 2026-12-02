@@ -654,9 +654,23 @@ impl EffectWindow {
             ObjectMutation::Orientation(OrientationOp::PhaseOut) => {
                 if !selected.is_empty() {
                     let before = self.rules_snapshot(None)?;
-                    let changed = self
-                        .window
-                        .phase_out(&selected, &self.characteristics.attachments)?;
+                    let phaseable: Vec<_> = selected
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            before
+                                .view()
+                                .evaluated
+                                .get(*id)
+                                .is_none_or(|o| !o.cant_phase_out)
+                        })
+                        .collect();
+                    let changed = if phaseable.is_empty() {
+                        Vec::new()
+                    } else {
+                        self.window
+                            .phase_out(&phaseable, &self.characteristics.attachments)?
+                    };
                     if !changed.is_empty() {
                         if let Some(combat) = &mut self.combat {
                             combat.reconcile(|combatant, _| {
@@ -754,9 +768,23 @@ impl EffectWindow {
                     && !selected.is_empty()
                 {
                     let before = self.rules_snapshot(None)?;
-                    let changed = self
-                        .window
-                        .phase_out(&selected, &self.characteristics.attachments)?;
+                    let phaseable: Vec<_> = selected
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            before
+                                .view()
+                                .evaluated
+                                .get(*id)
+                                .is_none_or(|o| !o.cant_phase_out)
+                        })
+                        .collect();
+                    let changed = if phaseable.is_empty() {
+                        Vec::new()
+                    } else {
+                        self.window
+                            .phase_out(&phaseable, &self.characteristics.attachments)?
+                    };
                     if !changed.is_empty() {
                         if let Some(combat) = &mut self.combat {
                             combat.reconcile(|combatant, _| {

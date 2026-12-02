@@ -588,6 +588,7 @@ fn wurmcoil_larva_death_uses_last_controller_and_creates_both_tokens_together() 
         mana: ManaCost::free(),
         exile: 1,
         entry_counters: 0,
+        extra_costs: Vec::new(),
     });
     for exile in [false, true] {
         let seize = free_instant(

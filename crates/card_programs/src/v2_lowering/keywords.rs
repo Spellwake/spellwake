@@ -2248,18 +2248,19 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
 
-        // Escape - <mana>, Exile N other cards from your graveyard
+        // Escape - <mana>, [extra costs...], Exile N other cards from your graveyard
         v2::KeywordKind::Escape => {
             let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:escape-param"));
             };
-            let (mana, exile) = lower_escape_cost(costs)?;
+            let (mana, exile, extra_costs) = lower_escape_cost(costs, ctx)?;
             if program
                 .conditional_cost
                 .replace(ConditionalCastCost::Escape {
                     mana,
                     exile,
                     entry_counters: 0,
+                    extra_costs,
                 })
                 .is_some()
             {
@@ -4490,6 +4491,18 @@ pub(crate) fn apply_face_keyword(
                 )));
             Ok(())
         }
+        v2::KeywordKind::Trample
+            if matches!(
+                &spec.param,
+                Some(v2::KeywordParam::Filter(f))
+                    if f.any_types == spellwake_oracle_compiler::ast::CardTypeMask::PLANESWALKER
+            ) =>
+        {
+            program
+                .printed_keywords
+                .insert(KeywordAbility::TrampleOverPlaneswalkers);
+            Ok(())
+        }
         _ => Err(LoweringError::Unsupported("v2:kw:unsupported-keyword")),
     }
 }
@@ -5072,14 +5085,14 @@ fn lower_flashback_keyword(
     Ok(())
 }
 
-fn lower_escape_cost(costs: &[v2::Cost]) -> LowerResult<(ManaCost, u16)> {
-    let mut mana: Option<ManaCost> = None;
+fn lower_escape_cost(
+    costs: &[v2::Cost],
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<(ManaCost, u16, Vec<ExtraActivationCost>)> {
     let mut exile: Option<u16> = None;
+    let mut remaining: Vec<v2::Cost> = Vec::new();
     for atom in costs {
         match atom {
-            v2::Cost::Mana(mc) if mana.is_none() => {
-                mana = Some(lower_v2_fixed_mana_cost(mc)?);
-            }
             v2::Cost::Exile {
                 count: v2::ValueExpr::Const(n),
                 filter,
@@ -5096,13 +5109,18 @@ fn lower_escape_cost(costs: &[v2::Cost]) -> LowerResult<(ManaCost, u16)> {
                     .map_err(|_| LoweringError::Unsupported("v2:kw:escape-count"))?;
                 exile = Some(qty);
             }
-            _ => return Err(LoweringError::Unsupported("v2:kw:escape-cost")),
+            _ => remaining.push(atom.clone()),
         }
     }
-    match (mana, exile) {
-        (Some(m), Some(e)) => Ok((m, e)),
-        _ => Err(LoweringError::Unsupported("v2:kw:escape-incomplete")),
+    let Some(exile) = exile else {
+        return Err(LoweringError::Unsupported("v2:kw:escape-cost"));
+    };
+    let (mana, hybrids, extra_costs) =
+        extract_keyword_activation_cost(&remaining, ctx, "v2:kw:escape-cost")?;
+    if !hybrids.is_empty() {
+        return Err(LoweringError::Unsupported("v2:kw:escape-cost"));
     }
+    Ok((mana, exile, extra_costs))
 }
 
 fn lower_enchant_filter(

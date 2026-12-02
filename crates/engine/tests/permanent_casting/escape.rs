@@ -18,6 +18,7 @@ fn escape_game(step: Step, hand: bool, permanent: bool) -> GameState {
         mana: ManaCost::one(ManaType::Green),
         exile: 2,
         entry_counters: if permanent { 3 } else { 0 },
+        extra_costs: Vec::new(),
     });
     for (id, owner) in [(51, A), (52, A), (53, B), (54, A)] {
         let mut card = artifact(id, owner, None);

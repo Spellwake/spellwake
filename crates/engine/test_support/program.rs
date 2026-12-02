@@ -8502,6 +8502,7 @@ pub fn decode_for_owner(
                         mana: cost.native()?,
                         exile,
                         entry_counters,
+                        extra_costs: Vec::new(),
                     },
                     ConditionalCostWire::Spectacle { cost } => {
                         ConditionalCastCost::Spectacle(cost.native()?)
@@ -8839,6 +8840,7 @@ fn ability_part(value: &AbilityChange) -> Value {
         AbilityRemoval::Flying => "Flying",
         AbilityRemoval::Banding => "Banding",
         AbilityRemoval::BandsWithOther => "BandsWithOther",
+        AbilityRemoval::DamagePrevention => "DamagePrevention",
     });
     let mut projected = json!({"tag":"Abilities","removal":removal,"granted_keywords":keywords(&value.granted_keywords)});
     if !value.granted_triggers.is_empty() {
@@ -13850,6 +13852,7 @@ pub fn printed_text(value: &PrintedText) -> Value {
                 mana,
                 exile,
                 entry_counters,
+                ..
             } => {
                 json!({"tag":"Escape","cost":cost(mana),"exile":exile,"entry_counters":entry_counters})
             }
@@ -14250,6 +14253,7 @@ pub fn view(value: &Program) -> Value {
                 mana,
                 exile,
                 entry_counters,
+                ..
             } => {
                 json!({"tag":"Escape","cost":cost(mana),"exile":exile,"entry_counters":entry_counters})
             }

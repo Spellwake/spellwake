@@ -19132,9 +19132,84 @@ fn lower_for_each(
         v2::ForEachDomain::CardLessThanDrawn { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:for-each-card-less-than-drawn",
         )),
-        v2::ForEachDomain::ColoredManaSymbolInSubjectCost { .. } => Err(
-            LoweringError::Unsupported("v2:stage4c:for-each-colored-mana-symbol-in-subject-cost"),
-        ),
+        v2::ForEachDomain::ColoredManaSymbolInSubjectCost { color, subject } => {
+            let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            if color.is_none()
+                && let [
+                    v2::Effect::MutatePlayer {
+                        player,
+                        mutation:
+                            v2::PlayerMutation::AddMana(v2::ManaSpec::ThatColor(v2::ValueExpr::Const(
+                                1,
+                            ))),
+                        duration: v2::Duration::Instant,
+                    },
+                ] = body
+            {
+                let ps = atoms::lower_player_ref(*player, acc, ctx)?;
+                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    ps,
+                    EnginePlayerMutation::AddMana(
+                        spellwake_engine::program::EffectManaYield::ColoredManaSymbolsOf(Box::new(
+                            query,
+                        )),
+                    ),
+                ))));
+                return Ok(());
+            }
+            let stat = match color {
+                None => spellwake_engine::program::ObjectStatKind::ColoredManaSymbols,
+                Some(mask) => {
+                    let colors = atoms::lower_color_mask(*mask);
+                    let mut matched = Vec::new();
+                    for c in [
+                        spellwake_engine::characteristics::Color::White,
+                        spellwake_engine::characteristics::Color::Blue,
+                        spellwake_engine::characteristics::Color::Black,
+                        spellwake_engine::characteristics::Color::Red,
+                        spellwake_engine::characteristics::Color::Green,
+                    ] {
+                        if colors.contains(c) {
+                            matched.push(c);
+                        }
+                    }
+                    if matched.len() != 1 {
+                        return Err(LoweringError::Unsupported(
+                            "v2:stage4c:for-each-colored-mana-symbol-in-subject-cost",
+                        ));
+                    }
+                    spellwake_engine::program::ObjectStatKind::ManaSymbolsOfColor(matched[0])
+                }
+            };
+            let count_expr = EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::Stat {
+                    stat,
+                    op: spellwake_engine::program::StatAggregate::Sum,
+                },
+            };
+            let mut sub_acc = BodyAcc::new();
+            let inherit_outer_target = acc.target_set && !matches!(acc.target, BodyTarget::None);
+            if inherit_outer_target {
+                sub_acc.target = acc.target.clone();
+                sub_acc.target_set = true;
+            }
+            lower_effects_into(body, &mut sub_acc, ctx)?;
+            if inherit_outer_target {
+                sub_acc.target = BodyTarget::None;
+                sub_acc.target_set = false;
+            } else if sub_acc.target_set && !matches!(sub_acc.target, BodyTarget::None) {
+                acc.target = sub_acc.target.clone();
+                acc.target_set = true;
+                sub_acc.target = BodyTarget::None;
+                sub_acc.target_set = false;
+            }
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                count_expr, sub_body,
+            ))));
+            Ok(())
+        }
         v2::ForEachDomain::ManaGroupSpentToCastSpell(mana) => {
             let count_expr =
                 value::lower_value_expr(&v2::ValueExpr::ManaGroupSpentToCast(mana.clone()), ctx)?;

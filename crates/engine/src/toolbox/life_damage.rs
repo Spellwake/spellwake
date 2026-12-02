@@ -675,6 +675,10 @@ pub enum PlayerKeywordAction {
         domain: SecretChoiceDomain,
         include_target_player: bool,
     },
+    /// Force each selected player to activate a mana ability of each untapped land they control (Drain Power, Pygmy Hippo).
+    ForceActivateAllLandManaAbilities,
+    /// Add to each selected player's mana pool the mana most recently emptied by `EmptyManaPool` (Drain Power).
+    AddManaLostThisWay,
 }
 
 /// Player-level state transition executed by [`MutatePlayerSpec`].
@@ -798,7 +802,9 @@ impl PlayerMutation {
                 | PlayerKeywordAction::EmitKeywordCostOutcome { .. }
                 | PlayerKeywordAction::BidLife { .. }
                 | PlayerKeywordAction::NoteCharacteristic(_)
-                | PlayerKeywordAction::SecretChoice { .. },
+                | PlayerKeywordAction::SecretChoice { .. }
+                | PlayerKeywordAction::ForceActivateAllLandManaAbilities
+                | PlayerKeywordAction::AddManaLostThisWay,
             ) => false,
             Self::KeywordAction(PlayerKeywordAction::Amass { amount, .. }) => amount.uses_target(),
             Self::WatchNextSpellOrLoyalty { .. }
@@ -1107,6 +1113,8 @@ impl MutatePlayerSpec {
                         | PlayerKeywordAction::BidLife { .. }
                         | PlayerKeywordAction::NoteCharacteristic(_)
                         | PlayerKeywordAction::SecretChoice { .. }
+                        | PlayerKeywordAction::ForceActivateAllLandManaAbilities
+                        | PlayerKeywordAction::AddManaLostThisWay
                 )
         )
     }
