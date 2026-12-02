@@ -458,7 +458,7 @@ fn check_intervening_if_with_ctx(
     crate::characteristics::eval_world_condition_expr_with_overlay(&ctx, cond, overlay)
 }
 
-fn matches_evaluated_permanent(
+pub(super) fn matches_evaluated_permanent(
     filter: ObjectFilter,
     source: &SupportedAppearance,
     controller: SeatId,

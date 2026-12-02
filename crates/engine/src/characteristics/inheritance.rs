@@ -210,6 +210,7 @@ impl ObjectCharacteristics {
                 }))
             }
             ManaAbilityRef::Inherited(key) => self.inherited_mana.get(&key).map(Cow::Borrowed),
+            ManaAbilityRef::PayLifeRule(_) => None,
             _ => None,
         }
     }

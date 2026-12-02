@@ -23897,20 +23897,18 @@ fn try_fuse_temp_cast_permission_riders(
     {
         let extra_mana = cost::lower_v2_fixed_mana_cost(extra_mc)?;
         let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
-        acc.push(Instruction::StackOp(Box::new(
-            spellwake_engine::toolbox::StackOpSpec::immediate_cast(
-                spellwake_engine::toolbox::ImmediateCastSpec {
-                    query: query.clone(),
-                    caster: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                    optional: true,
-                    without_paying_mana_cost: false,
-                    allow_lands: false,
-                    extra_mana_cost: Some(extra_mana),
-                    pay_life_equal_to_mv: false,
-                    exile_if_would_go_to_graveyard: true,
-                },
-            ),
-        )));
+        let mut cast_spec = ImmediateCastSpec::new(
+            query.clone(),
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            true,
+            false,
+            false,
+        );
+        cast_spec.extra_mana_cost = Some(extra_mana);
+        cast_spec.exile_if_would_go_to_graveyard = true;
+        acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
+            cast_spec,
+        ))));
         // Also fuse Ogre Battlecaster's trailing "When you cast that spell, this creature gets +X/+0
         // until end of turn, where X is that spell's mana value."
         if let Some(v2::Effect::BindVariable {
@@ -28883,17 +28881,12 @@ fn try_lower_instant_zone_cast_permission(
         }
     };
 
+    let mut cast_spec =
+        ImmediateCastSpec::new(query, caster, false, without_paying_mana_cost, allow_lands);
+    cast_spec.extra_mana_cost = extra_mana_cost;
+    cast_spec.pay_life_equal_to_mv = pay_life_equal_to_mv;
     acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
-        ImmediateCastSpec {
-            query,
-            caster,
-            optional: false,
-            without_paying_mana_cost,
-            allow_lands,
-            extra_mana_cost,
-            pay_life_equal_to_mv,
-            exile_if_would_go_to_graveyard: false,
-        },
+        cast_spec,
     ))));
     Ok(true)
 }

@@ -62,6 +62,7 @@ pub fn view(value: ManaAbilityRef) -> Value {
         ManaAbilityRef::GrantedFixedColor(key, color) => {
             json!({"tag":"GrantedFixedColor","effect":format!("{key:?}"),"color":format!("{color:?}")})
         }
+        ManaAbilityRef::PayLifeRule(id) => json!({"tag":"PayLifeRule","id":id.0}),
     }
 }
 #[cfg(test)]

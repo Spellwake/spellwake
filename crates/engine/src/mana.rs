@@ -1052,6 +1052,8 @@ pub enum ManaAbilityRef {
     GrantedAnyColor(crate::characteristics::EffectInstanceKey),
     /// A distinct layer-six fixed-color grant, retaining its granting effect.
     GrantedFixedColor(crate::characteristics::EffectInstanceKey, ManaType),
+    /// A player-scoped CR 605 pay-life mana ability rule (e.g. Channel), identified by its static ability ID.
+    PayLifeRule(crate::characteristics::StaticAbilityId),
 }
 
 /// Mana ability and any color selected during the mana-ability step of a cast.

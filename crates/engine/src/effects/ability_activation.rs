@@ -3461,9 +3461,59 @@ impl EffectWindow {
             ) {
                 objects.push(source);
             }
-            let (window, taps) = next.window.pay_power_contributors(entry, &objects)?;
-            next.window = window;
-            taps
+            if let Some((kind, _)) = selected.source_cost.power_cost()
+                && self
+                    .validate_normal_power_contributors(
+                        selected.source_cost,
+                        source,
+                        actor,
+                        &objects,
+                        &evaluated,
+                        turn,
+                    )
+                    .is_err()
+                && let Some((counter_kind, amount)) =
+                    next.matching_alternative_power_cost(kind, source, actor, &objects, &evaluated)
+            {
+                let target = objects[0];
+                let remove_amt = RulesInteger::from(i64::from(amount));
+                if matches!(
+                    counter_kind,
+                    crate::effects::CounterKind::PlusOne | crate::effects::CounterKind::MinusOne
+                ) {
+                    let delta = crate::characteristics::PowerToughnessCounters {
+                        plus_one: if counter_kind == crate::effects::CounterKind::PlusOne {
+                            remove_amt.clone()
+                        } else {
+                            0.into()
+                        },
+                        minus_one: if counter_kind == crate::effects::CounterKind::MinusOne {
+                            remove_amt.clone()
+                        } else {
+                            0.into()
+                        },
+                    };
+                    next.characteristics
+                        .take_power_toughness_counters(target, &delta)
+                        .map_err(|_| EffectError::InconsistentProgram)?;
+                } else if let Some(map) = next
+                    .characteristics
+                    .named_permanent_counters_mut(counter_kind)
+                {
+                    let cur = map.get(&target).cloned().unwrap_or_else(|| 0.into());
+                    let after = cur.minus(&remove_amt).max(0.into());
+                    if after.is_positive() {
+                        map.insert(target, after);
+                    } else {
+                        map.remove(&target);
+                    }
+                }
+                Vec::new()
+            } else {
+                let (window, taps) = next.window.pay_power_contributors(entry, &objects)?;
+                next.window = window;
+                taps
+            }
         } else {
             Vec::new()
         };

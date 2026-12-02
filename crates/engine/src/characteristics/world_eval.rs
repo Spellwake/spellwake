@@ -6558,6 +6558,8 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::CommandZoneActive { .. }
         | super::StaticContinuousAbility::Companion { .. }
         | super::StaticContinuousAbility::DeckMaxCopies { .. }
+        | super::StaticContinuousAbility::AlternativePowerCost { .. }
+        | super::StaticContinuousAbility::PayLifeAsManaAbility { .. }
         | super::StaticContinuousAbility::GraveyardCountAsNamed { .. } => {
             return Err(super::CharacteristicDefinitionError::UnsupportedTypeOperation);
         }

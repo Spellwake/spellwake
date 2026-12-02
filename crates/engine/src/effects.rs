@@ -14864,7 +14864,9 @@ impl EffectWindow {
                 ManaAbilityRef::GrantedFixedColor(_, mana_type) => {
                     mana_type == ManaType::Colourless
                 }
-                ManaAbilityRef::GrantedAnyColor(_) | ManaAbilityRef::BasicLand(_) => false,
+                ManaAbilityRef::GrantedAnyColor(_)
+                | ManaAbilityRef::BasicLand(_)
+                | ManaAbilityRef::PayLifeRule(_) => false,
             })
     }
 

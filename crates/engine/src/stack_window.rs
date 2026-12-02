@@ -2693,6 +2693,41 @@ impl StackWindow {
         next.revision = revision;
         Ok(next)
     }
+    /// Push a spell copy created directly from a card in a non-stack zone (CR 707.12, e.g. God-Eternal Kefnet).
+    pub(crate) fn push_card_spell_copy(
+        &self,
+        expected: u64,
+        parent: StackEntryId,
+        controller: SeatId,
+    ) -> Result<(Self, StackEntryId), StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        if !matches!(self.status, Status::Resolving { .. }) {
+            return Err(StackWindowError::NotResolving);
+        }
+        self.validate_player(controller)?;
+        let mut next = self.clone();
+        let entry = next.allocate(
+            controller,
+            StackKind::SpellCopy {
+                copied_from: parent,
+                owner: controller,
+            },
+        )?;
+        let id = entry.id;
+        next.stack.push(entry);
+        next.copies.insert(
+            id,
+            SpellCopyObject {
+                permanent_object: None,
+                id,
+                owner: controller,
+                controller: Some(controller),
+                zone: ObjectZone::Stack,
+            },
+        );
+        next.revision = revision;
+        Ok((next, id))
+    }
     pub(crate) fn give_copy_permanent_definition(
         &mut self,
         entry: StackEntryId,

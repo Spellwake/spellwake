@@ -3853,41 +3853,107 @@ impl TriggerState {
             }
             if let RulesOccurrence::MiracleRevealed { object } = &occurrence.value {
                 let controller = object.object.owner();
-                if object.object.zone() != ObjectZone::Hand(controller)
-                    || object.printed_text.miracle.is_none()
-                {
+                if object.object.zone() != ObjectZone::Hand(controller) {
                     return Err(TriggerError::InvalidWorld);
                 }
-                let causes = TriggerCauseSet::new(
-                    id,
-                    TriggerCauseKey::Occurrence(occurrence.id),
-                    vec![TriggerCauseMember {
-                        occurrence: occurrence.id,
-                        related_player: Some(controller),
-                        related: TriggerRelated::MiracleRevealed(object.object.id()),
-                    }],
-                )?;
-                let instance = WaitingInstance {
-                    id: TriggerInstanceId(self.next_instance),
-                    definition: TriggeredAbilityId(0),
-                    granting_effect: None,
-                    causes,
-                    source: object.as_ref().clone(),
-                    controller,
-                    body: ExecutableBody::new(
-                        crate::program::BodyTarget::None,
-                        vec![crate::program::Instruction::StackOp(Box::new(
-                            crate::toolbox::StackOpSpec::miracle_cast(object.object.id()),
-                        ))],
-                    ),
-                    upkeep_keyword: None,
-                };
-                self.next_instance = self
-                    .next_instance
-                    .checked_add(1)
-                    .ok_or(TriggerError::InstanceIdentityExhausted)?;
-                self.waiting.insert(instance.id, instance.clone());
-                discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
+                let mut matched_any = false;
+                if object.printed_text.miracle.is_some() {
+                    matched_any = true;
+                    let causes = TriggerCauseSet::new(
+                        id,
+                        TriggerCauseKey::Occurrence(occurrence.id),
+                        vec![TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(controller),
+                            related: TriggerRelated::MiracleRevealed(object.object.id()),
+                        }],
+                    )?;
+                    let instance = WaitingInstance {
+                        id: TriggerInstanceId(self.next_instance),
+                        definition: TriggeredAbilityId(0),
+                        granting_effect: None,
+                        causes,
+                        source: object.as_ref().clone(),
+                        controller,
+                        body: ExecutableBody::new(
+                            crate::program::BodyTarget::None,
+                            vec![crate::program::Instruction::StackOp(Box::new(
+                                crate::toolbox::StackOpSpec::miracle_cast(object.object.id()),
+                            ))],
+                        ),
+                        upkeep_keyword: None,
+                    };
+                    self.next_instance = self
+                        .next_instance
+                        .checked_add(1)
+                        .ok_or(TriggerError::InstanceIdentityExhausted)?;
+                    self.waiting.insert(instance.id, instance.clone());
+                    discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
+                }
+                if let Some(revealed_chars) = after.evaluated.get(object.object.id()) {
+                    for perm in after.evaluated.objects.values() {
+                        if perm.zone != ObjectZone::Battlefield
+                            || perm.controller != Some(controller)
+                        {
+                            continue;
+                        }
+                        let Some(source_app) = after.appearance(perm.object) else {
+                            continue;
+                        };
+                        for rule in perm.active_battlefield_rules() {
+                            if let crate::characteristics::StaticContinuousAbility::DrawRule {
+                                rule:
+                                    crate::characteristics::StaticDrawRule::RevealFirstCardDrawn {
+                                        filter,
+                                        body,
+                                    },
+                                ..
+                            } = rule
+                            {
+                                matched_any = true;
+                                if matching::matches_evaluated_permanent(
+                                    **filter,
+                                    &source_app,
+                                    controller,
+                                    revealed_chars,
+                                    after,
+                                ) {
+                                    let causes = TriggerCauseSet::new(
+                                        id,
+                                        TriggerCauseKey::Occurrence(occurrence.id),
+                                        vec![TriggerCauseMember {
+                                            occurrence: occurrence.id,
+                                            related_player: Some(controller),
+                                            related: TriggerRelated::MiracleRevealed(
+                                                object.object.id(),
+                                            ),
+                                        }],
+                                    )?;
+                                    let instance = WaitingInstance {
+                                        id: TriggerInstanceId(self.next_instance),
+                                        definition: TriggeredAbilityId(0),
+                                        granting_effect: None,
+                                        causes,
+                                        source: source_app.clone(),
+                                        controller,
+                                        body: body.as_ref().clone(),
+                                        upkeep_keyword: None,
+                                    };
+                                    self.next_instance = self
+                                        .next_instance
+                                        .checked_add(1)
+                                        .ok_or(TriggerError::InstanceIdentityExhausted)?;
+                                    self.waiting.insert(instance.id, instance.clone());
+                                    discoveries
+                                        .push(RulesRecord::TriggerDiscovered(Box::new(instance)));
+                                }
+                            }
+                        }
+                    }
+                }
+                if !matched_any {
+                    return Err(TriggerError::InvalidWorld);
+                }
             }
             if let RulesOccurrence::ZoneChange(change) = &occurrence.value
                 && change.madness

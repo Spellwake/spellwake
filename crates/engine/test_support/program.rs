@@ -9882,6 +9882,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticDrawRule::MaxHandSizeExpr { player, value } => {
                     json!({"tag":"MaxHandSizeExpr","id":id.0,"player":format!("{player:?}"),"value":format!("{value:?}")})
                 }
+                StaticDrawRule::RevealFirstCardDrawn { filter, body } => {
+                    json!({"tag":"RevealFirstCardDrawn","id":id.0,"filter":format!("{filter:?}"),"body":format!("{body:?}")})
+                }
             };
         }
         StaticContinuousAbility::UntapRule { id, rule } => {
@@ -10267,6 +10270,18 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         }
         StaticContinuousAbility::DeckMaxCopies { id, max, name } => {
             return json!({"tag":"DeckMaxCopies","id":id.0,"max":max,"name":name});
+        }
+        StaticContinuousAbility::AlternativePowerCost {
+            id,
+            kind,
+            remove_counter,
+            amount,
+            from_filter,
+        } => {
+            return json!({"tag":"AlternativePowerCost","id":id.0,"kind":format!("{kind:?}"),"remove_counter":format!("{remove_counter:?}"),"amount":amount,"from_filter":format!("{from_filter:?}")});
+        }
+        StaticContinuousAbility::PayLifeAsManaAbility { id, life, add } => {
+            return json!({"tag":"PayLifeAsManaAbility","id":id.0,"life":life,"add":format!("{add:?}")});
         }
         StaticContinuousAbility::GraveyardCountAsNamed {
             id,

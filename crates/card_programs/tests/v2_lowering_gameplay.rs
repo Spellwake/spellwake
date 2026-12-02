@@ -122,6 +122,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Wall".to_string(),
         "Orgg".to_string(),
         "Wraith".to_string(),
+        "God".to_string(),
+        "Inquisitor".to_string(),
         "Zombie".to_string(),
         "Ninja".to_string(),
         "Phyrexian".to_string(),
@@ -52923,5 +52925,621 @@ fn wave_c27_player_selector_union_you_and_another_splinter() {
         hand_count(&game, BOB),
         bob_hand_before + 1,
         "Bob ('another target player') must draw 1 card from Splinter's LTB trigger"
+    );
+}
+
+// ============================================================================
+// Wave B24: First-card-drawn reveal static (God-Eternal Kefnet, Inquisitor Eisenhorn),
+// alternative keyword activation costs (Heart of Kiran, Advancing the Spirit),
+// and CR 605 pay-life mana ability rule (Channel).
+// ============================================================================
+
+#[test]
+fn wave_b24_reveal_first_card_drawn_kefnet_and_eisenhorn() {
+    use spellwake_engine::{
+        effects::DrawReplacementChoice, land::BasicLandType, mana::ManaAbilityRef,
+    };
+    let vocab = test_vocab();
+    let kefnet = compile_card(
+        &vocab,
+        "God-Eternal Kefnet",
+        "Legendary Creature \u{2014} Zombie God",
+        Some("{2}{U}{U}"),
+        Some(("4", "5")),
+        "Flying\nYou may reveal the first card you draw each turn as you draw it. Whenever you reveal an instant or sorcery card this way, copy that card and you may cast the copy. That copy costs {2} less to cast.\nWhen God-Eternal Kefnet dies or is put into exile from the battlefield, you may put it into its owner's library third from the top.",
+    );
+    let eisenhorn = compile_card(
+        &vocab,
+        "Inquisitor Eisenhorn",
+        "Legendary Creature \u{2014} Human Inquisitor",
+        Some("{2}{U}{B}"),
+        Some(("2", "3")),
+        "You may reveal the first card you draw each turn as you draw it. Whenever you reveal an instant or sorcery card this way, create Cherubael, a legendary 4/4 black Demon creature token with flying.\nWhenever Inquisitor Eisenhorn deals combat damage to a player, investigate that many times.",
+    );
+    let divination = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    // Part A: God-Eternal Kefnet reveals Divination ({2}{U}) as first draw, copies and casts for {U}
+    // while original Divination remains in Alice's hand, and subsequent draws do NOT re-prompt.
+    let cantrip = compile_card(
+        &vocab,
+        "Reach Through Mists",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kefnet,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cantrip.clone(),
+            },
+            // Seeded bottom-to-top via LibraryTop: push 5, then 4, then 3 (so 3 = Divination is on top!)
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: divination,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+        3,
+        Step::PrecombatMain,
+    );
+    // Cast Reach Through Mists to draw Divination as Alice's first card drawn this turn.
+    let cantrip_id = object(&g, 6).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: cantrip_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::DrawReplacement(_))
+        ),
+        "God-Eternal Kefnet must prompt reveal on the first card drawn this turn"
+    );
+    g = reply(
+        &g,
+        DecisionReply::DrawReplacement(DrawReplacementChoice::Miracle(true)),
+    );
+    // Tap Island for {U} before Kefnet's trigger resolves.
+    let island_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: island_id,
+            ability: ManaAbilityRef::BasicLand(BasicLandType::Island),
+        },
+    )
+    .into_state();
+    // Resolve Kefnet's trigger (both pass): prompts optional immediate cast of copy for {U} ({2}{U} \u{2014} {2}).
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(_))
+        ),
+        "Kefnet trigger must offer optional cast of the copy"
+    );
+    let div_id = object(&g, 3).id();
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![div_id])),
+    );
+    // Original Divination must STILL be in Alice's hand!
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "Original Divination card must remain in Alice's hand after casting the copy"
+    );
+    // Resolve the Divination copy on the stack -> draws 2 Forests without re-prompting!
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_none(),
+        "Subsequent draws in the same turn must not prompt reveal again"
+    );
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Hand(ALICE));
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Hand(ALICE));
+
+    // Part B: Inquisitor Eisenhorn creates a 4/4 black Demon with flying when revealing an instant.
+    let mut g2 = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: eisenhorn,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cantrip,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+        3,
+        Step::PrecombatMain,
+    );
+    let c2_id = object(&g2, 4).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: c2_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::DrawReplacement(DrawReplacementChoice::Miracle(true)),
+    );
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    let eval2 = g2.execution().evaluated_characteristics().unwrap();
+    let demons: Vec<_> = eval2
+        .objects
+        .values()
+        .filter(|o| {
+            o.zone == ObjectZone::Battlefield
+                && o.controller == Some(ALICE)
+                && o.is_creature()
+                && o.power_toughness.as_ref().is_some_and(|pt| {
+                    pt.derived.power == 4.into() && pt.derived.toughness == 4.into()
+                })
+        })
+        .collect();
+    assert_eq!(
+        demons.len(),
+        1,
+        "Inquisitor Eisenhorn must create one 4/4 Demon token when revealing Lightning Bolt"
+    );
+}
+
+#[test]
+fn wave_b24_alternative_keyword_cost_heart_of_kiran_and_advancing_the_spirit() {
+    let vocab = test_vocab();
+    let heart = compile_card(
+        &vocab,
+        "Heart of Kiran",
+        "Legendary Artifact \u{2014} Vehicle",
+        Some("{2}"),
+        Some(("4", "4")),
+        "Flying, vigilance\nCrew 3\nYou may remove a loyalty counter from a planeswalker you control rather than pay Heart of Kiran's crew cost.",
+    );
+    let mut pw = Program::artifact(Some(spellwake_engine::mana::ManaCost::free()), vec![]);
+    pw.card_types.clear();
+    pw.card_types
+        .insert(spellwake_engine::program::CardType::Planeswalker);
+    pw.printed_loyalty = Some(3.into());
+
+    let advancing = compile_card(
+        &vocab,
+        "Advancing the Spirit",
+        "Enchantment",
+        Some("{2}{G}"),
+        None,
+        "When this enchantment enters, draw a card.\nYou may pay {0} rather than pay the power-up cost of the first power-up ability you activate during each of your turns.",
+    );
+    let mut power_up_a = compile_card(
+        &vocab,
+        "Test Power-Up Creature",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "{2}{G}: Put a +1/+1 counter on this creature. Activate only as a sorcery.",
+    );
+    if let Some(ab) = power_up_a.activated.first() {
+        power_up_a.activation_tables.restrictions.insert(
+            ab.id,
+            spellwake_engine::activated::ActivationRestriction::PowerUp,
+        );
+    }
+
+    // Part A: Heart of Kiran crewed by removing a loyalty counter from Jace (without tapping Jace!).
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: heart,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: pw.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: pw,
+            },
+        ],
+        &[],
+        3,
+        Step::PrecombatMain,
+    );
+    let pw_hand_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: pw_hand_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    let heart_id = object(&g, 1).id();
+    let alice_pw_id = object(&g, 2).id();
+    let bob_pw_id = object(&g, 3).id();
+    let crew_id = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(heart_id)
+        .unwrap()
+        .abilities
+        .activated
+        .first()
+        .copied()
+        .expect("Heart of Kiran must have Crew 3");
+
+    // Negative: cannot use opponent's planeswalker!
+    let err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateWithCreatures {
+            source: heart_id,
+            ability: crew_id,
+            creatures: vec![bob_pw_id],
+        },
+    });
+    assert!(
+        err.is_err(),
+        "Cannot remove loyalty counter from opponent's planeswalker"
+    );
+
+    // Positive: remove 1 loyalty counter from Alice's planeswalker (3 -> 2) to crew Heart of Kiran!
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(alice_pw_id, spellwake_engine::effects::CounterKind::Loyalty),
+        3.into()
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithCreatures {
+            source: heart_id,
+            ability: crew_id,
+            creatures: vec![alice_pw_id],
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(alice_pw_id, spellwake_engine::effects::CounterKind::Loyalty),
+        2.into(),
+        "Heart of Kiran alternative crew cost must remove 1 loyalty counter"
+    );
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(false),
+        "Removing a loyalty counter to crew Heart of Kiran must NOT tap the planeswalker"
+    );
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(heart_id)
+            .unwrap()
+            .is_creature(),
+        "Heart of Kiran must become an artifact creature until end of turn after crew resolves"
+    );
+
+    // Part B: Advancing the Spirit lets Alice pay {0} for the first PowerUp ability each turn,
+    // and rejects a second PowerUp activation in the same turn with 0 mana.
+    let mut g2 = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: advancing,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: power_up_a.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: power_up_a,
+            },
+        ],
+        &[],
+        3,
+        Step::PrecombatMain,
+    );
+    let c1 = object(&g2, 2).id();
+    let c2 = object(&g2, 3).id();
+    let ab1 = g2
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(c1)
+        .unwrap()
+        .abilities
+        .activated[0];
+    let ab2 = g2
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(c2)
+        .unwrap()
+        .abilities
+        .activated[0];
+    // First Power-Up succeeds for {0}!
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: c1,
+            ability: ab1,
+            payment: None,
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    assert_eq!(
+        g2.execution()
+            .counters_of_kind(c1, spellwake_engine::effects::CounterKind::PlusOne),
+        1.into(),
+        "First Power-Up ability must resolve for {{0}} with Advancing the Spirit"
+    );
+    // Second Power-Up in the same turn must fail with 0 mana!
+    let err2 = g2.advance(GameInput {
+        basis: g2.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: c2,
+            ability: ab2,
+            payment: None,
+        },
+    });
+    assert!(
+        err2.is_err(),
+        "Second Power-Up ability in the same turn must NOT get the free {{0}} cost"
+    );
+}
+
+#[test]
+fn wave_b24_pay_life_any_time_as_mana_ability_channel() {
+    use spellwake_engine::{land::BasicLandType, mana::ManaAbilityRef};
+    let vocab = test_vocab();
+    let channel = compile_card(
+        &vocab,
+        "Channel",
+        "Sorcery",
+        Some("{G}{G}"),
+        None,
+        "Until end of turn, any time you could activate a mana ability, you may pay 1 life. If you do, add {C}.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: channel,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[],
+        3,
+        Step::PrecombatMain,
+    );
+    let channel_id = object(&g, 1).id();
+    let f1 = object(&g, 2).id();
+    let f2 = object(&g, 3).id();
+
+    // Tap two Forests for {G}{G} and cast Channel.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: f1,
+            ability: ManaAbilityRef::BasicLand(BasicLandType::Forest),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: f2,
+            ability: ManaAbilityRef::BasicLand(BasicLandType::Forest),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: channel_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Channel resolved: Alice should have one active PayLifeAsManaAbility rule.
+    let rules = g.execution().active_pay_life_mana_rules(ALICE);
+    assert_eq!(
+        rules.len(),
+        1,
+        "Channel must install one active pay-life mana rule"
+    );
+    let (rule_src, rule_id, life_cost, _) = rules[0].clone();
+    assert_eq!(life_cost, 1);
+
+    // Negative: Bob cannot activate Alice's Channel rule.
+    let bob_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::ActivateMana {
+            source: rule_src,
+            ability: ManaAbilityRef::PayLifeRule(rule_id),
+        },
+    });
+    assert!(
+        bob_err.is_err(),
+        "Opponent must not be able to activate Alice's Channel rule"
+    );
+
+    // Positive: Alice activates Channel's CR 605 mana ability 3 times (does not use the stack!).
+    for _ in 0..3 {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: rule_src,
+                ability: ManaAbilityRef::PayLifeRule(rule_id),
+            },
+        )
+        .into_state();
+    }
+    assert_eq!(
+        life(&g, ALICE),
+        17.into(),
+        "Alice must lose 3 life from paying 1 life 3 times"
+    );
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Colourless),
+        3.into(),
+        "Alice must have 3 {{C}} in her mana pool from Channel"
+    );
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Channel's pay-life mana ability must not use the stack (CR 605.3b)"
     );
 }

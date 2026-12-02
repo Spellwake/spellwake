@@ -90,11 +90,35 @@ pub struct ImmediateCastSpec {
     pub without_paying_mana_cost: bool,
     pub allow_lands: bool,
     pub extra_mana_cost: Option<ManaCost>,
+    pub cost_reduction: Option<ManaCost>,
+    pub copy_card: bool,
     pub pay_life_equal_to_mv: bool,
     pub exile_if_would_go_to_graveyard: bool,
 }
 
 impl ImmediateCastSpec {
+    #[must_use]
+    pub fn new(
+        query: ObjectQuery,
+        caster: PlayerSelector,
+        optional: bool,
+        without_paying_mana_cost: bool,
+        allow_lands: bool,
+    ) -> Self {
+        Self {
+            query,
+            caster,
+            optional,
+            without_paying_mana_cost,
+            allow_lands,
+            extra_mana_cost: None,
+            cost_reduction: None,
+            copy_card: false,
+            pay_life_equal_to_mv: false,
+            exile_if_would_go_to_graveyard: false,
+        }
+    }
+
     #[must_use]
     pub fn uses_target(&self) -> bool {
         self.query.uses_target() || self.caster.uses_target()

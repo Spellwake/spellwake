@@ -935,6 +935,13 @@ pub enum StaticDrawRule {
         player: crate::program::AffectedPlayers,
         value: Box<crate::program::ValueExpr>,
     },
+    /// Controller may reveal the first card they draw each turn as they draw it; if the revealed
+    /// card matches `filter`, a triggered ability with `body` triggers with the revealed card
+    /// bound as the triggering object (e.g. God-Eternal Kefnet, Inquisitor Eisenhorn).
+    RevealFirstCardDrawn {
+        filter: Box<crate::program::ObjectFilter>,
+        body: Box<crate::program::ExecutableBody>,
+    },
 }
 
 /// Static untap-step modification rule.
@@ -1560,6 +1567,22 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         forbidden_filter: Box<crate::program::ObjectFilter>,
     },
+    /// Controller may pay an alternative counter-removal cost from a matching battlefield permanent
+    /// rather than paying this permanent's Crew or Saddle cost (e.g. Heart of Kiran).
+    AlternativePowerCost {
+        id: StaticAbilityId,
+        kind: crate::activated::PowerAbility,
+        remove_counter: crate::effects::CounterKind,
+        amount: u8,
+        from_filter: Box<crate::program::ObjectFilter>,
+    },
+    /// Player may pay `life` life any time they could activate a mana ability to add `add` mana
+    /// (CR 605, e.g. Channel). Installed via `TemporaryRuleKind::TemporaryStatic` for spells.
+    PayLifeAsManaAbility {
+        id: StaticAbilityId,
+        life: u16,
+        add: crate::mana::ManaCost,
+    },
 }
 
 /// Which action spells and abilities opponents control cannot cause.
@@ -1606,6 +1629,8 @@ impl StaticContinuousAbility {
             | Self::CommandZoneActive { id, .. }
             | Self::Companion { id, .. }
             | Self::DeckMaxCopies { id, .. }
+            | Self::AlternativePowerCost { id, .. }
+            | Self::PayLifeAsManaAbility { id, .. }
             | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
@@ -1642,6 +1667,8 @@ impl StaticContinuousAbility {
             | Self::CommandZoneActive { id, .. }
             | Self::Companion { id, .. }
             | Self::DeckMaxCopies { id, .. }
+            | Self::AlternativePowerCost { id, .. }
+            | Self::PayLifeAsManaAbility { id, .. }
             | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
@@ -1672,6 +1699,8 @@ impl StaticContinuousAbility {
             | Self::CommandZoneActive { .. }
             | Self::Companion { .. }
             | Self::DeckMaxCopies { .. }
+            | Self::AlternativePowerCost { .. }
+            | Self::PayLifeAsManaAbility { .. }
             | Self::GraveyardCountAsNamed { .. }
             | Self::CountersRemainOnZoneChange { .. }
             | Self::CastTargetRestriction { .. } => false,
@@ -1790,6 +1819,8 @@ impl StaticContinuousAbility {
                 | Self::CostSacrificeRestriction { .. }
                 | Self::CastTargetRestriction { .. }
                 | Self::DeckMaxCopies { .. }
+                | Self::AlternativePowerCost { .. }
+                | Self::PayLifeAsManaAbility { .. }
                 | Self::GraveyardCountAsNamed { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
@@ -1801,7 +1832,8 @@ impl StaticContinuousAbility {
                         | StaticDrawRule::ModifyDraw { .. }
                         | StaticDrawRule::EmptyDrawPutCounters { .. }
                         | StaticDrawRule::PlayersCannotDraw
-                        | StaticDrawRule::OpponentsCannotDraw,
+                        | StaticDrawRule::OpponentsCannotDraw
+                        | StaticDrawRule::RevealFirstCardDrawn { .. },
                     ..
                 }
                 | Self::UntapRule { .. }
@@ -2569,6 +2601,13 @@ impl StaticContinuousAbility {
                             .validate_vocabulary(vocabulary)
                             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
+                    StaticDrawRule::RevealFirstCardDrawn { filter, body } => {
+                        filter
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                        body.validate_in(vocabulary, crate::program::BodyContext::Unbound)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                    }
                     _ => {}
                 }
                 return Ok(());
@@ -2580,6 +2619,26 @@ impl StaticContinuousAbility {
                 if let CompanionConstraint::CreaturesOnlySubtypes(subtypes) = constraint {
                     let set: BTreeSet<CreatureTypeId> = subtypes.iter().copied().collect();
                     validate_subtypes(&set, vocabulary)?;
+                }
+                return Ok(());
+            }
+            Self::AlternativePowerCost {
+                amount,
+                remove_counter,
+                from_filter,
+                ..
+            } => {
+                if *amount == 0 || !remove_counter.is_permanent() {
+                    return Err(CharacteristicDefinitionError::EmptyParts);
+                }
+                from_filter
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                return Ok(());
+            }
+            Self::PayLifeAsManaAbility { life, add, .. } => {
+                if *life == 0 || (add.required.is_empty() && !add.generic.is_positive()) {
+                    return Err(CharacteristicDefinitionError::EmptyParts);
                 }
                 return Ok(());
             }
