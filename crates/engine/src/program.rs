@@ -3113,6 +3113,8 @@ pub struct CopyExceptions {
     pub replace_types: bool,
     pub keep_resolving_ability: bool,
     pub override_colors: Option<BTreeSet<Color>>,
+    pub extra_colors: BTreeSet<Color>,
+    pub override_name: Option<String>,
     pub extra_statics: Vec<StaticContinuousAbility>,
 }
 

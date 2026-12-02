@@ -2042,8 +2042,13 @@ impl EffectWindow {
         copied
             .supertypes
             .extend(exceptions.extra_supertypes.iter().copied());
+        if let Some(name) = &exceptions.override_name
+            && let Ok(card_name) = spellwake_contracts::names::EnglishCardName::new(name.clone())
+        {
+            copied.names = spellwake_contracts::names::ObjectNames::single(card_name);
+        }
         if let Some(orig) = receiver_base {
-            if exceptions.keep_name {
+            if exceptions.keep_name && exceptions.override_name.is_none() {
                 copied.names = orig.names.clone();
             }
             if exceptions.keep_types {
@@ -2173,6 +2178,10 @@ impl EffectWindow {
         if let Some(colors) = &exceptions.override_colors {
             copied.color_indicator = Some(colors.clone());
             copied.effect_defined_colors = Some(colors.clone());
+        } else if !exceptions.extra_colors.is_empty() {
+            let mut merged = copied.defined_colors();
+            merged.extend(exceptions.extra_colors.iter().copied());
+            copied.effect_defined_colors = Some(merged);
         }
         if let Some(pt) = &exceptions.override_pt
             && let ProgramKind::Permanent(permanent) = &mut copied.kind

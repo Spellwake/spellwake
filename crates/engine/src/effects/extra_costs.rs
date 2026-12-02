@@ -1040,19 +1040,8 @@ impl EffectWindow {
                     if matches!(
                         *zone,
                         CostExileZone::Graveyard | CostExileZone::Battlefield | CostExileZone::Hand
-                    ) && let [movement] = movements.as_slice()
-                        && movement.after.zone() == ObjectZone::Exile
-                    {
-                        let exiled_id = movement.after.id();
-                        let power = self
-                            .current_characteristics(exiled_id)?
-                            .and_then(|card| card.power_toughness.map(|stats| stats.derived.power))
-                            .unwrap_or_else(|| 0.into());
-                        if let Some(StackPayload::Instructions(payload)) =
-                            self.payloads.get_mut(&entry)
-                        {
-                            payload.exiled_cost_creature = Some((exiled_id, power));
-                        } else if let Some(src_id) = source.or_else(|| {
+                    ) {
+                        let link_source = source.or_else(|| {
                             self.window
                                 .entries()
                                 .iter()
@@ -1061,11 +1050,32 @@ impl EffectWindow {
                                     StackKind::CardSpell(id) => Some(*id),
                                     _ => None,
                                 })
-                        }) {
-                            self.independent_exile_links
-                                .entry((src_id, crate::program::LinkedExileGroup::SourceLinked))
-                                .or_default()
-                                .insert(exiled_id);
+                        });
+                        for movement in &movements {
+                            if movement.after.zone() == ObjectZone::Exile
+                                && let Some(src_id) = link_source
+                            {
+                                self.independent_exile_links
+                                    .entry((src_id, crate::program::LinkedExileGroup::SourceLinked))
+                                    .or_default()
+                                    .insert(movement.after.id());
+                            }
+                        }
+                        if let [movement] = movements.as_slice()
+                            && movement.after.zone() == ObjectZone::Exile
+                        {
+                            let exiled_id = movement.after.id();
+                            let power = self
+                                .current_characteristics(exiled_id)?
+                                .and_then(|card| {
+                                    card.power_toughness.map(|stats| stats.derived.power)
+                                })
+                                .unwrap_or_else(|| 0.into());
+                            if let Some(StackPayload::Instructions(payload)) =
+                                self.payloads.get_mut(&entry)
+                            {
+                                payload.exiled_cost_creature = Some((exiled_id, power));
+                            }
                         }
                     }
                     self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {

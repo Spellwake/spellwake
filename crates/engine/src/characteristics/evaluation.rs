@@ -1980,7 +1980,10 @@ pub(super) fn select_affected(
                         .is_some_and(|kind| object.current_creature_subtypes.contains(&kind))
                     || state
                         .and_then(|s| s.entry_planeswalker_types.get(&source))
-                        .is_some_and(|pw| object.current_planeswalker_subtypes.contains(pw)))
+                        .is_some_and(|pw| object.current_planeswalker_subtypes.contains(pw))
+                    || state
+                        .and_then(|s| s.entry_land_types.get(&source))
+                        .is_some_and(|lt| object.current_land_subtypes.contains(lt)))
                 && (!selector.exclude_auras
                     || !matches!(
                         object.attachment_kind,

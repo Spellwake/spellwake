@@ -484,16 +484,82 @@ pub(crate) fn lower_copy_exceptions(
             v2::CopyException::NoManaCost => {
                 return Err(LoweringError::Unsupported("v2:copy-exception-no-mana-cost"));
             }
-            v2::CopyException::SetName(_) => {
-                return Err(LoweringError::Unsupported("v2:copy-exception-set-name"));
+            v2::CopyException::SetName(name) => {
+                out.override_name = Some(name.clone());
             }
-            v2::CopyException::SetColorWithKeep { .. } => {
-                return Err(LoweringError::Unsupported("v2:copy-exception-set-color"));
+            v2::CopyException::SetColorWithKeep {
+                colors,
+                keep_existing,
+            } => {
+                let lowered = atoms::lower_color_set(*colors);
+                if *keep_existing {
+                    if let Some(override_set) = &mut out.override_colors {
+                        override_set.extend(lowered);
+                    } else {
+                        out.extra_colors.extend(lowered);
+                    }
+                } else {
+                    out.extra_colors.clear();
+                    out.override_colors = Some(lowered);
+                }
             }
-            v2::CopyException::SetBasePTColorsAndTypes { .. } => {
-                return Err(LoweringError::Unsupported(
-                    "v2:copy-exception-set-pt-colors-types",
-                ));
+            v2::CopyException::SetBasePTColorsAndTypes {
+                power,
+                toughness,
+                colors,
+                keep_existing_colors,
+                subtypes,
+                types,
+                keep_existing_types,
+            } => {
+                match (power, toughness) {
+                    (Some(p), Some(t)) => {
+                        out.override_pt = Some(spellwake_engine::characteristics::PowerToughness {
+                            power: RulesInteger::from(i64::from(*p)),
+                            toughness: RulesInteger::from(i64::from(*t)),
+                        });
+                    }
+                    (None, None) => {}
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:copy-exception-set-pt-colors-types",
+                        ));
+                    }
+                }
+                let lowered_colors = atoms::lower_color_set(*colors);
+                if *keep_existing_colors {
+                    if let Some(override_set) = &mut out.override_colors {
+                        override_set.extend(lowered_colors);
+                    } else {
+                        out.extra_colors.extend(lowered_colors);
+                    }
+                } else {
+                    out.extra_colors.clear();
+                    out.override_colors = Some(lowered_colors);
+                }
+                if *keep_existing_types {
+                    out.keep_types = true;
+                }
+                if !types.is_empty() {
+                    if !*keep_existing_types {
+                        out.replace_types = true;
+                    }
+                    out.extra_types.extend(atoms::lower_card_type_set(*types));
+                }
+                if !subtypes.is_empty() && !*keep_existing_types {
+                    out.replace_subtypes = true;
+                }
+                for st in subtypes {
+                    if let Some(ct_id) = ctx.lookup_creature_type(st) {
+                        out.extra_creature_subtypes.insert(ct_id);
+                    } else if let Some(art_st) = LowerCtx::lookup_artifact_subtype(st) {
+                        out.extra_artifact_subtypes.insert(art_st);
+                    } else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:copy-exception-unknown-subtype",
+                        ));
+                    }
+                }
             }
             v2::CopyException::DontCopyColor => {
                 return Err(LoweringError::Unsupported(

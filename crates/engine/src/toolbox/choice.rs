@@ -48,6 +48,7 @@ pub enum ChoiceCategory {
 pub enum SubtypeChoiceKind {
     Creature,
     BasicLand,
+    NonbasicLand,
     Land,
     Planeswalker,
 }
@@ -180,6 +181,16 @@ impl PromptDomain {
     pub fn basic_land_type() -> Self {
         Self::Subtype {
             kind: SubtypeChoiceKind::BasicLand,
+            excluding: BTreeSet::new(),
+            legacy_slot: None,
+        }
+    }
+
+    /// Choose one of the nonbasic land types (CR 205.3i).
+    #[must_use]
+    pub fn nonbasic_land_type() -> Self {
+        Self::Subtype {
+            kind: SubtypeChoiceKind::NonbasicLand,
             excluding: BTreeSet::new(),
             legacy_slot: None,
         }

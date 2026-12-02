@@ -55,7 +55,8 @@ fn is_supported_inline_object_query(query: &crate::toolbox::ObjectQuery) -> bool
         | crate::toolbox::ObjectQuery::LastMoved
         | crate::toolbox::ObjectQuery::Revealed
         | crate::toolbox::ObjectQuery::Bound(_)
-        | crate::toolbox::ObjectQuery::BoundFiltered { .. } => true,
+        | crate::toolbox::ObjectQuery::BoundFiltered { .. }
+        | crate::toolbox::ObjectQuery::LinkedExile { .. } => true,
         crate::toolbox::ObjectQuery::EffectSubject(subject) => matches!(
             subject.as_ref(),
             EffectSubject::AbilitySource
@@ -2592,6 +2593,50 @@ impl EffectWindow {
             crate::toolbox::ObjectQuery::Bound(b) => {
                 Ok(inline_env.bindings.get(b).cloned().unwrap_or_default())
             }
+            crate::toolbox::ObjectQuery::LinkedExile { group } => {
+                let mut out = Vec::new();
+                if let Some(src) = rep.source {
+                    match group {
+                        None => {
+                            if let Some(list) = self.characteristics.linked_exiles.get(&src) {
+                                out.extend(list.iter().copied().filter(|id| {
+                                    self.window
+                                        .cards()
+                                        .get(*id)
+                                        .is_some_and(|c| c.zone() == ObjectZone::Exile)
+                                }));
+                            }
+                            if let Some(list) = self
+                                .independent_exile_links
+                                .get(&(src, crate::program::LinkedExileGroup::SourceLinked))
+                            {
+                                for &id in list {
+                                    if !out.contains(&id)
+                                        && self
+                                            .window
+                                            .cards()
+                                            .get(id)
+                                            .is_some_and(|c| c.zone() == ObjectZone::Exile)
+                                    {
+                                        out.push(id);
+                                    }
+                                }
+                            }
+                        }
+                        Some(g) => {
+                            if let Some(list) = self.independent_exile_links.get(&(src, *g)) {
+                                out.extend(list.iter().copied().filter(|id| {
+                                    self.window
+                                        .cards()
+                                        .get(*id)
+                                        .is_some_and(|c| c.zone() == ObjectZone::Exile)
+                                }));
+                            }
+                        }
+                    }
+                }
+                Ok(out)
+            }
             crate::toolbox::ObjectQuery::BoundFiltered { binding, filter } => Ok(inline_env
                 .bindings
                 .get(binding)
@@ -3186,8 +3231,34 @@ impl EffectWindow {
                             }
                         }
                         crate::toolbox::SubtypeChoiceKind::BasicLand
+                        | crate::toolbox::SubtypeChoiceKind::NonbasicLand
                         | crate::toolbox::SubtypeChoiceKind::Land => {
                             if let Some(src) = rep.source {
+                                let nonbasic_only =
+                                    matches!(kind, crate::toolbox::SubtypeChoiceKind::NonbasicLand);
+                                let basic_only =
+                                    matches!(kind, crate::toolbox::SubtypeChoiceKind::BasicLand);
+                                let chosen_lt = self
+                                    .window
+                                    .cards()
+                                    .iter()
+                                    .filter(|c| {
+                                        c.zone() == ObjectZone::Battlefield
+                                            && c.controller() == Some(rep.controller)
+                                    })
+                                    .filter_map(|c| c.card_id())
+                                    .filter_map(|cid| self.programs.get(&cid))
+                                    .flat_map(|prog| prog.land_subtypes.iter().copied())
+                                    .find(|lt| {
+                                        (!nonbasic_only || lt.basic().is_none())
+                                            && (!basic_only || lt.basic().is_some())
+                                    })
+                                    .unwrap_or(if nonbasic_only {
+                                        crate::land::LandType::Cave
+                                    } else {
+                                        crate::land::LandType::Plains
+                                    });
+                                self.characteristics.entry_land_types.insert(src, chosen_lt);
                                 self.characteristics.entry_option_choices.insert(src, 0);
                             }
                         }
@@ -4114,7 +4185,7 @@ impl EffectWindow {
                                 }
                             }
                         }
-                        crate::toolbox::ContinuousPayload::BecomeCopy { donor, .. } => {
+                        crate::toolbox::ContinuousPayload::BecomeCopy { donor, exceptions } => {
                             let donors = self.eval_inline_object_query(
                                 donor,
                                 rep,
@@ -4123,17 +4194,46 @@ impl EffectWindow {
                             )?;
                             if let Some(src) = rep.source
                                 && let Some(&donor_id) = donors.first()
-                                && let Some(donor_prog) = self.copiable_program(donor_id).cloned()
+                                && let Some(mut donor_prog) =
+                                    self.copiable_program(donor_id).cloned()
                             {
-                                self.prospective_entry_copies.insert(
-                                    src,
-                                    entry_copy::EntryCopyResult {
-                                        definition: Arc::new(donor_prog),
-                                        extra_counters: 0,
-                                        on_copy_rider: None,
-                                        until_end_of_turn: false,
-                                    },
+                                self.apply_copy_exceptions_with_entry(
+                                    &mut donor_prog,
+                                    exceptions,
+                                    self.copiable_program(src),
+                                    None,
                                 );
+                                let on_battlefield = self
+                                    .window
+                                    .cards()
+                                    .get(src)
+                                    .is_some_and(|obj| obj.zone() == ObjectZone::Battlefield);
+                                if on_battlefield {
+                                    self.characteristics.add_effect_with_condition(
+                                        crate::stack_window::StackEntryId::entry_replacement_creator(),
+                                        src,
+                                        None,
+                                        crate::characteristics::ResolvedParts(vec![
+                                            crate::characteristics::ResolvedPart::Copy(Box::new(
+                                                donor_prog,
+                                            )),
+                                        ]),
+                                        spec.duration.clone(),
+                                    )?;
+                                } else {
+                                    self.prospective_entry_copies.insert(
+                                        src,
+                                        entry_copy::EntryCopyResult {
+                                            definition: Arc::new(donor_prog),
+                                            extra_counters: 0,
+                                            on_copy_rider: None,
+                                            until_end_of_turn: matches!(
+                                                spec.duration,
+                                                crate::characteristics::ResolvedDuration::UntilEndOfTurn
+                                            ),
+                                        },
+                                    );
+                                }
                             }
                         }
                         crate::toolbox::ContinuousPayload::ExchangeTextBox { other } => {

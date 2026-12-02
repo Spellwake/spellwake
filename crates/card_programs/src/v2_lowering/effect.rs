@@ -13710,9 +13710,7 @@ fn lower_prompt_choice(
                     PromptDomain::card_name(true)
                 }
                 v2::CharacteristicKind::LandCardName => PromptDomain::card_name(false),
-                v2::CharacteristicKind::NonbasicLandType => {
-                    return Err(LoweringError::Unsupported("v2:choice-nonbasic-land-type"));
-                }
+                v2::CharacteristicKind::NonbasicLandType => PromptDomain::nonbasic_land_type(),
                 v2::CharacteristicKind::Direction => {
                     PromptDomain::labeled_option(vec!["Left".to_string(), "Right".to_string()])
                 }

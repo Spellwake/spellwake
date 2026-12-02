@@ -2947,7 +2947,11 @@ fn lower_face_v2_inner(
                 }
                 program.triggered.extend(hoisted);
             }
-            let spell_res = lower_spell_effects_v2(&spell_exec_effects, &mut ctx);
+            let is_tiered = compiled
+                .keywords
+                .iter()
+                .any(|kw| kw.kind == v2::KeywordKind::Tiered);
+            let spell_res = lower_spell_effects_v2(&spell_exec_effects, is_tiered, &mut ctx);
             ctx.is_spell_body = prev_is_spell;
             ctx.has_exiled_cost_card = prev_exiled_cost;
             ctx.has_revealed_cost_card = prev_revealed_cost;
@@ -4549,15 +4553,19 @@ pub(crate) fn patch_missing_add_mana_player_target(
 
 fn lower_spell_effects_v2(
     effects: &[v2::Effect],
+    is_tiered: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(ExecutableBody, Option<SpellModes>)> {
-    // 1. Spree / Tiered modal spell (`Effect::PromptChoice(ChoiceKind::Spree)`).
-    if let [
+    // 1. Spree / Tiered modal spell (`Effect::PromptChoice(ChoiceKind::Spree)`),
+    //    optionally preceded by shared Tiered header effects folded into each single-choice mode.
+    if let Some((
         v2::Effect::PromptChoice {
             chooser: v2::PlayerRef::You,
             kind: v2::ChoiceKind::Spree { modes },
         },
-    ] = effects
+        shared_prefix,
+    )) = effects.split_last()
+        && (shared_prefix.is_empty() || is_tiered)
     {
         if modes.len() < 2 {
             return Err(LoweringError::Unsupported("v2:spell:spree-too-few"));
@@ -4574,7 +4582,7 @@ fn lower_spell_effects_v2(
                                 .all(|s| matches!(s, v2::ManaSymbol::Pawprint))
                 )
             });
-        if all_pawprints {
+        if all_pawprints && shared_prefix.is_empty() {
             let mut mode_pawprint_costs = Vec::with_capacity(modes.len());
             let mut bodies = Vec::with_capacity(modes.len());
             for mode in modes {
@@ -4622,12 +4630,25 @@ fn lower_spell_effects_v2(
                 return Err(LoweringError::Unsupported("v2:spell:spree-non-mana-cost"));
             };
             mode_costs.push(lower_v2_fixed_mana_cost(mc)?);
-            let mut mb = lower_effect_body(&mode.body, ctx)?;
-            patch_missing_add_mana_player_target(&mode.body, &mut mb);
+            let mut combined;
+            let body_slice: &[v2::Effect] = if shared_prefix.is_empty() {
+                &mode.body
+            } else {
+                combined = Vec::with_capacity(shared_prefix.len() + mode.body.len());
+                combined.extend_from_slice(shared_prefix);
+                combined.extend_from_slice(&mode.body);
+                &combined
+            };
+            let mut mb = lower_effect_body(body_slice, ctx)?;
+            patch_missing_add_mana_player_target(body_slice, &mut mb);
             bodies.push(mb);
         }
-        let max = u8::try_from(bodies.len())
-            .map_err(|_| LoweringError::Unsupported("v2:spell:spree-too-many"))?;
+        let max = if is_tiered {
+            1
+        } else {
+            u8::try_from(bodies.len())
+                .map_err(|_| LoweringError::Unsupported("v2:spell:spree-too-many"))?
+        };
         let first = bodies.remove(0);
         return Ok((
             first,

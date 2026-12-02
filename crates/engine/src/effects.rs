@@ -9393,6 +9393,9 @@ impl EffectWindow {
                 .entry_planeswalker_types
                 .insert(new, pw);
         }
+        if let Some(lt) = self.characteristics.entry_land_types.remove(&old) {
+            self.characteristics.entry_land_types.insert(new, lt);
+        }
         if let Some(choice) = self.resolution_entry_choices.remove(&old) {
             match choice {
                 crate::land::EntryChoice::Color(color) => {
@@ -11857,6 +11860,15 @@ impl EffectWindow {
                         .entry_planeswalker_types
                         .get(&src)
                         .is_some_and(|pw| p.current_planeswalker_subtypes.contains(pw))
+                    || self
+                        .characteristics
+                        .entry_land_types
+                        .get(&src)
+                        .is_some_and(|lt| p.current_land_subtypes.contains(lt))
+                    || self
+                        .resolution_cursor()
+                        .and_then(|cur| cur.results.chosen_basic_land_type)
+                        .is_some_and(|lt| p.current_land_subtypes.contains(&lt))
             })
         {
             return false;
@@ -11873,6 +11885,15 @@ impl EffectWindow {
                         .entry_planeswalker_types
                         .get(&src)
                         .is_some_and(|pw| p.current_planeswalker_subtypes.contains(pw))
+                    || self
+                        .characteristics
+                        .entry_land_types
+                        .get(&src)
+                        .is_some_and(|lt| p.current_land_subtypes.contains(lt))
+                    || self
+                        .resolution_cursor()
+                        .and_then(|cur| cur.results.chosen_basic_land_type)
+                        .is_some_and(|lt| p.current_land_subtypes.contains(&lt))
             })
         {
             return false;

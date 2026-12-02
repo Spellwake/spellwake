@@ -520,6 +520,27 @@ pub(crate) fn lower_object_mutation(
             if parts.is_empty() {
                 return Err(LoweringError::Unsupported("v2:grant-keywords-empty"));
             }
+            if let [ResolvedPartSpec::Abilities(ac)] = parts.as_slice()
+                && !ac.granted_keywords.is_empty()
+                && *ac
+                    == spellwake_engine::characteristics::AbilityChange::grant_keywords(
+                        ac.granted_keywords.clone(),
+                    )
+                && let Some(Instruction::ApplyContinuous(prev)) = acc.instructions.last_mut()
+                && prev.selector.as_ref() == Some(&query)
+                && prev.duration == dur
+                && prev.condition.is_none()
+                && !prev.one_shot
+                && prev.as_emblem.is_none()
+                && let spellwake_engine::toolbox::ContinuousPayload::BecomeCopy {
+                    exceptions, ..
+                } = &mut prev.payload
+            {
+                exceptions
+                    .extra_keywords
+                    .extend(ac.granted_keywords.iter().copied());
+                return Ok(());
+            }
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
                     resolved_parts_query(query, acc),
