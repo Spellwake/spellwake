@@ -4525,6 +4525,7 @@ fn validate_toolbox_zone_op(
         ZoneDest::None
         | ZoneDest::Graveyard { .. }
         | ZoneDest::Hand
+        | ZoneDest::Command
         | ZoneDest::RevealOnly
         | ZoneDest::Delayed(_) => None,
     };
@@ -7930,7 +7931,7 @@ impl ExecutableBody {
                             extra_generic,
                             paid_destination,
                             declined_destination,
-                            from_object: _,
+                            from_object,
                         } => {
                             if !fixed.valid() {
                                 return Err(DefinitionError::InvalidResolutionPaymentCost);
@@ -7941,7 +7942,12 @@ impl ExecutableBody {
                                     ValueExpr::Scale { expr, factor }
                                         if **expr == ValueExpr::chosen_x() && factor.is_positive()
                                 );
-                            if !is_chosen_x_payment {
+                            let is_object_cost_reduction = from_object.is_some()
+                                && matches!(
+                                    extra_generic.as_ref(),
+                                    ValueExpr::Literal(delta) if *delta < RulesInteger::from(0)
+                                );
+                            if !is_chosen_x_payment && !is_object_cost_reduction {
                                 extra_generic.validate_amount(
                                     &defined_slots,
                                     context,

@@ -3273,6 +3273,13 @@ pub(crate) fn lower_grant_play_permission(
             ObjectQuery::Bound(slot)
         } else if ctx.link_exiles_to_source {
             ObjectQuery::LinkedExile { group: None }
+        } else if ctx.bindings.has_created_tokens
+            || acc
+                .instructions
+                .iter()
+                .any(|ins| matches!(ins, Instruction::CreateTokens { .. }))
+        {
+            ObjectQuery::CreatedTokens
         } else {
             return Err(LoweringError::Unsupported("v2:subject:one-of-them"));
         };
@@ -6806,10 +6813,22 @@ fn lower_inline_pay_cost(
             ctx.last_succeeded_binding = Some(ok);
             Ok(())
         }
-        v2::Cost::PayObjectManaCost {
-            subject,
-            reduction: None,
-        } => {
+        v2::Cost::PayObjectManaCost { subject, reduction } => {
+            let extra_generic = match reduction {
+                None => EngineValueExpr::literal(0),
+                Some(mc) => {
+                    let (mana, x, hybrids, snow) =
+                        crate::v2_lowering::cost::lower_v2_mana_cost(mc)?;
+                    if x != 0 || !hybrids.is_empty() || snow != 0 || !mana.required.is_empty() {
+                        return Err(LoweringError::Unsupported("v2:player-pay-cost-unsupported"));
+                    }
+                    let Some(gen_amt) = mana.generic.to_usize().and_then(|n| i64::try_from(n).ok())
+                    else {
+                        return Err(LoweringError::Unsupported("v2:player-pay-cost-unsupported"));
+                    };
+                    EngineValueExpr::literal(-gen_amt)
+                }
+            };
             let payer_rp = atoms::lower_resolving_player(player, acc, ctx)?;
             let obj_query = lower_mutation_subject_query(subject, acc, ctx)?;
             let ok = ctx.alloc_binding()?;
@@ -6823,7 +6842,7 @@ fn lower_inline_pay_cost(
                 chooser: PlayerSelector::Resolving(payer_rp),
                 domain: PromptDomain::ManaPayment {
                     fixed: ManaCost::free(),
-                    extra_generic: Box::new(EngineValueExpr::literal(0)),
+                    extra_generic: Box::new(extra_generic),
                     paid_destination: prompt_idx + 1,
                     declined_destination: prompt_idx + 2,
                     from_object: Some(obj_query),
@@ -6839,6 +6858,31 @@ fn lower_inline_pay_cost(
                 binding: ok,
                 value: Box::new(ExecValue::Bool(true)),
             });
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
+        }
+        v2::Cost::ExileTopMatching {
+            zone,
+            filter,
+            count,
+        } => {
+            if zone.zone != v2::ZoneKind::Graveyard {
+                return Err(LoweringError::Unsupported("v2:player-pay-cost-unsupported"));
+            }
+            let qz = atoms::lower_zone_ref(*zone, acc, ctx)?;
+            let ef = filter::lower_object_filter(filter, ctx)?;
+            let count_expr = value::lower_value_expr(count, ctx)?;
+            let top_query = ObjectQuery::Take {
+                source: Box::new(ObjectQuery::zone(qz, ef)),
+                count: Box::new(count_expr),
+            };
+            let ok = ctx.alloc_binding()?;
+            let moved = ctx.alloc_binding()?;
+            let mut spec = ZoneOpSpec::move_all(top_query, EngineZoneDest::exile());
+            spec.bind_moved = Some(moved);
+            spec.bind_succeeded = Some(ok);
+            acc.push(Instruction::ZoneOp(Box::new(spec)));
+            ctx.last_moved_binding = Some(moved);
             ctx.last_succeeded_binding = Some(ok);
             Ok(())
         }
@@ -8225,6 +8269,13 @@ fn lower_mutation_source_and_selection(
             ObjectQuery::TriggerSubject
         } else if ctx.link_exiles_to_source {
             ObjectQuery::LinkedExile { group: None }
+        } else if ctx.bindings.has_created_tokens
+            || acc
+                .instructions
+                .iter()
+                .any(|ins| matches!(ins, Instruction::CreateTokens { .. }))
+        {
+            ObjectQuery::CreatedTokens
         } else {
             return Err(LoweringError::Unsupported("v2:subject:one-of-them"));
         };

@@ -395,9 +395,11 @@ pub(crate) fn lower_activated_ability(
     let prev_counter_removed_cost = ctx.last_counter_removed_cost;
     let prev_tapped_cost = ctx.last_tapped_cost;
     let prev_energy_paid = ctx.last_energy_paid;
+    let prev_exiled_cost = ctx.last_exiled_cost;
     ctx.last_counter_removed_cost = false;
     ctx.last_tapped_cost = false;
     ctx.last_energy_paid = false;
+    ctx.last_exiled_cost = false;
 
     let res: LowerResult<()> = (|| {
         let mut restriction = lower_activation_restrictions(&all_restrictions, ctx)?;
@@ -693,6 +695,7 @@ pub(crate) fn lower_activated_ability(
     ctx.last_counter_removed_cost = prev_counter_removed_cost;
     ctx.last_tapped_cost = prev_tapped_cost;
     ctx.last_energy_paid = prev_energy_paid;
+    ctx.last_exiled_cost = prev_exiled_cost;
     res
 }
 
@@ -1263,6 +1266,7 @@ pub(crate) fn lower_extra_cost_atom(
             let exclude_source = filter.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
             let obj_filter = lower_object_filter(filter, ctx)?;
             let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:exile-count")?;
+            ctx.last_exiled_cost = true;
             Ok(ExtraActivationCost::ExileObjects {
                 zone,
                 filter: obj_filter,

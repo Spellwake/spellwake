@@ -562,6 +562,7 @@ fn lower_predefined_token_creation(
         .attacking
         .then_some(AttackingDefenderScope::AnyLegal);
 
+    ctx.bindings.has_created_tokens = true;
     emit_with_token_recipients(controller, acc, ctx, |recipients| {
         Instruction::CreateTokens {
             creations: vec![TokenCreation {
@@ -624,6 +625,7 @@ fn lower_custom_token_creation(
         .attacking
         .then_some(AttackingDefenderScope::AnyLegal);
 
+    ctx.bindings.has_created_tokens = true;
     emit_with_token_recipients(controller, acc, ctx, |recipients| {
         Instruction::CreateTokens {
             creations: vec![TokenCreation {
@@ -1698,7 +1700,10 @@ pub(crate) fn try_fuse_token_dynamic_pt(
         return Ok(None);
     };
     let Some(v2::Effect::MutateObject {
-        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+        subject:
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It | v2::AnaphoraRef::ThatToken | v2::AnaphoraRef::ThatCreature,
+            ),
         mutation:
             v2::ObjectMutation::SetDynamicBasePT {
                 power,
@@ -1706,7 +1711,7 @@ pub(crate) fn try_fuse_token_dynamic_pt(
                 add_types,
                 ..
             },
-        duration: v2::Duration::Permanent,
+        duration: v2::Duration::Permanent | v2::Duration::Instant,
     }) = effects.get(i + 1)
     else {
         return Ok(None);

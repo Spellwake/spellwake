@@ -28372,5 +28372,208 @@ fn wave_b12_razor_boomerang_granting_source_runtime() {
     );
 }
 
+#[test]
+fn wave_c14_rhystic_cave_chooses_color_and_adds_mana_when_unpaid() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c14-gp1".to_string(),
+            [0u8; 32],
+            ["Bear"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+
+    let cave = compile_card(
+        &vocab,
+        "Rhystic Cave",
+        "Land",
+        None,
+        None,
+        "{T}: Choose a color. Add one mana of that color unless any player pays {1}. Activate only as an instant.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: cave,
+        }],
+        &[],
+        8,
+    );
+    let cave_id = object(&game, 1).id();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: cave_id,
+            ability: first_activated_id(&game, 1),
+            payment: None,
+        },
+    )
+    .into_state();
+    let mut game = resolve_top(&game);
+    // Choose Green for Rhystic Cave's color prompt.
+    if let Some(pending) = game.pending_decision() {
+        assert!(
+            matches!(pending.frame(), RuleFrame::PromptChoice(_)),
+            "expected PromptChoice for Rhystic Cave color choice, got {:?}",
+            pending.frame()
+        );
+        game = reply(
+            &game,
+            DecisionReply::PromptChoice(PromptChoiceReply::Color(ManaType::Green)),
+        );
+    }
+    // Decline any optional {1} payment prompts from players.
+    while let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::ResolutionPayment(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline),
+                );
+            }
+            RuleFrame::PromptChoice(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+                );
+            }
+            RuleFrame::OptionIndex(_) => {
+                game = reply(&game, DecisionReply::OptionIndex(1));
+            }
+            other => panic!("unexpected Rhystic Cave pending frame: {other:?}"),
+        }
+    }
+
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Green),
+        1.into(),
+        "Rhystic Cave must add 1 Green mana when Green was chosen and nobody paid {{1}}"
+    );
+}
+
+#[test]
+fn wave_c14_flash_puts_creature_onto_battlefield_with_reduced_mana_cost() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c14-gp2".to_string(),
+            [0u8; 32],
+            ["Beast"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+
+    let flash = compile_card(
+        &vocab,
+        "Flash",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "You may put a creature card from your hand onto the battlefield. If you do, sacrifice it unless you pay its mana cost reduced by {2}.",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Rumbling Baloth",
+        "Creature — Beast",
+        Some("{2}{G}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flash,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: beast,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Green, 2),
+        ],
+        8,
+    );
+    let flash_id = object(&game, 1).id();
+    let beast_id = object(&game, 2).id();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: flash_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let mut game = resolve_top(&game);
+    // Choose "Yes" (option 0) to put a creature card from hand onto the battlefield.
+    if let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::PromptChoice(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                );
+            }
+            RuleFrame::OptionalEffect(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            other => panic!("unexpected Flash optional frame: {other:?}"),
+        }
+    }
+    // Choose Rumbling Baloth from hand if prompted.
+    if let Some(pending) = game.pending_decision()
+        && matches!(pending.frame(), RuleFrame::PromptChoice(_))
+    {
+        game = reply(
+            &game,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![beast_id])),
+        );
+    }
+    // Pay the {2}-reduced mana cost of {2}{G}{G} => just {G}{G}!
+    assert!(
+        game.pending_decision()
+            .is_some_and(|p| matches!(p.frame(), RuleFrame::ResolutionPayment(_))),
+        "expected ResolutionPayment for Flash reduced mana cost, got {:?}; beast_zone={:?}; mana={:?}",
+        game.pending_decision().map(|p| p.frame()),
+        object(&game, 2).zone(),
+        game.execution().mana(ALICE, ManaType::Green),
+    );
+    game = reply(
+        &game,
+        DecisionReply::ResolutionPayment(ResolutionPaymentReply::Pay(
+            pay_mana(&[(ManaType::Green, 2)]).expect("green mana payment"),
+        )),
+    );
+
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Battlefield,
+        "Rumbling Baloth must remain on the battlefield after paying its {{2}}-reduced mana cost ({{G}}{{G}})"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

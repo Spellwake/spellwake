@@ -1413,15 +1413,26 @@ impl EffectWindow {
                     self.object_passes_filter(id, **filter, controller, source_id, &evaluated)
                 })
                 .collect(),
-            ObjectQuery::LastMoved => cursor
-                .map(|c| {
-                    if !c.results.last_moved_objects.is_empty() {
-                        c.results.last_moved_objects.clone()
-                    } else {
-                        c.results.returned_target_permanent.into_iter().collect()
-                    }
-                })
-                .unwrap_or_default(),
+            ObjectQuery::LastMoved => {
+                let mut ids = cursor
+                    .map(|c| {
+                        if !c.results.last_moved_objects.is_empty() {
+                            c.results.last_moved_objects.clone()
+                        } else {
+                            c.results.returned_target_permanent.into_iter().collect()
+                        }
+                    })
+                    .unwrap_or_default();
+                if ids.is_empty()
+                    && let Some(entry_ref) = entry
+                    && let Some(crate::effects::StackPayload::Instructions(payload)) =
+                        self.payloads.get(&entry_ref.id())
+                    && let Some((exiled_id, _)) = payload.exiled_cost_creature
+                {
+                    ids.push(exiled_id);
+                }
+                ids
+            }
             ObjectQuery::DestroyedThisWay => cursor
                 .map(|c| c.results.destroyed_cards_to_graveyard.clone())
                 .unwrap_or_default(),

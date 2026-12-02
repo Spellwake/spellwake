@@ -313,10 +313,19 @@ impl EffectWindow {
                 .or_insert_with(|| RulesInteger::from(0));
             *cur = cur.plus(&amount);
         }
+        let resolved_extra = if let crate::program::ValueExpr::Literal(delta) =
+            extra_generic.as_ref()
+            && *delta < RulesInteger::from(0)
+        {
+            combined.generic = combined.generic.plus(delta).max(RulesInteger::from(0));
+            Box::new(crate::program::ValueExpr::literal(0))
+        } else {
+            extra_generic.clone()
+        };
         let mut resolved = spec.clone();
         resolved.domain = PromptDomain::ManaPayment {
             fixed: combined,
-            extra_generic: extra_generic.clone(),
+            extra_generic: resolved_extra,
             paid_destination: *paid_destination,
             declined_destination: *declined_destination,
             from_object: None,
