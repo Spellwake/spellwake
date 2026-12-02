@@ -7837,6 +7837,130 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_c15_cross_lane_sweep_lower_and_validate() {
+        let vocab = test_vocab();
+        let cases = [
+            (
+                "Silhouette",
+                "Instant",
+                Some("{1}{U}"),
+                None,
+                "Choose target creature. If a spell or ability that targets that creature would cause a source to deal damage to that creature this turn, prevent that damage.",
+            ),
+            (
+                "Nature's Kiss",
+                "Enchantment — Aura",
+                Some("{1}{G}"),
+                None,
+                "Enchant creature\n{1}, Exile the top card of your graveyard: Enchanted creature gets +1/+1 until end of turn.",
+            ),
+            (
+                "Alms",
+                "Enchantment",
+                Some("{W}"),
+                None,
+                "{1}, Exile the top card of your graveyard: Prevent the next 1 damage that would be dealt to target creature this turn.",
+            ),
+            (
+                "Polukranos, Unchained",
+                "Legendary Creature — Zombie Warrior",
+                Some("{2}{B}{G}"),
+                Some(("0", "0")),
+                "Polukranos enters with six +1/+1 counters on it. It escapes with twelve +1/+1 counters on it instead.\nIf damage would be dealt to Polukranos while it has a +1/+1 counter on it, prevent that damage and remove that many +1/+1 counters from it.\n{1}{B}{G}: Polukranos fights another target creature.\nEscape—{4}{B}{G}, Exile six other cards from your graveyard.",
+            ),
+            (
+                "Mirri, Weatherlight Duelist",
+                "Legendary Creature — Human Warrior",
+                Some("{1}{G}{W}"),
+                Some(("3", "2")),
+                "First strike\nWhenever Mirri attacks, each opponent can't block with more than one creature this combat.\nAs long as Mirri is tapped, no more than one creature can attack you each combat.",
+            ),
+            (
+                "Odric, Master Tactician",
+                "Legendary Creature — Human Soldier",
+                Some("{2}{W}{W}"),
+                Some(("3", "4")),
+                "First strike\nWhenever Odric and at least three other creatures attack, you choose which creatures block this combat and how those creatures block.",
+            ),
+            (
+                "Brutal Hordechief",
+                "Creature — Goblin Warrior",
+                Some("{3}{B}"),
+                Some(("3", "3")),
+                "Whenever a creature you control attacks, defending player loses 1 life and you gain 1 life.\n{3}{R/W}{R/W}: Creatures your opponents control block this turn if able, and you choose how those creatures block.",
+            ),
+            (
+                "Fury Storm",
+                "Instant",
+                Some("{2}{R}{R}"),
+                None,
+                "When you cast this spell, copy it for each time you've cast your commander from the command zone this game. You may choose new targets for the copies.\nCopy target instant or sorcery spell. You may choose new targets for the copy.",
+            ),
+            (
+                "Study Hall",
+                "Land",
+                None,
+                None,
+                "{T}: Add {C}.\n{1}, {T}: Add one mana of any color. When you spend this mana to cast your commander, scry X, where X is the number of times it's been cast from the command zone this game.",
+            ),
+            (
+                "Narset's Reversal",
+                "Instant",
+                Some("{U}{U}"),
+                None,
+                "Copy target instant or sorcery spell, then return it to its owner's hand. You may choose new targets for the copy.",
+            ),
+            (
+                "Intet, the Dreamer",
+                "Legendary Creature — Human Soldier",
+                Some("{3}{G}{U}{R}"),
+                Some(("6", "6")),
+                "Flying\nWhenever Intet deals combat damage to a player, you may pay {2}{U}. If you do, exile the top card of your library face down. You may look at that card for as long as it remains exiled. You may play that card without paying its mana cost for as long as Intet remains on the battlefield.",
+            ),
+            (
+                "Overblaze",
+                "Instant — Arcane",
+                Some("{3}{R}"),
+                None,
+                "Each time target permanent would deal damage to a permanent or player this turn, it deals double that damage to that permanent or player instead.\nSplice onto Arcane {2}{R}{R}",
+            ),
+            (
+                "Transforming Flourish",
+                "Instant",
+                Some("{2}{R}"),
+                None,
+                "Demonstrate\nDestroy target artifact or creature you don't control. If that permanent is destroyed this way, its controller exiles cards from the top of their library until they exile a nonland card, then they may cast that card without paying its mana cost.",
+            ),
+            (
+                "Coin of Fate",
+                "Artifact",
+                Some("{1}{W}"),
+                None,
+                "When this artifact enters, surveil 1.\n{3}{W}, {T}, Exile two creature cards from your graveyard, Sacrifice this artifact: An opponent chooses one of the exiled cards. You put that card on the bottom of your library and return the other to the battlefield tapped. You become the monarch.",
+            ),
+        ];
+        let mut failures: Vec<String> = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let spec = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_inventory(&spec, None, &vocab, true) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 15 (C15) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
 
 #[cfg(test)]

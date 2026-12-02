@@ -4588,6 +4588,43 @@ pub(crate) fn lower_compound_target(
     parts: &[v2::SubjectRef],
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(BodyTarget, v2::TargetCount)> {
+    let trailing_zones: Option<&[v2::ZoneRef]> = parts.iter().rev().find_map(|p| {
+        if let v2::SubjectRef::TargetObject { filter, .. } = p
+            && !filter.zones.is_empty()
+        {
+            Some(filter.zones.as_slice())
+        } else {
+            None
+        }
+    });
+    let patched_parts: Vec<v2::SubjectRef>;
+    let parts: &[v2::SubjectRef] = if let Some(tz) = trailing_zones
+        && parts.iter().any(
+            |p| matches!(p, v2::SubjectRef::TargetObject { filter, .. } if filter.zones.is_empty()),
+        ) {
+        patched_parts = parts
+            .iter()
+            .map(|p| match p {
+                v2::SubjectRef::TargetObject {
+                    filter,
+                    count,
+                    another,
+                } if filter.zones.is_empty() => {
+                    let mut f = (**filter).clone();
+                    f.zones = tz.to_vec();
+                    v2::SubjectRef::TargetObject {
+                        filter: Box::new(f),
+                        count: *count,
+                        another: *another,
+                    }
+                }
+                other => other.clone(),
+            })
+            .collect();
+        &patched_parts
+    } else {
+        parts
+    };
     if parts.len() == 2 {
         let (a, b) = (&parts[0], &parts[1]);
         if let Some((c1, c2)) = pure_type_target_count(a, ast::CardTypeMask::CREATURE)
@@ -4977,7 +5014,45 @@ pub(crate) fn lower_subject_to_query(
                 return Ok(ObjectQuery::Union(queries));
             }
             if targeting_count > 1 {
-                let (target, count) = lower_compound_target(parts, ctx)?;
+                let trailing_zones: Option<&[v2::ZoneRef]> = parts.iter().rev().find_map(|p| {
+                    if let v2::SubjectRef::TargetObject { filter, .. } = p
+                        && !filter.zones.is_empty()
+                    {
+                        Some(filter.zones.as_slice())
+                    } else {
+                        None
+                    }
+                });
+                let patched_parts: Vec<v2::SubjectRef>;
+                let effective_parts: &[v2::SubjectRef] = if let Some(tz) = trailing_zones
+                    && parts.iter().any(|p| {
+                        matches!(p, v2::SubjectRef::TargetObject { filter, .. } if filter.zones.is_empty())
+                    })
+                {
+                    patched_parts = parts
+                        .iter()
+                        .map(|p| match p {
+                            v2::SubjectRef::TargetObject {
+                                filter,
+                                count,
+                                another,
+                            } if filter.zones.is_empty() => {
+                                let mut f = (**filter).clone();
+                                f.zones = tz.to_vec();
+                                v2::SubjectRef::TargetObject {
+                                    filter: Box::new(f),
+                                    count: *count,
+                                    another: *another,
+                                }
+                            }
+                            other => other.clone(),
+                        })
+                        .collect();
+                    &patched_parts
+                } else {
+                    parts
+                };
+                let (target, count) = lower_compound_target(effective_parts, ctx)?;
                 acc.register_target(target, count)?;
                 ctx.has_object_target = acc.target_set && target_is_object_like(&acc.target);
                 ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
@@ -5627,6 +5702,25 @@ fn lower_group_filter_to_query(
         }
         return Err(LoweringError::Unsupported(
             "v2:filter:pred:among-prior-cards",
+        ));
+    }
+
+    if (filter.zones.is_empty()
+        || filter
+            .zones
+            .iter()
+            .all(|z| z.zone == v2::ZoneKind::Battlefield))
+        && filter.controller == Some(ast::ControllerRelation::ThatPlayerOrPlaneswalkerController)
+        && (acc.target_set || ctx.has_object_target || ctx.last_player_target.is_some())
+    {
+        let mut cleaned = filter.clone();
+        cleaned.controller = None;
+        let ef = lower_object_filter(&cleaned, ctx)?;
+        return Ok(ObjectQuery::zone(
+            QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Resolving(
+                ResolvingPlayer::TargetController,
+            ))),
+            ef,
         ));
     }
 

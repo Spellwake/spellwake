@@ -583,6 +583,63 @@ pub(crate) fn lower_temporary_replacement(
             Ok(())
         }
         v2::Replacement::EventInstead { event, instead } => {
+            if duration == ResolvedDuration::UntilEndOfTurn
+                && acc.target_set
+                && matches!(
+                    acc.target,
+                    BodyTarget::Object {
+                        zone: spellwake_engine::program::TargetZone::Battlefield,
+                        ..
+                    }
+                )
+                && let v2::TriggerEvent::DealsDamage {
+                    combat_only: false,
+                    noncombat_only: false,
+                    source:
+                        Some(v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatCreature,
+                        )),
+                    target: ev_target,
+                } = event
+                && ev_target.as_ref().is_none_or(|t| {
+                    matches!(
+                        lower_damage_recipient(t, ctx),
+                        Ok(StaticDamageRecipient::Any)
+                    )
+                })
+                && let [
+                    v2::Effect::DealDamage {
+                        amount: v2::ValueExpr::Mul(lhs, rhs),
+                        ..
+                    },
+                ] = instead.as_slice()
+            {
+                let mult_k = match (lhs.as_ref(), rhs.as_ref()) {
+                    (
+                        v2::ValueExpr::Const(k),
+                        v2::ValueExpr::PriorActionCount(
+                            v2::PriorActionKind::DealtDamageThisWay | v2::PriorActionKind::ThatMany,
+                        ),
+                    )
+                    | (
+                        v2::ValueExpr::PriorActionCount(
+                            v2::PriorActionKind::DealtDamageThisWay | v2::PriorActionKind::ThatMany,
+                        ),
+                        v2::ValueExpr::Const(k),
+                    ) if *k > 1 => Some(*k),
+                    _ => None,
+                };
+                if let Some(k) = mult_k {
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::damage_multiplier(
+                            spellwake_contracts::RulesInteger::from(i64::from(k)),
+                        ),
+                    )));
+                    return Ok(());
+                }
+            }
             if let Some(temp_rule) = try_lower_temp_exile_replacement(event, instead, ctx)? {
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(temp_rule, duration),
@@ -780,6 +837,43 @@ pub(crate) fn lower_temporary_replacement(
                     duration,
                 ),
             )));
+            Ok(())
+        }
+        v2::Replacement::ModifyDamage {
+            source,
+            target,
+            add: 0,
+            factor,
+        } if *factor > 1
+            && duration == ResolvedDuration::UntilEndOfTurn
+            && acc.target_set
+            && matches!(
+                acc.target,
+                BodyTarget::Object {
+                    zone: spellwake_engine::program::TargetZone::Battlefield,
+                    ..
+                }
+            )
+            && source.as_ref().is_none_or(|src| {
+                matches!(
+                    src.predicates.as_slice(),
+                    [v2::FilterPredicate::AffectedByPriorAction(
+                        v2::PriorActionKind::ChosenThisWay
+                    )]
+                )
+            })
+            && target.as_ref().is_none_or(|t| {
+                matches!(
+                    lower_damage_recipient(t, ctx),
+                    Ok(StaticDamageRecipient::Any)
+                )
+            }) =>
+        {
+            let mut spec = ApplyContinuousSpec::damage_multiplier(
+                spellwake_contracts::RulesInteger::from(i64::from(*factor)),
+            );
+            spec.selector = Some(spellwake_engine::toolbox::ObjectQuery::Targets);
+            acc.push(Instruction::ApplyContinuous(Box::new(spec)));
             Ok(())
         }
         v2::Replacement::LoseLifeInsteadOfGain(_)

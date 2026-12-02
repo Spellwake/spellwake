@@ -1703,6 +1703,14 @@ impl EffectWindow {
                             payload.exiled_cost_mana_value = lki_mv;
                         }
                     }
+                    if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+                    {
+                        for movement in &movements {
+                            if movement.after.zone() == ObjectZone::Exile {
+                                payload.exiled_cost_objects.push(movement.after.id());
+                            }
+                        }
+                    }
                     self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
                         movements
                             .iter()

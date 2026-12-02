@@ -7364,20 +7364,7 @@ impl ExecutableBody {
                             }
                         }
                         crate::toolbox::ContinuousPayload::BlockDeclarations(_) => {
-                            if self.target != BodyTarget::None
-                                || !matches!(context, BodyContext::TriggerBound {
-                                    condition: TriggerSpec {
-                                        event: TriggerEvent::Attacks {
-                                            subject,
-                                            mode: AttackTriggerMode::Individual { capture_defender: false }
-                                                | AttackTriggerMode::WithAtLeastOthers(_)
-                                        },
-                                        intervening_if: None,
-                                        ..
-                                    },
-                                    ..
-                                } if *subject == ObjectFilter::self_object())
-                            {
+                            if self.target != BodyTarget::None {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             None
@@ -10042,7 +10029,6 @@ impl ExecutableBody {
                     spec.source,
                     PreventionSourceSpec::AbilitySource
                         | PreventionSourceSpec::CreaturesOtherThanAbilitySource
-                        | PreventionSourceSpec::TargetingRecipient
                 ) || matches!(spec.recipient, PreventionRecipientSpec::AbilitySource);
             if needs_source && !context.has_source() {
                 return Err(DefinitionError::InvalidInstruction);
@@ -12979,7 +12965,6 @@ impl Program {
                                         prev.source,
                                         crate::damage::PreventionSourceSpec::AbilitySource
                                             | crate::damage::PreventionSourceSpec::CreaturesOtherThanAbilitySource
-                                            | crate::damage::PreventionSourceSpec::TargetingRecipient
                                     ) || matches!(
                                         prev.recipient,
                                         crate::damage::PreventionRecipientSpec::AbilitySource

@@ -620,11 +620,19 @@ impl EffectWindow {
                     return Ok(StepOutcome::Continue);
                 }
                 let before = self.rules_snapshot(None)?;
+                let (effect_target, source_filter) = if spec.selector.is_some() {
+                    (
+                        DamageEffectTarget::Any,
+                        DamageSourceFilter::Exact(crate::damage::DamageSourceId::Object(obj)),
+                    )
+                } else {
+                    (DamageEffectTarget::Permanent(obj), DamageSourceFilter::Any)
+                };
                 let multiplier = self.damage_state.add_multiplier(
                     entry.id(),
-                    DamageEffectTarget::Permanent(obj),
+                    effect_target,
                     factor.clone(),
-                    DamageSourceFilter::Any,
+                    source_filter,
                 )?;
                 let created = DamageEffectCreation::Multiplier {
                     multiplier,

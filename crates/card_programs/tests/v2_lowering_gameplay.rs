@@ -29082,5 +29082,198 @@ fn lifecycle_matrix_cr608_ability_resolution_count_increments_at_start() {
     );
 }
 
+#[test]
+fn wave_c15_silhouette_prevents_targeting_spell_damage() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c15-gp1".to_string(),
+            [0u8; 32],
+            ["Bear"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let silhouette = compile_card(
+        &vocab,
+        "Silhouette",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Choose target creature. If a spell or ability that targets that creature would cause a source to deal damage to that creature this turn, prevent that damage.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: silhouette,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Red, 1),
+        ],
+        8,
+    );
+    let bear_id = object(&game, 1).id();
+    let silhouette_id = object(&game, 2).id();
+    let bolt_id = object(&game, 3).id();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: silhouette_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "Grizzly Bears must survive Lightning Bolt because Silhouette prevented targeting spell damage"
+    );
+}
+
+#[test]
+fn wave_c15_overblaze_doubles_damage_dealt_by_target_permanent() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c15-gp2".to_string(),
+            [0u8; 32],
+            ["Human", "Wizard"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let overblaze = compile_card(
+        &vocab,
+        "Overblaze",
+        "Instant — Arcane",
+        Some("{3}{R}"),
+        None,
+        "Each time target permanent would deal damage to a permanent or player this turn, it deals double that damage to that permanent or player instead.\nSplice onto Arcane {2}{R}{R}",
+    );
+    let pinger = compile_card(
+        &vocab,
+        "Prodigal Pyromancer",
+        "Creature — Human Wizard",
+        Some("{2}{R}"),
+        Some(("1", "1")),
+        "Haste\n{T}: This creature deals 2 damage to target opponent.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pinger,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: overblaze,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 3)],
+        8,
+    );
+    let pinger_id = object(&game, 1).id();
+    let overblaze_id = object(&game, 2).id();
+    assert_eq!(life(&game, BOB), 20.into());
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: overblaze_id,
+            target: Some(TargetRef::Object(pinger_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: pinger_id,
+            ability: first_activated_id(&game, 1),
+            target: TargetRef::Player(BOB),
+            payment: None,
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    assert_eq!(
+        life(&game, BOB),
+        16.into(),
+        "Overblaze must double Prodigal Pyromancer's 2 damage to 4 damage"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

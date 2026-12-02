@@ -263,13 +263,19 @@ impl EffectWindow {
         };
         self.window = window;
         if work.action == ZoneActionKind::ExileCost
-            && work.objects.len() == 1
             && let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
         {
-            let exiled_id = movements
-                .first()
-                .map_or(work.objects[0], |movement| movement.after.id());
-            payload.exiled_cost_creature = Some((exiled_id, exiled_cost_power));
+            for movement in &movements {
+                if movement.after.zone() == ObjectZone::Exile {
+                    payload.exiled_cost_objects.push(movement.after.id());
+                }
+            }
+            if work.objects.len() == 1 {
+                let exiled_id = movements
+                    .first()
+                    .map_or(work.objects[0], |movement| movement.after.id());
+                payload.exiled_cost_creature = Some((exiled_id, exiled_cost_power));
+            }
         }
         if let SelectedActivationOwner::Permanent(activation) = &mut work.owner
             && let Some(movement) = movements

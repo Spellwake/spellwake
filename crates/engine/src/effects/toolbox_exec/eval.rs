@@ -1427,9 +1427,12 @@ impl EffectWindow {
                     && let Some(entry_ref) = entry
                     && let Some(crate::effects::StackPayload::Instructions(payload)) =
                         self.payloads.get(&entry_ref.id())
-                    && let Some((exiled_id, _)) = payload.exiled_cost_creature
                 {
-                    ids.push(exiled_id);
+                    if !payload.exiled_cost_objects.is_empty() {
+                        ids.extend(payload.exiled_cost_objects.iter().copied());
+                    } else if let Some((exiled_id, _)) = payload.exiled_cost_creature {
+                        ids.push(exiled_id);
+                    }
                 }
                 ids
             }

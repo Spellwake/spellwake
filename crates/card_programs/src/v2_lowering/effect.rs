@@ -8735,7 +8735,10 @@ fn lower_one_effect(
             let that_spell = v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell);
             let effective_subject = if ctx.in_trigger
                 && ctx.trigger_is_spell_cast
-                && matches!(subject, v2::SubjectRef::SelfObject)
+                && (matches!(subject, v2::SubjectRef::SelfObject)
+                    || (matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+                        && !ctx.has_object_target
+                        && !acc.target_set))
             {
                 &that_spell
             } else {
@@ -8752,6 +8755,25 @@ fn lower_one_effect(
             )
         }
         v2::Effect::ApplyContinuous { effect, duration } => {
+            if let v2::StaticAbility::PlayerRestriction {
+                player: v2::PlayerRef::EachOpponent,
+                restriction: v2::PlayerRestrictionKind::CantBlockWithMoreThanOne,
+                condition: None,
+            } = effect.as_ref()
+                && matches!(
+                    duration,
+                    v2::Duration::Instant
+                        | v2::Duration::UntilEndOfCombat
+                        | v2::Duration::UntilEndOfTurn
+                )
+            {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::block_declarations(
+                        spellwake_engine::program::BlockDeclarationRule::EachOpponentOneBlocker,
+                    ),
+                )));
+                return Ok(());
+            }
             if let v2::StaticAbility::PlayerRestriction {
                 player,
                 restriction,
@@ -9576,8 +9598,31 @@ fn lower_one_effect(
             graveyard,
             at_random,
         } => zone_op::lower_reorder_graveyard(*actor, graveyard, *at_random, acc, ctx),
-        v2::Effect::ChooseBlockersRule { .. } => {
-            Err(LoweringError::Unsupported("v2:effect-choose-blockers-rule"))
+        v2::Effect::ChooseBlockersRule {
+            player,
+            which_block,
+            how_block,
+            duration,
+            ..
+        } => {
+            if *player == v2::PlayerRef::You
+                && (*which_block || *how_block)
+                && matches!(
+                    duration,
+                    v2::Duration::Instant
+                        | v2::Duration::UntilEndOfCombat
+                        | v2::Duration::UntilEndOfTurn
+                )
+            {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::block_declarations(
+                        spellwake_engine::program::BlockDeclarationRule::ControllerChooses,
+                    ),
+                )));
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported("v2:effect-choose-blockers-rule"))
+            }
         }
         v2::Effect::HasNoEffect(_) => Err(LoweringError::Unsupported("v2:effect-has-no-effect")),
         v2::Effect::IfDidntPay { .. } => Err(LoweringError::Unsupported("v2:effect-if-didnt-pay")),
@@ -12117,6 +12162,8 @@ fn lower_prompt_choice(
                         prior_q
                     } else if ctx.link_exiles_to_source {
                         ObjectQuery::LinkedExile { group: None }
+                    } else if ctx.last_exiled_cost {
+                        ObjectQuery::LastMoved
                     } else {
                         return Err(LoweringError::Unsupported("v2:subject:one-of-them"));
                     };
@@ -13019,7 +13066,16 @@ fn lower_optional_core(
     lower_effects_into(body_to_lower, acc, ctx)?;
     let raw_count = acc.instructions.len().saturating_sub(opt_idx + 1);
     if raw_count == 0 {
-        return Err(LoweringError::Unsupported("v2:optional-empty-body"));
+        acc.instructions.truncate(opt_idx);
+        if record_succeeded {
+            let slot = ctx.alloc_binding()?;
+            acc.push(Instruction::BindEnv {
+                binding: slot,
+                value: Box::new(ExecValue::Bool(true)),
+            });
+            ctx.last_succeeded_binding = Some(slot);
+        }
+        return Ok(());
     }
     if let Err(err) = validate_optional_slice(&acc.instructions[(opt_idx + 1)..]) {
         if allow_prompt_fallback
@@ -18269,6 +18325,47 @@ fn lower_bind_variable(
 ) -> LowerResult<()> {
     match var {
         v2::VarName::X => {
+            // Study Hall: `BindVariable(X, CommanderCastCount(You), [AddManaSpendRider { rider: [Scry(X)] }])`.
+            if let [
+                v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::You,
+                    mutation:
+                        v2::PlayerMutation::AddManaSpendRider {
+                            spell_filter,
+                            rider,
+                        },
+                    duration,
+                },
+            ] = body
+                && let [
+                    v2::Effect::MutatePlayer {
+                        player: v2::PlayerRef::You,
+                        mutation:
+                            v2::PlayerMutation::ScaledAction {
+                                kind,
+                                amount: v2::ValueExpr::Var(v2::VarName::X),
+                            },
+                        duration: rider_dur,
+                    },
+                ] = rider.as_slice()
+            {
+                let inlined = v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::You,
+                    mutation: v2::PlayerMutation::AddManaSpendRider {
+                        spell_filter: spell_filter.clone(),
+                        rider: vec![v2::Effect::MutatePlayer {
+                            player: v2::PlayerRef::You,
+                            mutation: v2::PlayerMutation::ScaledAction {
+                                kind: *kind,
+                                amount: expr.clone(),
+                            },
+                            duration: rider_dur.clone(),
+                        }],
+                    },
+                    duration: duration.clone(),
+                };
+                return lower_step_with_target_dispatch(&inlined, acc, ctx);
+            }
             // Plural anaphoric color count (e.g. General Tazri: "Ally creatures you control get
             // +X/+X until end of turn, where X is the number of colors among those creatures.").
             if let v2::ValueExpr::ColorCount(color_subj) = expr
