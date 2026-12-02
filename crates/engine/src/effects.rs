@@ -7722,6 +7722,11 @@ impl EffectWindow {
             }
             next.characteristics
                 .register_battlefield_entry(record.after.id())?;
+            if let Some(override_ctrl) = next.entry_controller_override(record.after.id())? {
+                next.window
+                    .set_entering_controller(record.after.id(), override_ctrl)?;
+            }
+            next.apply_entry_copy_overrides_for_batch(&[record.after.id()])?;
             next.apply_entry_counters(
                 &before,
                 record.after.id(),
@@ -8958,6 +8963,9 @@ impl EffectWindow {
             }
             if let Some(rider) = copy.on_copy_rider {
                 self.pending_copy_riders.insert(new, rider);
+            }
+            if copy.until_end_of_turn {
+                self.characteristics.until_eot_entry_copies.insert(new);
             }
         }
         if let Some(controller) = self.prospective_entry_controllers.remove(&old) {

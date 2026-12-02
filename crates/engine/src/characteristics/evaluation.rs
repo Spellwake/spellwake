@@ -2313,6 +2313,13 @@ fn numeric(
                     .get(&source)
                     .is_some_and(|card| types.matches_any(&card.current_types)),
             )),
+            StaticZone::ChosenObject => RulesInteger::from_usize(usize::from(
+                world
+                    .state
+                    .entry_chosen_permanent(source)
+                    .and_then(|chosen| objects.get(&chosen))
+                    .is_some_and(|card| types.matches_any(&card.current_types)),
+            )),
         },
         NumericExpression::Counters {
             source: linked,
@@ -3696,6 +3703,10 @@ fn generate(
                                             card.object != source
                                                 && card.zone == ObjectZone::Exile
                                                 && linked_ids.contains(&card.object)
+                                        }
+                                        StaticZone::ChosenObject => {
+                                            world.state.entry_chosen_permanent(source)
+                                                == Some(card.object)
                                         }
                                     };
                                     zone_matches

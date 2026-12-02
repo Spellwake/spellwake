@@ -1121,6 +1121,12 @@ pub enum ResolvedPartSpec {
     CannotBeTargetedBySpellsOfColors(crate::program::ColorMask),
     /// Materializes `BlockingRestriction::MustBlockObject(id)` for a subject resolved during resolution (e.g. CreatedTokens).
     MustBlockSubject(crate::program::MoveSubjectRef),
+    /// Layer 6 effect inheriting abilities from donor object(s) resolved at execution time
+    /// (e.g. Quicksilver Elemental, Grell Philosopher, Symbiote Spider-Man).
+    InheritAbilitiesFrom {
+        donor: Box<crate::toolbox::ObjectQuery>,
+        scope: InheritAbilityScope,
+    },
     SetPT(PowerToughness),
     ModifyPT(PowerToughness),
     /// Dynamic +P/+T modification evaluated at resolution time (CR 611.2c).
@@ -1163,7 +1169,8 @@ impl ResolvedPartSpec {
             | Self::ProtectionFromEachOpponent
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
-            | Self::MustBlockSubject(_) => CharacteristicBucket::Abilities,
+            | Self::MustBlockSubject(_)
+            | Self::InheritAbilitiesFrom { .. } => CharacteristicBucket::Abilities,
             Self::SetPT(_) | Self::SetPTExpr { .. } | Self::SetPower(_) | Self::SetToughness(_) => {
                 CharacteristicBucket::SetPT
             }
@@ -1539,6 +1546,8 @@ pub enum StaticZone {
     LinkedExile,
     /// The ability source permanent itself (e.g. Kasmina, Enigma Sage).
     SourceObject,
+    /// The permanent or card chosen by the ability source (e.g. Scheming Fence, Koh).
+    ChosenObject,
 }
 
 /// Which abilities [`StaticPart::InheritZoneAbilities`] copies from matching donors.
@@ -2164,6 +2173,11 @@ impl ResolvedPartsSpec {
                     .validate_body(vocabulary)
                     .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
             }
+            if let ResolvedPartSpec::InheritAbilitiesFrom { donor, .. } = part {
+                donor
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+            }
             if let ResolvedPartSpec::GrantActivated(ability)
             | ResolvedPartSpec::GrantActivatedRestricted { ability, .. }
             | ResolvedPartSpec::GrantLoyalty { ability, .. } = part
@@ -2516,6 +2530,11 @@ impl ResolvedPartsSpec {
                         ResolvedPart::GrantFixedColorMana(*color)
                     }
                     ResolvedPartSpec::GrantMana(output) => ResolvedPart::GrantMana(output.clone()),
+                    ResolvedPartSpec::InheritAbilitiesFrom { .. } => {
+                        // Expanded into concrete GrantActivated / GrantTrigger / GrantMana parts
+                        // by `EffectWindow::materialize_resolved_parts` before calling `materialize_full`.
+                        ResolvedPart::Abilities(AbilityChange::default())
+                    }
                     ResolvedPartSpec::SetPT(pair) => ResolvedPart::SetPT(pair.clone()),
                     ResolvedPartSpec::Abilities(change) => {
                         let mut resolved = change.clone();

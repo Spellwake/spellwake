@@ -1765,6 +1765,9 @@ impl EffectWindow {
             if let Some(rider) = copy.on_copy_rider {
                 self.pending_copy_riders.insert(id, rider);
             }
+            if copy.until_end_of_turn {
+                self.characteristics.until_eot_entry_copies.insert(id);
+            }
         }
         for member in admitted.iter().filter(|member| member.enters_tapped) {
             let id = by_member[&member.member];
@@ -1819,6 +1822,12 @@ impl EffectWindow {
             }
         }
         self.characteristics.register_battlefield_entries(&order)?;
+        for &id in &order {
+            if let Some(override_ctrl) = self.entry_controller_override(id)? {
+                self.window.set_entering_controller(id, override_ctrl)?;
+            }
+        }
+        self.apply_entry_copy_overrides_for_batch(&order)?;
         for (member, host) in aura_hosts {
             let Some(&aura) = by_member.get(&member) else {
                 continue;

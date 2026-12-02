@@ -1062,8 +1062,11 @@ pub enum ExtraActivationCost {
     },
     CollectEvidence(u16),
     Forage,
-    Waterbend(ManaCost),
-    Blight(std::num::NonZeroU8),
+    Waterbend {
+        mana: ManaCost,
+        x_symbols: u8,
+    },
+    Blight(Option<std::num::NonZeroU8>),
     ProcessExiledCard,
     Unattach {
         self_source: bool,
@@ -1144,7 +1147,7 @@ impl ExtraActivationCost {
                     expr.validate_world_condition(vocabulary)
                 }
             }
-            Self::Waterbend(cost) | Self::PayMana(cost) => {
+            Self::Waterbend { mana: cost, .. } | Self::PayMana(cost) => {
                 if cost.valid() {
                     Ok(())
                 } else {
@@ -1274,7 +1277,7 @@ impl ExtraActivationCost {
             | Self::ExileAnyNumber { .. }
             | Self::CollectEvidence(_)
             | Self::Forage
-            | Self::Waterbend(_)
+            | Self::Waterbend { .. }
             | Self::Blight(_)
             | Self::ProcessExiledCard
             | Self::Unattach { self_source: false } => true,
@@ -1340,7 +1343,9 @@ impl ExtraActivationCost {
                 count: None,
                 whole_hand: false,
                 ..
-            } => true,
+            }
+            | Self::Blight(None) => true,
+            Self::Waterbend { x_symbols, .. } => *x_symbols > 0,
             Self::PayLife(ExtraLifeCost::Expr(expr)) => expr.is_chosen_x(),
             Self::PayEnergy(expr) => expr.is_chosen_x(),
             Self::Either(a, b) => a.uses_chosen_x() || b.uses_chosen_x(),

@@ -7,6 +7,7 @@ pub(super) struct EntryCopyResult {
     pub(super) definition: Arc<Program>,
     pub(super) extra_counters: usize,
     pub(super) on_copy_rider: Option<(Box<ExecutableBody>, ObjectId)>,
+    pub(super) until_end_of_turn: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,6 +185,7 @@ impl EntryCopyPool {
             definition,
             extra_counters: previous.map_or(0, |copy| copy.extra_counters),
             on_copy_rider: previous.and_then(|copy| copy.on_copy_rider.clone()),
+            until_end_of_turn: previous.is_some_and(|copy| copy.until_end_of_turn),
         })
     }
 
@@ -533,10 +535,15 @@ impl EntryCopyPool {
                 .map(|body| (body.clone(), donor)),
             _ => previous.and_then(|copy| copy.on_copy_rider.clone()),
         };
+        let until_end_of_turn = match rule {
+            EntryCopyRule::MatchingExt(spec) => spec.until_end_of_turn,
+            _ => previous.is_some_and(|copy| copy.until_end_of_turn),
+        };
         Ok(EntryCopyResult {
             definition,
             extra_counters,
             on_copy_rider,
+            until_end_of_turn,
         })
     }
 }

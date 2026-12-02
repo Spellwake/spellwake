@@ -238,6 +238,7 @@ impl EffectWindow {
             self.stage_resolution_entry_choice(movement.before.id(), movement.after.id())?;
             self.characteristics
                 .register_battlefield_entry(movement.after.id())?;
+            self.apply_battlefield_entry_replacements(&[movement.after.id()])?;
             if self
                 .characteristics
                 .bestowed_spells
@@ -1261,8 +1262,11 @@ impl EffectWindow {
                                     skip_draw = true;
                                 }
                                 crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. }
+                                | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
                                 | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
-                                | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest => {}
+                                | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
+                                | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                                | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage => {}
                                 crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                                     optional,
                                     body,
@@ -1394,7 +1398,12 @@ impl EffectWindow {
                         }
                         crate::characteristics::StaticReplacementAction::ReplaceTokensWith {
                             ..
-                        } => {}
+                        }
+                        | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf {
+                            ..
+                        }
+                        | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                        | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             optional,
                             body,
@@ -2490,7 +2499,7 @@ impl EffectWindow {
                     }
                     if let Some(prog) = self.copiable_program(cast.spell().object.id())
                         && prog.extra_cast_costs.iter().any(|c| {
-                            matches!(c, crate::activated::ExtraActivationCost::Waterbend(_))
+                            matches!(c, crate::activated::ExtraActivationCost::Waterbend { .. })
                         })
                     {
                         derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
@@ -2522,7 +2531,7 @@ impl EffectWindow {
                         && let Some(extras) = prog.activation_tables.extra_costs.get(ability)
                     {
                         if extras.iter().any(|c| {
-                            matches!(c, crate::activated::ExtraActivationCost::Waterbend(_))
+                            matches!(c, crate::activated::ExtraActivationCost::Waterbend { .. })
                         }) {
                             derived_keyword_actions.push(RulesOccurrence::KeywordActionPerformed {
                                 player: actor,
@@ -5143,6 +5152,7 @@ impl EffectWindow {
             .map(|m| m.after.id())
             .collect::<Vec<_>>();
         self.characteristics.register_battlefield_entries(&ids)?;
+        self.apply_battlefield_entry_replacements(&ids)?;
         if matches!(origin, LinkedReturnOrigin::Manifest { .. })
             && !ids.is_empty()
             && let Some(cursor) = self.resolution_cursor_mut()

@@ -20,7 +20,7 @@ fn madness_projects_private_replacement_choices_and_replays_the_paid_exile_cast(
             ),
         ))],
     );
-    madness.madness = Some(ManaCost::one(ManaType::Green));
+    madness.madness = Some(ManaCost::one(ManaType::Green).into());
     let discard = instant(
         BodyTarget::None,
         vec![Instruction::ZoneOp(Box::new(

@@ -1166,12 +1166,15 @@ pub(crate) fn lower_extra_cost_atom(
             Ok(ExtraActivationCost::CollectEvidence(n))
         }
         v2::Cost::Blight(val) => {
-            let nz = value_to_nonzero_u8(val, "v2:cost:blight-count")?;
-            Ok(ExtraActivationCost::Blight(nz))
+            let opt_count = value_to_opt_nonzero_u8(val, "v2:cost:blight-count")?;
+            Ok(ExtraActivationCost::Blight(opt_count))
         }
         v2::Cost::Waterbend(mc) => {
-            let mana = lower_v2_fixed_mana_cost(mc)?;
-            Ok(ExtraActivationCost::Waterbend(mana))
+            let (mana, x_symbols, hybrids, snow) = lower_v2_mana_cost(mc)?;
+            if !hybrids.is_empty() || snow != 0 {
+                return Err(LoweringError::Unsupported("v2:mana:non-fixed-mana-cost"));
+            }
+            Ok(ExtraActivationCost::Waterbend { mana, x_symbols })
         }
         v2::Cost::DiscardHand => Ok(ExtraActivationCost::DiscardCards {
             filter: ObjectFilter::any(),

@@ -549,6 +549,11 @@ impl EffectWindow {
                 CastResource::ExtraCost(_)
                     if !spell.printed_text.extra_cast_costs.is_empty()
                         || !spell.printed_text.flashback_extra_costs.is_empty()
+                        || spell
+                            .printed_text
+                            .madness
+                            .as_ref()
+                            .is_some_and(|m| !m.extra_costs.is_empty())
                         || matches!(
                             spell.printed_text.graveyard_self_cast,
                             Some(
@@ -1352,6 +1357,12 @@ impl EffectWindow {
         }
         if stack_entry.cast_with_flashback() && !program.flashback_extra_costs.is_empty() {
             supplementary.extend(program.flashback_extra_costs.iter().cloned());
+        }
+        if stack_entry.cast_summary.cast_with_madness
+            && let Some(madness) = &program.madness
+            && !madness.extra_costs.is_empty()
+        {
+            supplementary.extend(madness.extra_costs.iter().cloned());
         }
         let paid_other_gy_alt = stack_entry.paid_conditional_cost()
             && matches!(

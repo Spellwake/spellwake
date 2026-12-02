@@ -884,10 +884,13 @@ impl EffectWindow {
                     .as_ref()
                     .is_some_and(|price| price.x_symbols != 0))
                 || (ability == ExileCastAbility::Madness
-                    && program
-                        .madness
-                        .as_ref()
-                        .is_some_and(|price| price.x_symbols != 0))
+                    && program.madness.as_ref().is_some_and(|price| {
+                        price.x_symbols != 0
+                            || price
+                                .extra_costs
+                                .iter()
+                                .any(crate::activated::ExtraActivationCost::uses_chosen_x)
+                    }))
                 || (ability == ExileCastAbility::Impulse && program.x_mana_symbols != 0)
                 || program.x_mana_symbols == 0
                     && (program
