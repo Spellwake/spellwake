@@ -3290,13 +3290,47 @@ impl TriggerState {
                         let player = causes
                             .members()
                             .first()
-                            .and_then(|c| c.related_player)
+                            .and_then(|c| {
+                                c.related_player.or_else(|| match &c.related {
+                                    TriggerRelated::ZoneChange { before, after } => {
+                                        if before.object.zone() == ObjectZone::Battlefield
+                                            && after.object.zone() != ObjectZone::Battlefield
+                                        {
+                                            before
+                                                .object
+                                                .controller()
+                                                .or(Some(before.object.owner()))
+                                        } else {
+                                            after
+                                                .object
+                                                .controller()
+                                                .or_else(|| before.object.controller())
+                                                .or(Some(after.object.owner()))
+                                        }
+                                    }
+                                    _ => None,
+                                })
+                            })
                             .ok_or(TriggerError::InvalidTriggerCauses)?;
-                        if causes
-                            .members()
-                            .iter()
-                            .any(|c| c.related_player != Some(player))
-                        {
+                        if causes.members().iter().any(|c| {
+                            let c_player = c.related_player.or_else(|| match &c.related {
+                                TriggerRelated::ZoneChange { before, after } => {
+                                    if before.object.zone() == ObjectZone::Battlefield
+                                        && after.object.zone() != ObjectZone::Battlefield
+                                    {
+                                        before.object.controller().or(Some(before.object.owner()))
+                                    } else {
+                                        after
+                                            .object
+                                            .controller()
+                                            .or_else(|| before.object.controller())
+                                            .or(Some(after.object.owner()))
+                                    }
+                                }
+                                _ => None,
+                            });
+                            c_player != Some(player)
+                        }) {
                             return Err(TriggerError::InvalidTriggerCauses);
                         }
                         *filter = filter.bind_related_player(player);
@@ -4458,7 +4492,11 @@ fn additional_trigger_count(
                 enchanted_player.is_some_and(|seat| candidate == Some(seat))
             }
             crate::program::ControllerFilter::Player(seat) => candidate == Some(seat),
+            crate::program::ControllerFilter::OpponentOf(Some(seat)) => {
+                candidate.is_some_and(|cand| cand != seat)
+            }
             crate::program::ControllerFilter::RelatedPlayer
+            | crate::program::ControllerFilter::OpponentOf(None)
             | crate::program::ControllerFilter::TargetPlayer
             | crate::program::ControllerFilter::TargetOpponent
             | crate::program::ControllerFilter::ActivePlayer

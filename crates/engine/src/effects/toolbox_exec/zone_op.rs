@@ -406,6 +406,33 @@ impl EffectWindow {
             &spec.source,
             self.resolution_cursor(),
         )?;
+        // CR 400.7e / 603.10a: When a triggered ability (such as an Aura's "When enchanted
+        // creature dies, return this card from its owner's graveyard to the battlefield")
+        // triggers while its source is on the battlefield and the source subsequently moves to
+        // its owner's graveyard as an SBA before resolution, track the source card to its
+        // current graveyard identity.
+        if candidates.is_empty()
+            && spec.source == crate::toolbox::ObjectQuery::Source
+            && matches!(
+                spec.destination,
+                ZoneDest::Battlefield { .. }
+                    | ZoneDest::Hand
+                    | ZoneDest::Library { .. }
+                    | ZoneDest::Exile { .. }
+            )
+            && let Some(card_id) = self
+                .execution_bindings(entry.id())
+                .and_then(|b| b.trigger.as_ref())
+                .and_then(|t| t.source.object.card_id())
+            && let Some(cur_id) = self.window.cards().current_identity(card_id)
+            && self
+                .window
+                .cards()
+                .get(cur_id)
+                .is_some_and(|o| matches!(o.zone(), ObjectZone::Graveyard(_)))
+        {
+            candidates.push(cur_id);
+        }
         if matches!(
             spec.destination,
             ZoneDest::Graveyard {

@@ -481,6 +481,10 @@ fn matches_evaluated_permanent(
                 enchanted_player.is_some_and(|seat| candidate.controller == Some(seat))
             }
             crate::program::ControllerFilter::Player(seat) => candidate.controller == Some(seat),
+            crate::program::ControllerFilter::OpponentOf(Some(seat)) => {
+                candidate.controller.is_some_and(|cand| cand != seat)
+            }
+            crate::program::ControllerFilter::OpponentOf(None) => false,
         };
         if !controller_ok {
             return false;
@@ -503,6 +507,8 @@ fn matches_evaluated_permanent(
                 enchanted_player == Some(candidate.owner)
             }
             crate::program::ControllerFilter::Player(seat) => candidate.owner == seat,
+            crate::program::ControllerFilter::OpponentOf(Some(seat)) => candidate.owner != seat,
+            crate::program::ControllerFilter::OpponentOf(None) => false,
         };
         if !owner_ok {
             return false;
@@ -6321,6 +6327,35 @@ fn matches_cast_spell_filter(
         return false;
     }
     let clause_matches_spell = |c: crate::program::ObjectClause| {
+        if let Some(bound) = c.dynamic_stat_bound
+            && let (
+                crate::program::FilterStatKind::Const(n),
+                crate::program::DynamicBoundValue::CandidateColorManaSymbols(colors),
+            ) = (bound.stat, bound.value)
+        {
+            let count = after
+                .cards
+                .get(cast.spell().object.id())
+                .and_then(|phys| {
+                    after.characteristics.copiable_definition_in_world(
+                        phys,
+                        after.cards,
+                        after.programs,
+                    )
+                })
+                .map(|(prog, _)| {
+                    crate::characteristics::world_eval::program_color_mana_symbols(prog, colors)
+                });
+            let ok = count.is_some_and(|cnt| {
+                bound.op.evaluate(
+                    &RulesInteger::from(i64::from(n)),
+                    &RulesInteger::from_usize(cnt),
+                )
+            });
+            if !ok {
+                return false;
+            }
+        }
         if c.flags.contains(ObjectFilterFlags::PUT_INTO_GY_THIS_TURN)
             || c.flags
                 .contains(ObjectFilterFlags::PUT_INTO_GY_FROM_LIBRARY_THIS_TURN)

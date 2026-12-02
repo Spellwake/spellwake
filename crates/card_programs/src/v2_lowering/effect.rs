@@ -950,6 +950,13 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2zf2. Fuse `[PromptChoice(ChooseObject(of each permanent type / compound types)), ZoneOp(Sacrifice, TheRest), ...]`
+        // (Liliana Dreadhorde General -9, Ajani Nacatl Avenger -4, Mythos of Snapdax).
+        if let Some(next_i) = try_fuse_choose_per_type_and_sacrifice_rest(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 2zg. Fuse `[ZoneOp(Shuffle It from Graveyard to Library), ApplyReplacement(CycledEnoughTimesEnterBattlefield)]` (Yidaro).
         if let Some(next_i) =
             replacement::try_fuse_cycled_enough_times_enter_battlefield(effects, i, acc, ctx)?
@@ -10566,9 +10573,48 @@ fn lower_one_effect(
         v2::Effect::FightDifferentTargets { .. } => Err(LoweringError::Unsupported(
             "v2:effect-fight-different-targets",
         )),
-        v2::Effect::ChangeAttackTargetTo { .. } => Err(LoweringError::Unsupported(
-            "v2:effect-change-attack-target-to",
-        )),
+        v2::Effect::ChangeAttackTargetTo { subject, target } => {
+            let mut q = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            if q == ObjectQuery::Targets
+                && let BodyTarget::MultiTarget(spec) = &acc.target
+                && let Some(slot) = spec.slots.iter().rev().find(|s| {
+                    !matches!(
+                        s.kind,
+                        SingleTargetKind::Player { .. } | SingleTargetKind::PlayerFiltered(_)
+                    )
+                })
+            {
+                q = ObjectQuery::Bound(slot.bind_to);
+            }
+            let defender = if matches!(
+                target,
+                v2::PlayerRef::ThatPlayer | v2::PlayerRef::TargetPlayer
+            ) {
+                if let BodyTarget::MultiTarget(spec) = &acc.target
+                    && let Some(slot) = spec.slots.iter().rev().find(|s| {
+                        matches!(
+                            s.kind,
+                            SingleTargetKind::Player { .. } | SingleTargetKind::PlayerFiltered(_)
+                        )
+                    })
+                {
+                    PlayerSelector::Bound(slot.bind_to)
+                } else if ctx.last_player_target == Some(ResolvingPlayer::TargetPlayer) {
+                    PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer)
+                } else {
+                    lower_player_selector(*target, acc, ctx)?
+                }
+            } else {
+                lower_player_selector(*target, acc, ctx)?
+            };
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                q,
+                EngineObjectMutation::Combat(
+                    spellwake_engine::toolbox::ObjectCombatOp::ChangeAttackDefender(defender),
+                ),
+            ))));
+            Ok(())
+        }
         v2::Effect::CostReducedBy { .. } => Err(LoweringError::Unsupported(
             "v2:effect-inline-cost-reduced-by",
         )),
@@ -13156,12 +13202,30 @@ fn lower_prompt_choice(
                                     f.controller,
                                     Some(ast::ControllerRelation::ThatPlayer)
                                 );
+                                let refs_that_player_opp_ctrl = f.predicates.iter().any(|p| {
+                                    matches!(
+                                        p,
+                                        v2::FilterPredicate::ControlledByPlayerRef(
+                                            v2::PlayerRef::ThatPlayersOpponents
+                                        )
+                                    )
+                                });
                                 let refs_that_player_gy = f.zones.iter().any(|z| {
                                     z.zone == v2::ZoneKind::Graveyard
                                         && z.owner == v2::ZoneOwner::ThatPlayer
                                 });
                                 if refs_that_player_ctrl && player_slot_idx.is_some() {
                                     f.controller = None;
+                                }
+                                if refs_that_player_opp_ctrl && player_slot_idx.is_some() {
+                                    f.predicates.retain(|p| {
+                                        !matches!(
+                                            p,
+                                            v2::FilterPredicate::ControlledByPlayerRef(
+                                                v2::PlayerRef::ThatPlayersOpponents
+                                            )
+                                        )
+                                    });
                                 }
                                 if refs_that_player_gy && player_slot_idx.is_some() {
                                     for z in &mut f.zones {
@@ -13190,6 +13254,11 @@ fn lower_prompt_choice(
                                     if refs_that_player_ctrl {
                                         slot = slot.with_relation(
                                             TargetSlotRelation::SameControllerAsSlot(p_idx),
+                                        );
+                                    }
+                                    if refs_that_player_opp_ctrl {
+                                        slot = slot.with_relation(
+                                            TargetSlotRelation::DifferentControllerFromSlot(p_idx),
                                         );
                                     }
                                     if refs_that_player_gy {
@@ -31471,6 +31540,244 @@ fn try_fuse_choose_counter_and_sacrifice_rest(
         bind_player: BindingId::LOOP_PLAYER,
         body: Box::new(sub_body),
     });
+    ctx.last_moved_binding = Some(keep_slot);
+    Ok(Some(i + 2))
+}
+
+fn emit_choose_per_type_sacrifice_loop(
+    affected_players: AffectedPlayers,
+    chooser_is_controller: bool,
+    type_masks: &[spellwake_engine::program::CardTypeMask],
+    nonland: bool,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<BindingId> {
+    let keep_slot = ctx.alloc_binding()?;
+    let mut sub_acc = BodyAcc::new();
+    let chooser = if chooser_is_controller {
+        PlayerSelector::Resolving(ResolvingPlayer::Controller)
+    } else {
+        PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer)
+    };
+    let loop_bf = || {
+        QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Resolving(
+            ResolvingPlayer::LoopPlayer,
+        )))
+    };
+    for (idx, &mask) in type_masks.iter().enumerate() {
+        let mut clause = spellwake_engine::program::ObjectClause::any().any_types(mask);
+        if nonland {
+            clause = clause.nonland();
+        }
+        let type_filter = EngineObjectFilter::Clause(clause);
+        sub_acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: chooser.clone(),
+            domain: PromptDomain::Objects {
+                query: ObjectQuery::zone(loop_bf(), type_filter),
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                max_total_power: None,
+                min_total_power: None,
+                hidden: false,
+                append_bindings: idx > 0,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: keep_slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: true,
+            option_branches: Vec::new(),
+        })));
+    }
+    let base_filter = if nonland {
+        EngineObjectFilter::nonland()
+    } else {
+        EngineObjectFilter::any()
+    };
+    sub_acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::difference(
+            ObjectQuery::zone(loop_bf(), base_filter),
+            ObjectQuery::Bound(keep_slot),
+        ),
+        EngineZoneDest::Graveyard {
+            semantics: GraveyardSemantics::Sacrifice,
+        },
+    ))));
+    let sub_body = sub_acc.into_body()?;
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(affected_players)),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(sub_body),
+    });
+    Ok(keep_slot)
+}
+
+fn try_fuse_choose_per_type_and_sacrifice_rest(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    use spellwake_engine::program::CardTypeMask as EngineCardTypeMask;
+
+    let v2::Effect::PromptChoice {
+        chooser,
+        kind: v2::ChoiceKind::ChooseObject(subj),
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    let affected = match chooser {
+        v2::PlayerRef::EachPlayer => AffectedPlayers::EachPlayer,
+        v2::PlayerRef::EachOpponent => AffectedPlayers::EachOpponent,
+        _ => return Ok(None),
+    };
+    let Some(v2::Effect::ZoneOp {
+        actor,
+        op: v2::ZoneOpKind::Sacrifice,
+        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest),
+        ..
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    if actor != chooser {
+        return Ok(None);
+    }
+
+    let (type_masks, nonland): (Vec<EngineCardTypeMask>, bool) = match subj {
+        // Liliana, Dreadhorde General (-9): "chooses a permanent they control of each permanent type"
+        v2::SubjectRef::Group(f)
+            if f.any_permanent
+                && f.all_types.is_empty()
+                && f.any_types.is_empty()
+                && f.predicates.len() == 1
+                && matches!(
+                    &f.predicates[0],
+                    v2::FilterPredicate::SharesPropertyWith {
+                        property: v2::SharedProperty::PermanentType,
+                        reference,
+                        negated: true,
+                    } if matches!(reference.as_ref(), v2::SubjectRef::Each(_))
+                ) =>
+        {
+            let nonland = (f.forbidden_types.0 & ast::CardTypeMask::LAND.0) != 0;
+            let mut masks = vec![
+                EngineCardTypeMask::ARTIFACT,
+                EngineCardTypeMask::BATTLE,
+                EngineCardTypeMask::CREATURE,
+                EngineCardTypeMask::ENCHANTMENT,
+                EngineCardTypeMask::PLANESWALKER,
+            ];
+            if !nonland {
+                masks.push(EngineCardTypeMask::LAND);
+            }
+            (masks, nonland)
+        }
+        // Ajani, Nacatl Avenger (-4) & Mythos of Snapdax:
+        // "chooses an artifact, a creature, an enchantment, and a planeswalker from among the nonland permanents they control"
+        v2::SubjectRef::Compound(parts) if parts.len() >= 2 => {
+            let mut masks = Vec::with_capacity(parts.len());
+            let mut nonland = false;
+            for (idx, part) in parts.iter().enumerate() {
+                let v2::SubjectRef::Group(pf) = part else {
+                    return Ok(None);
+                };
+                if !pf.all_types.is_empty()
+                    || !pf.subtypes.is_empty()
+                    || !pf.any_colors.is_empty()
+                    || !pf.stat_bounds.is_empty()
+                    || pf.any_types.0.count_ones() != 1
+                {
+                    return Ok(None);
+                }
+                let mask = match pf.any_types {
+                    ast::CardTypeMask::ARTIFACT => EngineCardTypeMask::ARTIFACT,
+                    ast::CardTypeMask::BATTLE => EngineCardTypeMask::BATTLE,
+                    ast::CardTypeMask::CREATURE => EngineCardTypeMask::CREATURE,
+                    ast::CardTypeMask::ENCHANTMENT => EngineCardTypeMask::ENCHANTMENT,
+                    ast::CardTypeMask::LAND => EngineCardTypeMask::LAND,
+                    ast::CardTypeMask::PLANESWALKER => EngineCardTypeMask::PLANESWALKER,
+                    _ => return Ok(None),
+                };
+                if idx + 1 < parts.len() {
+                    if !pf.predicates.is_empty() {
+                        return Ok(None);
+                    }
+                } else {
+                    for pred in &pf.predicates {
+                        match pred {
+                            v2::FilterPredicate::AmongPriorCards => {}
+                            v2::FilterPredicate::AnyOf(inner) if inner.len() == 1 => {
+                                let pool = &inner[0];
+                                if !pool.any_permanent {
+                                    return Ok(None);
+                                }
+                                if (pool.forbidden_types.0 & ast::CardTypeMask::LAND.0) != 0 {
+                                    nonland = true;
+                                }
+                            }
+                            _ => return Ok(None),
+                        }
+                    }
+                }
+                masks.push(mask);
+            }
+            (masks, nonland)
+        }
+        _ => return Ok(None),
+    };
+
+    // Check for Mythos of Snapdax's conditional override:
+    // "If {B}{R} was spent to cast this spell, you choose the permanents for each player instead."
+    if let Some(v2::Effect::BranchCondition {
+        condition: cond @ v2::ConditionExpr::EventCheck(v2::EventCheckKind::ManaCostSpent(_)),
+        then_body,
+        else_body,
+    }) = effects.get(i + 2)
+        && else_body.is_empty()
+        && matches!(
+            then_body.as_slice(),
+            [v2::Effect::ReplacePrevious(rep)]
+                if matches!(
+                    rep.as_slice(),
+                    [v2::Effect::PromptChoice {
+                        chooser: v2::PlayerRef::You,
+                        kind: v2::ChoiceKind::ChooseObject(_),
+                    }]
+                )
+        )
+    {
+        let engine_cond = condition::lower_condition_expr(cond, ctx)?;
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(engine_cond),
+            destination: 0,
+        });
+        // Condition true ({B}{R} was spent): you choose for each player.
+        let keep_slot =
+            emit_choose_per_type_sacrifice_loop(affected, true, &type_masks, nonland, acc, ctx)?;
+        let jump_idx = acc.instructions.len();
+        acc.push(Instruction::Jump { destination: 0 });
+        let else_start = acc.instructions.len();
+        if let Some(Instruction::BranchCondition { destination, .. }) =
+            acc.instructions.get_mut(branch_idx)
+        {
+            *destination = else_start;
+        }
+        // Condition false: each player chooses for themselves.
+        emit_choose_per_type_sacrifice_loop(affected, false, &type_masks, nonland, acc, ctx)?;
+        let end_idx = acc.instructions.len();
+        if let Some(Instruction::Jump { destination }) = acc.instructions.get_mut(jump_idx) {
+            *destination = end_idx;
+        }
+        ctx.last_moved_binding = Some(keep_slot);
+        return Ok(Some(i + 3));
+    }
+
+    let keep_slot =
+        emit_choose_per_type_sacrifice_loop(affected, false, &type_masks, nonland, acc, ctx)?;
     ctx.last_moved_binding = Some(keep_slot);
     Ok(Some(i + 2))
 }

@@ -63,9 +63,13 @@ impl EnchantRestriction {
                                 object.controller.is_some_and(|seat| seat != controller)
                             }
                             ControllerFilter::Player(seat) => object.controller == Some(seat),
+                            ControllerFilter::OpponentOf(Some(seat)) => {
+                                object.controller.is_some_and(|cand| cand != seat)
+                            }
                             ControllerFilter::OwnerYou
                             | ControllerFilter::OwnerOpponent
                             | ControllerFilter::RelatedPlayer
+                            | ControllerFilter::OpponentOf(None)
                             | ControllerFilter::TargetPlayer
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
@@ -82,7 +86,9 @@ impl EnchantRestriction {
                             | ControllerFilter::NotYou
                             | ControllerFilter::OwnerOpponent => object.owner != controller,
                             ControllerFilter::Player(seat) => object.owner == seat,
+                            ControllerFilter::OpponentOf(Some(seat)) => object.owner != seat,
                             ControllerFilter::RelatedPlayer
+                            | ControllerFilter::OpponentOf(None)
                             | ControllerFilter::TargetPlayer
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer

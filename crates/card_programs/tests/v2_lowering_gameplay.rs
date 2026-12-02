@@ -99,6 +99,9 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Wolf".to_string(),
         "Wurm".to_string(),
         "Mutant".to_string(),
+        "Horror".to_string(),
+        "Villain".to_string(),
+        "Merfolk".to_string(),
         "Samurai".to_string(),
         "Zombie".to_string(),
     ];
@@ -37352,5 +37355,1005 @@ fn wave_b19_diabolic_servitude_churning_reservoir_and_ydwen_efreet() {
     assert_eq!(
         goblin_tokens, 1,
         "Churning Reservoir must create a 1/1 Goblin token after an oil counter was removed this turn"
+    );
+}
+
+#[test]
+fn wave_a20_necrotic_plague_live_gameplay() {
+    let vocab = test_vocab();
+    let plague = compile_card(
+        &vocab,
+        "Necrotic Plague",
+        "Enchantment \u{2014} Aura",
+        Some("{2}{B}{B}"),
+        None,
+        "Enchant creature\nEnchanted creature has \"At the beginning of your upkeep, sacrifice this creature.\"\nWhen enchanted creature dies, its controller chooses target creature one of their opponents controls. Return this card from its owner's graveyard to the battlefield attached to that creature.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: plague,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4), (ALICE, ManaType::Red, 1)],
+    );
+
+    // Alice casts Necrotic Plague targeting Bob's Grizzly Bears (CardId 2).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Object(object(&game, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    // Alice kills Bob's enchanted Grizzly Bears (CardId 2) with Lightning Bolt.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: Some(TargetRef::Object(object(&game, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Graveyard(BOB));
+
+    // Necrotic Plague's dies trigger must fire from the battlefield and require a creature
+    // controlled by an opponent of Bob (Alice's CardId 3), rejecting Bob's own CardId 4.
+    assert!(
+        matches!(
+            game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::TriggerTarget(_))
+        ),
+        "Necrotic Plague's dies trigger must prompt for a target creature controlled by an opponent of the dying creature's controller"
+    );
+    let bob_other_bear = object(&game, 4).id();
+    let alice_bear = object(&game, 3).id();
+    let pending = game.pending_decision().unwrap();
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: pending.chooser(),
+            command: GameCommand::Reply {
+                decision: pending.id(),
+                choice: DecisionReply::TriggerTarget(TargetRef::Object(bob_other_bear)),
+            },
+        })
+        .is_err(),
+        "Necrotic Plague must reject targeting a creature controlled by the same player (Bob)"
+    );
+    game = reply(
+        &game,
+        DecisionReply::TriggerTarget(TargetRef::Object(alice_bear)),
+    );
+    game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "Necrotic Plague must return from its owner's graveyard to the battlefield"
+    );
+    assert_eq!(
+        game.execution().attached_to(object(&game, 1).id()),
+        Some(TargetRef::Object(alice_bear)),
+        "Necrotic Plague must return attached to the chosen opponent's creature (Alice's Bear)"
+    );
+}
+
+#[test]
+fn wave_a20_portal_manipulator_live_gameplay() {
+    let vocab = test_vocab();
+    let carol = SeatId(3);
+    let manipulator = compile_card(
+        &vocab,
+        "Portal Manipulator",
+        "Creature \u{2014} Human Wizard",
+        Some("{2}{W/U}"),
+        Some(("3", "2")),
+        "Flash\nWhen this creature enters during the declare attackers step, choose target player and any number of target attacking creatures their opponents control. Those creatures are now attacking that player.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Raging Goblin",
+        "Creature \u{2014} Goblin",
+        Some("{R}"),
+        Some(("1", "1")),
+        "Haste",
+    );
+
+    let mut cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: bear,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Hand,
+            program: manipulator,
+        },
+    ];
+    for i in 0..4u64 {
+        for (seat, base) in [(ALICE, 1000), (BOB, 2000), (carol, 3000)] {
+            cards.push(SeedCard {
+                card: CardId(base + i),
+                owner: seat,
+                destination: ObjectDestination::LibraryBottom,
+                program: Program::artifact(None, vec![]),
+            });
+        }
+    }
+    let battlefield_order = cards
+        .iter()
+        .filter(|c| matches!(c.destination, ObjectDestination::Battlefield { .. }))
+        .map(|c| c.card)
+        .collect();
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut game = GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        GameSeed::with_uniform_life(
+            vec![ALICE, BOB, carol],
+            ALICE,
+            cards,
+            battlefield_order,
+            vec![FloatingMana {
+                player: BOB,
+                mana_type: ManaType::White,
+                amount: 3.into(),
+            }],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            Arc::clone(&vocab),
+            names,
+        ),
+        TurnStart {
+            number: 1,
+            step: Step::DeclareAttackers,
+        },
+    )
+    .expect("init 3p game")
+    .into_state();
+
+    // Advance into Declare Attackers and declare Alice's Bear attacking Bob.
+    for _ in 0..10 {
+        if matches!(
+            game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            break;
+        }
+        game = pass(&game);
+    }
+    let bear_id = object(&game, 1).id();
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Alice passes priority in Declare Attackers to Bob.
+    game = pass(&game);
+    assert_eq!(game.turn().unwrap().position().step, Step::DeclareAttackers);
+
+    // Bob flashes in Portal Manipulator during Declare Attackers.
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Portal Manipulator (all 3 players pass).
+    for _ in 0..3 {
+        if game.pending_decision().is_some() || game.execution().window().entries().is_empty() {
+            break;
+        }
+        game = pass(&game);
+    }
+
+    // ETB trigger asks Bob to choose [slot 0: target player (Carol), slot 1: attacking creatures
+    // controlled by Carol's opponents (Alice's Bear)].
+    assert!(
+        matches!(
+            game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::TriggerTarget(_))
+        ),
+        "Portal Manipulator ETB must prompt for multi-target (player + attacking creatures)"
+    );
+    // Negative: choosing Alice as target player AND Alice's Bear must be rejected by DifferentControllerFromSlot(0).
+    let pending = game.pending_decision().unwrap();
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: pending.chooser(),
+            command: GameCommand::Reply {
+                decision: pending.id(),
+                choice: DecisionReply::TriggerSlotTargets {
+                    slot_targets: vec![
+                        vec![TargetRef::Player(ALICE)],
+                        vec![TargetRef::Object(bear_id)],
+                    ],
+                    target_division: vec![],
+                },
+            },
+        })
+        .is_err(),
+        "Portal Manipulator must reject redirecting a player's own attacking creature to attack themselves"
+    );
+    // Positive: choose Carol as target player and Alice's Bear to redirect to Carol.
+    game = reply(
+        &game,
+        DecisionReply::TriggerSlotTargets {
+            slot_targets: vec![
+                vec![TargetRef::Player(carol)],
+                vec![TargetRef::Object(bear_id)],
+            ],
+            target_division: vec![],
+        },
+    );
+    for _ in 0..3 {
+        if game.execution().window().entries().is_empty() {
+            break;
+        }
+        game = pass(&game);
+    }
+
+    let attacker = game
+        .execution()
+        .combat()
+        .expect("combat still active")
+        .attacker(bear_id)
+        .expect("Bear still attacking");
+    assert_eq!(
+        attacker.defender(),
+        carol,
+        "Portal Manipulator must redirect Alice's attacking Bear from Bob to Carol"
+    );
+}
+
+#[test]
+fn wave_a20_mythos_of_snapdax_live_gameplay() {
+    let vocab = test_vocab();
+    let mythos = compile_card(
+        &vocab,
+        "Mythos of Snapdax",
+        "Sorcery",
+        Some("{2}{W}{W}"),
+        None,
+        "Each player chooses an artifact, a creature, an enchantment, and a planeswalker from among the nonland permanents they control, then sacrifices the rest. If {B}{R} was spent to cast this spell, you choose the permanents for each player instead.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let relic = Program::artifact(None, vec![]);
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    // Branch 1: Without {B}{R} spent, Bob chooses which of his 2 creatures to keep, keeping his
+    // artifact and land automatically, and sacrifices the unchosen creature.
+    let mut g1 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mythos.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: plains.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::White, 4)],
+    );
+    let bob_bear_a = object(&g1, 2).id();
+    g1 = advance(
+        &g1,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g1, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g1 = resolve_top(&g1);
+    let pending = g1
+        .pending_decision()
+        .expect("Bob must be prompted to choose 1 of his 2 creatures");
+    assert_eq!(
+        pending.chooser(),
+        BOB,
+        "Without {{B}}{{R}}, Bob must choose his own creature to keep"
+    );
+    g1 = reply(
+        &g1,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bob_bear_a])),
+    );
+    assert_eq!(object(&g1, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g1, 3).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(object(&g1, 4).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        object(&g1, 5).zone(),
+        ObjectZone::Battlefield,
+        "Mythos of Snapdax must never sacrifice lands"
+    );
+
+    // Branch 2: With {B}{R} spent, Alice chooses for Bob!
+    let mut g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mythos,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: plains,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+        ],
+    );
+    let bob_bear_b = object(&g2, 3).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 2),
+                    (ManaType::Black, 1),
+                    (ManaType::Red, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    let pending = g2
+        .pending_decision()
+        .expect("Alice must be prompted to choose Bob's creature when {B}{R} was spent");
+    assert_eq!(
+        pending.chooser(),
+        ALICE,
+        "With {{B}}{{R}} spent, Alice must choose which permanent Bob keeps"
+    );
+    g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bob_bear_b])),
+    );
+    assert_eq!(object(&g2, 2).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(object(&g2, 3).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g2, 4).zone(), ObjectZone::Battlefield);
+}
+
+#[test]
+fn wave_a20_grime_gorger_live_gameplay() {
+    let vocab = test_vocab();
+    let gorger = compile_card(
+        &vocab,
+        "Grime Gorger",
+        "Creature \u{2014} Horror",
+        Some("{1}{B}{G}"),
+        Some(("3", "3")),
+        "Menace\nWhenever this creature attacks, exile up to one card of each card type from defending player's graveyard. Put a +1/+1 counter on this creature for each card exiled this way.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let relic = Program::artifact(None, vec![]);
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut game = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: gorger,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bolt,
+            },
+        ],
+        &[],
+        4,
+        Step::BeginningCombat,
+    );
+
+    // Advance past Turn 1 & Turn 2 (Bob's turn) to Turn 3's Declare Attackers so Grime Gorger
+    // has no summoning sickness.
+    for _ in 0..40 {
+        if game.turn().is_some_and(|t| t.position().number >= 3)
+            && matches!(
+                game.pending_decision().map(|p| p.frame()),
+                Some(RuleFrame::Combat(
+                    spellwake_engine::combat::CombatDecision::Attackers(_)
+                ))
+            )
+        {
+            break;
+        }
+        if matches!(
+            game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            game = pass(&game);
+        }
+    }
+    let gorger_id = object(&game, 1).id();
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: gorger_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    game = resolve_top(&game);
+
+    // Choose 1 card from each non-empty card-type prompt (Artifact, Creature, Instant).
+    let mut prompts = 0usize;
+    while let Some(pending) = game.pending_decision() {
+        if let RuleFrame::PromptChoice(frame) = pending.frame()
+            && let spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } =
+                &frame.domain
+        {
+            let pick = candidates.first().copied().into_iter().collect();
+            game = reply(
+                &game,
+                DecisionReply::PromptChoice(PromptChoiceReply::Objects(pick)),
+            );
+            prompts += 1;
+            continue;
+        }
+        break;
+    }
+    assert_eq!(
+        prompts, 3,
+        "Grime Gorger must prompt for the 3 card types present in Bob's graveyard (Artifact, Creature, Instant)"
+    );
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Exile);
+    assert_eq!(object(&game, 5).zone(), ObjectZone::Exile);
+    let exiled_bears = [object(&game, 3).zone(), object(&game, 4).zone()]
+        .into_iter()
+        .filter(|z| *z == ObjectZone::Exile)
+        .count();
+    assert_eq!(
+        exiled_bears, 1,
+        "Grime Gorger must exile at most one Creature card, leaving the second Bear in Bob's graveyard"
+    );
+    let chars = game
+        .execution()
+        .current_characteristics(gorger_id)
+        .unwrap()
+        .unwrap();
+    let pt = chars.power_toughness.unwrap();
+    assert_eq!(
+        (pt.derived.power, pt.derived.toughness),
+        (6.into(), 6.into()),
+        "Grime Gorger must receive 3 +1/+1 counters (3/3 -> 6/6) for the 3 exiled cards"
+    );
+}
+
+#[test]
+fn wave_a20_namor_the_sub_mariner_live_gameplay() {
+    let vocab = test_vocab();
+    let namor = compile_card(
+        &vocab,
+        "Namor the Sub-Mariner",
+        "Legendary Creature \u{2014} Mutant Merfolk Villain",
+        Some("{3}{U}{U}"),
+        Some(("*", "4")),
+        "Flying\nNamor's power is equal to the number of Merfolk you control.\nWhenever you cast a noncreature spell with one or more blue mana symbols in its mana cost, create that many 1/1 blue Merfolk creature tokens.",
+    );
+    let red_spell = compile_card(
+        &vocab,
+        "Red Ritual",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "You gain 1 life.",
+    );
+    let blue_creature = compile_card(
+        &vocab,
+        "Coral Merfolk",
+        "Creature \u{2014} Merfolk",
+        Some("{U}{U}"),
+        Some(("2", "1")),
+        "",
+    );
+    let double_blue_sorcery = compile_card(
+        &vocab,
+        "Chart Two",
+        "Sorcery",
+        Some("{U}{U}"),
+        None,
+        "You gain 1 life.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: namor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: red_spell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blue_creature,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: double_blue_sorcery,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Blue, 4)],
+    );
+    let namor_id = object(&game, 1).id();
+
+    // Baseline: Namor is the only Merfolk (1/4).
+    assert_eq!(
+        game.execution()
+            .current_characteristics(namor_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .unwrap()
+            .derived
+            .power,
+        1.into()
+    );
+
+    // 1. Cast red noncreature spell ({R}): must NOT trigger Namor.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Namor must NOT trigger on a noncreature spell with 0 blue mana symbols"
+    );
+    game = resolve_top(&game);
+
+    // 2. Cast blue creature spell ({U}{U}): must NOT trigger Namor (noncreature only).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Namor must NOT trigger on a creature spell even with blue mana symbols"
+    );
+    game = resolve_top(&game);
+    // Namor now sees 2 Merfolk (self + Coral Merfolk) -> power 2.
+    assert_eq!(
+        game.execution()
+            .current_characteristics(namor_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .unwrap()
+            .derived
+            .power,
+        2.into()
+    );
+
+    // 3. Cast {U}{U} noncreature spell: MUST trigger Namor and create 2 1/1 blue Merfolk tokens!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game.execution().window().entries().len(),
+        2,
+        "Namor must trigger on a noncreature spell with blue mana symbols"
+    );
+    game = resolve_top(&game); // resolve Namor trigger
+    if let Some(pending) = game.pending_decision()
+        && let RuleFrame::TimestampOrder(order) = pending.frame()
+    {
+        let members = order.members().iter().map(|m| m.member).collect();
+        game = reply(&game, DecisionReply::TimestampOrder(members));
+    }
+    game = resolve_top(&game); // resolve sorcery
+
+    // Namor now sees 4 Merfolk (self + Coral Merfolk + 2 tokens) -> power 4!
+    assert_eq!(
+        game.execution()
+            .current_characteristics(namor_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .unwrap()
+            .derived
+            .power,
+        4.into(),
+        "Namor must create 2 Merfolk tokens for {{U}}{{U}} and scale its own power to 4"
+    );
+}
+
+#[test]
+fn wave_a20_gandalf_westward_voyager_live_gameplay() {
+    let vocab = test_vocab();
+    let gandalf = compile_card(
+        &vocab,
+        "Gandalf, Westward Voyager",
+        "Legendary Creature \u{2014} Avatar Wizard",
+        Some("{3}{G}{U}"),
+        Some(("5", "5")),
+        "Whenever you cast a spell with mana value 5 or greater, each opponent reveals the top card of their library. If any of those cards shares a card type with that spell, copy that spell, you may choose new targets for the copy, and each opponent draws a card. Otherwise, you draw a card.",
+    );
+    let big_sorcery = compile_card(
+        &vocab,
+        "Big Gain",
+        "Sorcery",
+        Some("{4}{W}"),
+        None,
+        "You gain 3 life.",
+    );
+    let small_sorcery = compile_card(
+        &vocab,
+        "Small Gain",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "You gain 1 life.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    // Case A (match): Bob's top card is a Sorcery, Alice casts a 5-MV Sorcery -> copied (Alice
+    // gains 6 life total) and Bob draws 1 card!
+    let mut g_match = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: gandalf.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: big_sorcery.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: small_sorcery,
+            },
+        ],
+        &[(ALICE, ManaType::White, 5)],
+    );
+    let hand_count = |g: &GameState, seat: SeatId| {
+        g.execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|o| o.zone() == ObjectZone::Hand(seat))
+            .count()
+    };
+    let bob_hand_before = hand_count(&g_match, BOB);
+    let alice_hand_before = hand_count(&g_match, ALICE);
+    g_match = advance(
+        &g_match,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_match, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Gandalf trigger, then the copy, then the original spell.
+    while !g_match.execution().window().entries().is_empty() {
+        g_match = resolve_top(&g_match);
+    }
+    assert_eq!(
+        life(&g_match, ALICE),
+        26.into(),
+        "Gandalf must copy the 5-MV Sorcery when Bob's top card is a Sorcery (20 + 3 + 3 = 26)"
+    );
+    assert_eq!(
+        hand_count(&g_match, BOB),
+        bob_hand_before + 1,
+        "Each opponent must draw a card when Gandalf copies the spell"
+    );
+    assert_eq!(
+        hand_count(&g_match, ALICE),
+        alice_hand_before - 1,
+        "Alice must NOT draw a card when Gandalf copies the spell"
+    );
+
+    // Case B (no match): Bob's top card is a Land, Alice casts a 5-MV Sorcery -> not copied
+    // (Alice gains 3 life) and Alice draws 1 card!
+    let mut g_miss = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: gandalf,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: big_sorcery,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains,
+            },
+        ],
+        &[(ALICE, ManaType::White, 5)],
+    );
+    let bob_hand_before = hand_count(&g_miss, BOB);
+    let alice_hand_before = hand_count(&g_miss, ALICE);
+    g_miss = advance(
+        &g_miss,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_miss, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !g_miss.execution().window().entries().is_empty() {
+        g_miss = resolve_top(&g_miss);
+    }
+    assert_eq!(
+        life(&g_miss, ALICE),
+        23.into(),
+        "Gandalf must NOT copy the Sorcery when Bob's top card is a Land (20 + 3 = 23)"
+    );
+    assert_eq!(
+        hand_count(&g_miss, BOB),
+        bob_hand_before,
+        "Bob must NOT draw a card when Gandalf does not copy"
+    );
+    assert_eq!(
+        hand_count(&g_miss, ALICE),
+        alice_hand_before,
+        "Alice must draw 1 card on the otherwise branch (net 0 after casting 1 spell)"
     );
 }

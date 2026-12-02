@@ -10339,6 +10339,29 @@ impl EffectWindow {
                 .enchanted_player_of(ability_source)
                 .is_some_and(|seat| p.controller == Some(seat)),
             ControllerFilter::Player(seat) => p.controller == Some(seat),
+            ControllerFilter::OpponentOf(seat_opt) => {
+                let ref_seat = seat_opt.or_else(|| {
+                    self.resolution_cursor()
+                        .and_then(|c| c.results.loop_player)
+                        .or_else(|| {
+                            self.resolving_player(
+                                crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                            )
+                            .ok()
+                        })
+                        .or_else(|| {
+                            self.resolving_player(
+                                crate::program::ResolvingPlayer::TriggerSubjectController,
+                            )
+                            .ok()
+                        })
+                });
+                ref_seat.is_some_and(|seat| {
+                    self.combat_rules
+                        .opponents(self.window.participants(), seat)
+                        .is_ok_and(|opponents| p.controller.is_some_and(|c| opponents.contains(&c)))
+                })
+            }
         };
         if !controller_ok {
             return false;
@@ -10373,6 +10396,29 @@ impl EffectWindow {
                 .enchanted_player_of(ability_source)
                 .is_some_and(|seat| p.owner == seat),
             ControllerFilter::Player(seat) => p.owner == seat,
+            ControllerFilter::OpponentOf(seat_opt) => {
+                let ref_seat = seat_opt.or_else(|| {
+                    self.resolution_cursor()
+                        .and_then(|c| c.results.loop_player)
+                        .or_else(|| {
+                            self.resolving_player(
+                                crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                            )
+                            .ok()
+                        })
+                        .or_else(|| {
+                            self.resolving_player(
+                                crate::program::ResolvingPlayer::TriggerSubjectController,
+                            )
+                            .ok()
+                        })
+                });
+                ref_seat.is_some_and(|seat| {
+                    self.combat_rules
+                        .opponents(self.window.participants(), seat)
+                        .is_ok_and(|opponents| opponents.contains(&p.owner))
+                })
+            }
         };
         if !owner_ok {
             return false;
@@ -15098,6 +15144,25 @@ impl EffectWindow {
                                 .enchanted_player_of(source.id)
                                 .is_some_and(|seat| owner == seat),
                             ControllerFilter::Player(seat) => owner == seat,
+                            ControllerFilter::OpponentOf(seat_opt) => {
+                                let ref_seat = seat_opt.or_else(|| {
+                                    self.resolving_player(
+                                        crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                                    )
+                                    .ok()
+                                    .or_else(|| {
+                                        self.resolving_player(
+                                            crate::program::ResolvingPlayer::TriggerSubjectController,
+                                        )
+                                        .ok()
+                                    })
+                                });
+                                ref_seat.is_some_and(|seat| {
+                                    self.combat_rules
+                                        .opponents(self.window.participants(), seat)
+                                        .is_ok_and(|opponents| opponents.contains(&owner))
+                                })
+                            }
                         }
                     };
                     let owner_matches = filter.any_clause(|c| clause_owner_ok(c.owner));
@@ -15706,9 +15771,14 @@ impl EffectWindow {
                                 crate::program::ControllerFilter::EnchantedPlayer => self
                                     .enchanted_player_of(source.id)
                                     .is_some_and(|seat| entry.controller() == seat),
+                                crate::program::ControllerFilter::OpponentOf(Some(seat)) => self
+                                    .combat_rules
+                                    .opponents(self.window.participants(), seat)
+                                    .is_ok_and(|opponents| opponents.contains(&entry.controller())),
                                 crate::program::ControllerFilter::OwnerYou
                                 | crate::program::ControllerFilter::OwnerOpponent
                                 | crate::program::ControllerFilter::RelatedPlayer
+                                | crate::program::ControllerFilter::OpponentOf(None)
                                 | crate::program::ControllerFilter::TargetPlayer
                                 | crate::program::ControllerFilter::TargetOpponent
                                 | crate::program::ControllerFilter::DefendingPlayer

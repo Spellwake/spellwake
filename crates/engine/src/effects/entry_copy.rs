@@ -214,7 +214,11 @@ impl EntryCopyPool {
                 crate::program::ControllerFilter::OwnerYou => snap.owner == controller,
                 crate::program::ControllerFilter::OwnerOpponent => snap.owner != controller,
                 crate::program::ControllerFilter::Player(s) => snap.controller == Some(s),
+                crate::program::ControllerFilter::OpponentOf(Some(s)) => {
+                    snap.controller.is_some_and(|c| c != s)
+                }
                 crate::program::ControllerFilter::RelatedPlayer
+                | crate::program::ControllerFilter::OpponentOf(None)
                 | crate::program::ControllerFilter::TargetPlayer
                 | crate::program::ControllerFilter::TargetOpponent
                 | crate::program::ControllerFilter::ActivePlayer

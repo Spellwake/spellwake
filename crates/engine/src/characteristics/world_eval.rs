@@ -1218,6 +1218,9 @@ fn matches_world_clause_with_loop(
             .related_player
             .is_some_and(|seat| p.controller == Some(seat)),
         ControllerFilter::Player(seat) => p.controller == Some(seat),
+        ControllerFilter::OpponentOf(seat_opt) => seat_opt
+            .or(ctx.related_player)
+            .is_some_and(|seat| p.controller.is_some_and(|cand| cand != seat)),
         ControllerFilter::ActivePlayer => p.controller == Some(ctx.active_player),
         ControllerFilter::DefendingPlayer => ctx
             .defending_player
@@ -1241,6 +1244,9 @@ fn matches_world_clause_with_loop(
         | ControllerFilter::TargetPlayer
         | ControllerFilter::TargetOpponent => ctx.related_player == Some(p.owner),
         ControllerFilter::Player(seat) => p.owner == seat,
+        ControllerFilter::OpponentOf(seat_opt) => seat_opt
+            .or(ctx.related_player)
+            .is_some_and(|seat| p.owner != seat),
         ControllerFilter::ActivePlayer => p.owner == ctx.active_player,
         ControllerFilter::DefendingPlayer => ctx.defending_player == Some(p.owner),
         ControllerFilter::EnchantedPlayer => matches!(
@@ -8589,6 +8595,7 @@ pub(crate) fn eval_object_stat(
         FilterStatKind::ObjectControllerGraveyardSize
         | FilterStatKind::ObjectControllerLandCount
         | FilterStatKind::ObjectControllerCombatDamageSourcesOfSubtype(_) => None,
+        FilterStatKind::Const(n) => Some(RulesInteger::from(i64::from(n))),
     }
 }
 

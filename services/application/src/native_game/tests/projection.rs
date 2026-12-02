@@ -1886,6 +1886,8 @@ fn cast_escape_from_graveyard_replays_the_alternative_and_exact_object_payment()
         mana: ManaCost::free(),
         exile: 2,
         entry_counters: 0,
+        extra_costs: Vec::new(),
+        min_card_types: 0,
     });
     let resource = Program::artifact(None, vec![]);
     let state = main_state(vec![

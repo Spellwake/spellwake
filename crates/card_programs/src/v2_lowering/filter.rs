@@ -3553,6 +3553,13 @@ fn apply_predicates_to_clause(
                                 ));
                             }
                         }
+                        v2::PlayerRef::ThatPlayersOpponents
+                            if ctx.in_trigger
+                                && (ctx.trigger_has_participant
+                                    || ctx.trigger_has_object_subject) =>
+                        {
+                            ControllerFilter::OpponentOf(None)
+                        }
                         _ => {
                             return Err(LoweringError::Unsupported(
                                 "v2:filter:pred:controlled-by-player-ref",
@@ -11623,6 +11630,18 @@ fn lower_dynamic_stat_bound(
             DynamicBoundValue::ControllerSubtypeUnionCount(first, second)
         }
         v2::ValueExpr::Add(lhs, rhs) => {
+            if stat == FilterStatKind::ManaValue
+                && op == ast::CompareOp::Ge
+                && let (Some(n), v2::ValueExpr::Devotion(mask)) =
+                    (lower_value_const(lhs), rhs.as_ref())
+                && let Ok(n_u8) = u8::try_from(n)
+            {
+                return Some(DynamicStatBound {
+                    stat: FilterStatKind::Const(n_u8),
+                    op: spellwake_engine::program::Comparison::LessOrEqual,
+                    value: DynamicBoundValue::CandidateColorManaSymbols(lower_color_mask(*mask)),
+                });
+            }
             let pair = if let Some(k) = lower_value_const(lhs) {
                 Some((k, rhs.as_ref()))
             } else {

@@ -496,6 +496,7 @@ fn lower_triggered_ability_with_engine_guards(
     let prev_is_spell_cast = ctx.trigger_is_spell_cast;
     let prev_is_stack_entry = ctx.trigger_is_stack_entry;
     let prev_damage_event = ctx.trigger_damage_event;
+    let prev_spell_color_mana_symbols = ctx.trigger_spell_color_mana_symbols;
     let prev_trigger_event_kind = ctx.trigger_event_kind;
     let prev_self_antecedent = ctx.self_antecedent;
     let prev_last_antecedent_is_source = ctx.last_antecedent_is_source;
@@ -521,6 +522,7 @@ fn lower_triggered_ability_with_engine_guards(
             .iter()
             .all(trigger_event_is_stack_entry);
     ctx.trigger_damage_event = infer_trigger_damage_event(&specs);
+    ctx.trigger_spell_color_mana_symbols = infer_trigger_spell_color_mana_symbols(&specs);
     ctx.trigger_event_kind = infer_trigger_event_kind(&effective_spec.events);
     if !effective_spec.events.is_empty()
         && effective_spec
@@ -580,6 +582,7 @@ fn lower_triggered_ability_with_engine_guards(
     ctx.trigger_is_spell_cast = prev_is_spell_cast;
     ctx.trigger_is_stack_entry = prev_is_stack_entry;
     ctx.trigger_damage_event = prev_damage_event;
+    ctx.trigger_spell_color_mana_symbols = prev_spell_color_mana_symbols;
     ctx.trigger_event_kind = prev_trigger_event_kind;
     ctx.self_antecedent = prev_self_antecedent;
     ctx.last_antecedent_is_source = prev_last_antecedent_is_source;
@@ -597,7 +600,21 @@ fn lower_triggered_ability_with_engine_guards(
         .is_some_and(cond_requires_self_in_exile);
     let mut out = Vec::with_capacity(specs.len());
     for mut cond_spec in specs {
-        if self_in_graveyard && cond_spec.zone == TriggerZone::Battlefield {
+        let is_self_or_attached_dies = matches!(
+            cond_spec.event,
+            EngineTriggerEvent::Dies {
+                subject: spellwake_engine::program::ObjectFilter::Clause(c),
+                ..
+            } if matches!(
+                c.source_relation,
+                spellwake_engine::program::SourceRelation::SelfObject
+                    | spellwake_engine::program::SourceRelation::AttachedToSelf
+            )
+        );
+        if self_in_graveyard
+            && cond_spec.zone == TriggerZone::Battlefield
+            && !is_self_or_attached_dies
+        {
             cond_spec.zone = TriggerZone::Graveyard;
         } else if self_in_exile && cond_spec.zone == TriggerZone::Battlefield {
             cond_spec.zone = TriggerZone::Exile;
@@ -1036,6 +1053,7 @@ fn lower_trigger_events_inner(
             let prev_has_participant = ctx.trigger_has_participant;
             let prev_has_object_subject = ctx.trigger_has_object_subject;
             let prev_damage_event = ctx.trigger_damage_event;
+            let prev_spell_color_mana_symbols = ctx.trigger_spell_color_mana_symbols;
             let prev_trigger_event_kind = ctx.trigger_event_kind;
             let prev_self_antecedent = ctx.self_antecedent;
             let prev_last_antecedent_is_source = ctx.last_antecedent_is_source;
@@ -1092,6 +1110,7 @@ fn lower_trigger_events_inner(
             ctx.trigger_has_participant = prev_has_participant;
             ctx.trigger_has_object_subject = prev_has_object_subject;
             ctx.trigger_damage_event = prev_damage_event;
+            ctx.trigger_spell_color_mana_symbols = prev_spell_color_mana_symbols;
             ctx.trigger_event_kind = prev_trigger_event_kind;
             ctx.self_antecedent = prev_self_antecedent;
             ctx.last_antecedent_is_source = prev_last_antecedent_is_source;
@@ -2267,6 +2286,42 @@ fn trigger_event_damage_kind(event: &EngineTriggerEvent) -> Option<EventValueKin
                 .then_some(first)
         }
         _ => None,
+    }
+}
+
+fn infer_trigger_spell_color_mana_symbols(
+    specs: &[EngineTriggerSpec],
+) -> Option<spellwake_engine::characteristics::Color> {
+    use spellwake_engine::characteristics::Color;
+    use spellwake_engine::program::{DynamicBoundValue, ObjectFilter};
+
+    let [spec] = specs else {
+        return None;
+    };
+    let EngineTriggerEvent::SpellCast { filter, .. } = &spec.event else {
+        return None;
+    };
+    let ObjectFilter::Clause(clause) = filter.object else {
+        return None;
+    };
+    let bound = clause.dynamic_stat_bound?;
+    let DynamicBoundValue::CandidateColorManaSymbols(colors) = bound.value else {
+        return None;
+    };
+    let single = [
+        Color::White,
+        Color::Blue,
+        Color::Black,
+        Color::Red,
+        Color::Green,
+    ]
+    .into_iter()
+    .filter(|&c| colors.contains(c))
+    .collect::<Vec<_>>();
+    if single.len() == 1 {
+        Some(single[0])
+    } else {
+        None
     }
 }
 

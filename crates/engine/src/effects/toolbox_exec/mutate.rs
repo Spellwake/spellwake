@@ -1848,6 +1848,54 @@ impl EffectWindow {
                     succeeded = true;
                 }
             }
+            ObjectMutation::Combat(ObjectCombatOp::ChangeAttackDefender(defender)) => {
+                let res_cursor = self.resolution_cursor();
+                let seats =
+                    self.eval_player_selector_at(controller, Some(entry), defender, res_cursor)?;
+                if let Some(&new_defender) = seats.first() {
+                    for &id in &selected {
+                        let attacker_ctrl =
+                            self.window.cards().get(id).and_then(|c| c.controller());
+                        if attacker_ctrl == Some(new_defender) {
+                            continue;
+                        }
+                        let prev = self.combat.as_ref().and_then(|combat| {
+                            combat.attacker(id).map(|m| {
+                                m.defending_planeswalker()
+                                    .map_or(TargetRef::Player(m.defender()), TargetRef::Object)
+                            })
+                        });
+                        let Some(from) = prev else {
+                            continue;
+                        };
+                        let to = TargetRef::Player(new_defender);
+                        if from != to {
+                            let before = self.rules_snapshot(None)?;
+                            if let Some(combat) = self.combat.as_mut() {
+                                combat.reselect_defender(id, new_defender, None)?;
+                            }
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(vec![RulesOccurrence::AttackDefenderChanged {
+                                        attacker: id,
+                                        from,
+                                        to,
+                                    }])
+                                },
+                            )?;
+                        }
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
             ObjectMutation::Combat(ObjectCombatOp::MustAttackTarget {
                 defender_player,
                 defender_object,

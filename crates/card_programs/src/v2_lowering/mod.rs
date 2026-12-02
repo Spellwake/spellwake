@@ -9827,4 +9827,155 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a20_cards_lower_and_validate() {
+        let mut labels = vec![
+            "Cat".to_string(),
+            "Warrior".to_string(),
+            "Human".to_string(),
+            "Wizard".to_string(),
+            "Horror".to_string(),
+            "Mutant".to_string(),
+            "Merfolk".to_string(),
+            "Villain".to_string(),
+            "Avatar".to_string(),
+            "Zombie".to_string(),
+            "Goblin".to_string(),
+            "Assassin".to_string(),
+        ];
+        labels.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("wave-a20-test".to_string(), [0u8; 32], labels).unwrap();
+
+        let cases = [
+            (
+                "Portal Manipulator",
+                "Creature \u{2014} Human Wizard",
+                Some("{2}{W/U}"),
+                Some(("3", "2")),
+                "Flash\nWhen this creature enters during the declare attackers step, choose target player and any number of target attacking creatures their opponents control. Those creatures are now attacking that player.",
+            ),
+            (
+                "Necrotic Plague",
+                "Enchantment \u{2014} Aura",
+                Some("{2}{B}{B}"),
+                None,
+                "Enchant creature\nEnchanted creature has \"At the beginning of your upkeep, sacrifice this creature.\"\nWhen enchanted creature dies, its controller chooses target creature one of their opponents controls. Return this card from its owner's graveyard to the battlefield attached to that creature.",
+            ),
+            (
+                "Mythos of Snapdax",
+                "Sorcery",
+                Some("{2}{W}{W}"),
+                None,
+                "Each player chooses an artifact, a creature, an enchantment, and a planeswalker from among the nonland permanents they control, then sacrifices the rest. If {B}{R} was spent to cast this spell, you choose the permanents for each player instead.",
+            ),
+            (
+                "Grime Gorger",
+                "Creature \u{2014} Horror",
+                Some("{1}{B}{G}"),
+                Some(("3", "3")),
+                "Menace\nWhenever this creature attacks, exile up to one card of each card type from defending player's graveyard. Put a +1/+1 counter on this creature for each card exiled this way.",
+            ),
+            (
+                "Namor the Sub-Mariner",
+                "Legendary Creature \u{2014} Mutant Merfolk Villain",
+                Some("{3}{U}{U}"),
+                Some(("*", "4")),
+                "Flying\nNamor's power is equal to the number of Merfolk you control.\nWhenever you cast a noncreature spell with one or more blue mana symbols in its mana cost, create that many 1/1 blue Merfolk creature tokens.",
+            ),
+            (
+                "Gandalf, Westward Voyager",
+                "Legendary Creature \u{2014} Avatar Wizard",
+                Some("{3}{G}{U}"),
+                Some(("5", "5")),
+                "Whenever you cast a spell with mana value 5 or greater, each opponent reveals the top card of their library. If any of those cards shares a card type with that spell, copy that spell, you may choose new targets for the copy, and each opponent draws a card. Otherwise, you draw a card.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        let liliana_input = crate::custom_card::CustomCardCompileInput {
+            layout: "normal".to_string(),
+            rarity: "mythic".to_string(),
+            faces: vec![crate::custom_card::CustomCardFaceRules {
+                name: "Liliana, Dreadhorde General".to_string(),
+                mana_cost: Some("{4}{B}{B}".to_string()),
+                type_line: "Legendary Planeswalker \u{2014} Liliana".to_string(),
+                oracle_text: "Whenever a creature you control dies, draw a card.\n+1: Create a 2/2 black Zombie creature token.\n\u{2212}4: Each player sacrifices two creatures of their choice.\n\u{2212}9: Each opponent chooses a permanent they control of each permanent type and sacrifices the rest.".to_string(),
+                power: None,
+                toughness: None,
+                loyalty: Some("6".to_string()),
+                defense: None,
+                color_indicator: None,
+            }],
+        };
+        let liliana_res = crate::custom_card::compile_custom_card(&liliana_input, &vocab);
+        match liliana_res.program {
+            Some(prog) => {
+                if let Err(err) = prog.validate(&vocab) {
+                    failures.push(format!("Liliana: validate err = {err:?}"));
+                }
+            }
+            None => {
+                failures.push(format!("Liliana: custom err = {:?}", liliana_res.report));
+            }
+        }
+        let ajani_input = crate::custom_card::CustomCardCompileInput {
+            layout: "transform".to_string(),
+            rarity: "mythic".to_string(),
+            faces: vec![
+                crate::custom_card::CustomCardFaceRules {
+                    name: "Ajani, Nacatl Pariah".to_string(),
+                    mana_cost: Some("{1}{W}".to_string()),
+                    type_line: "Legendary Creature \u{2014} Cat Warrior".to_string(),
+                    oracle_text: "When Ajani enters, create a 2/1 white Cat Warrior creature token.\nWhenever one or more other Cats you control die, you may exile Ajani, then return him to the battlefield transformed under his owner's control.".to_string(),
+                    power: Some("1".to_string()),
+                    toughness: Some("2".to_string()),
+                    loyalty: None,
+                    defense: None,
+                    color_indicator: None,
+                },
+                crate::custom_card::CustomCardFaceRules {
+                    name: "Ajani, Nacatl Avenger".to_string(),
+                    mana_cost: None,
+                    type_line: "Legendary Planeswalker \u{2014} Ajani".to_string(),
+                    oracle_text: "+2: Put a +1/+1 counter on each Cat you control.\n0: Create a 2/1 white Cat Warrior creature token. When you do, if you control a red permanent other than Ajani, he deals damage equal to the number of creatures you control to any target.\n\u{2212}4: Each opponent chooses an artifact, a creature, an enchantment, and a planeswalker from among the nonland permanents they control, then sacrifices the rest.".to_string(),
+                    power: None,
+                    toughness: None,
+                    loyalty: Some("3".to_string()),
+                    defense: None,
+                    color_indicator: Some(vec!["W".to_string(), "R".to_string()]),
+                },
+            ],
+        };
+        let ajani_res = crate::custom_card::compile_custom_card(&ajani_input, &vocab);
+        match ajani_res.program {
+            Some(prog) => {
+                if let Err(err) = prog.validate(&vocab) {
+                    failures.push(format!("Ajani: validate err = {err:?}"));
+                }
+            }
+            None => {
+                failures.push(format!("Ajani: custom err = {:?}", ajani_res.report));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A20 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

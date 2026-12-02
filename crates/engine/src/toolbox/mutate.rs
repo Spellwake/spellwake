@@ -266,6 +266,8 @@ pub enum ObjectCombatOp {
         defender_player: Option<PlayerSelector>,
         defender_object: Option<Box<ObjectQuery>>,
     },
+    /// Redirect selected attacking creatures so they are now attacking the resolved player.
+    ChangeAttackDefender(PlayerSelector),
 }
 
 /// Object state-marker mutations executed by [`ObjectMutation::StateMarker`].
@@ -457,6 +459,7 @@ impl ObjectMutation {
                         .as_deref()
                         .is_some_and(ObjectQuery::uses_target)
             }
+            Self::Combat(ObjectCombatOp::ChangeAttackDefender(defender)) => defender.uses_target(),
             Self::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => true,
             Self::Counters(CounterOp::Move { to, amount, .. }) => {
                 to.uses_target() || amount.as_ref().is_some_and(ValueExpr::uses_target)
