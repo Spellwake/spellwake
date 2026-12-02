@@ -1163,6 +1163,55 @@ pub(crate) fn lower_static_into_program(
             keep_existing,
         } => lower_set_card_types_into_program(subject, *card_types, *keep_existing, program, ctx),
         v2::StaticAbility::Conditional { condition, inner } => {
+            // "Prevent all damage that would be dealt to a creature by another creature if they
+            // share a color." (Well-Laid Plans)
+            if let v2::ConditionExpr::SharesTypeWith {
+                subject: cond_subj,
+                other: cond_other,
+                kind: v2::SharedProperty::Color,
+            } = condition
+                && matches!(
+                    cond_subj.as_ref(),
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them)
+                )
+                && matches!(
+                    cond_other.as_ref(),
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them)
+                )
+                && let v2::StaticAbility::PreventDamageStatic {
+                    combat_only: false,
+                    noncombat_only: false,
+                    source:
+                        Some(
+                            v2::SubjectRef::All(f)
+                            | v2::SubjectRef::Each(f)
+                            | v2::SubjectRef::Group(f),
+                        ),
+                    target,
+                } = inner.as_ref()
+            {
+                let mut cleaned = f.as_ref().clone();
+                cleaned.flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+                let (src_flt, src_ctrl) = lower_damage_source_filter(Some(&cleaned), ctx)?;
+                let recipient = match target {
+                    None => StaticDamageRecipient::Any,
+                    Some(t) => lower_damage_recipient(t, ctx)?,
+                };
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::DamageRule {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticDamageRule::ModifyDamage {
+                            source: src_flt,
+                            source_controller: src_ctrl,
+                            recipient,
+                            kind: StaticDamageKind::OtherPermanentSharingColor,
+                            op: StaticDamageOp::PreventAll,
+                        },
+                    },
+                    None,
+                );
+            }
             // "If ~ hasn't been exerted this turn, you may exert it as it attacks." (Combat Celebrant)
             if matches!(
                 condition,
@@ -1846,6 +1895,7 @@ pub(crate) fn lower_static_into_program(
                             spellwake_engine::activated::ExtraActivationCost::SacrificePermanent {
                                 filter: ef,
                                 count: Some(n),
+                                distinct_names: false,
                             },
                         )
                     }
@@ -2761,6 +2811,7 @@ pub(crate) fn lower_static_into_program(
                     spellwake_engine::activated::ExtraActivationCost::SacrificePermanent {
                         filter: ef,
                         count: Some(n),
+                        distinct_names: false,
                     }
                 }
                 _ => {
@@ -2965,6 +3016,7 @@ pub(crate) fn lower_static_into_program(
                     spellwake_engine::activated::ExtraActivationCost::SacrificePermanent {
                         filter: ef,
                         count: Some(n),
+                        distinct_names: false,
                     }
                 }
                 v2::Cost::Exile {
@@ -5538,6 +5590,7 @@ fn try_lower_combat_declaration_extra_cost(
                 spellwake_engine::activated::ExtraActivationCost::SacrificePermanent {
                     filter: ef,
                     count: Some(n_u8),
+                    distinct_names: false,
                 },
             ))
         }
@@ -9454,11 +9507,28 @@ fn lower_rule_restriction_into_program(
         }
         v2::RuleRestrictionKind::CanBeTargetedIgnoringHexproof {
             by: v2::PlayerRef::You,
+            hexproof,
             shroud,
-            ..
         } => {
-            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
             let cond = lower_opt_static_cond(condition, ctx)?;
+            if *hexproof
+                && !*shroud
+                && matches!(
+                    subject,
+                    Some(v2::SubjectRef::Player(
+                        v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent
+                    ))
+                )
+            {
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::IgnoreOpponentsPlayerHexproof {
+                        id: ctx.alloc_static_id(),
+                    },
+                    cond,
+                );
+            }
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
             push_static_ability(
                 program,
                 StaticContinuousAbility::Restriction {
@@ -16481,6 +16551,62 @@ fn lower_temp_rule_restriction(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     match rule {
+        v2::RuleRestrictionKind::CanBeTargetedIgnoringHexproof {
+            by: v2::PlayerRef::You,
+            hexproof: true,
+            shroud: false,
+        } => {
+            let parts: Vec<&v2::SubjectRef> = match subject {
+                Some(v2::SubjectRef::Compound(parts)) if !parts.is_empty() => {
+                    parts.iter().collect()
+                }
+                Some(single) => vec![single],
+                None => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:temp-rule-restriction-no-subject",
+                    ));
+                }
+            };
+            for part in parts {
+                if matches!(
+                    part,
+                    v2::SubjectRef::Player(
+                        v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent
+                    )
+                ) {
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::temporary_rule(
+                            TemporaryRuleKind::temporary_static(
+                                StaticContinuousAbility::IgnoreOpponentsPlayerHexproof {
+                                    id: ctx.alloc_static_id(),
+                                },
+                            ),
+                            duration.clone(),
+                        ),
+                    )));
+                } else {
+                    let sel = lower_subject_to_permanent_selector(part, ctx)?;
+                    if !selector_allowed_in_temp_static(&sel, ctx.is_spell_body) {
+                        return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+                    }
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::temporary_rule(
+                            TemporaryRuleKind::temporary_static(
+                                StaticContinuousAbility::Restriction {
+                                    id: ctx.alloc_static_id(),
+                                    rule: StaticRestriction::IgnoreOpponentsHexproof {
+                                        selector: Box::new(sel),
+                                        include_shroud: false,
+                                    },
+                                },
+                            ),
+                            duration.clone(),
+                        ),
+                    )));
+                }
+            }
+            Ok(())
+        }
         v2::RuleRestrictionKind::DamageCantBePrevented if subject.is_none() => {
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(

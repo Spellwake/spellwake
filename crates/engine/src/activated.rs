@@ -1026,6 +1026,7 @@ pub enum ExtraActivationCost {
     SacrificePermanent {
         filter: crate::program::ObjectFilter,
         count: Option<std::num::NonZeroU8>,
+        distinct_names: bool,
     },
     TapPermanent {
         filter: crate::program::ObjectFilter,
@@ -1047,6 +1048,7 @@ pub enum ExtraActivationCost {
         count: Option<std::num::NonZeroU8>,
         whole_hand: bool,
         random: bool,
+        distinct_names: bool,
     },
     RevealHand {
         filter: crate::program::ObjectFilter,

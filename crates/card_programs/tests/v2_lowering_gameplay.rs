@@ -30070,3 +30070,385 @@ fn wave_b13_deification_planeswalker_hexproof_and_leave_one_loyalty() {
         "Deification must leave exactly 1 loyalty counter on Jace"
     );
 }
+
+#[test]
+fn lane_a_wave_a14_well_laid_plans_prevents_same_color_creature_damage_only() {
+    let vocab = test_vocab();
+    let well_laid_plans = compile_card(
+        &vocab,
+        "Well-Laid Plans",
+        "Enchantment",
+        Some("{2}{U}"),
+        None,
+        "Prevent all damage that would be dealt to a creature by another creature if they share a color.",
+    );
+    let red_pinger = compile_card(
+        &vocab,
+        "Prodigal Pyromancer",
+        "Creature \u{2014} Human Wizard",
+        Some("{2}{R}"),
+        Some(("1", "1")),
+        "Haste\n{T}: This creature deals 2 damage to target creature.",
+    );
+    let pinger_ab = red_pinger.activated[0].id;
+    let red_target = compile_card(
+        &vocab,
+        "Goblin Piker",
+        "Creature \u{2014} Goblin Warrior",
+        Some("{1}{R}"),
+        Some(("2", "1")),
+        "",
+    );
+    let green_target = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature \u{2014} Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: well_laid_plans,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: red_pinger.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: red_pinger,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: red_target,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: green_target,
+            },
+        ],
+        &[],
+        6,
+    );
+
+    // 1. Red pinger (#2) targeting Bob's Red 2/1 Goblin Piker (#4): damage prevented by Well-Laid Plans.
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&game, 2).id(),
+            ability: pinger_ab,
+            target: TargetRef::Object(object(&game, 4).id()),
+            payment: None,
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Battlefield,
+        "Well-Laid Plans must prevent damage dealt to a red creature by another red creature"
+    );
+
+    // 2. Red pinger (#3) targeting Bob's Green 1/1 Llanowar Elves (#5): no shared color, damage goes through.
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&game, 3).id(),
+            ability: pinger_ab,
+            target: TargetRef::Object(object(&game, 5).id()),
+            payment: None,
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Well-Laid Plans must NOT prevent damage dealt by a red creature to a green creature"
+    );
+}
+
+#[test]
+fn lane_a_wave_a14_ormos_distinct_names_discard_cost() {
+    let vocab = test_vocab();
+    let ormos = compile_card(
+        &vocab,
+        "Ormos, Archive Keeper",
+        "Legendary Creature \u{2014} Sphinx",
+        Some("{4}{U}{U}"),
+        Some(("5", "5")),
+        "Flying\nIf you would draw a card while your library has no cards in it, instead put five +1/+1 counters on Ormos.\n{1}{U}{U}, Discard three cards with different names: Draw five cards.",
+    );
+    let ormos_ab = ormos.activated[0].id;
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ormos,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: island,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: plains,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3)],
+        8,
+    );
+
+    let ormos_id = object(&game, 1).id();
+    let island_a = object(&game, 2).id();
+    let island_b = object(&game, 3).id();
+    let forest_id = object(&game, 4).id();
+    let plains_id = object(&game, 5).id();
+
+    // Discarding two Islands + one Forest must be rejected because names are not distinct.
+    let dup_attempt = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateWithCostObjects {
+            source: ormos_id,
+            ability: ormos_ab,
+            granting_effect: None,
+            target: None,
+            objects: vec![island_a, island_b, forest_id],
+            payment: pay_mana(&[(ManaType::Blue, 3)]),
+        },
+    });
+    assert!(
+        dup_attempt.is_err(),
+        "Ormos must reject discarding two cards with the same name"
+    );
+
+    // Discarding Island + Forest + Plains succeeds and draws 5 cards (hand: 4 - 3 + 5 = 6).
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: ormos_id,
+            ability: ormos_ab,
+            granting_effect: None,
+            target: None,
+            objects: vec![island_a, forest_id, plains_id],
+            payment: pay_mana(&[(ManaType::Blue, 3)]),
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    let alice_hand = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        alice_hand, 6,
+        "Ormos must discard 3 distinct-named cards and draw 5 cards (4 - 3 + 5 = 6)"
+    );
+}
+
+#[test]
+fn lane_a_wave_a14_not_of_this_world_discount_checks_target_power_7_or_greater() {
+    let vocab = test_vocab();
+    let not_of_this_world = compile_card(
+        &vocab,
+        "Not of This World",
+        "Kindred Instant \u{2014} Eldrazi",
+        Some("{7}"),
+        None,
+        "Counter target spell or ability that targets a permanent you control.\nThis spell costs {7} less to cast if it targets a spell or ability that targets a creature you control with power 7 or greater.",
+    );
+    let doom_blade = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let colossus = compile_card(
+        &vocab,
+        "Scaled Beast",
+        "Creature \u{2014} Beast",
+        Some("{7}{G}"),
+        Some(("7", "6")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: not_of_this_world.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: colossus,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: doom_blade.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: doom_blade,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 6)],
+        6,
+    );
+
+    // 1. Cast Murder (#4) targeting 2/2 Bear (#2). Casting Not of This World (#1) for {0} must FAIL.
+    let game_small = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Object(object(&game, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let murder_small_entry = game_small.execution().window().entries()[0].id();
+    let free_small = game_small.advance(GameInput {
+        basis: game_small.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&game_small, 1).id(),
+            target: Some(TargetRef::Stack(murder_small_entry)),
+            payment: CastingPayment::default(),
+        },
+    });
+    assert!(
+        free_small.is_err(),
+        "Not of This World must NOT cost {{7}} less when target spell targets a power-2 creature"
+    );
+
+    // 2. Cast Murder (#5) targeting 7/6 Scaled Beast (#3). Casting Not of This World (#1) for {0} succeeds and counters Murder.
+    let game_big = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: Some(TargetRef::Object(object(&game, 3).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let murder_big_entry = game_big.execution().window().entries()[0].id();
+    let game_big = advance(
+        &game_big,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_big, 1).id(),
+            target: Some(TargetRef::Stack(murder_big_entry)),
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    let game_big = resolve_top(&game_big);
+    assert_eq!(
+        object(&game_big, 5).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Not of This World cast for {{0}} must counter Murder targeting the 7/6 Beast"
+    );
+    assert_eq!(
+        object(&game_big, 3).zone(),
+        ObjectZone::Battlefield,
+        "7/6 Scaled Beast must remain on the battlefield after Murder is countered"
+    );
+}

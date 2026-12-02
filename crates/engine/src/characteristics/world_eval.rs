@@ -2957,6 +2957,7 @@ fn matches_world_clause_with_loop(
             .contains(ObjectFilterFlags::TARGETS_CONTROLLED_PERMANENT)
         || clause.flags.contains(ObjectFilterFlags::TARGETS_SOURCE)
         || clause.flags.contains(ObjectFilterFlags::EXCLUDE_TARGET)
+        || clause.target_requirement.is_some()
     {
         return false;
     }

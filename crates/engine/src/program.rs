@@ -492,7 +492,8 @@ pub use object_filter::{
     FilterStatKind, GraveyardPositionFilter, KeywordTag, ManaValueFilter, ObjectClause,
     ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation, ObjectRelationPredicate,
     ObjectTurnHistory, PowerFilter, RelationReference, SharedObjectProperty, SingleSubtype,
-    SourceRelation, StickerKindFilter, SubtypeFilter, SubtypeList, SupertypeMask, ToughnessFilter,
+    SourceRelation, SpellTargetRequirement, StickerKindFilter, SubtypeFilter, SubtypeList,
+    SupertypeMask, ToughnessFilter,
 };
 pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,
@@ -13571,6 +13572,7 @@ impl Program {
                 crate::activated::ExtraActivationCost::SacrificePermanent {
                     filter,
                     count: Some(n),
+                    ..
                 } if n.get() == 1 => Some(if filter.guarantees_creature() {
                     BodyContext::SacrificedCreature
                 } else {
@@ -14327,6 +14329,7 @@ mod stage_a_validation_and_jump_tests {
                 filter: ObjectFilter::any(),
                 random: true,
                 whole_hand: false,
+                distinct_names: false,
             },
             ExtraActivationCost::Either(
                 Box::new(ExtraActivationCost::PayLife(ExtraLifeCost::Fixed(2))),

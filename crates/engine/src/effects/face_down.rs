@@ -385,6 +385,7 @@ impl EffectWindow {
                 ExtraActivationCost::SacrificePermanent {
                     filter,
                     count: Some(nz),
+                    distinct_names,
                 } => {
                     let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
                     let evaluated = self.evaluated_characteristics()?;
@@ -407,6 +408,9 @@ impl EffectWindow {
                         {
                             return Err(EffectError::InvalidCastResource);
                         }
+                    }
+                    if *distinct_names && !self.objects_have_distinct_names(&ids, &evaluated) {
+                        return Err(EffectError::InvalidCastResource);
                     }
                     let moves: Vec<_> = ids
                         .iter()
@@ -477,6 +481,7 @@ impl EffectWindow {
                     count,
                     whole_hand,
                     random,
+                    distinct_names: _,
                 } => {
                     let evaluated = self.evaluated_characteristics()?;
                     let excluded = BTreeSet::new();

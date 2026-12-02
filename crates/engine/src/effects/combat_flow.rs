@@ -898,7 +898,9 @@ impl EffectWindow {
         let excluded = BTreeSet::new();
         for extra in costs {
             match extra {
-                crate::activated::ExtraActivationCost::SacrificePermanent { filter, count } => {
+                crate::activated::ExtraActivationCost::SacrificePermanent {
+                    filter, count, ..
+                } => {
                     let needed = count.map_or(1, |n| usize::from(n.get()));
                     let evaluated = self.evaluated_characteristics()?;
                     let matching: Vec<ObjectId> = evaluated

@@ -13419,6 +13419,20 @@ impl EffectWindow {
                 return false;
             }
         }
+        if let Some(req) = clause.target_requirement {
+            let matches_req = self
+                .window
+                .entries()
+                .iter()
+                .chain(self.window.resolving())
+                .find(|entry| self.window.spell_object(entry) == Some(id))
+                .is_some_and(|entry| {
+                    self.stack_entry_matches_target_requirement(entry, req, controller, evaluated)
+                });
+            if !matches_req {
+                return false;
+            }
+        }
         if clause.flags.contains(ObjectFilterFlags::TARGETS_SOURCE) {
             let targets_source = ability_source.is_some_and(|src| {
                 self.window
@@ -14456,6 +14470,53 @@ impl EffectWindow {
         })
     }
 
+    fn stack_entry_matches_target_requirement(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        req: crate::program::SpellTargetRequirement,
+        controller: SeatId,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        use crate::program::ControllerFilter;
+        let seat_matches = |seat: SeatId, cf: ControllerFilter| -> bool {
+            match cf {
+                ControllerFilter::Any => true,
+                ControllerFilter::You => seat == controller,
+                ControllerFilter::Opponent => self
+                    .combat_rules
+                    .opponents(self.window.participants(), controller)
+                    .is_ok_and(|opps| opps.contains(&seat)),
+                _ => false,
+            }
+        };
+        entry
+            .targets()
+            .targets()
+            .iter()
+            .any(|t| match t.choice().target {
+                TargetRef::Player(seat) => req.player.is_some_and(|cf| seat_matches(seat, cf)),
+                TargetRef::Object(obj_id) => {
+                    if !req.any_permanent && req.object_types.is_empty() {
+                        return false;
+                    }
+                    evaluated.get(obj_id).is_some_and(|view| {
+                        view.zone == ObjectZone::Battlefield
+                            && (req.any_permanent
+                                || req.object_types.matches_any(&view.defined.types))
+                            && view
+                                .controller
+                                .is_some_and(|ctrl| seat_matches(ctrl, req.object_controller))
+                            && req.min_power.is_none_or(|min_p| {
+                                view.power_toughness.as_ref().is_some_and(|stats| {
+                                    stats.derived.power >= i64::from(min_p).into()
+                                })
+                            })
+                    })
+                }
+                TargetRef::Stack(_) => false,
+            })
+    }
+
     #[allow(dead_code)]
     fn stack_entry_matches_clause_flags(
         &self,
@@ -14486,6 +14547,11 @@ impl EffectWindow {
                         })
                 )
             })
+        {
+            return false;
+        }
+        if let Some(req) = clause.target_requirement
+            && !self.stack_entry_matches_target_requirement(entry, req, controller, evaluated)
         {
             return false;
         }

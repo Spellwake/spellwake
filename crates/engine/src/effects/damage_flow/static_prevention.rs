@@ -919,7 +919,8 @@ impl EffectWindow {
                     continue;
                 }
                 let kind_matches = match kind {
-                    crate::characteristics::StaticDamageKind::Any => true,
+                    crate::characteristics::StaticDamageKind::Any
+                    | crate::characteristics::StaticDamageKind::OtherPermanentSharingColor => true,
                     crate::characteristics::StaticDamageKind::CombatOnly => {
                         batch.kind() == DamageKind::Combat
                     }
@@ -1044,6 +1045,13 @@ impl EffectWindow {
                         if !loyalty.is_positive() || component.remaining() < &loyalty {
                             continue;
                         }
+                    }
+                    if matches!(
+                        kind,
+                        crate::characteristics::StaticDamageKind::OtherPermanentSharingColor
+                    ) && !Self::damage_attempt_other_permanent_shares_color(attempt, evaluated)
+                    {
+                        continue;
                     }
                     if matches!(
                         op,
@@ -1205,7 +1213,10 @@ impl EffectWindow {
                         continue;
                     }
                     let kind_matches = match kind {
-                        crate::characteristics::StaticDamageKind::Any => true,
+                        crate::characteristics::StaticDamageKind::Any
+                        | crate::characteristics::StaticDamageKind::OtherPermanentSharingColor => {
+                            true
+                        }
                         crate::characteristics::StaticDamageKind::CombatOnly => {
                             batch.kind() == DamageKind::Combat
                         }
@@ -1333,6 +1344,14 @@ impl EffectWindow {
                             if !loyalty.is_positive() || component.remaining() < &loyalty {
                                 continue;
                             }
+                        }
+                        if matches!(
+                            kind,
+                            crate::characteristics::StaticDamageKind::OtherPermanentSharingColor
+                        ) && !Self::damage_attempt_other_permanent_shares_color(
+                            attempt, evaluated,
+                        ) {
+                            continue;
                         }
                         if matches!(
                             op,
@@ -3274,5 +3293,32 @@ impl EffectWindow {
             append,
             |_, _, _| Ok(vec![result]),
         )
+    }
+
+    fn damage_attempt_other_permanent_shares_color(
+        attempt: &crate::damage::DamageAttempt,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        let crate::damage::DamageSource::Object { object, .. } = &attempt.source else {
+            return false;
+        };
+        let rec_id = match attempt.target {
+            DamageRecipient::Creature(id)
+            | DamageRecipient::Planeswalker(id)
+            | DamageRecipient::Battle(id) => id,
+            DamageRecipient::Player(_) => return false,
+        };
+        if object.id() == rec_id {
+            return false;
+        }
+        evaluated
+            .get(object.id())
+            .zip(evaluated.get(rec_id))
+            .is_some_and(|(src, rec)| {
+                src.defined
+                    .colors
+                    .iter()
+                    .any(|c| rec.defined.colors.contains(c))
+            })
     }
 }

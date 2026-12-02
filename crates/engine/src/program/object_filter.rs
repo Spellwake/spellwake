@@ -1651,6 +1651,25 @@ pub struct ObjectRelationPredicate {
     pub match_all: bool,
 }
 
+/// Compositional requirement on the targets of a stack spell or ability (e.g. "targets a
+/// permanent or player", "targets you or a permanent you control", "targets a creature you
+/// control with power 7 or greater"), avoiding one-off [`ObjectFilterFlags`] bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SpellTargetRequirement {
+    /// When `Some`, targeting a player matching this controller relation satisfies the check.
+    pub player: Option<ControllerFilter>,
+    /// When true, targeting any battlefield permanent matching `object_controller` and
+    /// `min_power` satisfies the check.
+    pub any_permanent: bool,
+    /// When non-empty, targeting a battlefield permanent with any of these card types (and
+    /// matching `object_controller` and `min_power`) satisfies the check.
+    pub object_types: CardTypeMask,
+    /// Required controller relation for a matching target permanent.
+    pub object_controller: ControllerFilter,
+    /// Optional minimum power for a matching target permanent.
+    pub min_power: Option<i16>,
+}
+
 /// Parameterized turn-history predicate on an [`ObjectClause`], keeping one-off turn checks
 /// out of the fixed 256-bit [`ObjectFilterFlags`] mask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1785,6 +1804,8 @@ pub struct ObjectClause {
     pub dynamic_stat_bound: Option<DynamicStatBound>,
     /// Optional compositional relational property-sharing predicate on the candidate object.
     pub relation_predicate: Option<ObjectRelationPredicate>,
+    /// Optional compositional requirement on what a stack spell or ability targets.
+    pub target_requirement: Option<SpellTargetRequirement>,
 }
 
 impl ObjectClause {
@@ -1832,6 +1853,7 @@ impl ObjectClause {
             required_sticker_kind: None,
             dynamic_stat_bound: None,
             relation_predicate: None,
+            target_requirement: None,
         }
     }
 
@@ -2232,6 +2254,12 @@ impl ObjectClause {
     #[must_use]
     pub const fn with_relation_predicate(mut self, pred: ObjectRelationPredicate) -> Self {
         self.relation_predicate = Some(pred);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_target_requirement(mut self, req: SpellTargetRequirement) -> Self {
+        self.target_requirement = Some(req);
         self
     }
 
@@ -3260,6 +3288,11 @@ impl ObjectFilter {
     }
 
     #[must_use]
+    pub const fn with_target_requirement(self, req: SpellTargetRequirement) -> Self {
+        map_const_clauses!(self, with_target_requirement, req)
+    }
+
+    #[must_use]
     pub const fn with_subtype(self, kind: CreatureTypeId) -> Self {
         map_const_clauses!(self, with_subtype, kind)
     }
@@ -4099,6 +4132,7 @@ impl ObjectFilter {
                 || c.required_sticker_kind.is_some()
                 || c.dynamic_stat_bound.is_some()
                 || c.relation_predicate.is_some()
+                || c.target_requirement.is_some()
             {
                 return false;
             }

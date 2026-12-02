@@ -778,6 +778,7 @@ fn lower_exile(
             selection: ZoneSelection::All,
             prior_source_binding: None,
             is_one_of_them: false,
+            max_total_power: None,
         }
     } else {
         build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?
@@ -2780,6 +2781,7 @@ struct BuiltZoneSource {
     selection: ZoneSelection,
     prior_source_binding: Option<BindingId>,
     is_one_of_them: bool,
+    max_total_power: Option<Box<EngineValueExpr>>,
 }
 
 fn is_outside_the_game_source(from: &[v2::ZoneRef], subject: &v2::SubjectRef) -> bool {
@@ -2816,6 +2818,7 @@ fn build_source_and_selection(
             selection: ZoneSelection::All,
             prior_source_binding: None,
             is_one_of_them: false,
+            max_total_power: None,
         });
     }
     let hidden_prompt = hidden_prompt || is_outside_the_game_source(from, subject);
@@ -2923,6 +2926,7 @@ fn build_source_and_selection(
                 selection: ZoneSelection::All,
                 prior_source_binding: None,
                 is_one_of_them: false,
+                max_total_power: None,
             });
         }
     }
@@ -2998,6 +3002,7 @@ fn build_source_and_selection(
             },
             prior_source_binding: None,
             is_one_of_them: true,
+            max_total_power: None,
         });
     }
 
@@ -3062,6 +3067,7 @@ fn build_source_and_selection(
                         || singular_extremum_group
                         || singular_outside_the_game
                         || (from_prior && matches!(subject, v2::SubjectRef::Group(_)))));
+            let mut max_total_power: Option<Box<EngineValueExpr>> = None;
             if will_prompt {
                 match constraint {
                     Some(SelectionConstraint::DistinctNames) => {
@@ -3070,7 +3076,34 @@ fn build_source_and_selection(
                     Some(SelectionConstraint::DistinctPowers) => {
                         f_clean.flags.0 &= !v2::FilterFlags::DIFFERENT_POWERS.0;
                     }
+                    Some(SelectionConstraint::DistinctManaValues) => {
+                        f_clean
+                            .predicates
+                            .retain(|p| !is_distinct_mana_values_pred(p));
+                    }
                     _ => {}
+                }
+                if let Some((cmp_op, bound_val)) =
+                    effect::extract_max_total_power_bound(&mut f_clean.stat_bounds)
+                {
+                    effect::register_value_expr_player_targets(&bound_val, acc, ctx)?;
+                    let lowered = value::lower_value_expr(&bound_val, ctx)?;
+                    let adjusted = match cmp_op {
+                        ast::CompareOp::Le => lowered,
+                        ast::CompareOp::Lt => match value::lower_value_const(&bound_val) {
+                            Some(n) => EngineValueExpr::literal(i64::from(n.saturating_sub(1))),
+                            None => EngineValueExpr::Sub(
+                                Box::new(lowered),
+                                Box::new(EngineValueExpr::literal(1)),
+                            ),
+                        },
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:filter:dynamic-power-bound",
+                            ));
+                        }
+                    };
+                    max_total_power = Some(Box::new(adjusted));
                 }
             }
             effect::register_filter_player_targets(&f_clean, acc, ctx)?;
@@ -3206,6 +3239,7 @@ fn build_source_and_selection(
                 selection,
                 prior_source_binding,
                 is_one_of_them: false,
+                max_total_power,
             });
         }
     }
@@ -3218,6 +3252,7 @@ fn build_source_and_selection(
             selection: ZoneSelection::All,
             prior_source_binding: None,
             is_one_of_them: false,
+            max_total_power: None,
         });
     };
 
@@ -3242,6 +3277,7 @@ fn build_source_and_selection(
         },
         prior_source_binding: None,
         is_one_of_them: false,
+        max_total_power: None,
     })
 }
 
@@ -3287,7 +3323,7 @@ fn emit_zone_op_with_prior(
                     min,
                     max,
                     constraint,
-                    max_total_power: None,
+                    max_total_power: built.max_total_power,
                     hidden,
                     append_bindings: false,
                 },
@@ -3948,11 +3984,33 @@ fn lower_count_bounds(
     Ok((min, max))
 }
 
+fn is_distinct_mana_values_pred(p: &v2::FilterPredicate) -> bool {
+    matches!(
+        p,
+        v2::FilterPredicate::SharesPropertyWith {
+            property: v2::SharedProperty::ManaValue,
+            reference,
+            negated: true,
+        } if matches!(
+            reference.as_ref(),
+            v2::SubjectRef::Each(inner)
+                if inner.all_types.is_empty()
+                    && inner.any_types.is_empty()
+                    && inner.forbidden_types.is_empty()
+                    && inner.subtypes.is_empty()
+                    && inner.predicates.is_empty()
+                    && inner.flags.is_empty()
+        )
+    )
+}
+
 fn selection_constraint_from_filter(f: &v2::ObjectFilter) -> Option<SelectionConstraint> {
     if f.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
         Some(SelectionConstraint::DistinctNames)
     } else if f.flags.contains(v2::FilterFlags::DIFFERENT_POWERS) {
         Some(SelectionConstraint::DistinctPowers)
+    } else if f.predicates.iter().any(is_distinct_mana_values_pred) {
+        Some(SelectionConstraint::DistinctManaValues)
     } else {
         None
     }

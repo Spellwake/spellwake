@@ -120,6 +120,7 @@ impl SpellTargetObjectFilter {
             || c.required_sticker_kind.is_some()
             || c.dynamic_stat_bound.is_some()
             || c.relation_predicate.is_some()
+            || c.target_requirement.is_some()
         {
             return None;
         }
