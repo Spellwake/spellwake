@@ -6088,7 +6088,8 @@ impl EffectWindow {
                                     }
                                     SharedObjectProperty::CanEnchant
                                     | SharedObjectProperty::CanBeEnchantedBy
-                                    | SharedObjectProperty::AttackedTarget => false,
+                                    | SharedObjectProperty::AttackedTarget
+                                    | SharedObjectProperty::AttachedBy => false,
                                 };
                                 if shares {
                                     return true;

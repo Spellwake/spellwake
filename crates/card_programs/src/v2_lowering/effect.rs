@@ -8948,6 +8948,53 @@ fn lower_one_effect(
                     }
                 }
             }
+            if acc.target_set && atoms::target_is_object_like(&acc.target) {
+                for ins in &mut acc.instructions[prev_len..] {
+                    if let Instruction::ApplyContinuous(spec) = ins
+                        && spec.selector.is_none()
+                        && let ContinuousPayload::TemporaryRule(rule) = &spec.payload
+                        && let TemporaryRuleKind::TemporaryStatic {
+                            ability,
+                            condition: None,
+                            one_shot: false,
+                            players: None,
+                        } = rule.as_ref()
+                        && let StaticContinuousAbility::DamageRule {
+                            id,
+                            rule:
+                                spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
+                                    source: Some(src_flt),
+                                    source_controller,
+                                    recipient,
+                                    kind,
+                                    op,
+                                },
+                        } = ability.as_ref()
+                        && matches!(
+                            src_flt,
+                            EngineObjectFilter::Clause(c)
+                                if c.flags.contains(spellwake_engine::program::ObjectFilterFlags::ALREADY_CHOSEN)
+                        )
+                    {
+                        let new_ability = StaticContinuousAbility::DamageRule {
+                            id: *id,
+                            rule:
+                                spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
+                                    source: Some(EngineObjectFilter::self_object()),
+                                    source_controller: *source_controller,
+                                    recipient: *recipient,
+                                    kind: *kind,
+                                    op: op.clone(),
+                                },
+                        };
+                        **spec = ApplyContinuousSpec::static_rule(
+                            Some(ObjectQuery::Targets),
+                            new_ability,
+                            spec.duration.clone(),
+                        );
+                    }
+                }
+            }
             rewrite_last_moved_exile_replacement(repl, acc, prev_len, ctx)?;
             Ok(())
         }
@@ -10934,6 +10981,29 @@ fn lower_prevent_damage(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    lower_prevent_damage_inner(
+        amount,
+        combat_only,
+        source,
+        target,
+        duration,
+        true,
+        acc,
+        ctx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_prevent_damage_inner(
+    amount: Option<&v2::ValueExpr>,
+    combat_only: bool,
+    source: Option<&v2::SubjectRef>,
+    target: Option<&v2::SubjectRef>,
+    duration: &v2::Duration,
+    allow_turn_spec: bool,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
     let dur = match duration {
         v2::Duration::Instant => ResolvedDuration::UntilEndOfTurn,
         other => atoms::lower_duration_with_ctx(other, ctx)?,
@@ -10949,7 +11019,8 @@ fn lower_prevent_damage(
         return Ok(());
     }
 
-    if amount.is_none()
+    if allow_turn_spec
+        && amount.is_none()
         && dur == ResolvedDuration::UntilEndOfTurn
         && try_lower_turn_prevention_spec(combat_only, source, target, acc, ctx)?
     {
@@ -15086,6 +15157,49 @@ fn lower_branch_condition(
 ) -> LowerResult<()> {
     if then_body.is_empty() && else_body.is_empty() {
         return Err(LoweringError::Unsupported("v2:branch-both-empty"));
+    }
+
+    // `"If you can't sacrifice a <...>, <then_body>"` immediately following a mandatory
+    // sacrifice `ZoneOp` (e.g. Xathrid Demon): branch on `!last_succeeded_binding`.
+    if else_body.is_empty()
+        && let v2::ConditionExpr::CantPerformAction {
+            player: v2::PlayerRef::You,
+            sacrifice: true,
+            ..
+        } = cond
+        && let Some(ok) = ctx.last_succeeded_binding
+        && acc.instructions.iter().rev().any(|ins| {
+            matches!(
+                ins,
+                Instruction::ZoneOp(spec)
+                    if spec.bind_succeeded == Some(ok)
+                        && matches!(
+                            spec.destination,
+                            EngineZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice
+                            }
+                        )
+            )
+        })
+    {
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Not(Box::new(
+                EngineConditionExpr::BoundBool(ok),
+            ))),
+            destination: 0,
+        });
+        ctx.inside_control_flow_depth += 1;
+        let res = lower_effects_into(then_body, acc, ctx);
+        ctx.inside_control_flow_depth -= 1;
+        res?;
+        let after = acc.instructions.len();
+        if let Some(Instruction::BranchCondition { destination, .. }) =
+            acc.instructions.get_mut(branch_idx)
+        {
+            *destination = after;
+        }
+        return Ok(());
     }
 
     // Delayed trigger checking whether any tagged exiled cards remain in exile (e.g. Glimpse
@@ -19403,6 +19517,53 @@ fn lower_scoped_duration(
                 let dur = atoms::lower_duration_with_ctx(effective, ctx)?;
                 let prev_len = acc.instructions.len();
                 replacement::lower_temporary_replacement(repl, dur, acc, ctx)?;
+                if acc.target_set && atoms::target_is_object_like(&acc.target) {
+                    for ins in &mut acc.instructions[prev_len..] {
+                        if let Instruction::ApplyContinuous(spec) = ins
+                            && spec.selector.is_none()
+                            && let ContinuousPayload::TemporaryRule(rule) = &spec.payload
+                            && let TemporaryRuleKind::TemporaryStatic {
+                                ability,
+                                condition: None,
+                                one_shot: false,
+                                players: None,
+                            } = rule.as_ref()
+                            && let StaticContinuousAbility::DamageRule {
+                                id,
+                                rule:
+                                    spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
+                                        source: Some(src_flt),
+                                        source_controller,
+                                        recipient,
+                                        kind,
+                                        op,
+                                    },
+                            } = ability.as_ref()
+                            && matches!(
+                                src_flt,
+                                EngineObjectFilter::Clause(c)
+                                    if c.flags.contains(spellwake_engine::program::ObjectFilterFlags::ALREADY_CHOSEN)
+                            )
+                        {
+                            let new_ability = StaticContinuousAbility::DamageRule {
+                            id: *id,
+                            rule:
+                                spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
+                                    source: Some(EngineObjectFilter::self_object()),
+                                    source_controller: *source_controller,
+                                    recipient: *recipient,
+                                    kind: *kind,
+                                    op: op.clone(),
+                                },
+                        };
+                            **spec = ApplyContinuousSpec::static_rule(
+                                Some(ObjectQuery::Targets),
+                                new_ability,
+                                spec.duration.clone(),
+                            );
+                        }
+                    }
+                }
                 rewrite_last_moved_exile_replacement(repl, acc, prev_len, ctx)?;
             }
             v2::Effect::PreventDamage {
@@ -24546,12 +24707,13 @@ fn try_fuse_prevent_damage_shield_followup(
 
     let saved_ctx = CtxFlowSnapshot::capture(ctx);
     let mut temp_acc = BodyAcc::new();
-    let lower_res = lower_prevent_damage(
+    let lower_res = lower_prevent_damage_inner(
         amount.as_ref(),
         *combat_only,
         source.as_ref(),
         target.as_ref(),
         duration,
+        false,
         &mut temp_acc,
         ctx,
     );

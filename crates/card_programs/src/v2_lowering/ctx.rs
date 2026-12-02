@@ -1347,10 +1347,14 @@ fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: Bind
         }
         Instruction::PromptChoice(spec) => {
             let mut c = rewrite_player_selector_legacy_target(&mut spec.chooser, bind_to);
-            if let spellwake_engine::toolbox::PromptDomain::Players { selector, .. } =
-                &mut spec.domain
-            {
-                c |= rewrite_player_selector_legacy_target(selector, bind_to);
+            match &mut spec.domain {
+                spellwake_engine::toolbox::PromptDomain::Players { selector, .. } => {
+                    c |= rewrite_player_selector_legacy_target(selector, bind_to);
+                }
+                spellwake_engine::toolbox::PromptDomain::Objects { query, .. } => {
+                    c |= rewrite_object_query_legacy_player_target(query, bind_to);
+                }
+                _ => {}
             }
             for branch in &mut spec.option_branches {
                 c |= rewrite_instructions_legacy_player_target(&mut branch.instructions, bind_to);

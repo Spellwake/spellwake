@@ -4318,6 +4318,78 @@ fn lower_target_object_filter(
         return Ok(BodyTarget::SpellOrPermanent { spell, permanent });
     }
 
+    // "target activated ability, triggered ability, or <filtered> spell" lowers as
+    // `AnyOf([bare is_ability, <filtered spell>])` on an otherwise-empty outer filter.
+    if !filter.any_permanent
+        && !filter.any_card
+        && !filter.is_ability
+        && (filter.zones.is_empty() || stack_zone)
+        && filter.all_types.is_empty()
+        && filter.any_types.is_empty()
+        && filter.forbidden_types.is_empty()
+        && filter.required_supertypes.is_empty()
+        && filter.forbidden_supertypes.is_empty()
+        && filter.subtypes.is_empty()
+        && filter.forbidden_subtypes.is_empty()
+        && filter.any_colors.is_empty()
+        && filter.forbidden_colors.is_empty()
+        && filter.color_arity.is_none()
+        && filter.controller.is_none()
+        && filter.owner.is_none()
+        && filter.combat.is_none()
+        && filter.tapped.is_none()
+        && filter.token.is_none()
+        && filter.required_keywords.is_empty()
+        && filter.forbidden_keywords.is_empty()
+        && filter.stat_bounds.is_empty()
+        && filter.flags.is_empty()
+        && let [v2::FilterPredicate::AnyOf(branches)] = filter.predicates.as_slice()
+        && branches.len() == 2
+    {
+        let is_bare_ability = |f: &v2::ObjectFilter| {
+            f.is_ability
+                && !f.any_spell
+                && !f.any_permanent
+                && !f.any_card
+                && f.zones.is_empty()
+                && f.all_types.is_empty()
+                && f.any_types.is_empty()
+                && f.forbidden_types.is_empty()
+                && f.required_supertypes.is_empty()
+                && f.forbidden_supertypes.is_empty()
+                && f.subtypes.is_empty()
+                && f.forbidden_subtypes.is_empty()
+                && f.any_colors.is_empty()
+                && f.forbidden_colors.is_empty()
+                && f.color_arity.is_none()
+                && f.controller.is_none()
+                && f.owner.is_none()
+                && f.combat.is_none()
+                && f.tapped.is_none()
+                && f.token.is_none()
+                && f.required_keywords.is_empty()
+                && f.forbidden_keywords.is_empty()
+                && f.stat_bounds.is_empty()
+                && f.flags.is_empty()
+                && f.predicates.is_empty()
+        };
+        let spell_branch = if is_bare_ability(&branches[0])
+            && branches[1].any_spell
+            && !branches[1].is_ability
+        {
+            Some(&branches[1])
+        } else if is_bare_ability(&branches[1]) && branches[0].any_spell && !branches[0].is_ability
+        {
+            Some(&branches[0])
+        } else {
+            None
+        };
+        if let Some(sb) = spell_branch {
+            let lowered = lower_spell_filter(sb, ctx)?;
+            return Ok(BodyTarget::single_stack_object(lowered));
+        }
+    }
+
     if filter.any_spell || stack_zone {
         let mut spell_f = filter.clone();
         let include_abilities = spell_f.is_ability;
@@ -5219,20 +5291,41 @@ pub(crate) fn lower_anaphora_to_query(
             {
                 return Ok(ObjectQuery::LinkedExile { group: None });
             }
-            if let Some(flt) = ctx.intervening_if_object_filter
-                && matches!(
+            if let Some(flt) = ctx.intervening_if_object_filter {
+                let is_attached_by_filter = matches!(
+                    flt,
+                    EngineObjectFilter::Clause(c)
+                        if matches!(
+                            c.relation_predicate,
+                            Some(spellwake_engine::program::ObjectRelationPredicate {
+                                property: spellwake_engine::program::SharedObjectProperty::AttachedBy,
+                                negated: false,
+                                ..
+                            })
+                        )
+                );
+                if matches!(
                     anaph,
                     v2::AnaphoraRef::Them
                         | v2::AnaphoraRef::ThosePermanents
                         | v2::AnaphoraRef::ThoseCreatures
                         | v2::AnaphoraRef::ThoseCards
-                )
-            {
-                return Ok(ObjectQuery::ZoneScan {
-                    zone: QueryZone::Battlefield,
-                    filter: Box::new(flt),
-                    slice: QuerySlice::All,
-                });
+                ) || (is_attached_by_filter
+                    && matches!(
+                        anaph,
+                        v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatLand
+                            | v2::AnaphoraRef::ThatObject
+                            | v2::AnaphoraRef::It
+                    ))
+                {
+                    return Ok(ObjectQuery::ZoneScan {
+                        zone: QueryZone::Battlefield,
+                        filter: Box::new(flt),
+                        slice: QuerySlice::All,
+                    });
+                }
             }
             if ctx.last_exiled_cost
                 && matches!(
