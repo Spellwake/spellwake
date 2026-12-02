@@ -2648,8 +2648,21 @@ impl EffectWindow {
                 }
             }
             Instruction::StackOp(spec) => match &spec.op {
-                crate::toolbox::StackOpKind::Discover { value } => {
+                crate::toolbox::StackOpKind::Discover { player, value } => {
                     let controller = entry.controller();
+                    let Some(discoverer) = self
+                        .eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            player,
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next()
+                    else {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    };
                     let has_state = self
                         .resolution_cursor()
                         .is_some_and(|c| c.results.discover_state.is_some());
@@ -2657,7 +2670,7 @@ impl EffectWindow {
                         let limit = self.resolve_value_expr(controller, value)?;
                         let mut exiled = Vec::new();
                         let mut candidate = None;
-                        while let Some(&top) = self.window.cards().library(controller).first() {
+                        while let Some(&top) = self.window.cards().library(discoverer).first() {
                             let before = self.rules_snapshot(None)?;
                             let (window, exit) = self.window.resolution_move_with_exit(
                                 self.window.revision(),
@@ -2709,7 +2722,7 @@ impl EffectWindow {
                         self.emit_keyword_action_event(
                             entry.id(),
                             index,
-                            controller,
+                            discoverer,
                             PlayerTriggerAction::Discovered,
                             ctx.append,
                         )?;
@@ -2720,16 +2733,20 @@ impl EffectWindow {
                         .and_then(|c| c.results.discover_state.as_ref())
                         .and_then(|d| d.candidate);
                     if let Some(card_id) = candidate {
-                        let can_cast = self
-                            .exiled_cast_offer(&Instruction::StackOp(Box::new(
+                        let can_cast = if discoverer == controller {
+                            self.exiled_cast_offer(&Instruction::StackOp(Box::new(
                                 crate::toolbox::StackOpSpec::cast_found_spell(card_id),
                             )))?
-                            .is_some();
+                            .is_some()
+                        } else {
+                            self.copiable_program(card_id)
+                                .is_some_and(|p| !p.has_type(CardType::Land))
+                        };
                         if !can_cast {
                             let _ = self.move_objects_to_subject_destination(
                                 entry,
                                 index,
-                                controller,
+                                discoverer,
                                 &[card_id],
                                 SubjectDestination::Hand,
                                 ctx.append,
@@ -2753,7 +2770,7 @@ impl EffectWindow {
                             return Ok(StepOutcome::Pending(self.option_frame(
                                 entry.id(),
                                 index,
-                                controller,
+                                discoverer,
                                 labels,
                             )?));
                         };
@@ -2764,18 +2781,34 @@ impl EffectWindow {
                             d.candidate = None;
                         }
                         if idx == 0 {
-                            self.splice_before_current(
-                                entry.id(),
-                                index,
-                                &[Instruction::StackOp(Box::new(
+                            let cast_ins = if discoverer == controller {
+                                Instruction::StackOp(Box::new(
                                     crate::toolbox::StackOpSpec::cast_found_spell(card_id),
-                                ))],
-                            )?;
+                                ))
+                            } else {
+                                Instruction::StackOp(Box::new(
+                                    crate::toolbox::StackOpSpec::immediate_cast(
+                                        crate::toolbox::ImmediateCastSpec {
+                                            query: crate::toolbox::ObjectQuery::Fixed(vec![
+                                                card_id,
+                                            ]),
+                                            caster: player.clone(),
+                                            optional: false,
+                                            without_paying_mana_cost: true,
+                                            allow_lands: false,
+                                            extra_mana_cost: None,
+                                            pay_life_equal_to_mv: false,
+                                            exile_if_would_go_to_graveyard: false,
+                                        },
+                                    ),
+                                ))
+                            };
+                            self.splice_before_current(entry.id(), index, &[cast_ins])?;
                         } else {
                             let _ = self.move_objects_to_subject_destination(
                                 entry,
                                 index,
-                                controller,
+                                discoverer,
                                 &[card_id],
                                 SubjectDestination::Hand,
                                 ctx.append,
@@ -2813,7 +2846,7 @@ impl EffectWindow {
                             {
                                 d.awaiting_random_bottom = true;
                             }
-                            self.suspend_for_random_resolution(controller)?;
+                            self.suspend_for_random_resolution(discoverer)?;
                             return Ok(StepOutcome::Continue);
                         }
                         rem
@@ -2822,7 +2855,7 @@ impl EffectWindow {
                         let _ = self.move_objects_to_subject_destination(
                             entry,
                             index,
-                            controller,
+                            discoverer,
                             &remaining,
                             SubjectDestination::Library(LibraryPlacement::Bottom),
                             ctx.append,

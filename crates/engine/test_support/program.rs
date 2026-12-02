@@ -7221,7 +7221,7 @@ impl Condition {
                 TriggerSpec::state_threshold(StateThresholdKind::SourceCounters {
                     kind: spellwake_engine::effects::CounterKind::Page,
                     comparison: Comparison::GreaterOrEqual,
-                    amount,
+                    amount: u16::from(amount),
                 })
             }
             Self::SelfCastBelowHandSize { cards } => TriggerSpec::self_cast().only_if(

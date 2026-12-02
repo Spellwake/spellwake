@@ -765,7 +765,10 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                         collect_player_selector_bindings(p, out);
                     }
                 }
-                StackOpKind::Discover { value } => collect_value_expr_bindings(value, out),
+                StackOpKind::Discover { player, value } => {
+                    collect_player_selector_bindings(player, out);
+                    collect_value_expr_bindings(value, out);
+                }
                 StackOpKind::ImmediateCast(imm) => {
                     collect_object_query_bindings(&imm.query, out);
                     collect_player_selector_bindings(&imm.caster, out);

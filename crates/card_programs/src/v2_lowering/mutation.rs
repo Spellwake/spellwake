@@ -2815,7 +2815,9 @@ fn lower_player_mutation_inner(
                 None => (None, false),
                 Some(v2::SubjectRef::SelfObject) => (Some(Box::new(ObjectQuery::Source)), false),
                 Some(v2::SubjectRef::Anaphora(
-                    v2::AnaphoraRef::EnchantedPermanent | v2::AnaphoraRef::EquippedCreature,
+                    v2::AnaphoraRef::EnchantedPermanent
+                    | v2::AnaphoraRef::EnchantedCreature
+                    | v2::AnaphoraRef::EquippedCreature,
                 )) => (Some(Box::new(ObjectQuery::AttachedHost)), false),
                 Some(
                     v2::SubjectRef::Group(f)
@@ -6757,11 +6759,11 @@ fn lower_scaled_player_action(
             Ok(())
         }
         v2::ScaledPlayerAction::Discover => {
-            if player != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported("v2:discover-non-controller"));
-            }
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
             let amt = value::lower_value_expr(amount, ctx)?;
-            acc.push(Instruction::StackOp(Box::new(StackOpSpec::discover(amt))));
+            acc.push(Instruction::StackOp(Box::new(StackOpSpec::discover_for(
+                ps, amt,
+            ))));
             ctx.last_zone_put = Some((
                 v2::ZoneKind::Exile,
                 crate::v2_lowering::ctx::ZonePutTracker::LastActionSucceeded,
@@ -6777,6 +6779,12 @@ fn lower_scaled_player_action(
                     ps,
                     EnginePlayerMutation::KeywordAction(PlayerKeywordAction::Bolster(n)),
                 ))));
+                let chosen_slot = ctx.alloc_binding()?;
+                let mut bind_spec =
+                    ZoneOpSpec::move_all(ObjectQuery::LastMoved, EngineZoneDest::None);
+                bind_spec.bind_moved = Some(chosen_slot);
+                acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
+                ctx.last_moved_binding = Some(chosen_slot);
                 return Ok(());
             }
             effect::register_value_expr_player_targets(amount, acc, ctx)?;
