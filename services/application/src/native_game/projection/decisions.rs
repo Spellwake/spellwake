@@ -2433,6 +2433,16 @@ impl Projection<'_, '_> {
                             min_per_pile: *min_per_pile,
                         }
                     }
+                    ResolvedPromptDomain::Distribute { candidates, total } => {
+                        let handles = candidates
+                            .iter()
+                            .map(|id| self.visible_object(*id))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        PlayerPromptDomain::Distribute {
+                            candidates: handles,
+                            total: *total,
+                        }
+                    }
                 };
                 (
                     DecisionKind::PromptChoice,

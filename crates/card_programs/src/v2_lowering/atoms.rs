@@ -2032,10 +2032,43 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
             player: None,
             created_in_turn: None,
         }),
+        v2::Duration::UntilPlayerCastsSpell { player, filter }
+            if *player == v2::PlayerRef::AnyPlayer
+                && filter.all_types.is_empty()
+                && filter.forbidden_types.is_empty()
+                && filter.required_supertypes.is_empty()
+                && filter.forbidden_supertypes.is_empty()
+                && filter.subtypes.is_empty()
+                && filter.forbidden_subtypes.is_empty()
+                && filter.any_colors.is_empty()
+                && filter.forbidden_colors.is_empty()
+                && filter.color_arity.is_none()
+                && filter.controller.is_none()
+                && filter.owner.is_none()
+                && filter.zones.is_empty()
+                && filter.combat.is_none()
+                && filter.tapped.is_none()
+                && filter.token.is_none()
+                && filter.required_keywords.is_empty()
+                && filter.forbidden_keywords.is_empty()
+                && filter.stat_bounds.is_empty()
+                && filter.flags.0 == 0
+                && filter.predicates.is_empty() =>
+        {
+            Ok(ResolvedDuration::WhileBound(
+                spellwake_engine::characteristics::ResolvedBoundDuration::UntilSpellCast {
+                    card_types: lower_engine_type_mask(filter.any_types),
+                },
+            ))
+        }
+        v2::Duration::UntilEndOfTurnOrAnyPlayerRolls(value) => Ok(ResolvedDuration::WhileBound(
+            spellwake_engine::characteristics::ResolvedBoundDuration::UntilEndOfTurnOrDieRoll {
+                value: *value,
+            },
+        )),
         v2::Duration::UntilTurnedFaceDown(_)
         | v2::Duration::UntilPlayerCastsSpell { .. }
         | v2::Duration::UntilRollAtMostWhileVisitingAttractions { .. }
-        | v2::Duration::UntilEndOfTurnOrAnyPlayerRolls(_)
         | v2::Duration::UntilSourceFinishesResolving
         | v2::Duration::WhileSpellIsResolving(_)
         | v2::Duration::DuringNextCombatOf(_)

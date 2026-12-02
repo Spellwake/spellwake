@@ -519,6 +519,10 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                         rewrite_object_query(change, objects);
                         rewrite_amount(total);
                     }
+                    crate::toolbox::DamageTargetQuery::DividedAmong { objects, total, .. } => {
+                        rewrite_object_query(change, objects);
+                        rewrite_amount(total);
+                    }
                     crate::toolbox::DamageTargetQuery::Relative(rel) => {
                         if let crate::program::DamageRecipientsRef::Group(group) = rel.as_mut() {
                             match group {

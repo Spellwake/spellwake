@@ -940,6 +940,132 @@ impl EffectWindow {
                 }
                 return Ok(StepOutcome::Continue);
             }
+            DamageTargetQuery::DividedAmong {
+                objects,
+                chooser,
+                total,
+            } => {
+                let recipients: Vec<ObjectId> = self
+                    .eval_object_query_at(controller, Some(entry), objects, cursor_snap.as_ref())?
+                    .into_iter()
+                    .filter(|&obj_id| {
+                        self.current_characteristics(obj_id)
+                            .ok()
+                            .flatten()
+                            .and_then(|view| view.damage_recipient())
+                            .is_some()
+                    })
+                    .collect();
+                let total_amt = self.resolve_value_expr(controller, total)?.max(0.into());
+                let total_u16 =
+                    u16::try_from(total_amt.to_usize().unwrap_or(0)).unwrap_or(u16::MAX);
+                let sources: Vec<crate::damage::DamageSource> = match &spec.source {
+                    DamageSourceQuery::EntrySource => {
+                        vec![self.resolution_damage_source(entry)?]
+                    }
+                    DamageSourceQuery::Objects(q) => {
+                        let src_ids = self.eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            q,
+                            cursor_snap.as_ref(),
+                        )?;
+                        let current_views = self.evaluated_characteristics()?;
+                        let mut out = Vec::with_capacity(src_ids.len());
+                        for src_id in src_ids {
+                            let Some(src_card) = self.window.cards().get(src_id).cloned() else {
+                                continue;
+                            };
+                            let src_controller = current_views
+                                .get(src_id)
+                                .and_then(|v| v.controller)
+                                .unwrap_or(controller);
+                            out.push(DamageSource::Object {
+                                object: src_card,
+                                controller: src_controller,
+                            });
+                        }
+                        out
+                    }
+                };
+                if recipients.is_empty() || total_u16 == 0 || sources.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let distribution: BTreeMap<ObjectId, u16> = if let Some(reply) = self
+                    .resolution_cursor_mut()
+                    .and_then(|c| c.pending_prompt_reply.take())
+                {
+                    let crate::toolbox::PromptChoiceReply::Distribution(dist) = reply else {
+                        return Err(EffectError::WrongDecisionKind);
+                    };
+                    dist
+                } else if recipients.len() == 1 {
+                    let mut dist = BTreeMap::new();
+                    dist.insert(recipients[0], total_u16);
+                    dist
+                } else {
+                    let chooser_seat = self
+                        .eval_player_selector_at(
+                            controller,
+                            Some(entry),
+                            chooser,
+                            cursor_snap.as_ref(),
+                        )?
+                        .into_iter()
+                        .next()
+                        .unwrap_or(controller);
+                    let frame = crate::toolbox::PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: chooser_seat,
+                        category: crate::toolbox::ChoiceCategory::Generic,
+                        domain: crate::toolbox::ResolvedPromptDomain::Distribute {
+                            candidates: recipients,
+                            total: total_u16,
+                        },
+                    };
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.pending_prompt_frame = Some(frame.clone());
+                    }
+                    return Ok(StepOutcome::Pending(
+                        crate::effects::EffectDecision::PromptChoice(frame),
+                    ));
+                };
+                let mut inputs = Vec::new();
+                for src in &sources {
+                    for (&obj_id, &share) in &distribution {
+                        if share == 0 {
+                            continue;
+                        }
+                        if let Some(target) = self
+                            .current_characteristics(obj_id)?
+                            .and_then(|view| view.damage_recipient())
+                        {
+                            inputs.push(DamageInput {
+                                source: src.clone(),
+                                target,
+                                amount: i64::from(share).into(),
+                            });
+                        }
+                    }
+                }
+                if inputs.is_empty() {
+                    self.advance_instruction()?;
+                } else {
+                    self.install_damage_batch(
+                        DamageOrigin::Resolution {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        DamageKind::Noncombat,
+                        inputs,
+                        ctx.journal,
+                    )?;
+                }
+                return Ok(StepOutcome::Continue);
+            }
             _ => {}
         }
         let current = self.evaluated_characteristics()?;
@@ -1162,6 +1288,7 @@ impl EffectWindow {
             | DamageTargetQuery::DivideThree
             | DamageTargetQuery::Divided { .. }
             | DamageTargetQuery::DividedEvenly { .. }
+            | DamageTargetQuery::DividedAmong { .. }
             | DamageTargetQuery::Fight { .. }
             | DamageTargetQuery::FightPairwise { .. }
             | DamageTargetQuery::FromGrantingPermanent

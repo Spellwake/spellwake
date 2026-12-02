@@ -693,6 +693,16 @@ impl EffectWindow {
                     usize::from(*pile_count)
                 ]))
             }
+            ResolvedPromptDomain::Distribute { candidates, total }
+                if candidates.is_empty() || *total == 0 =>
+            {
+                Some(PromptChoiceReply::Distribution(BTreeMap::new()))
+            }
+            ResolvedPromptDomain::Distribute { candidates, total } if candidates.len() == 1 => {
+                let mut dist = BTreeMap::new();
+                dist.insert(candidates[0], *total);
+                Some(PromptChoiceReply::Distribution(dist))
+            }
             _ => None,
         }
     }
@@ -996,6 +1006,16 @@ impl EffectWindow {
                 }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.env.bind(spec.bind_to, ExecValue::Piles(piles));
+                }
+            }
+            PromptChoiceReply::Distribution(dist) => {
+                let recipients: Vec<ObjectId> = dist
+                    .into_iter()
+                    .filter_map(|(id, share)| (share > 0).then_some(id))
+                    .collect();
+                chosen_count = recipients.len();
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.env.bind(spec.bind_to, ExecValue::Objects(recipients));
                 }
             }
         }

@@ -129,6 +129,12 @@ pub enum ResolvedBoundDuration {
     WhileAttached { attachment: Option<ObjectId> },
     /// Active while the bound player (`player`, materialized from related/trigger player) remains the monarch (e.g. Garland, Royal Kidnapper).
     WhilePlayerIsMonarch { player: Option<SeatId> },
+    /// CR 611.2b: Active until any player casts a spell matching `card_types` (or any spell when empty).
+    UntilSpellCast {
+        card_types: crate::program::CardTypeMask,
+    },
+    /// CR 611.2b: Active until end of turn or until any player rolls `value` on a die, whichever comes first.
+    UntilEndOfTurnOrDieRoll { value: u8 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -286,8 +292,14 @@ impl ResolvedDuration {
             | Self::WhileCondition(_)
             | Self::UntilPlayerSelectorNextTurn(_)
             | Self::DuringPlayerSelectorNextTurn(_)
-            | Self::WhileBound(_) => false,
-            Self::UntilEndOfTurn | Self::UntilEndOfCombat => true,
+            | Self::WhileBound(
+                ResolvedBoundDuration::WhileAttached { .. }
+                | ResolvedBoundDuration::WhilePlayerIsMonarch { .. }
+                | ResolvedBoundDuration::UntilSpellCast { .. },
+            ) => false,
+            Self::UntilEndOfTurn
+            | Self::UntilEndOfCombat
+            | Self::WhileBound(ResolvedBoundDuration::UntilEndOfTurnOrDieRoll { .. }) => true,
             Self::ThroughNextTurn {
                 player,
                 created_in_turn,

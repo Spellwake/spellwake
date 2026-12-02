@@ -76,6 +76,9 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
                     out.extend(pile);
                 }
             }
+            crate::player_wire::PlayerPromptReply::Distribution { allocations } => {
+                out.extend(allocations.iter().map(|(handle, _)| handle));
+            }
             crate::player_wire::PlayerPromptReply::Players { .. }
             | crate::player_wire::PlayerPromptReply::Number { .. }
             | crate::player_wire::PlayerPromptReply::CardName { .. } => {}

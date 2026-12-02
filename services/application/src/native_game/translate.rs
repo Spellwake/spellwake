@@ -3132,6 +3132,17 @@ impl NativeScope<'_> {
                         }
                         PromptChoiceReply::Partition(native_piles)
                     }
+                    (
+                        ResolvedPromptDomain::Distribute { .. },
+                        PlayerPromptReply::Distribution { allocations },
+                    ) => {
+                        let mut dist = std::collections::BTreeMap::new();
+                        for (handle, share) in allocations {
+                            let id = self.object(handle)?;
+                            dist.insert(id, *share);
+                        }
+                        PromptChoiceReply::Distribution(dist)
+                    }
                     _ => return Err(NativeBridgeError::Unsupported),
                 };
                 DecisionReply::PromptChoice(translated)

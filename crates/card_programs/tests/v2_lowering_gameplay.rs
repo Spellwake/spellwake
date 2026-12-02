@@ -55117,3 +55117,427 @@ fn wave_b25_spellweaver_volute_copies_graveyard_instant_and_reattaches() {
         "Alice must gain 3 life from the CR 707.12 copy of the enchanted instant + 1 life from the sorcery"
     );
 }
+#[test]
+fn wave_c29_event_ended_duration_soul_sculptor() {
+    use spellwake_engine::{characteristics::KeywordAbility, program::CardType};
+    // CR 611.2b: Soul Sculptor turns target creature into an enchantment that loses all abilities
+    // until a player casts a creature spell. Noncreature spells do not end the effect, whereas
+    // casting any creature spell immediately ends it.
+    let vocab = test_vocab();
+    let soul_sculptor = compile_card(
+        &vocab,
+        "Soul Sculptor",
+        "Creature \u{2014} Human",
+        Some("{2}{W}"),
+        Some(("1", "1")),
+        "Haste\n{1}{W}, {T}: Target creature becomes an enchantment and loses all abilities until a player casts a creature spell.",
+    );
+    let wind_drake = compile_card(
+        &vocab,
+        "Wind Bird",
+        "Creature \u{2014} Bird",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+    let opt_spell = compile_card(
+        &vocab,
+        "Arcane Insight",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+    let grizzly_bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: soul_sculptor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: wind_drake,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt_spell,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: grizzly_bears,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+
+    let sculptor_id = object(&game, 1).id();
+    let drake_id = object(&game, 2).id();
+
+    // Activate Soul Sculptor targeting Bob's Wind Drake.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: sculptor_id,
+            ability: first_activated_id(&game, 1),
+            target: TargetRef::Object(drake_id),
+            payment: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let drake_view = game
+        .execution()
+        .current_characteristics(drake_id)
+        .expect("chars")
+        .expect("drake view");
+    assert!(
+        drake_view.has_type(CardType::Enchantment) && !drake_view.is_creature(),
+        "Soul Sculptor must turn Wind Drake into an enchantment (no longer a creature): {:?}",
+        drake_view.current_types
+    );
+    assert!(
+        !drake_view.keywords.contains(&KeywordAbility::Flying),
+        "Soul Sculptor must remove Flying from Wind Drake"
+    );
+
+    // Cast a noncreature spell (Instant): Wind Drake must REMAIN an enchantment without Flying.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let drake_after_instant = game
+        .execution()
+        .current_characteristics(drake_id)
+        .expect("chars")
+        .expect("drake view");
+    assert!(
+        drake_after_instant.has_type(CardType::Enchantment) && !drake_after_instant.is_creature(),
+        "Casting a noncreature spell must NOT end Soul Sculptor's effect"
+    );
+
+    // Cast a creature spell (Grizzly Bears): Soul Sculptor's effect must end immediately on cast.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    let drake_after_creature_cast = game
+        .execution()
+        .current_characteristics(drake_id)
+        .expect("chars")
+        .expect("drake view");
+    assert!(
+        drake_after_creature_cast.is_creature()
+            && !drake_after_creature_cast.has_type(CardType::Enchantment),
+        "Casting a creature spell must immediately end Soul Sculptor's effect: {:?}",
+        drake_after_creature_cast.current_types
+    );
+    assert!(
+        drake_after_creature_cast
+            .keywords
+            .contains(&KeywordAbility::Flying),
+        "Wind Drake must regain Flying once Soul Sculptor's effect ends"
+    );
+}
+
+#[test]
+fn wave_c29_non_self_divided_damage_master_of_the_wild_hunt() {
+    // CR 120.4: Master of the Wild Hunt taps all untapped Wolves you control, each tapped Wolf
+    // deals its power to target creature, and that creature deals damage equal to its power
+    // divided as its controller chooses among any number of those Wolves.
+    let vocab = test_vocab();
+    let master = compile_card(
+        &vocab,
+        "Master of the Wild Hunt",
+        "Creature \u{2014} Human Shaman",
+        Some("{2}{G}{G}"),
+        Some(("3", "3")),
+        "Haste\nAt the beginning of your upkeep, create a 2/2 green Wolf creature token.\n{T}: Tap all untapped Wolf creatures you control. Each Wolf tapped this way deals damage equal to its power to target creature. That creature deals damage equal to its power divided as its controller chooses among any number of those Wolves.",
+    );
+    let wolf = compile_card(
+        &vocab,
+        "Timber Wolf",
+        "Creature \u{2014} Wolf",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Ironhide Beast",
+        "Creature \u{2014} Beast",
+        Some("{4}{G}"),
+        Some(("5", "5")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: master,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wolf.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wolf,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: beast,
+            },
+        ],
+        &[],
+    );
+
+    let master_id = object(&game, 1).id();
+    let wolf_a = object(&game, 2).id();
+    let wolf_b = object(&game, 3).id();
+    let beast_id = object(&game, 4).id();
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: master_id,
+            ability: first_activated_id(&game, 1),
+            target: TargetRef::Object(beast_id),
+            payment: None,
+        },
+    )
+    .into_state();
+    // Pass both players to begin resolving Master of the Wild Hunt's ability.
+    game = pass(&game);
+    game = pass(&game);
+
+    // Bob (controller of the 5/5 Beast) must be prompted to distribute 5 damage among the two Wolves.
+    let pending = game
+        .pending_decision()
+        .expect("Bob must be prompted to divide 5 damage among the tapped Wolves");
+    match pending.frame() {
+        RuleFrame::PromptChoice(frame) => match &frame.domain {
+            spellwake_engine::toolbox::ResolvedPromptDomain::Distribute { candidates, total } => {
+                assert_eq!(*total, 5, "Beast has power 5");
+                assert_eq!(candidates.len(), 2, "Both tapped Wolves must be candidates");
+                assert!(candidates.contains(&wolf_a) && candidates.contains(&wolf_b));
+            }
+            other => panic!("expected Distribute prompt, got {other:?}"),
+        },
+        other => panic!("expected PromptChoice for divided damage, got {other:?}"),
+    }
+    assert_eq!(
+        pending.chooser(),
+        BOB,
+        "Target creature's controller (Bob) must divide the damage; frame={:?}",
+        pending.frame()
+    );
+
+    // Bob assigns 3 damage to Wolf A and 2 damage to Wolf B (total 5).
+    let mut dist = std::collections::BTreeMap::new();
+    dist.insert(wolf_a, 3);
+    dist.insert(wolf_b, 2);
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Distribution(dist)),
+    );
+    // Both 2/2 Wolves die simultaneously to SBAs; Alice chooses their graveyard order (CR 404.3).
+    game = reply(&game, DecisionReply::OrderGraveyard(vec![wolf_a, wolf_b]));
+
+    // Both 2/2 Wolves took lethal damage and died; Bob's 5/5 Beast survived with 4 damage marked.
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Wolf A took 3 damage from the Beast and must die"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Wolf B took 2 damage from the Beast and must die"
+    );
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Battlefield,
+        "Bob's 5/5 Beast only took 4 damage from the two 2/2 Wolves and must survive"
+    );
+}
+
+#[test]
+fn wave_c29_random_control_redistribution_scrambleverse() {
+    // Scrambleverse: For each nonland permanent, choose a player at random. Then each player
+    // gains control of each permanent for which they were chosen. Untap those permanents.
+    let vocab = test_vocab();
+    let scrambleverse = compile_card(
+        &vocab,
+        "Scrambleverse",
+        "Sorcery",
+        Some("{6}{R}{R}"),
+        None,
+        "For each nonland permanent, choose a player at random. Then each player gains control of each permanent for which they were chosen. Untap those permanents.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let artifact = compile_card(&vocab, "Sol Relic", "Artifact", Some("{1}"), None, "");
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+
+    // Entropy [1, 0, ...] chooses index 1 (BOB) for the first permanent and index 0 (ALICE) for the second.
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: scrambleverse,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: artifact,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (ALICE, ManaType::Colourless, 6)],
+    )
+    .with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![
+        1, 0, 1, 0, 1, 0,
+    ]));
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 6)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let bear_view = game
+        .execution()
+        .current_characteristics(object(&game, 2).id())
+        .expect("chars")
+        .expect("bear");
+    let artifact_view = game
+        .execution()
+        .current_characteristics(object(&game, 3).id())
+        .expect("chars")
+        .expect("artifact");
+    let forest_view = game
+        .execution()
+        .current_characteristics(object(&game, 4).id())
+        .expect("chars")
+        .expect("forest");
+
+    assert_eq!(
+        bear_view.controller,
+        Some(BOB),
+        "Entropy word 1 must transfer Alice's Bear to Bob"
+    );
+    assert_eq!(
+        artifact_view.controller,
+        Some(ALICE),
+        "Entropy word 0 must transfer Bob's Artifact to Alice"
+    );
+    assert_eq!(
+        forest_view.controller,
+        Some(ALICE),
+        "Scrambleverse must not redistribute lands"
+    );
+    assert_eq!(
+        object(&game, 2).tapped(),
+        Some(false),
+        "Redistributed Bear must be untapped"
+    );
+    assert_eq!(
+        object(&game, 3).tapped(),
+        Some(false),
+        "Redistributed Artifact must be untapped"
+    );
+}

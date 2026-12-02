@@ -821,6 +821,11 @@ pub enum ResolvedPromptDomain {
         pile_count: u8,
         min_per_pile: u8,
     },
+    /// Divide `total` units (e.g. damage or counters) as chooser chooses among any number of `candidates`.
+    Distribute {
+        candidates: Vec<ObjectId>,
+        total: u16,
+    },
 }
 
 /// Single generic immutable choice frame emitted by the universal toolbox.
@@ -856,6 +861,7 @@ pub enum PromptChoiceReply {
     PlaneswalkerType(PlaneswalkerSubtype),
     CardName(String),
     Partition(Vec<Vec<ObjectId>>),
+    Distribution(std::collections::BTreeMap<ObjectId, u16>),
 }
 
 /// Immutable history record appended whenever a [`PromptChoiceSpec`] resolves.
@@ -1022,6 +1028,23 @@ pub fn validate_prompt_reply(
                 }
             }
             if assigned.len() != expected.len() {
+                return Err(EffectError::InvalidSelectionCount);
+            }
+            Ok(())
+        }
+        (
+            ResolvedPromptDomain::Distribute { candidates, total },
+            PromptChoiceReply::Distribution(dist),
+        ) => {
+            let allowed: BTreeSet<ObjectId> = candidates.iter().copied().collect();
+            let mut sum: u32 = 0;
+            for (&id, &share) in dist {
+                if !allowed.contains(&id) {
+                    return Err(EffectError::SelectionOutsideDomain);
+                }
+                sum = sum.saturating_add(u32::from(share));
+            }
+            if sum != u32::from(*total) {
                 return Err(EffectError::InvalidSelectionCount);
             }
             Ok(())
