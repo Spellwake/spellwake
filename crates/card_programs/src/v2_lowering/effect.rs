@@ -991,6 +991,13 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2zh. Fuse `[ForEach(Object(flt), [PromptChoice(ChooseObject(Player(p)))]), GainControlOfChosenPermanent(EachPlayer), (MutateObject(anaphora, Untap))?]`
+        // (Scrambleverse-style per-permanent random control redistribution).
+        if let Some(next_i) = try_fuse_random_control_redistribution(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 2z0. Fuse `[PromptChoice(ChooseObject(Compound([TargetObject(ctrl=You), TargetObject(ctrl=Opp/NotYou)]))), ...]`
         //      so downstream references to "the creature you control" / "the creature an opponent controls"
         //      and "those creatures fight each other" bind cleanly to the two MultiTarget slots
@@ -11940,21 +11947,88 @@ fn lower_deal_damage(
         let is_self_source = matches!(source, v2::SubjectRef::SelfObject)
             || (allow_it_as_self
                 && matches!(source, v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)));
-        if !is_self_source {
-            return Err(LoweringError::Unsupported("v2:divided-damage-non-self"));
-        }
-        if divider != v2::PlayerRef::You {
-            return Err(LoweringError::Unsupported(
-                "v2:divided-damage-non-controller",
-            ));
-        }
-        if !matches!(
+        let is_announced_target = matches!(
             target,
             v2::SubjectRef::TargetObject { .. }
                 | v2::SubjectRef::TargetPlayer { .. }
                 | v2::SubjectRef::AnyTarget
                 | v2::SubjectRef::AnyTargetCounted { .. }
-        ) {
+        );
+        if !is_self_source || divider != v2::PlayerRef::You {
+            let target_uses_prior_binding = matches!(
+                target,
+                v2::SubjectRef::Counted { filter, .. }
+                    if filter
+                        .predicates
+                        .iter()
+                        .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards))
+            );
+            let src_query = if is_self_source {
+                DamageSourceQuery::EntrySource
+            } else if target_uses_prior_binding
+                && acc.target_set
+                && atoms::target_is_object_like(&acc.target)
+                && matches!(
+                    source,
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatObject
+                            | v2::AnaphoraRef::It
+                    )
+                )
+            {
+                DamageSourceQuery::Objects(ObjectQuery::Targets)
+            } else {
+                DamageSourceQuery::Objects(atoms::lower_subject_to_query(source, acc, ctx)?)
+            };
+            let target_query = match target {
+                v2::SubjectRef::Counted { filter, count } if count.any_number => {
+                    if filter
+                        .predicates
+                        .iter()
+                        .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards))
+                        && let Some(binding) = ctx.last_moved_binding
+                    {
+                        let mut stripped = (**filter).clone();
+                        stripped
+                            .predicates
+                            .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+                        let eng_flt = filter::lower_object_filter(&stripped, ctx)?;
+                        ObjectQuery::filtered(ObjectQuery::Bound(binding), eng_flt)
+                    } else {
+                        let eng_flt = filter::lower_object_filter(filter, ctx)?;
+                        ObjectQuery::ZoneScan {
+                            zone: QueryZone::Battlefield,
+                            filter: Box::new(eng_flt),
+                            slice: QuerySlice::All,
+                        }
+                    }
+                }
+                other => atoms::lower_subject_to_query(other, acc, ctx)?,
+            };
+            let chooser = if matches!(
+                divider,
+                v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController
+            ) {
+                match &src_query {
+                    DamageSourceQuery::Objects(q) => {
+                        PlayerSelector::ControllersOf(Box::new(q.clone()))
+                    }
+                    DamageSourceQuery::EntrySource => {
+                        PlayerSelector::ControllersOf(Box::new(ObjectQuery::Source))
+                    }
+                }
+            } else {
+                lower_player_selector(divider, acc, ctx)?
+            };
+            acc.push(Instruction::DealDamage(Box::new(
+                DealDamageSpec::divided_among(src_query, target_query, chooser, amt),
+            )));
+            ctx.last_damage_was_self = is_self_source;
+            return Ok(());
+        }
+        if !is_announced_target {
             if let v2::SubjectRef::All(flt) = target {
                 if let Some(ctrl) = flt.controller {
                     match ctrl {
@@ -12042,10 +12116,26 @@ fn lower_deal_damage(
     };
 
     let recipients = lower_damage_recipients(target, acc, ctx)?;
+    let damage_amount = if !src_is_self
+        && let v2::ValueExpr::ObjectStat { subject, stat } = amount
+        && matches!(
+            subject.as_ref(),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+        ) {
+        match atoms::lower_stat_kind(*stat) {
+            spellwake_engine::program::ObjectStatKind::Power => DamageAmountSpec::SourcePower,
+            spellwake_engine::program::ObjectStatKind::Toughness => {
+                DamageAmountSpec::SourceToughness
+            }
+            _ => DamageAmountSpec::Expr(amt),
+        }
+    } else {
+        DamageAmountSpec::Expr(amt)
+    };
     acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
         src_query,
         recipients,
-        DamageAmountSpec::Expr(amt),
+        damage_amount,
     ))));
     ctx.last_damage_was_self = src_is_self;
     Ok(())
@@ -33708,4 +33798,118 @@ fn lower_exchange_stat(
         ApplyContinuousSpec::exchange_stat(q1, q2, first_toughness, second_toughness, eng_dur),
     )));
     Ok(())
+}
+
+/// Fuse `[ForEach(Object(flt), [PromptChoice(ChooseObject(Player(p)))]), GainControlOfChosenPermanent(EachPlayer), (MutateObject(anaphora, Untap))?]`
+/// into a per-permanent random player assignment + Layer 2 control transfer (e.g. Scrambleverse).
+fn try_fuse_random_control_redistribution(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(v2::Effect::ForEach {
+        over: v2::ForEachDomain::Object(flt),
+        body,
+    }) = effects.get(i)
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::PromptChoice {
+            kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Player(player_ref)),
+            ..
+        },
+    ] = body.as_slice()
+    else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::GainControlOfChosenPermanent {
+        player: v2::PlayerRef::EachPlayer,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    let player_sel = match player_ref {
+        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+            PlayerSelector::Group(AffectedPlayers::EachPlayer)
+        }
+        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+            PlayerSelector::Group(AffectedPlayers::EachOpponent)
+        }
+        other => lower_player_selector(*other, acc, ctx)?,
+    };
+    let eng_flt = filter::lower_object_filter(flt, ctx)?;
+    let item_slot = ctx.alloc_binding()?;
+    let chosen_player_slot = ctx.alloc_binding()?;
+    let tag_key = TagKey::Label(format!("v2:redistribute_control:{}", item_slot.0));
+    let tagged_query = ObjectQuery::Tagged {
+        zone: Some(QueryZone::Battlefield),
+        key: tag_key.clone(),
+        value: None,
+        filter: None,
+    };
+    acc.push(Instruction::SetObjectTag {
+        query: Box::new(ObjectQuery::ZoneScan {
+            zone: QueryZone::Battlefield,
+            filter: Box::new(eng_flt),
+            slice: QuerySlice::All,
+        }),
+        key: tag_key.clone(),
+        value: Some(TagValue::Flag(true)),
+    });
+    let mut loop_acc = BodyAcc::new();
+    loop_acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        domain: PromptDomain::Players {
+            selector: player_sel,
+            min: 1,
+            max: 1,
+            random: true,
+        },
+        category: ChoiceCategory::Generic,
+        bind_to: chosen_player_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: true,
+        option_branches: Vec::new(),
+    })));
+    loop_acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+        ObjectQuery::Bound(item_slot),
+        EngineObjectMutation::Control(spellwake_engine::toolbox::ControlOp::Gain {
+            controller: PlayerSelector::Bound(chosen_player_slot),
+            duration: ResolvedDuration::NoStatedDuration,
+        }),
+    ))));
+    let loop_body = loop_acc.into_body()?;
+    acc.push(Instruction::ForEach {
+        query: Box::new(tagged_query.clone()),
+        bind_item: item_slot,
+        body: Box::new(loop_body),
+    });
+
+    let mut consumed = i + 2;
+    if let Some(v2::Effect::MutateObject {
+        subject:
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::Them
+                | v2::AnaphoraRef::ThosePermanents
+                | v2::AnaphoraRef::ThoseCreatures,
+            ),
+        mutation: v2::ObjectMutation::Untap,
+        ..
+    }) = effects.get(i + 2)
+    {
+        acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+            tagged_query.clone(),
+            EngineObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::Set(false)),
+        ))));
+        consumed = i + 3;
+    }
+    acc.push(Instruction::SetObjectTag {
+        query: Box::new(tagged_query),
+        key: tag_key,
+        value: None,
+    });
+    Ok(Some(consumed))
 }

@@ -1542,6 +1542,33 @@ impl CharacteristicState {
         self.expire_effects_matching(ResolvedDuration::expires_at_end_of_combat)
     }
 
+    /// Expire event-ended continuous effects that end when a player casts a matching spell (CR 611.2b).
+    pub(crate) fn expire_on_spell_cast(
+        &mut self,
+        cast_types: crate::program::CardTypeMask,
+    ) -> Vec<ContinuousEffectId> {
+        self.expire_effects_matching(|duration| {
+            matches!(
+                duration,
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::UntilSpellCast { card_types }
+                ) if card_types.is_empty() || cast_types.intersects(*card_types)
+            )
+        })
+    }
+
+    /// Expire event-ended continuous effects that end when any player rolls a specific die result (CR 611.2b).
+    pub(crate) fn expire_on_die_roll(&mut self, result: u16) -> Vec<ContinuousEffectId> {
+        self.expire_effects_matching(|duration| {
+            matches!(
+                duration,
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::UntilEndOfTurnOrDieRoll { value }
+                ) if u16::from(*value) == result
+            )
+        })
+    }
+
     fn rotate_last_turn_history(&mut self) {
         self.attacked_objects_last_turn = self.attacked_objects_this_turn.clone();
         self.attacked_player_last_turn = self.attacked_player_this_turn.clone();

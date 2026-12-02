@@ -3468,6 +3468,7 @@ impl EffectWindow {
                         let entry = by_type.entry(kind).or_insert(0);
                         *entry = entry.saturating_add(1);
                     }
+                    self.characteristics.expire_on_spell_cast(type_mask);
                     let mut color_mask = crate::program::ColorMask::EMPTY;
                     for &color in &cast.spell().colors {
                         color_mask = color_mask.with(color);
@@ -3802,6 +3803,9 @@ impl EffectWindow {
                     player,
                     action: crate::program::PlayerTriggerAction::RolledDie { .. },
                 } => {
+                    if let RulesOccurrence::DieRolled { result, .. } = value {
+                        self.characteristics.expire_on_die_roll(*result);
+                    }
                     let count = self
                         .characteristics
                         .dice_rolled_this_turn

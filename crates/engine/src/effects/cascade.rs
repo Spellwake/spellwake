@@ -105,9 +105,16 @@ impl EffectWindow {
                 .instructions
                 .iter()
                 .any(Self::instruction_uses_random),
-            Instruction::EmitReflexiveTrigger { body } | Instruction::FixedTargetClause(body) => {
+            Instruction::EmitReflexiveTrigger { body }
+            | Instruction::FixedTargetClause(body)
+            | Instruction::ForEach { body, .. }
+            | Instruction::ForEachPlayerQuery { body, .. } => {
                 body.instructions.iter().any(Self::instruction_uses_random)
             }
+            Instruction::PromptChoice(spec) => matches!(
+                spec.domain,
+                crate::toolbox::PromptDomain::Players { random: true, .. }
+            ),
             _ => false,
         }
     }
@@ -345,6 +352,10 @@ impl EffectWindow {
                             | crate::toolbox::RandomEventOp::FlipCoins { .. }
                             | crate::toolbox::RandomEventOp::PutRandomMissingCounter { .. }
                     )
+            ),
+            Some(Instruction::PromptChoice(spec)) => matches!(
+                spec.domain,
+                crate::toolbox::PromptDomain::Players { random: true, .. }
             ),
             _ => false,
         }

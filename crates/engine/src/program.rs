@@ -6165,6 +6165,30 @@ impl ExecutableBody {
                                 total.required_operand_family(&self.target)?,
                             )?
                         }
+                        crate::toolbox::DamageTargetQuery::DividedAmong {
+                            objects,
+                            chooser,
+                            total,
+                        } => {
+                            total.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                            let obj_fam = validate_toolbox_object_query(
+                                objects,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            let chooser_fam = validate_toolbox_player_selector(
+                                chooser,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            let merged = toolbox_merge_family(obj_fam, chooser_fam)?;
+                            toolbox_merge_family(
+                                merged,
+                                total.required_operand_family(&self.target)?,
+                            )?
+                        }
                         crate::toolbox::DamageTargetQuery::Divided { total, .. } => {
                             total.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             match &self.target {

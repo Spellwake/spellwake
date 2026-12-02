@@ -261,6 +261,12 @@ pub enum DamageTargetQuery {
         objects: Box<ObjectQuery>,
         total: Box<ValueExpr>,
     },
+    /// CR 120.4: Divide `total` damage as `chooser` chooses among any number of resolved objects in `objects`.
+    DividedAmong {
+        objects: Box<ObjectQuery>,
+        chooser: PlayerSelector,
+        total: Box<ValueExpr>,
+    },
     /// Damage recipients extracted from a bound [`ExecValue::Targets`] / `Objects` / `Players` slot.
     BoundTargets(BindingId),
     /// Wrap any recipient query so excess damage dealt to a creature overflows to its controller (CR 120.4a).
@@ -288,6 +294,11 @@ impl DamageTargetQuery {
                 first.uses_target() || second.uses_target()
             }
             Self::DividedEvenly { objects, total } => objects.uses_target() || total.uses_target(),
+            Self::DividedAmong {
+                objects,
+                chooser,
+                total,
+            } => objects.uses_target() || chooser.uses_target() || total.uses_target(),
             Self::Objects(q) => q.uses_target(),
             Self::Players(p) => p.uses_target(),
             Self::Both { objects, players } => objects.uses_target() || players.uses_target(),
@@ -333,6 +344,17 @@ impl DamageTargetQuery {
             }
             Self::DividedEvenly { objects, total } => {
                 objects.validate_vocabulary(vocabulary)?;
+                total
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)
+            }
+            Self::DividedAmong {
+                objects,
+                chooser,
+                total,
+            } => {
+                objects.validate_vocabulary(vocabulary)?;
+                chooser.validate_vocabulary(vocabulary)?;
                 total
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)
@@ -527,6 +549,25 @@ impl DealDamageSpec {
             source,
             DamageTargetQuery::DividedEvenly {
                 objects: Box::new(objects),
+                total: Box::new(total),
+            },
+            DamageAmountSpec::Expr(ValueExpr::literal(0)),
+        )
+    }
+
+    /// CR 120.4: Deal `total` damage divided as `chooser` chooses among any number of resolved objects in `objects`.
+    #[must_use]
+    pub fn divided_among(
+        source: DamageSourceQuery,
+        objects: ObjectQuery,
+        chooser: PlayerSelector,
+        total: ValueExpr,
+    ) -> Self {
+        Self::new(
+            source,
+            DamageTargetQuery::DividedAmong {
+                objects: Box::new(objects),
+                chooser,
                 total: Box::new(total),
             },
             DamageAmountSpec::Expr(ValueExpr::literal(0)),

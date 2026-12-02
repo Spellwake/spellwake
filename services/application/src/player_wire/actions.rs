@@ -2202,6 +2202,9 @@ pub enum PlayerPromptReply {
     Partition {
         piles: Vec<Vec<PlayerHandle>>,
     },
+    Distribution {
+        allocations: Vec<(PlayerHandle, u16)>,
+    },
 }
 impl PlayerPromptReply {
     pub(super) fn valid(&self) -> bool {
@@ -2215,6 +2218,10 @@ impl PlayerPromptReply {
             Self::CardName { name } => !name.trim().is_empty() && name.len() <= 256,
             Self::Partition { piles } => {
                 (2..=16).contains(&piles.len()) && piles.iter().all(|p| list(p) && unique(p.iter()))
+            }
+            Self::Distribution { allocations } => {
+                let handles: Vec<_> = allocations.iter().map(|(h, _)| h).collect();
+                handles.len() <= 256 && unique(handles.iter().copied())
             }
         }
     }

@@ -63,6 +63,12 @@ impl CardTypeMask {
         Self(self.0 | other.0)
     }
 
+    /// True when both masks share at least one card type bit.
+    #[must_use]
+    pub const fn intersects(self, other: Self) -> bool {
+        (self.0 & other.0) != 0
+    }
+
     /// Add one [`CardType`] to this mask.
     #[must_use]
     pub const fn with(self, kind: CardType) -> Self {
