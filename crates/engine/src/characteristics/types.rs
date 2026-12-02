@@ -627,6 +627,8 @@ pub enum KeywordAbility {
     EscapeEqualToManaCost {
         exile: u8,
     },
+    /// CR 702.181: granted harmonize with harmonize cost equal to the card's mana cost (e.g. Songcrafter Mage).
+    HarmonizeEqualToManaCost,
     /// CR 702.143: granted foretell with foretell cost equal to the card's mana cost reduced by
     /// `generic_discount` generic mana (e.g. Dream Devourer).
     ForetellReduced {

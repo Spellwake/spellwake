@@ -188,7 +188,7 @@ impl EffectWindow {
                     next_spec.max_iterations = effective_max;
                     next_spec.completed_iterations = spec.completed_iterations.saturating_add(1);
 
-                    if spec.completed_iterations > 0
+                    if (spec.completed_iterations > 0 || spec.check_before_first)
                         && let Some(chooser) = &spec.optional_repeat_by
                     {
                         let mut branch_ops = Vec::with_capacity(spec.body.instructions.len() + 2);

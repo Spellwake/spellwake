@@ -3311,9 +3311,37 @@ pub(super) fn match_trigger_event(
                 });
             }
         }
-        TriggerEvent::ReturnedToHand { subject } => {
+        TriggerEvent::ReturnedToHand { subject, from_zone } => {
             if let RulesOccurrence::ZoneChange(change) = value
-                && change.before.object.zone() == ObjectZone::Battlefield
+                && match from_zone {
+                    TriggerFromZone::Any => true,
+                    TriggerFromZone::Battlefield => {
+                        change.before.object.zone() == ObjectZone::Battlefield
+                    }
+                    TriggerFromZone::Graveyard => {
+                        matches!(change.before.object.zone(), ObjectZone::Graveyard(_))
+                    }
+                    TriggerFromZone::ControllerGraveyard => {
+                        change.before.object.zone() == ObjectZone::Graveyard(controller)
+                    }
+                    TriggerFromZone::OpponentGraveyard => {
+                        matches!(change.before.object.zone(), ObjectZone::Graveyard(owner) if owner != controller)
+                    }
+                    TriggerFromZone::Hand => {
+                        matches!(change.before.object.zone(), ObjectZone::Hand(_))
+                    }
+                    TriggerFromZone::Exile => change.before.object.zone() == ObjectZone::Exile,
+                    TriggerFromZone::Library => {
+                        matches!(change.before.object.zone(), ObjectZone::Library(_))
+                    }
+                    TriggerFromZone::NotBattlefield => {
+                        change.before.object.zone() != ObjectZone::Battlefield
+                    }
+                    TriggerFromZone::NotGraveyardOrExile => !matches!(
+                        change.before.object.zone(),
+                        ObjectZone::Graveyard(_) | ObjectZone::Exile
+                    ),
+                }
                 && matches!(change.after.object.zone(), ObjectZone::Hand(_))
                 && subject.matches_appearance_with_views(
                     source,

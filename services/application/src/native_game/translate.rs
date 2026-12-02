@@ -346,6 +346,7 @@ fn translate_spell_mana_clause(
                     .ok_or(NativeBridgeError::InvalidIntent)
             })
             .transpose()?,
+        exclude_creature_type: None,
         artifact_subtype: c
             .artifact_subtype
             .as_deref()

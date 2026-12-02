@@ -497,15 +497,20 @@ fn lower_triggered_ability_with_engine_guards(
         ctx.extremum_player_stat = Some(stat.clone());
     }
     let prev_if_filter = ctx.intervening_if_object_filter;
-    if let Some(cond) = effective_spec.intervening_if.as_ref()
-        && let Some(flt) = extract_intervening_if_battlefield_filter(cond, ctx)
-    {
-        ctx.intervening_if_object_filter = Some(flt);
+    let prev_if_linked = ctx.intervening_if_linked_exile;
+    if let Some(cond) = effective_spec.intervening_if.as_ref() {
+        if let Some(flt) = extract_intervening_if_battlefield_filter(cond, ctx) {
+            ctx.intervening_if_object_filter = Some(flt);
+        }
+        if intervening_if_references_linked_exile(cond) {
+            ctx.intervening_if_linked_exile = true;
+        }
     }
     let exec_body_res =
         lower_triggered_body_with_extra_guard(&exec_effects, remaining_cond, extra_guard, ctx);
     ctx.extremum_player_stat = prev_extremum_stat;
     ctx.intervening_if_object_filter = prev_if_filter;
+    ctx.intervening_if_linked_exile = prev_if_linked;
     ctx.trigger_has_participant = prev_has_participant;
     ctx.trigger_has_object_subject = prev_has_object_subject;
     ctx.trigger_is_spell_cast = prev_is_spell_cast;
@@ -3762,14 +3767,40 @@ fn lower_zone_change_trigger(
         (Some(v2::ZoneKind::Battlefield), Some(v2::ZoneKind::Hand)) => {
             let specs = filters
                 .into_iter()
-                .map(|f| EngineTriggerSpec::new(EngineTriggerEvent::ReturnedToHand { subject: f }))
+                .map(|f| {
+                    EngineTriggerSpec::new(EngineTriggerEvent::ReturnedToHand {
+                        subject: f,
+                        from_zone: spellwake_engine::program::TriggerFromZone::Battlefield,
+                    })
+                })
+                .collect();
+            Ok((specs, grouping))
+        }
+        (Some(v2::ZoneKind::Graveyard), Some(v2::ZoneKind::Hand)) => {
+            let specs = filters
+                .into_iter()
+                .map(|f| {
+                    let mut spec = EngineTriggerSpec::new(EngineTriggerEvent::ReturnedToHand {
+                        subject: f,
+                        from_zone: spellwake_engine::program::TriggerFromZone::Graveyard,
+                    });
+                    if is_self_only {
+                        spec.zone = TriggerZone::Graveyard;
+                    }
+                    spec
+                })
                 .collect();
             Ok((specs, grouping))
         }
         (None, Some(v2::ZoneKind::Hand)) if subject_is_permanent_bounce(subject) => {
             let specs = filters
                 .into_iter()
-                .map(|f| EngineTriggerSpec::new(EngineTriggerEvent::ReturnedToHand { subject: f }))
+                .map(|f| {
+                    EngineTriggerSpec::new(EngineTriggerEvent::ReturnedToHand {
+                        subject: f,
+                        from_zone: spellwake_engine::program::TriggerFromZone::Battlefield,
+                    })
+                })
                 .collect();
             Ok((specs, grouping))
         }
@@ -6465,28 +6496,55 @@ fn try_extract_unique_max_player_stat(
     }
 }
 
+fn is_implicit_or_battlefield_zone(zones: &[v2::ZoneRef]) -> bool {
+    zones.is_empty()
+        || matches!(
+            zones,
+            [v2::ZoneRef {
+                zone: v2::ZoneKind::Battlefield,
+                owner: v2::ZoneOwner::Default | v2::ZoneOwner::Any,
+            }]
+        )
+}
+
 fn extract_intervening_if_battlefield_filter(
     cond: &v2::ConditionExpr,
     ctx: &mut LowerCtx<'_>,
 ) -> Option<spellwake_engine::program::ObjectFilter> {
     match cond {
         v2::ConditionExpr::Compare { lhs, .. } => match lhs.as_ref() {
-            v2::ValueExpr::Count(flt) if flt.zones.is_empty() => {
+            v2::ValueExpr::Count(flt) if is_implicit_or_battlefield_zone(&flt.zones) => {
                 super::filter::lower_object_filter(flt, ctx).ok()
             }
             _ => None,
         },
         v2::ConditionExpr::SubjectMatches { subject, .. } => match subject.as_ref() {
             v2::SubjectRef::All(flt) | v2::SubjectRef::Group(flt) | v2::SubjectRef::Each(flt)
-                if flt.zones.is_empty() =>
+                if is_implicit_or_battlefield_zone(&flt.zones) =>
             {
                 super::filter::lower_object_filter(flt, ctx).ok()
             }
             _ => None,
         },
-        v2::ConditionExpr::Controls { filter, .. } if filter.zones.is_empty() => {
+        v2::ConditionExpr::Controls { filter, .. }
+            if is_implicit_or_battlefield_zone(&filter.zones) =>
+        {
             super::filter::lower_object_filter(filter, ctx).ok()
         }
         _ => None,
+    }
+}
+
+fn intervening_if_references_linked_exile(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::Flag(v2::ConditionFlag::CardsExiledWithSelf) => true,
+        v2::ConditionExpr::Compare { lhs, .. } => match lhs.as_ref() {
+            v2::ValueExpr::Count(flt) => flt.flags.contains(v2::FilterFlags::EXILED_WITH_SELF),
+            _ => false,
+        },
+        v2::ConditionExpr::And(a, b) => {
+            intervening_if_references_linked_exile(a) || intervening_if_references_linked_exile(b)
+        }
+        _ => false,
     }
 }

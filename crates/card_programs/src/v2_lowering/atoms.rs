@@ -5193,9 +5193,21 @@ pub(crate) fn lower_anaphora_to_query(
                         | v2::AnaphoraRef::ThatLand
                         | v2::AnaphoraRef::ThatObject
                         | v2::AnaphoraRef::ThatToken
+                        | v2::AnaphoraRef::ThatCard
                 )
             {
                 return Ok(ObjectQuery::Source);
+            }
+            if ctx.intervening_if_linked_exile
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::Them
+                        | v2::AnaphoraRef::ThoseCards
+                        | v2::AnaphoraRef::ThosePermanents
+                        | v2::AnaphoraRef::ThoseCreatures
+                )
+            {
+                return Ok(ObjectQuery::LinkedExile { group: None });
             }
             if let Some(flt) = ctx.intervening_if_object_filter
                 && matches!(

@@ -10124,6 +10124,7 @@ pub struct PermanentDefinition {
 pub enum DynamicModalCount {
     ExactExpr(ValueExpr),
     UpToExpr(ValueExpr),
+    RangeExpr { min: ValueExpr, max: ValueExpr },
     Random(u8),
     EachModeDifferentPlayer,
 }

@@ -4203,7 +4203,7 @@ fn lower_spell_effects_v2(
                 dynamic_count: modal_spec.dynamic_count,
                 random: false,
                 up_to_x: false,
-                kicked_count: None,
+                kicked_count: modal_spec.kicked_count,
             }),
         ));
     }
@@ -4301,7 +4301,7 @@ fn lower_loyalty_ability(
                 dynamic_count: modal_spec.dynamic_count,
                 random: false,
                 up_to_x: false,
-                kicked_count: None,
+                kicked_count: modal_spec.kicked_count,
             }),
         )
     } else {

@@ -146,6 +146,7 @@ pub(super) fn keyword(value: spellwake_engine::characteristics::KeywordAbility) 
         KeywordAbility::Devoid => PlayerKeyword::Devoid,
         KeywordAbility::FlashbackEqualToManaCost => PlayerKeyword::Flashback,
         KeywordAbility::EscapeEqualToManaCost { .. } => PlayerKeyword::Escape,
+        KeywordAbility::HarmonizeEqualToManaCost => PlayerKeyword::Flashback,
         KeywordAbility::ForetellReduced { .. } => PlayerKeyword::Foretell,
         KeywordAbility::Flanking => PlayerKeyword::Flanking,
         KeywordAbility::Dethrone => PlayerKeyword::Dethrone,

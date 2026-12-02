@@ -74,10 +74,16 @@ pub(crate) fn lower_zone_op(
     }
     if actor == v2::PlayerRef::AnyOpponent {
         effect::emit_choose_any_opponent(acc, ctx)?;
+        let rewritten_subj =
+            if matches!(subject, v2::SubjectRef::Player(v2::PlayerRef::AnyOpponent)) {
+                v2::SubjectRef::Player(v2::PlayerRef::ChosenPlayer)
+            } else {
+                subject.clone()
+            };
         return lower_zone_op(
             v2::PlayerRef::ChosenPlayer,
             op,
-            subject,
+            &rewritten_subj,
             from,
             to,
             modifiers,
@@ -435,6 +441,57 @@ pub(crate) fn lower_zone_op(
             return Ok(());
         }
     }
+    if !ctx.in_loop_player
+        && matches!(
+            actor,
+            v2::PlayerRef::EachPlayer
+                | v2::PlayerRef::EachOpponent
+                | v2::PlayerRef::EachOtherPlayer
+                | v2::PlayerRef::EachOtherOpponent
+        )
+        && (from.iter().any(|z| z.owner == v2::ZoneOwner::ThatPlayer)
+            || to.is_some_and(|d| d.owner == v2::ZoneOwner::ThatPlayer)
+            || match subject {
+                v2::SubjectRef::Group(f)
+                | v2::SubjectRef::Each(f)
+                | v2::SubjectRef::All(f)
+                | v2::SubjectRef::Counted { filter: f, .. } => {
+                    f.zones.iter().any(|z| z.owner == v2::ZoneOwner::ThatPlayer)
+                        || f.controller
+                            == Some(spellwake_oracle_compiler::ast::ControllerRelation::ThatPlayer)
+                }
+                _ => false,
+            })
+    {
+        let selector = atoms::lower_player_ref(actor, acc, ctx)?;
+        let prev_loop = ctx.in_loop_player;
+        ctx.in_loop_player = true;
+        let mut sub_acc = BodyAcc::new();
+        let res = lower_zone_op(
+            v2::PlayerRef::ThatPlayer,
+            op,
+            subject,
+            from,
+            to,
+            modifiers,
+            except,
+            count,
+            &mut sub_acc,
+            ctx,
+        );
+        ctx.in_loop_player = prev_loop;
+        res?;
+        if sub_acc.target_set {
+            return Err(LoweringError::Unsupported("v2:zone-op-loop-player-target"));
+        }
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(selector),
+            bind_player: BindingId::LOOP_PLAYER,
+            body: Box::new(sub_acc.into_body()?),
+        });
+        return Ok(());
+    }
+
     match op {
         v2::ZoneOpKind::Move => {
             lower_move(actor, subject, from, to, modifiers, except, count, acc, ctx)
@@ -3290,6 +3347,26 @@ fn lower_group_with_clean_filter(
                 return Ok(ObjectQuery::BoundFiltered {
                     binding,
                     filter: Box::new(ef),
+                });
+            }
+            if ctx.in_trigger && ctx.trigger_has_object_subject {
+                return Ok(if ef == EngineObjectFilter::any() {
+                    ObjectQuery::TriggerSubject
+                } else {
+                    ObjectQuery::Filtered {
+                        source: Box::new(ObjectQuery::TriggerSubject),
+                        filter: Box::new(ef),
+                    }
+                });
+            }
+            if acc.target_set && atoms::target_is_object_like(&acc.target) {
+                return Ok(if ef == EngineObjectFilter::any() {
+                    ObjectQuery::Targets
+                } else {
+                    ObjectQuery::Filtered {
+                        source: Box::new(ObjectQuery::Targets),
+                        filter: Box::new(ef),
+                    }
                 });
             }
             return Err(LoweringError::Unsupported("v2:subject:zoneless-card-group"));

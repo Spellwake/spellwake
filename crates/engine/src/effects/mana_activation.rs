@@ -198,6 +198,11 @@ impl EffectWindow {
                 crate::activated::ActivationRestriction::All(items) => {
                     pending_restrictions.extend(items.iter());
                 }
+                crate::activated::ActivationRestriction::Instant => {
+                    self.window
+                        .validate_action_actor(actor)
+                        .map_err(|_| EffectError::ManaActivationConditionNotMet)?;
+                }
                 crate::activated::ActivationRestriction::Sorcery => {
                     if self.window.active_player() != actor
                         || !self.window.entries().is_empty()

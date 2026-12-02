@@ -164,6 +164,24 @@ impl EffectWindow {
                     };
                     (0, capped)
                 }
+                crate::program::DynamicModalCount::RangeExpr { min, max } => {
+                    let min_count = self
+                        .resolve_value_expr_at(actor, min, None)?
+                        .max(0.into())
+                        .to_usize()
+                        .unwrap_or(0);
+                    let max_count = self
+                        .resolve_value_expr_at(actor, max, None)?
+                        .max(0.into())
+                        .to_usize()
+                        .unwrap_or(0);
+                    let capped_max = if spec.allow_repeat {
+                        max_count
+                    } else {
+                        max_count.min(bodies.len())
+                    };
+                    (min_count.min(capped_max), capped_max)
+                }
                 crate::program::DynamicModalCount::Random(n) => {
                     let count = usize::from(*n);
                     let capped = if spec.allow_repeat {

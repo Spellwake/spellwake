@@ -5069,6 +5069,11 @@ impl EffectWindow {
         {
             return false;
         }
+        if let Some(excluded_ct) = clause.exclude_creature_type
+            && !spell_view.is_some_and(|v| !v.current_creature_subtypes.contains(&excluded_ct))
+        {
+            return false;
+        }
         if let Some(artifact_subtype) = clause.artifact_subtype
             && !spell_view.is_some_and(|v| v.current_artifact_subtypes.contains(&artifact_subtype))
         {
