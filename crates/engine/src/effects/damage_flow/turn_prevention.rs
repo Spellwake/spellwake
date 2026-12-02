@@ -686,6 +686,23 @@ impl EffectWindow {
                                             )
                                     )
                                 }
+                                ResolvedPreventionSource::TargetingRecipient => {
+                                    let expected_target = match attempt.target {
+                                        DamageRecipient::Battle(id)
+                                        | DamageRecipient::Creature(id)
+                                        | DamageRecipient::Planeswalker(id) => {
+                                            TargetRef::Object(id)
+                                        }
+                                        DamageRecipient::Player(p) => TargetRef::Player(p),
+                                    };
+                                    self.window.resolving().is_some_and(|entry| {
+                                        entry
+                                            .targets()
+                                            .targets()
+                                            .iter()
+                                            .any(|t| t.choice().target == expected_target)
+                                    })
+                                }
                             };
                             source_ok
                                 && self.recipient_matches_spec(

@@ -440,13 +440,16 @@ impl EffectWindow {
             } else {
                 0
             };
-            let extra_ignore_lowest = if n > 0 {
+            let (extra_ignore_lowest, extra_ignore_highest) = if n > 0 {
                 let current = self.evaluated_characteristics()?;
-                self.count_roll_dice_ignore_lowest_replacements(&current, player)
+                self.count_roll_dice_replacements(&current, player)
             } else {
-                0
+                (0, 0)
             };
-            let total_rolls = n.saturating_add(extra_ignore_lowest).min(64);
+            let total_rolls = n
+                .saturating_add(extra_ignore_lowest)
+                .saturating_add(extra_ignore_highest)
+                .min(64);
             let side_count = usize::from(sides.get());
             let mut entropy = tape.clone();
             let mut rolls = Vec::with_capacity(total_rolls);
@@ -456,14 +459,22 @@ impl EffectWindow {
                 let value = u16::try_from(idx + 1).unwrap_or(sides.get());
                 rolls.push(value);
             }
-            // CR 706.6: Each active "roll that many dice plus one and ignore the lowest roll"
-            // replacement drops one lowest roll before results are used or triggers fire.
+            // CR 706.6: Each active "roll that many dice plus one and ignore the lowest/highest roll"
+            // replacement drops one roll before results are used or triggers fire.
             for _ in 0..extra_ignore_lowest {
                 if rolls.len() <= n {
                     break;
                 }
                 if let Some((min_idx, _)) = rolls.iter().enumerate().min_by_key(|&(_, &v)| v) {
                     rolls.remove(min_idx);
+                }
+            }
+            for _ in 0..extra_ignore_highest {
+                if rolls.len() <= n {
+                    break;
+                }
+                if let Some((max_idx, _)) = rolls.iter().enumerate().max_by_key(|&(_, &v)| v) {
+                    rolls.remove(max_idx);
                 }
             }
             let cause = EventCause::Instruction {

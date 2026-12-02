@@ -1077,7 +1077,8 @@ impl EffectWindow {
             }
             StaticReplacementAction::ModifyAmount { .. }
             | StaticReplacementAction::ReplaceTokensWith { .. }
-            | StaticReplacementAction::RollExtraDieIgnoreLowest => Ok(false),
+            | StaticReplacementAction::RollExtraDieIgnoreLowest
+            | StaticReplacementAction::RollExtraDieIgnoreHighest => Ok(false),
         }
     }
 
@@ -1233,7 +1234,8 @@ impl EffectWindow {
                         ))));
                     }
                 }
-                StaticReplacementAction::RollExtraDieIgnoreLowest => {}
+                StaticReplacementAction::RollExtraDieIgnoreLowest
+                | StaticReplacementAction::RollExtraDieIgnoreHighest => {}
             }
             Ok(None)
         };
@@ -1399,7 +1401,8 @@ impl EffectWindow {
                     }
                 }
                 StaticReplacementAction::ReplaceTokensWith { .. }
-                | StaticReplacementAction::RollExtraDieIgnoreLowest => {}
+                | StaticReplacementAction::RollExtraDieIgnoreLowest
+                | StaticReplacementAction::RollExtraDieIgnoreHighest => {}
             }
         };
 
@@ -1449,26 +1452,40 @@ impl EffectWindow {
         Ok(Some(amount))
     }
 
-    /// Count active battlefield and temporary `RollDice` + `RollExtraDieIgnoreLowest`
-    /// replacement effects applying to `roller` (CR 706.6, Wyll, Barbarian Class, Pixie Guide).
-    pub(super) fn count_roll_dice_ignore_lowest_replacements(
-        &self,
+    /// Count active battlefield and temporary `RollDice` + `RollExtraDieIgnoreLowest` /
+    /// `RollExtraDieIgnoreHighest` replacement effects applying to `roller` (CR 706.6),
+    /// consuming any one-shot temporary rules that apply.
+    pub(super) fn count_roll_dice_replacements(
+        &mut self,
         evaluated: &EvaluatedCharacteristics,
         roller: SeatId,
-    ) -> usize {
-        let mut count = 0usize;
-        let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
+    ) -> (usize, usize) {
+        let mut ignore_lowest = 0usize;
+        let mut ignore_highest = 0usize;
+        let matches_rule = |src: Option<ObjectId>,
+                            ctrl: SeatId,
+                            target_player: Option<SeatId>,
+                            ab: &StaticContinuousAbility|
+         -> Option<bool> {
             let StaticContinuousAbility::EventReplacement {
                 event: ReplaceableEvent::RollDice { player },
                 condition,
-                action: StaticReplacementAction::RollExtraDieIgnoreLowest,
+                action,
                 ..
             } = ab
             else {
-                return;
+                return None;
+            };
+            let is_highest = match action {
+                StaticReplacementAction::RollExtraDieIgnoreLowest => false,
+                StaticReplacementAction::RollExtraDieIgnoreHighest => true,
+                _ => return None,
             };
             let player_ok = match player {
                 AffectedPlayers::One(ResolvingPlayer::Controller) => roller == ctrl,
+                AffectedPlayers::One(ResolvingPlayer::TargetPlayer) => {
+                    target_player.is_none_or(|tp| roller == tp)
+                }
                 AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => roller != ctrl,
                 AffectedPlayers::EachPlayer
                 | AffectedPlayers::One(_)
@@ -1477,14 +1494,14 @@ impl EffectWindow {
                 AffectedPlayers::BoundSlot(_) => false,
             };
             if !player_ok {
-                return;
+                return None;
             }
             if let Some(cond) = condition
                 && !self.eval_static_source_condition_at(evaluated, cond, src, ctrl, Some(roller))
             {
-                return;
+                return None;
             }
-            count = count.saturating_add(1);
+            Some(is_highest)
         };
         for perm in evaluated
             .objects
@@ -1493,16 +1510,43 @@ impl EffectWindow {
         {
             if let Some(ctrl) = perm.controller {
                 for ab in perm.active_battlefield_rules() {
-                    inspect(Some(perm.object), ctrl, ab);
+                    if let Some(is_highest) = matches_rule(Some(perm.object), ctrl, None, ab) {
+                        if is_highest {
+                            ignore_highest = ignore_highest.saturating_add(1);
+                        } else {
+                            ignore_lowest = ignore_lowest.saturating_add(1);
+                        }
+                    }
                 }
             }
         }
-        for active in &self.temporary_rules {
-            if let Some(ab) = self.active_temporary_static(active, evaluated) {
-                inspect(active.source_object, active.controller, ab);
+        let mut consumed_indices = Vec::new();
+        for (idx, active) in self.temporary_rules.iter().enumerate() {
+            let target_player = match active.target {
+                Some(TargetRef::Player(p)) => Some(p),
+                _ => None,
+            };
+            if let Some(ab) = self.active_temporary_static(active, evaluated)
+                && let Some(is_highest) =
+                    matches_rule(active.source_object, active.controller, target_player, ab)
+            {
+                if is_highest {
+                    ignore_highest = ignore_highest.saturating_add(1);
+                } else {
+                    ignore_lowest = ignore_lowest.saturating_add(1);
+                }
+                if matches!(
+                    active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryStatic { one_shot: true, .. }
+                ) {
+                    consumed_indices.push(idx);
+                }
             }
         }
-        count
+        for idx in consumed_indices.into_iter().rev() {
+            self.temporary_rules.remove(idx);
+        }
+        (ignore_lowest, ignore_highest)
     }
 
     /// Check active `ReplaceableEvent::Untap` replacements for `object`.
@@ -1566,7 +1610,8 @@ impl EffectWindow {
                 }
                 StaticReplacementAction::ModifyAmount { .. }
                 | StaticReplacementAction::ReplaceTokensWith { .. }
-                | StaticReplacementAction::RollExtraDieIgnoreLowest => {}
+                | StaticReplacementAction::RollExtraDieIgnoreLowest
+                | StaticReplacementAction::RollExtraDieIgnoreHighest => {}
             }
         };
 

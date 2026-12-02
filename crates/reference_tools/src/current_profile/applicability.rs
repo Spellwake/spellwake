@@ -247,7 +247,10 @@ native!(StaticContinuousAbility, self, {
         | Self::ZoneEntryProhibition { .. }
         | Self::PlayerKeywordGrant { .. }
         | Self::ControlChangeProhibition { .. }
-        | Self::IgnoreOpponentsPlayerHexproof { .. } => false,
+        | Self::IgnoreOpponentsPlayerHexproof { .. }
+        | Self::ManaSpendConversion { .. }
+        | Self::IgnorableStatic { .. }
+        | Self::AsBecomesAttachedChoice { .. } => false,
     };
     if rejected {
         return Err(ApplicabilityError);

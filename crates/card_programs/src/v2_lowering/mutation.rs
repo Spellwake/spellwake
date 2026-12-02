@@ -4180,6 +4180,7 @@ fn lower_apply_rule_mutation(
                                 spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
                             generic_mana,
                             life,
+                            extra_cost: None,
                             tax_controller: None,
                             tax_source: None,
                         },
@@ -7617,7 +7618,10 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         | StaticContinuousAbility::ManaReplacement { .. }
         | StaticContinuousAbility::PlayerKeywordGrant { .. }
         | StaticContinuousAbility::ControlChangeProhibition { .. }
-        | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. } => true,
+        | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
+        | StaticContinuousAbility::ManaSpendConversion { .. }
+        | StaticContinuousAbility::IgnorableStatic { .. }
+        | StaticContinuousAbility::AsBecomesAttachedChoice { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. }

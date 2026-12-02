@@ -26841,6 +26841,7 @@ fn try_lower_scoped_combat_tax(
                         defender_scope,
                         generic_mana,
                         life,
+                        extra_cost: None,
                         tax_controller: None,
                         tax_source: None,
                     },

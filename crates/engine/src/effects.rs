@@ -1417,6 +1417,9 @@ pub struct EffectWindow {
     must_be_blocked_this_turn: BTreeMap<ObjectId, usize>,
     creatures_required_to_attack: BTreeMap<ObjectId, usize>,
     flash_through_cleanup: BTreeSet<SeatId>,
+    /// `(player, source_object, static_id)` entries for `IgnorableStatic` abilities paid to ignore until cleanup (CR 116.2e).
+    ignored_statics_this_turn:
+        BTreeSet<(SeatId, ObjectId, crate::characteristics::StaticAbilityId)>,
     ability_resolutions_this_turn:
         BTreeMap<(ObjectId, crate::characteristics::ActivationOriginPath), u16>,
     chosen_modal_modes_turn: BTreeMap<(ObjectId, crate::program::TriggeredAbilityId), BTreeSet<u8>>,
@@ -2576,6 +2579,7 @@ impl EffectWindow {
             must_be_blocked_this_turn: BTreeMap::new(),
             creatures_required_to_attack: BTreeMap::new(),
             flash_through_cleanup: BTreeSet::new(),
+            ignored_statics_this_turn: BTreeSet::new(),
             ability_resolutions_this_turn: BTreeMap::new(),
             chosen_modal_modes_turn: BTreeMap::new(),
             chosen_modal_modes_ever: BTreeMap::new(),
@@ -14450,6 +14454,9 @@ impl EffectWindow {
                             matches!(
                                 ab,
                                 crate::characteristics::StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
+                                | crate::characteristics::StaticContinuousAbility::ManaSpendConversion { .. }
+                                | crate::characteristics::StaticContinuousAbility::IgnorableStatic { .. }
+                                | crate::characteristics::StaticContinuousAbility::AsBecomesAttachedChoice { .. }
                             )
                         })
                 })
@@ -14459,6 +14466,9 @@ impl EffectWindow {
                             matches!(
                                 ab,
                                 crate::characteristics::StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
+                                | crate::characteristics::StaticContinuousAbility::ManaSpendConversion { .. }
+                                | crate::characteristics::StaticContinuousAbility::IgnorableStatic { .. }
+                                | crate::characteristics::StaticContinuousAbility::AsBecomesAttachedChoice { .. }
                             )
                         })
                 })

@@ -164,6 +164,8 @@ pub enum CastKeywordCostKind {
     Spectacle,
     Prowl,
     Surge,
+    Plot,
+    Morph,
 }
 
 /// Static spell cost modifier or alternative-cost rule.
@@ -243,12 +245,13 @@ pub enum SpellCostModifier {
         extra_cost: Option<Box<crate::activated::ExtraActivationCost>>,
         grant_flash: bool,
     },
-    /// Modify the generic mana cost of spells cast using `keyword`.
+    /// Modify the generic mana cost of spells or special actions using `keyword`.
     KeywordCastCost {
         keyword: CastKeywordCostKind,
         controller: crate::program::PlayerRelation,
         delta: u8,
         less: bool,
+        any_players_turn: bool,
     },
     /// Controller may pay `life` life instead of one `color` mana while casting spells matching `filter`.
     OptionalPayLifeColorDiscount {
@@ -256,11 +259,26 @@ pub enum SpellCostModifier {
         life: u8,
         color: ManaType,
     },
-    /// Spells matching `filter` require an additional non-mana cost to cast.
+    /// Spells or activated/mana abilities matching `filter` require an additional non-mana cost.
     AdditionalExtraCost {
         filter: Box<crate::program::ObjectFilter>,
         cost: Box<crate::activated::ExtraActivationCost>,
+        is_activation: bool,
+        mana_abilities_only: bool,
+        self_only: bool,
+        scale: AdditionalCostScale,
     },
+}
+
+/// Scaling mode for [`SpellCostModifier::AdditionalExtraCost`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdditionalCostScale {
+    /// Applied once per cast or activation.
+    Fixed,
+    /// Applied once for each target chosen (e.g. Phyrexian Purge).
+    PerTarget,
+    /// Applied once for each mana symbol of the given type in the cost (e.g. Drought).
+    PerManaSymbol(ManaType),
 }
 
 /// Static casting, library-top, graveyard-cast, and land-play permission rule.
@@ -819,6 +837,8 @@ pub enum StaticReplacementAction {
     },
     /// Roll one additional die and ignore the lowest result (CR 706.6, Wyll, Barbarian Class, Pixie Guide).
     RollExtraDieIgnoreLowest,
+    /// Roll one additional die and ignore the highest result (Squid Fire Knight, Bamboozling Beeble).
+    RollExtraDieIgnoreHighest,
 }
 
 /// Static draw replacement, draw limit, or hand-size rule.
@@ -1388,6 +1408,29 @@ pub enum StaticContinuousAbility {
     /// Opponents with hexproof can be targeted by this permanent's controller's spells and
     /// abilities as though they didn't have hexproof (e.g. Kaya, Bane of the Dead).
     IgnoreOpponentsPlayerHexproof { id: StaticAbilityId },
+    /// Controller may spend mana of `from` colors as though it were mana of `to` colors
+    /// (or any color when `to` is empty). When `self_activations_only` is true, applies
+    /// only to activating this permanent's own abilities (e.g. Quicksilver Elemental).
+    ManaSpendConversion {
+        id: StaticAbilityId,
+        from: BTreeSet<super::Color>,
+        to: BTreeSet<super::Color>,
+        self_activations_only: bool,
+    },
+    /// Static ability that a qualifying player may pay `cost` as a special action to ignore
+    /// until end of turn (CR 116.2e: Leonin Arbiter, Damping Engine, Lost in Thought, Volrath's Curse).
+    IgnorableStatic {
+        id: StaticAbilityId,
+        payer: crate::program::PlayerRelation,
+        cost: Box<crate::activated::ExtraActivationCost>,
+        inner: Vec<StaticContinuousAbility>,
+    },
+    /// As this Equipment/Aura becomes attached to a permanent, choose characteristic(s)
+    /// stored as the permanent's last chosen value (Sanctuary Blade, Psychic Paper).
+    AsBecomesAttachedChoice {
+        id: StaticAbilityId,
+        choices: Vec<crate::land::EntryTap>,
+    },
 }
 
 impl StaticContinuousAbility {
@@ -1411,7 +1454,10 @@ impl StaticContinuousAbility {
             | Self::ManaReplacement { id, .. }
             | Self::PlayerKeywordGrant { id, .. }
             | Self::ControlChangeProhibition { id, .. }
-            | Self::IgnoreOpponentsPlayerHexproof { id } => *id,
+            | Self::IgnoreOpponentsPlayerHexproof { id }
+            | Self::ManaSpendConversion { id, .. }
+            | Self::IgnorableStatic { id, .. }
+            | Self::AsBecomesAttachedChoice { id, .. } => *id,
         }
     }
 
@@ -1434,7 +1480,10 @@ impl StaticContinuousAbility {
             | Self::ManaReplacement { id, .. }
             | Self::PlayerKeywordGrant { id, .. }
             | Self::ControlChangeProhibition { id, .. }
-            | Self::IgnoreOpponentsPlayerHexproof { id } => *id = new_id,
+            | Self::IgnoreOpponentsPlayerHexproof { id }
+            | Self::ManaSpendConversion { id, .. }
+            | Self::IgnorableStatic { id, .. }
+            | Self::AsBecomesAttachedChoice { id, .. } => *id = new_id,
         }
         self
     }
@@ -1454,11 +1503,19 @@ impl StaticContinuousAbility {
             | Self::ZoneEntryProhibition { .. }
             | Self::PlayerKeywordGrant { .. }
             | Self::ControlChangeProhibition { .. }
-            | Self::IgnoreOpponentsPlayerHexproof { .. } => true,
+            | Self::IgnoreOpponentsPlayerHexproof { .. }
+            | Self::ManaSpendConversion { .. }
+            | Self::IgnorableStatic { .. }
+            | Self::AsBecomesAttachedChoice { .. } => true,
             Self::CostModifier { modifier, .. } => !matches!(
                 modifier,
                 SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
                     | SpellCostModifier::HighManaValueProtected { .. }
+                    | SpellCostModifier::AdditionalExtraCost {
+                        self_only: true,
+                        is_activation: false,
+                        ..
+                    }
             ),
             Self::CastPermission { permission, .. } => !matches!(
                 permission,
@@ -1531,6 +1588,9 @@ impl StaticContinuousAbility {
                 | Self::PlayerKeywordGrant { .. }
                 | Self::ControlChangeProhibition { .. }
                 | Self::IgnoreOpponentsPlayerHexproof { .. }
+                | Self::ManaSpendConversion { .. }
+                | Self::IgnorableStatic { .. }
+                | Self::AsBecomesAttachedChoice { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
                         | StaticDrawRule::AllPlayersNoMaximumHandSize
@@ -1755,7 +1815,8 @@ impl StaticContinuousAbility {
                         crate::characteristics::text::rewrite_executable_body(body, change);
                     }
                     StaticReplacementAction::Skip
-                    | StaticReplacementAction::RollExtraDieIgnoreLowest => {}
+                    | StaticReplacementAction::RollExtraDieIgnoreLowest
+                    | StaticReplacementAction::RollExtraDieIgnoreHighest => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         for definition in definitions {
                             definition.rewrite_creature_types(change);
@@ -2225,7 +2286,8 @@ impl StaticContinuousAbility {
                             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
                     StaticReplacementAction::Skip
-                    | StaticReplacementAction::RollExtraDieIgnoreLowest => {}
+                    | StaticReplacementAction::RollExtraDieIgnoreLowest
+                    | StaticReplacementAction::RollExtraDieIgnoreHighest => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         if definitions.is_empty() {
                             return Err(CharacteristicDefinitionError::EmptyParts);
@@ -2312,7 +2374,15 @@ impl StaticContinuousAbility {
             Self::ControlChangeProhibition { selector, .. } => {
                 return selector.validate(vocabulary);
             }
-            Self::IgnoreOpponentsPlayerHexproof { .. } => {
+            Self::IgnoreOpponentsPlayerHexproof { .. }
+            | Self::ManaSpendConversion { .. }
+            | Self::AsBecomesAttachedChoice { .. } => {
+                return Ok(());
+            }
+            Self::IgnorableStatic { inner, .. } => {
+                for rule in inner {
+                    rule.validate(vocabulary)?;
+                }
                 return Ok(());
             }
             Self::UntapRule { rule, .. } => {

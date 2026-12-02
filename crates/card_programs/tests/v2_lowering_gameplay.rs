@@ -26451,5 +26451,247 @@ fn wave_c11_phase_in_restores_phased_out_creature() {
     );
 }
 
+#[test]
+fn wave_b10_mana_spend_conversion_and_non_mana_attack_tax_gameplay() {
+    let vocab = test_vocab();
+    let sunglasses = compile_card(
+        &vocab,
+        "Sunglasses of Urza",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "You may spend white mana as though it were red mana.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let exalted_dragon = compile_card(
+        &vocab,
+        "Exalted Dragon",
+        "Creature — Dragon",
+        Some("{4}{W}{W}"),
+        Some(("5", "5")),
+        "Flying, haste\nThis creature can't attack unless you sacrifice a land.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    // 1. Sunglasses of Urza allows casting Lightning Bolt ({R}) with white mana ({W}).
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sunglasses,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+        0,
+    );
+    let bolt_id = object(&game, 2).id();
+    let cast_payment = CastingPayment {
+        mana: Some(ManaPayment {
+            spend: vec![ManaSpend {
+                mana_type: ManaType::White,
+                amount: 1.into(),
+            }],
+            ..ManaPayment::default()
+        }),
+        ..CastingPayment::default()
+    };
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: cast_payment,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        17.into(),
+        "Sunglasses of Urza must allow spending white mana as red to cast Lightning Bolt"
+    );
+
+    // 2. Exalted Dragon attacking sacrifices Alice's Plains as its non-mana attack tax.
+    let mut game_attack = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: exalted_dragon.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains,
+            },
+        ],
+        &[],
+        8,
+    );
+    let dragon_id = object(&game_attack, 3).id();
+    while !matches!(
+        game_attack.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        game_attack = pass(&game_attack);
+    }
+    game_attack = reply(
+        &game_attack,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: dragon_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert_eq!(
+        object(&game_attack, 4).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Declaring Exalted Dragon as an attacker must sacrifice Alice's Plains"
+    );
+
+    // 3. Without any lands, declaring Exalted Dragon as an attacker must be rejected.
+    let mut game_no_land = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(10),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: exalted_dragon,
+        }],
+        &[],
+        8,
+    );
+    let dragon_no_land = object(&game_no_land, 10).id();
+    while !matches!(
+        game_no_land.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        game_no_land = pass(&game_no_land);
+    }
+    let pending = game_no_land
+        .pending_decision()
+        .expect("expected attackers decision");
+    let err = game_no_land.advance(GameInput {
+        basis: game_no_land.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: dragon_no_land,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+            ]),
+        },
+    });
+    assert!(
+        err.is_err(),
+        "Exalted Dragon must not be able to attack when controller has no land to sacrifice"
+    );
+}
+
+#[test]
+fn wave_b10_ignorable_static_leonin_arbiter_gameplay() {
+    let vocab = test_vocab();
+    let arbiter = compile_card(
+        &vocab,
+        "Leonin Arbiter",
+        "Creature — Cat Cleric",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "Players can't search libraries. Any player may pay {2} for that player to ignore this effect until end of turn.",
+    );
+    let ability_id = arbiter
+        .continuous
+        .iter()
+        .chain(arbiter.additional_battlefield_abilities.iter())
+        .find_map(|r| match r {
+            spellwake_engine::characteristics::StaticContinuousAbility::IgnorableStatic {
+                id,
+                ..
+            } => Some(*id),
+            _ => None,
+        })
+        .expect("Leonin Arbiter must lower to IgnorableStatic");
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: arbiter,
+        }],
+        &[(ALICE, ManaType::Colourless, 2)],
+        0,
+    );
+    let arbiter_id = object(&game, 1).id();
+
+    assert!(
+        game.execution()
+            .player_cant_search_libraries(ALICE)
+            .unwrap(),
+        "Leonin Arbiter must prevent Alice from searching libraries before paying {{2}}"
+    );
+    let pay = ManaPayment {
+        spend: vec![ManaSpend {
+            mana_type: ManaType::Colourless,
+            amount: 2.into(),
+        }],
+        ..ManaPayment::default()
+    };
+    let next_exec = game
+        .execution()
+        .pay_to_ignore_static(
+            game.execution().revision(),
+            ALICE,
+            arbiter_id,
+            ability_id,
+            Some(&pay),
+            None,
+        )
+        .expect("Alice must be able to pay {2} to ignore Leonin Arbiter")
+        .into_state();
+    assert!(
+        !next_exec.player_cant_search_libraries(ALICE).unwrap(),
+        "Alice must be allowed to search libraries after paying {{2}} to ignore Leonin Arbiter"
+    );
+    assert!(
+        next_exec.player_cant_search_libraries(BOB).unwrap(),
+        "Bob must still be prevented from searching libraries until Bob pays {{2}}"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

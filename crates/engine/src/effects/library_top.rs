@@ -982,7 +982,8 @@ impl EffectWindow {
                         crate::characteristics::StaticReplacementAction::ReplaceTokensWith {
                             ..
                         }
-                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest => {}
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             ..
                         } => {
