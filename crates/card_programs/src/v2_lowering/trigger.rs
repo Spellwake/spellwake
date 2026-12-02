@@ -2124,14 +2124,17 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
     }
 }
 
-fn trigger_spec_has_participant(spec: &EngineTriggerSpec, grouping: TriggerGrouping) -> bool {
+pub(super) fn trigger_spec_has_participant(
+    spec: &EngineTriggerSpec,
+    grouping: TriggerGrouping,
+) -> bool {
     if matches!(grouping, TriggerGrouping::OneOrMoreTogether) {
         return false;
     }
     trigger_event_has_participant(&spec.event)
 }
 
-fn trigger_spec_has_object_subject(spec: &EngineTriggerSpec) -> bool {
+pub(super) fn trigger_spec_has_object_subject(spec: &EngineTriggerSpec) -> bool {
     trigger_event_has_object_subject(&spec.event)
 }
 

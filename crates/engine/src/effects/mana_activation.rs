@@ -512,6 +512,8 @@ impl EffectWindow {
             Self::validate_creature_tap_history(card, current)?;
             card
         };
+        let mut consumed_first_each_turn: Vec<(ObjectId, crate::characteristics::StaticAbilityId)> =
+            Vec::new();
         let mana_cost = mana_cost.map(|quoted| {
             use crate::characteristics::{
                 ActivatedCostScope, StaticContinuousAbility, StaticModifierRule,
@@ -547,6 +549,7 @@ impl EffectWindow {
                  rule_ctrl: SeatId,
                  rule_source: Option<ObjectId>| {
                     let StaticContinuousAbility::Modifier {
+                        id,
                         rule:
                             StaticModifierRule::ActivatedAbilityCost {
                                 scope,
@@ -556,8 +559,8 @@ impl EffectWindow {
                                 scale,
                                 minimum_total_mana,
                                 except_mana: false,
+                                first_each_turn,
                             },
-                        ..
                     } = ability
                     else {
                         return;
@@ -566,6 +569,12 @@ impl EffectWindow {
                         || !scope_matches(scope, rule_ctrl, rule_source)
                     {
                         return;
+                    }
+                    if *first_each_turn && let Some(src) = rule_source {
+                        if self.source_cast_uses.contains(&(src, *id)) {
+                            return;
+                        }
+                        consumed_first_each_turn.push((src, *id));
                     }
                     let factor = if let Some(expr) = scale {
                         let ctx = crate::characteristics::WorldEvalCtx {
@@ -834,6 +843,9 @@ impl EffectWindow {
         let mut next = self.clone();
         next.revision = revision;
         next.window = window;
+        for key in consumed_first_each_turn {
+            next.source_cast_uses.insert(key);
+        }
         if activation_conditions
             .iter()
             .any(crate::activated::ActivationRestriction::has_turn_activation_cap)

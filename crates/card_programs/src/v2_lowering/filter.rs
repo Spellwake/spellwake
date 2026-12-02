@@ -5955,6 +5955,44 @@ fn apply_shares_property(
             | v2::SubjectRef::Counted {
                 filter: ref_flt, ..
             } = other
+                && ref_flt.stat_bounds.is_empty()
+            {
+                if ref_flt.any_spell
+                    && ref_flt.zones.is_empty()
+                    && !ref_flt.predicates.is_empty()
+                    && ref_flt
+                        .predicates
+                        .iter()
+                        .all(|p| matches!(p, v2::FilterPredicate::CastThisTurn))
+                {
+                    return apply_relation_predicate(
+                        clause,
+                        property,
+                        spellwake_engine::program::RelationReference::SpellCastThisTurn,
+                        negated,
+                        false,
+                        "v2:filter:pred:shares-property-ref",
+                    );
+                }
+                if ref_flt.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                    && ref_flt.predicates.is_empty()
+                {
+                    return apply_relation_predicate(
+                        clause,
+                        property,
+                        spellwake_engine::program::RelationReference::ExiledWithSource,
+                        negated,
+                        false,
+                        "v2:filter:pred:shares-property-ref",
+                    );
+                }
+            }
+            if let v2::SubjectRef::Group(ref_flt)
+            | v2::SubjectRef::All(ref_flt)
+            | v2::SubjectRef::Each(ref_flt)
+            | v2::SubjectRef::Counted {
+                filter: ref_flt, ..
+            } = other
                 && ref_flt.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
                 && ref_flt.stat_bounds.is_empty()
             {

@@ -14203,6 +14203,26 @@ impl EffectWindow {
                         }
                     }
                 }
+                RelationReference::ExiledWithSource => {
+                    if let Some(src) = ability_source {
+                        for list in [
+                            self.characteristics.imprinted_cards.get(&src),
+                            self.characteristics.ability_donors_in_exile.get(&src),
+                            self.characteristics.linked_exiles.get(&src),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        {
+                            for &eid in list {
+                                if let Some(o) = evaluated.get(eid)
+                                    && o.zone == ObjectZone::Exile
+                                {
+                                    refs.push(o);
+                                }
+                            }
+                        }
+                    }
+                }
                 RelationReference::SpellCastThisTurn => {
                     use crate::program::SharedObjectProperty;
                     let records: Vec<_> = self

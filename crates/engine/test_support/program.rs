@@ -10211,8 +10211,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     scale,
                     minimum_total_mana,
                     except_mana,
+                    first_each_turn,
                 } => {
-                    json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana,"except_mana":except_mana})
+                    json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana,"except_mana":except_mana,"first_each_turn":first_each_turn})
                 }
                 StaticModifierRule::SpendManaAsAnyColor {
                     player,

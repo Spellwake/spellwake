@@ -627,6 +627,22 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
         }
         rec(expr)
     };
+    fn cond_reads_exiled(cond: &v2::ConditionExpr) -> bool {
+        match cond {
+            v2::ConditionExpr::SharesTypeWith { other, .. } => match other.as_ref() {
+                v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+                    f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                }
+                _ => false,
+            },
+            v2::ConditionExpr::Flag(v2::ConditionFlag::CardsExiledWithSelf) => true,
+            v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+                cond_reads_exiled(a) || cond_reads_exiled(b)
+            }
+            v2::ConditionExpr::Not(inner) => cond_reads_exiled(inner),
+            _ => false,
+        }
+    }
     fn static_reads_exiled(
         st: &v2::StaticAbility,
         value_reads_exiled: &dyn Fn(&v2::ValueExpr) -> bool,
@@ -641,8 +657,24 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                 ..
             } => true,
             v2::StaticAbility::ZoneCastPermission {
-                filter: Some(f), ..
-            } => f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF),
+                filter, condition, ..
+            } => {
+                filter
+                    .as_ref()
+                    .is_some_and(|f| f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF))
+                    || condition.as_ref().is_some_and(cond_reads_exiled)
+            }
+            v2::StaticAbility::ZoneCastPermissionExt {
+                filter, condition, ..
+            } => {
+                filter
+                    .as_ref()
+                    .is_some_and(|f| f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF))
+                    || condition.as_ref().is_some_and(cond_reads_exiled)
+            }
+            v2::StaticAbility::Conditional { condition, inner } => {
+                cond_reads_exiled(condition) || static_reads_exiled(inner, value_reads_exiled)
+            }
             v2::StaticAbility::SubjectRule {
                 rule: v2::SubjectStaticRule::CopyActivatedAbilities(f),
                 ..

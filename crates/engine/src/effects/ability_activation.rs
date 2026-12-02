@@ -1495,7 +1495,7 @@ impl EffectWindow {
         } else {
             quoted
         };
-        let quoted = {
+        let (quoted, consumed_first_each_turn) = {
             use crate::characteristics::{
                 ActivatedCostScope, StaticContinuousAbility, StaticModifierRule,
             };
@@ -1810,11 +1810,16 @@ impl EffectWindow {
                 };
             let mut increases: Vec<RulesInteger> = Vec::new();
             let mut reductions: Vec<(RulesInteger, u8)> = Vec::new();
+            let mut consumed_first_each_turn: Vec<(
+                ObjectId,
+                crate::characteristics::StaticAbilityId,
+            )> = Vec::new();
             let mut collect_modifier =
                 |ability: &StaticContinuousAbility,
                  rule_ctrl: SeatId,
                  rule_source: Option<ObjectId>| {
                     let StaticContinuousAbility::Modifier {
+                        id,
                         rule:
                             StaticModifierRule::ActivatedAbilityCost {
                                 scope,
@@ -1824,8 +1829,8 @@ impl EffectWindow {
                                 scale,
                                 minimum_total_mana,
                                 except_mana: _,
+                                first_each_turn,
                             },
-                        ..
                     } = ability
                     else {
                         return;
@@ -1834,6 +1839,12 @@ impl EffectWindow {
                         || !scope_matches(scope, rule_ctrl, rule_source)
                     {
                         return;
+                    }
+                    if *first_each_turn && let Some(src) = rule_source {
+                        if self.source_cast_uses.contains(&(src, *id)) {
+                            return;
+                        }
+                        consumed_first_each_turn.push((src, *id));
                     }
                     let factor = if let Some(expr) = scale {
                         let ctx = crate::characteristics::WorldEvalCtx {
@@ -1902,7 +1913,7 @@ impl EffectWindow {
                     .min(adjusted.generic.clone());
                 adjusted.generic = adjusted.generic.minus(&reduction).max(min_generic);
             }
-            adjusted
+            (adjusted, consumed_first_each_turn)
         };
         let mut only_spend_mana_types = Vec::new();
         let entry_chosen_color = self.entry_color_choices.get(&source).copied().or_else(|| {
@@ -2320,6 +2331,9 @@ impl EffectWindow {
         let mut next = self.clone();
         next.revision = revision;
         next.window = announced;
+        for key in consumed_first_each_turn {
+            next.source_cast_uses.insert(key);
+        }
         let activated_count = next
             .characteristics
             .activated_sources_this_turn

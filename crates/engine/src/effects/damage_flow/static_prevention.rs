@@ -430,6 +430,7 @@ struct PreventFollowupContext {
     ability_id: crate::characteristics::StaticAbilityId,
     rule_controller: SeatId,
     target_recipient: DamageRecipient,
+    damage_source_object: Option<ObjectId>,
     damage_source_controller: SeatId,
     bound_target: Option<TargetRef>,
     prevented: RulesInteger,
@@ -524,6 +525,7 @@ impl EffectWindow {
                             body: *body,
                         },
                     ),
+                    subject: ctx.damage_source_object,
                     target: ctx.bound_target,
                     prevented: ctx.prevented,
                 });
@@ -2252,6 +2254,15 @@ impl EffectWindow {
                         let allocations = work.batch.limit_damage(application, eligible, leave)?;
                         let prevented = Self::allocations_total(&allocations);
                         prevented_total = prevented_total.plus(&prevented);
+                        let damage_source_object =
+                            work.batch
+                                .component(attempt)
+                                .and_then(|c| match &c.attempt().source {
+                                    crate::damage::DamageSource::Object { object, .. } => {
+                                        Some(object.id())
+                                    }
+                                    _ => None,
+                                });
                         Self::queue_damage_prevent_followup(
                             self.window.cards(),
                             &self.programs,
@@ -2266,6 +2277,7 @@ impl EffectWindow {
                                 ability_id: rule_id,
                                 rule_controller: rule_ctrl,
                                 target_recipient,
+                                damage_source_object,
                                 damage_source_controller: damage_source_ctrl,
                                 bound_target: None,
                                 prevented,
@@ -2402,6 +2414,15 @@ impl EffectWindow {
                             DamageRecipient::Player(p) => p,
                             _ => dmg_src_ctrl,
                         };
+                        let damage_source_object =
+                            work.batch
+                                .component(attempt)
+                                .and_then(|c| match &c.attempt().source {
+                                    crate::damage::DamageSource::Object { object, .. } => {
+                                        Some(object.id())
+                                    }
+                                    _ => None,
+                                });
                         work.followups.push_back(DamageFollowup::InlineBody {
                             replacement: Box::new(
                                 crate::effects::event_replacement::EventBodyReplacement {
@@ -2413,6 +2434,7 @@ impl EffectWindow {
                                     body: *body,
                                 },
                             ),
+                            subject: damage_source_object,
                             target: None,
                             prevented: replaced,
                         });
@@ -2842,6 +2864,15 @@ impl EffectWindow {
                         let allocations = work.batch.limit_damage(application, eligible, leave)?;
                         let prevented = Self::allocations_total(&allocations);
                         prevented_total = prevented_total.plus(&prevented);
+                        let damage_source_object =
+                            work.batch
+                                .component(attempt)
+                                .and_then(|c| match &c.attempt().source {
+                                    crate::damage::DamageSource::Object { object, .. } => {
+                                        Some(object.id())
+                                    }
+                                    _ => None,
+                                });
                         Self::queue_damage_prevent_followup(
                             self.window.cards(),
                             &self.programs,
@@ -2856,6 +2887,7 @@ impl EffectWindow {
                                 ability_id,
                                 rule_controller: rule_ctrl,
                                 target_recipient,
+                                damage_source_object,
                                 damage_source_controller: damage_source_ctrl,
                                 bound_target: None,
                                 prevented,
@@ -2986,6 +3018,15 @@ impl EffectWindow {
                             DamageRecipient::Player(p) => p,
                             _ => dmg_src_ctrl,
                         };
+                        let damage_source_object =
+                            work.batch
+                                .component(attempt)
+                                .and_then(|c| match &c.attempt().source {
+                                    crate::damage::DamageSource::Object { object, .. } => {
+                                        Some(object.id())
+                                    }
+                                    _ => None,
+                                });
                         work.followups.push_back(DamageFollowup::InlineBody {
                             replacement: Box::new(
                                 crate::effects::event_replacement::EventBodyReplacement {
@@ -2997,6 +3038,7 @@ impl EffectWindow {
                                     body: *body,
                                 },
                             ),
+                            subject: damage_source_object,
                             target: None,
                             prevented: replaced,
                         });
@@ -3081,6 +3123,13 @@ impl EffectWindow {
                 if let Some(f) = followup
                     && actual_prevented.is_positive()
                 {
+                    let damage_source_object = work.batch.component(attempt).and_then(|c| match &c
+                        .attempt()
+                        .source
+                    {
+                        crate::damage::DamageSource::Object { object, .. } => Some(object.id()),
+                        _ => None,
+                    });
                     Self::queue_damage_prevent_followup(
                         self.window.cards(),
                         &self.programs,
@@ -3095,6 +3144,7 @@ impl EffectWindow {
                             ability_id: crate::characteristics::StaticAbilityId(rule_id),
                             rule_controller: rule_ctrl,
                             target_recipient,
+                            damage_source_object,
                             damage_source_controller: damage_source_ctrl,
                             bound_target,
                             prevented: actual_prevented,

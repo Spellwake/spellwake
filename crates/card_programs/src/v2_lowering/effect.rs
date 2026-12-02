@@ -15215,6 +15215,92 @@ fn lower_branch_condition(
         return Err(LoweringError::Unsupported("v2:branch-both-empty"));
     }
 
+    // `"Reveal a card in your hand, then put that card onto the battlefield if it has the same
+    // name as a permanent"` (Retraced Image): the parser wraps both `Reveal` and `Move` in
+    // `BranchCondition(SharesTypeWith(It, ...))`, so run the `Reveal` first to bind the card,
+    // then branch on the remaining effects.
+    if else_body.is_empty()
+        && let v2::ConditionExpr::SharesTypeWith {
+            subject,
+            other,
+            kind,
+        } = cond
+        && matches!(
+            subject.as_ref(),
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::ThatSpell
+            )
+        )
+        && matches!(other.as_ref(), v2::SubjectRef::Group(_))
+    {
+        if then_body.len() >= 2
+            && matches!(
+                &then_body[0],
+                v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::Reveal,
+                    ..
+                }
+            )
+        {
+            lower_one_effect(&then_body[0], acc, ctx)?;
+            return lower_branch_condition(cond, &then_body[1..], &[], acc, ctx);
+        }
+        // `"You may cast a spell from your hand without paying its mana cost if it has the same
+        // name as a spell that was cast this turn"` (Twinning Glass): push the `SharesTypeWith`
+        // predicate down onto the candidate spell filter inside `then_body`.
+        fn push_shares_into_effect(
+            eff: &v2::Effect,
+            property: v2::SharedProperty,
+            reference: &v2::SubjectRef,
+        ) -> Option<v2::Effect> {
+            let pred = v2::FilterPredicate::SharesPropertyWith {
+                property,
+                reference: Box::new(reference.clone()),
+                negated: false,
+            };
+            match eff {
+                v2::Effect::Optional { actor, body } if body.len() == 1 => {
+                    let inner = push_shares_into_effect(&body[0], property, reference)?;
+                    Some(v2::Effect::Optional {
+                        actor: *actor,
+                        body: vec![inner],
+                    })
+                }
+                v2::Effect::MutatePlayer {
+                    player,
+                    mutation:
+                        v2::PlayerMutation::GrantPlayPermission {
+                            cast_only,
+                            subject,
+                            free,
+                        },
+                    duration,
+                } => {
+                    let v2::SubjectRef::Group(flt) = subject.as_ref() else {
+                        return None;
+                    };
+                    let mut next_flt = (**flt).clone();
+                    next_flt.predicates.push(pred);
+                    Some(v2::Effect::MutatePlayer {
+                        player: *player,
+                        mutation: v2::PlayerMutation::GrantPlayPermission {
+                            cast_only: *cast_only,
+                            subject: Box::new(v2::SubjectRef::Group(Box::new(next_flt))),
+                            free: *free,
+                        },
+                        duration: duration.clone(),
+                    })
+                }
+                _ => None,
+            }
+        }
+        if let [single] = then_body
+            && let Some(rewritten) = push_shares_into_effect(single, *kind, other)
+        {
+            return lower_one_effect(&rewritten, acc, ctx);
+        }
+    }
+
     // `"If you can't sacrifice a <...>, <then_body>"` immediately following a mandatory
     // sacrifice `ZoneOp` (e.g. Xathrid Demon): branch on `!last_succeeded_binding`.
     if else_body.is_empty()
@@ -19323,6 +19409,8 @@ fn lower_delayed_event_trigger(
         None
     };
     let prev_in_trig = ctx.in_trigger;
+    let prev_has_obj_subject = ctx.trigger_has_object_subject;
+    let prev_has_participant = ctx.trigger_has_participant;
     let prev_is_spell_cast = ctx.trigger_is_spell_cast;
     let prev_is_stack_entry = ctx.trigger_is_stack_entry;
     let prev_has_obj_target = ctx.has_object_target;
@@ -19365,8 +19453,20 @@ fn lower_delayed_event_trigger(
             .iter()
             .all(trigger::trigger_event_is_stack_entry);
     let lowered = trigger::lower_trigger_events(trig_spec, ctx);
+    if ctx.delayed_tag_key.is_none()
+        && let Ok((ref specs, grouping, _)) = lowered
+    {
+        ctx.trigger_has_object_subject =
+            !specs.is_empty() && specs.iter().all(trigger::trigger_spec_has_object_subject);
+        ctx.trigger_has_participant = !specs.is_empty()
+            && specs
+                .iter()
+                .all(|s| trigger::trigger_spec_has_participant(s, grouping));
+    }
     let sub_body_res = lower_effect_body(body, ctx);
     ctx.in_trigger = prev_in_trig;
+    ctx.trigger_has_object_subject = prev_has_obj_subject;
+    ctx.trigger_has_participant = prev_has_participant;
     ctx.trigger_is_spell_cast = prev_is_spell_cast;
     ctx.trigger_is_stack_entry = prev_is_stack_entry;
     ctx.has_object_target = prev_has_obj_target;
@@ -24481,6 +24581,7 @@ fn is_supported_inline_prevent_object_query(query: &ObjectQuery) -> bool {
         ObjectQuery::Empty
         | ObjectQuery::Fixed(_)
         | ObjectQuery::Source
+        | ObjectQuery::TriggerSubject
         | ObjectQuery::LastMoved
         | ObjectQuery::Revealed
         | ObjectQuery::Bound(_)
@@ -24685,20 +24786,29 @@ fn lower_non_target_prevent_followup_recipient(
                 && let Some(
                     v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f),
                 ) = other
-                && f.controller == Some(ast::ControllerRelation::You)
-                && f.forbidden_types.is_empty()
-                && f.subtypes.is_empty()
-                && f.any_colors.is_empty()
-                && f.predicates.is_empty()
-                && f.flags.is_empty()
             {
-                if f.any_permanent && f.all_types.is_empty() && f.any_types.is_empty() {
-                    return Ok(Some(StaticDamageRecipient::ControllerOrControlledPermanent));
-                }
-                if (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty())
-                    || (f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty())
+                if f.controller == Some(ast::ControllerRelation::You)
+                    && f.forbidden_types.is_empty()
+                    && f.subtypes.is_empty()
+                    && f.any_colors.is_empty()
+                    && f.predicates.is_empty()
+                    && f.flags.is_empty()
                 {
-                    return Ok(Some(StaticDamageRecipient::ControllerOrControlledCreatures));
+                    if f.any_permanent && f.all_types.is_empty() && f.any_types.is_empty() {
+                        return Ok(Some(StaticDamageRecipient::ControllerOrControlledPermanent));
+                    }
+                    if (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty())
+                        || (f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty())
+                    {
+                        return Ok(Some(StaticDamageRecipient::ControllerOrControlledCreatures));
+                    }
+                }
+                let ef = filter::lower_object_filter(f, ctx)?;
+                if !ef.has_target_player() && !ef.uses_target_permanent() {
+                    return Ok(Some(StaticDamageRecipient::MatchingPermanentOrPlayer {
+                        permanent: ef,
+                        players: PlayerRelation::Controller,
+                    }));
                 }
             }
             Ok(None)
@@ -24775,6 +24885,107 @@ fn fold_prevented_damage_loop_effects(
     }
 }
 
+fn lower_filtered_damage_prevent_branches(
+    effects: &[v2::Effect],
+    start: usize,
+    ctx: &mut LowerCtx<'_>,
+) -> Option<(ExecutableBody, usize)> {
+    let mut end = start;
+    let mut any_filtered = false;
+    while let Some(v2::Effect::BranchCondition {
+        condition:
+            v2::ConditionExpr::PriorActionMatched {
+                action: v2::PriorActionKind::DamagePreventedThisWay,
+                filter,
+            },
+        else_body,
+        ..
+    }) = effects.get(end)
+    {
+        if !else_body.is_empty() {
+            break;
+        }
+        if !filter.is_empty() {
+            any_filtered = true;
+        }
+        end += 1;
+    }
+    let count = end - start;
+    if count == 0 || (!any_filtered && count < 2) {
+        return None;
+    }
+    let saved_ctx = CtxFlowSnapshot::capture(ctx);
+    let mut branch_acc = BodyAcc::new();
+    let prev_in_trigger = ctx.in_trigger;
+    let prev_has_obj = ctx.trigger_has_object_subject;
+    ctx.in_trigger = true;
+    ctx.trigger_has_object_subject = true;
+    for eff in &effects[start..end] {
+        let v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::PriorActionMatched {
+                    action: v2::PriorActionKind::DamagePreventedThisWay,
+                    filter,
+                },
+            then_body,
+            ..
+        } = eff
+        else {
+            unreachable!();
+        };
+        let skip_idx = if !filter.is_empty() {
+            let mut src_flt = filter.clone();
+            // Damage source filters ("a red source", "a noncreature source") include spells on the
+            // stack as well as permanents; clear the parser's placeholder `any_permanent` bit.
+            src_flt.any_permanent = false;
+            let Ok(ef) = filter::lower_object_filter(&src_flt, ctx) else {
+                ctx.in_trigger = prev_in_trigger;
+                ctx.trigger_has_object_subject = prev_has_obj;
+                saved_ctx.restore(ctx);
+                return None;
+            };
+            if ef.has_target_player() || ef.uses_target_permanent() {
+                ctx.in_trigger = prev_in_trigger;
+                ctx.trigger_has_object_subject = prev_has_obj;
+                saved_ctx.restore(ctx);
+                return None;
+            }
+            let cond = EngineConditionExpr::Resolution(Box::new(ResolutionCondition {
+                left: EngineValueExpr::object_matches(MatchObjectRef::TriggerSubject, ef),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::Literal(1.into()),
+            }));
+            let idx = branch_acc.instructions.len();
+            branch_acc.push(Instruction::BranchCondition {
+                condition: Box::new(cond),
+                destination: 0,
+            });
+            Some(idx)
+        } else {
+            None
+        };
+        let mut rewritten = then_body.clone();
+        rewrite_prevented_amount_in_effects(&mut rewritten);
+        if lower_effects_into(&rewritten, &mut branch_acc, ctx).is_err() {
+            ctx.in_trigger = prev_in_trigger;
+            ctx.trigger_has_object_subject = prev_has_obj;
+            saved_ctx.restore(ctx);
+            return None;
+        }
+        if let Some(idx) = skip_idx {
+            let dest = branch_acc.instructions.len();
+            if let Instruction::BranchCondition { destination, .. } =
+                &mut branch_acc.instructions[idx]
+            {
+                *destination = dest;
+            }
+        }
+    }
+    ctx.in_trigger = prev_in_trigger;
+    ctx.trigger_has_object_subject = prev_has_obj;
+    Some((branch_acc.into_body().ok()?, end))
+}
+
 fn try_fuse_prevent_damage_shield_followup(
     effects: &[v2::Effect],
     i: usize,
@@ -24799,11 +25010,11 @@ fn try_fuse_prevent_damage_shield_followup(
             condition:
                 v2::ConditionExpr::PriorActionMatched {
                     action: v2::PriorActionKind::DamagePreventedThisWay,
-                    filter,
+                    ..
                 },
             else_body,
             ..
-        } if filter.is_empty() && else_body.is_empty() => true,
+        } if else_body.is_empty() => true,
         v2::Effect::ReflexiveTrigger(_) => true,
         v2::Effect::DelayedTrigger {
             trigger: v2::DelayedTriggerKind::WhenDamagePrevented,
@@ -24884,100 +25095,116 @@ fn try_fuse_prevent_damage_shield_followup(
     };
 
     let mut followup_target: Option<BodyTarget> = None;
-    let followup: DamagePreventFollowup = match next_eff {
-        v2::Effect::ForEach {
-            over: v2::ForEachDomain::Count(expr) | v2::ForEachDomain::EachUnitOfValue(expr),
-            body,
-        } if matches!(
-            expr,
-            v2::ValueExpr::PriorActionCount(v2::PriorActionKind::DamagePreventedThisWay)
-        ) =>
-        {
-            if recipient_is_permanent
-                && let [
-                    v2::Effect::MutateObject {
-                        subject,
-                        mutation:
-                            v2::ObjectMutation::PutCounters {
-                                kind,
-                                count: v2::ValueExpr::Const(1),
-                            },
-                        duration: v2::Duration::Instant | v2::Duration::Permanent,
-                    },
-                ] = body.as_slice()
-                && is_counter_recipient_subj(subject)
-                && let Ok(ek) = atoms::lower_counter_kind(kind)
-                && ek.is_permanent()
+    let mut next_index = i + 2;
+    let followup: DamagePreventFollowup = if let Some((mut body, end)) =
+        lower_filtered_damage_prevent_branches(effects, i + 1, ctx)
+    {
+        if body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
+            followup_target = Some(std::mem::replace(&mut body.target, BodyTarget::None));
+        }
+        if !is_inline_prevent_followup_body_supported(&body) {
+            saved_ctx.restore(ctx);
+            return Ok(None);
+        }
+        next_index = end;
+        DamagePreventFollowup::InlineBody(Box::new(body))
+    } else {
+        match next_eff {
+            v2::Effect::ForEach {
+                over: v2::ForEachDomain::Count(expr) | v2::ForEachDomain::EachUnitOfValue(expr),
+                body,
+            } if matches!(
+                expr,
+                v2::ValueExpr::PriorActionCount(v2::PriorActionKind::DamagePreventedThisWay)
+            ) =>
             {
-                DamagePreventFollowup::PutCountersOnRecipient {
-                    kind: ek,
-                    per_prevented: true,
-                }
-            } else if let Some(folded) = fold_prevented_damage_loop_effects(expr, body) {
-                let mut rewritten = folded;
-                rewrite_prevented_amount_in_effects(&mut rewritten);
-                let Ok(body) = lower_effect_body(&rewritten, ctx) else {
+                if recipient_is_permanent
+                    && let [
+                        v2::Effect::MutateObject {
+                            subject,
+                            mutation:
+                                v2::ObjectMutation::PutCounters {
+                                    kind,
+                                    count: v2::ValueExpr::Const(1),
+                                },
+                            duration: v2::Duration::Instant | v2::Duration::Permanent,
+                        },
+                    ] = body.as_slice()
+                    && is_counter_recipient_subj(subject)
+                    && let Ok(ek) = atoms::lower_counter_kind(kind)
+                    && ek.is_permanent()
+                {
+                    DamagePreventFollowup::PutCountersOnRecipient {
+                        kind: ek,
+                        per_prevented: true,
+                    }
+                } else if let Some(folded) = fold_prevented_damage_loop_effects(expr, body) {
+                    let mut rewritten = folded;
+                    rewrite_prevented_amount_in_effects(&mut rewritten);
+                    let Ok(body) = lower_effect_body(&rewritten, ctx) else {
+                        saved_ctx.restore(ctx);
+                        return Ok(None);
+                    };
+                    if !is_inline_prevent_followup_body_supported(&body) {
+                        saved_ctx.restore(ctx);
+                        return Ok(None);
+                    }
+                    DamagePreventFollowup::InlineBody(Box::new(body))
+                } else {
                     saved_ctx.restore(ctx);
                     return Ok(None);
-                };
-                if !is_inline_prevent_followup_body_supported(&body) {
-                    saved_ctx.restore(ctx);
-                    return Ok(None);
                 }
-                DamagePreventFollowup::InlineBody(Box::new(body))
-            } else {
+            }
+            v2::Effect::BranchCondition { then_body, .. }
+            | v2::Effect::ReflexiveTrigger(then_body)
+            | v2::Effect::DelayedTrigger {
+                trigger: v2::DelayedTriggerKind::WhenDamagePrevented,
+                body: then_body,
+            } => {
+                if let [
+                    v2::Effect::DealDamage {
+                        source: v2::SubjectRef::SelfObject,
+                        target:
+                            v2::SubjectRef::Player(
+                                v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController,
+                            ),
+                        amount:
+                            v2::ValueExpr::PriorActionCount(
+                                v2::PriorActionKind::DamagePreventedThisWay
+                                | v2::PriorActionKind::DealtDamageThisWay
+                                | v2::PriorActionKind::ThatMany,
+                            ),
+                        divided_by: None,
+                    },
+                ] = then_body.as_slice()
+                {
+                    DamagePreventFollowup::DealPreventedToSourceController
+                } else {
+                    let mut rewritten = then_body.clone();
+                    rewrite_prevented_amount_in_effects(&mut rewritten);
+                    let prev_in_trigger = ctx.in_trigger;
+                    ctx.in_trigger = true;
+                    let body_res = lower_effect_body(&rewritten, ctx);
+                    ctx.in_trigger = prev_in_trigger;
+                    let Ok(mut body) = body_res else {
+                        saved_ctx.restore(ctx);
+                        return Ok(None);
+                    };
+                    if body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
+                        followup_target =
+                            Some(std::mem::replace(&mut body.target, BodyTarget::None));
+                    }
+                    if !is_inline_prevent_followup_body_supported(&body) {
+                        saved_ctx.restore(ctx);
+                        return Ok(None);
+                    }
+                    DamagePreventFollowup::InlineBody(Box::new(body))
+                }
+            }
+            _ => {
                 saved_ctx.restore(ctx);
                 return Ok(None);
             }
-        }
-        v2::Effect::BranchCondition { then_body, .. }
-        | v2::Effect::ReflexiveTrigger(then_body)
-        | v2::Effect::DelayedTrigger {
-            trigger: v2::DelayedTriggerKind::WhenDamagePrevented,
-            body: then_body,
-        } => {
-            if let [
-                v2::Effect::DealDamage {
-                    source: v2::SubjectRef::SelfObject,
-                    target:
-                        v2::SubjectRef::Player(
-                            v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController,
-                        ),
-                    amount:
-                        v2::ValueExpr::PriorActionCount(
-                            v2::PriorActionKind::DamagePreventedThisWay
-                            | v2::PriorActionKind::DealtDamageThisWay
-                            | v2::PriorActionKind::ThatMany,
-                        ),
-                    divided_by: None,
-                },
-            ] = then_body.as_slice()
-            {
-                DamagePreventFollowup::DealPreventedToSourceController
-            } else {
-                let mut rewritten = then_body.clone();
-                rewrite_prevented_amount_in_effects(&mut rewritten);
-                let prev_in_trigger = ctx.in_trigger;
-                ctx.in_trigger = true;
-                let body_res = lower_effect_body(&rewritten, ctx);
-                ctx.in_trigger = prev_in_trigger;
-                let Ok(mut body) = body_res else {
-                    saved_ctx.restore(ctx);
-                    return Ok(None);
-                };
-                if body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
-                    followup_target = Some(std::mem::replace(&mut body.target, BodyTarget::None));
-                }
-                if !is_inline_prevent_followup_body_supported(&body) {
-                    saved_ctx.restore(ctx);
-                    return Ok(None);
-                }
-                DamagePreventFollowup::InlineBody(Box::new(body))
-            }
-        }
-        _ => {
-            saved_ctx.restore(ctx);
-            return Ok(None);
         }
     };
 
@@ -25000,7 +25227,7 @@ fn try_fuse_prevent_damage_shield_followup(
         acc.push(inst);
     }
     acc.push(Instruction::ApplyContinuous(spec));
-    Ok(Some(i + 2))
+    Ok(Some(next_index))
 }
 
 fn try_fuse_prevent_damage_static_followup(
@@ -25029,11 +25256,11 @@ fn try_fuse_prevent_damage_static_followup(
             condition:
                 v2::ConditionExpr::PriorActionMatched {
                     action: v2::PriorActionKind::DamagePreventedThisWay,
-                    filter,
+                    ..
                 },
             else_body,
             ..
-        } if filter.is_empty() && else_body.is_empty() => true,
+        } if else_body.is_empty() => true,
         v2::Effect::ReflexiveTrigger(_) => true,
         v2::Effect::ForEach {
             over: v2::ForEachDomain::Count(expr) | v2::ForEachDomain::EachUnitOfValue(expr),
@@ -25071,7 +25298,6 @@ fn try_fuse_prevent_damage_static_followup(
                 Some(_) => return Ok(None),
             };
             let is_unconstrained = !cleaned.is_ability
-                && !cleaned.any_permanent
                 && !cleaned.any_spell
                 && !cleaned.any_card
                 && cleaned.all_types.is_empty()
@@ -25144,110 +25370,43 @@ fn try_fuse_prevent_damage_static_followup(
         )
     };
 
-    let followup: DamagePreventFollowup = match next_eff {
-        v2::Effect::ForEach {
-            over: v2::ForEachDomain::Count(expr) | v2::ForEachDomain::EachUnitOfValue(expr),
-            body,
-        } if recipient_is_permanent
-            && matches!(
-                expr,
-                v2::ValueExpr::PriorActionCount(v2::PriorActionKind::DamagePreventedThisWay)
-            ) =>
-        {
-            let [
-                v2::Effect::MutateObject {
-                    subject,
-                    mutation:
-                        v2::ObjectMutation::PutCounters {
-                            kind,
-                            count: v2::ValueExpr::Const(1),
-                        },
-                    duration: v2::Duration::Instant | v2::Duration::Permanent,
-                },
-            ] = body.as_slice()
-            else {
-                return Ok(None);
-            };
-            if !is_counter_recipient_subj(subject) {
-                return Ok(None);
-            }
-            let ek = atoms::lower_counter_kind(kind)?;
-            if !ek.is_permanent() {
-                return Ok(None);
-            }
-            DamagePreventFollowup::PutCountersOnRecipient {
-                kind: ek,
-                per_prevented: true,
-            }
+    let mut next_index = i + 2;
+    let followup: DamagePreventFollowup = if let Some((body, end)) =
+        lower_filtered_damage_prevent_branches(effects, i + 1, ctx)
+    {
+        if !is_inline_prevent_followup_body_supported(&body) {
+            return Ok(None);
         }
-        v2::Effect::MutateObject {
-            subject,
-            mutation:
-                v2::ObjectMutation::PutCounters {
-                    kind,
-                    count:
-                        v2::ValueExpr::PriorActionCount(
-                            v2::PriorActionKind::DamagePreventedThisWay
-                            | v2::PriorActionKind::ThatMany,
-                        ),
-                },
-            duration: v2::Duration::Instant | v2::Duration::Permanent,
-        } if recipient_is_permanent && is_counter_recipient_subj(subject) => {
-            let ek = atoms::lower_counter_kind(kind)?;
-            if !ek.is_permanent() {
-                return Ok(None);
-            }
-            DamagePreventFollowup::PutCountersOnRecipient {
-                kind: ek,
-                per_prevented: true,
-            }
-        }
-        v2::Effect::BranchCondition {
-            condition:
-                v2::ConditionExpr::PriorActionMatched {
-                    action: v2::PriorActionKind::DamagePreventedThisWay,
-                    filter,
-                },
-            then_body,
-            else_body,
-        } if filter.is_empty() && else_body.is_empty() => {
-            if let [
-                v2::Effect::DealDamage {
-                    source: v2::SubjectRef::SelfObject,
-                    target:
-                        v2::SubjectRef::Player(
-                            v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController,
-                        ),
-                    amount:
-                        v2::ValueExpr::PriorActionCount(
-                            v2::PriorActionKind::DamagePreventedThisWay
-                            | v2::PriorActionKind::DealtDamageThisWay
-                            | v2::PriorActionKind::ThatMany,
-                        ),
-                    divided_by: None,
-                },
-            ] = then_body.as_slice()
+        next_index = end;
+        DamagePreventFollowup::InlineBody(Box::new(body))
+    } else {
+        match next_eff {
+            v2::Effect::ForEach {
+                over: v2::ForEachDomain::Count(expr) | v2::ForEachDomain::EachUnitOfValue(expr),
+                body,
+            } if recipient_is_permanent
+                && matches!(
+                    expr,
+                    v2::ValueExpr::PriorActionCount(v2::PriorActionKind::DamagePreventedThisWay)
+                ) =>
             {
-                DamagePreventFollowup::DealPreventedToSourceController
-            } else if recipient_is_permanent
-                && let [
+                let [
                     v2::Effect::MutateObject {
                         subject,
                         mutation:
                             v2::ObjectMutation::PutCounters {
                                 kind,
-                                count:
-                                    v2::ValueExpr::PriorActionCount(
-                                        v2::PriorActionKind::DamagePreventedThisWay
-                                        | v2::PriorActionKind::DealtDamageThisWay
-                                        | v2::PriorActionKind::ThatMany,
-                                    ),
+                                count: v2::ValueExpr::Const(1),
                             },
                         duration: v2::Duration::Instant | v2::Duration::Permanent,
                     },
-                ] = then_body.as_slice()
-                && is_counter_recipient_subj(subject)
-            {
+                ] = body.as_slice()
+                else {
+                    return Ok(None);
+                };
+                if !is_counter_recipient_subj(subject) {
+                    return Ok(None);
+                }
                 let ek = atoms::lower_counter_kind(kind)?;
                 if !ek.is_permanent() {
                     return Ok(None);
@@ -25256,56 +25415,134 @@ fn try_fuse_prevent_damage_static_followup(
                     kind: ek,
                     per_prevented: true,
                 }
-            } else {
-                let mut rewritten = then_body.clone();
-                rewrite_prevented_amount_in_effects(&mut rewritten);
-                let saved_ctx = CtxFlowSnapshot::capture(ctx);
-                let Ok(body) = lower_effect_body(&rewritten, ctx) else {
-                    saved_ctx.restore(ctx);
-                    return Ok(None);
-                };
-                if !is_inline_prevent_followup_body_supported(&body) {
-                    saved_ctx.restore(ctx);
+            }
+            v2::Effect::MutateObject {
+                subject,
+                mutation:
+                    v2::ObjectMutation::PutCounters {
+                        kind,
+                        count:
+                            v2::ValueExpr::PriorActionCount(
+                                v2::PriorActionKind::DamagePreventedThisWay
+                                | v2::PriorActionKind::ThatMany,
+                            ),
+                    },
+                duration: v2::Duration::Instant | v2::Duration::Permanent,
+            } if recipient_is_permanent && is_counter_recipient_subj(subject) => {
+                let ek = atoms::lower_counter_kind(kind)?;
+                if !ek.is_permanent() {
                     return Ok(None);
                 }
-                DamagePreventFollowup::InlineBody(Box::new(body))
-            }
-        }
-        v2::Effect::ReflexiveTrigger(then_body) => {
-            if let [
-                v2::Effect::DealDamage {
-                    source: v2::SubjectRef::SelfObject,
-                    target:
-                        v2::SubjectRef::Player(
-                            v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController,
-                        ),
-                    amount:
-                        v2::ValueExpr::PriorActionCount(
-                            v2::PriorActionKind::DamagePreventedThisWay
-                            | v2::PriorActionKind::DealtDamageThisWay
-                            | v2::PriorActionKind::ThatMany,
-                        ),
-                    divided_by: None,
-                },
-            ] = then_body.as_slice()
-            {
-                DamagePreventFollowup::DealPreventedToSourceController
-            } else {
-                let mut rewritten = then_body.clone();
-                rewrite_prevented_amount_in_effects(&mut rewritten);
-                let saved_ctx = CtxFlowSnapshot::capture(ctx);
-                let Ok(body) = lower_effect_body(&rewritten, ctx) else {
-                    saved_ctx.restore(ctx);
-                    return Ok(None);
-                };
-                if !is_inline_prevent_followup_body_supported(&body) {
-                    saved_ctx.restore(ctx);
-                    return Ok(None);
+                DamagePreventFollowup::PutCountersOnRecipient {
+                    kind: ek,
+                    per_prevented: true,
                 }
-                DamagePreventFollowup::InlineBody(Box::new(body))
             }
+            v2::Effect::BranchCondition {
+                condition:
+                    v2::ConditionExpr::PriorActionMatched {
+                        action: v2::PriorActionKind::DamagePreventedThisWay,
+                        filter,
+                    },
+                then_body,
+                else_body,
+            } if filter.is_empty() && else_body.is_empty() => {
+                if let [
+                    v2::Effect::DealDamage {
+                        source: v2::SubjectRef::SelfObject,
+                        target:
+                            v2::SubjectRef::Player(
+                                v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController,
+                            ),
+                        amount:
+                            v2::ValueExpr::PriorActionCount(
+                                v2::PriorActionKind::DamagePreventedThisWay
+                                | v2::PriorActionKind::DealtDamageThisWay
+                                | v2::PriorActionKind::ThatMany,
+                            ),
+                        divided_by: None,
+                    },
+                ] = then_body.as_slice()
+                {
+                    DamagePreventFollowup::DealPreventedToSourceController
+                } else if recipient_is_permanent
+                    && let [
+                        v2::Effect::MutateObject {
+                            subject,
+                            mutation:
+                                v2::ObjectMutation::PutCounters {
+                                    kind,
+                                    count:
+                                        v2::ValueExpr::PriorActionCount(
+                                            v2::PriorActionKind::DamagePreventedThisWay
+                                            | v2::PriorActionKind::DealtDamageThisWay
+                                            | v2::PriorActionKind::ThatMany,
+                                        ),
+                                },
+                            duration: v2::Duration::Instant | v2::Duration::Permanent,
+                        },
+                    ] = then_body.as_slice()
+                    && is_counter_recipient_subj(subject)
+                {
+                    let ek = atoms::lower_counter_kind(kind)?;
+                    if !ek.is_permanent() {
+                        return Ok(None);
+                    }
+                    DamagePreventFollowup::PutCountersOnRecipient {
+                        kind: ek,
+                        per_prevented: true,
+                    }
+                } else {
+                    let mut rewritten = then_body.clone();
+                    rewrite_prevented_amount_in_effects(&mut rewritten);
+                    let saved_ctx = CtxFlowSnapshot::capture(ctx);
+                    let Ok(body) = lower_effect_body(&rewritten, ctx) else {
+                        saved_ctx.restore(ctx);
+                        return Ok(None);
+                    };
+                    if !is_inline_prevent_followup_body_supported(&body) {
+                        saved_ctx.restore(ctx);
+                        return Ok(None);
+                    }
+                    DamagePreventFollowup::InlineBody(Box::new(body))
+                }
+            }
+            v2::Effect::ReflexiveTrigger(then_body) => {
+                if let [
+                    v2::Effect::DealDamage {
+                        source: v2::SubjectRef::SelfObject,
+                        target:
+                            v2::SubjectRef::Player(
+                                v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController,
+                            ),
+                        amount:
+                            v2::ValueExpr::PriorActionCount(
+                                v2::PriorActionKind::DamagePreventedThisWay
+                                | v2::PriorActionKind::DealtDamageThisWay
+                                | v2::PriorActionKind::ThatMany,
+                            ),
+                        divided_by: None,
+                    },
+                ] = then_body.as_slice()
+                {
+                    DamagePreventFollowup::DealPreventedToSourceController
+                } else {
+                    let mut rewritten = then_body.clone();
+                    rewrite_prevented_amount_in_effects(&mut rewritten);
+                    let saved_ctx = CtxFlowSnapshot::capture(ctx);
+                    let Ok(body) = lower_effect_body(&rewritten, ctx) else {
+                        saved_ctx.restore(ctx);
+                        return Ok(None);
+                    };
+                    if !is_inline_prevent_followup_body_supported(&body) {
+                        saved_ctx.restore(ctx);
+                        return Ok(None);
+                    }
+                    DamagePreventFollowup::InlineBody(Box::new(body))
+                }
+            }
+            _ => return Ok(None),
         }
-        _ => return Ok(None),
     };
 
     let id = StaticAbilityId(ctx.next_static_id);
@@ -25330,7 +25567,7 @@ fn try_fuse_prevent_damage_static_followup(
     acc.push(Instruction::ApplyContinuous(Box::new(
         ApplyContinuousSpec::temporary_rule(TemporaryRuleKind::temporary_static(ability), dur),
     )));
-    Ok(Some(i + 2))
+    Ok(Some(next_index))
 }
 
 fn extract_max_total_power_bound(

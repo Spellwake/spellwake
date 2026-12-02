@@ -6248,14 +6248,16 @@ fn rewrite_first_time_each_turn_for_event(
 ) -> v2::ConditionExpr {
     match cond {
         v2::ConditionExpr::Flag(v2::ConditionFlag::FirstTimeEachTurn) => match event {
-            v2::TriggerEvent::NthCardDrawn { player, .. } => {
-                v2::ConditionExpr::Not(Box::new(v2::ConditionExpr::PlayerTurnEvent {
-                    player: *player,
-                    event: v2::TurnEventKind::CardDrawn,
-                    filter: None,
-                    min_count: 1,
-                }))
-            }
+            v2::TriggerEvent::NthCardDrawn { player, .. }
+            | v2::TriggerEvent::PlayerAction {
+                player,
+                action: v2::PlayerTriggerKind::CardDrawn,
+            } => v2::ConditionExpr::Not(Box::new(v2::ConditionExpr::PlayerTurnEvent {
+                player: *player,
+                event: v2::TurnEventKind::CardDrawn,
+                filter: None,
+                min_count: 1,
+            })),
             v2::TriggerEvent::PlayerObjectEvent {
                 player,
                 kind: v2::PlayerObjectTriggerKind::CreatesTokens,
