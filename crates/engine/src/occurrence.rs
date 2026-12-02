@@ -155,6 +155,7 @@ pub struct SupportedAppearance {
     /// This object's copiable definition has an Adventure alternative face (CR 715).
     pub has_adventure: bool,
     pub has_x_in_cost: bool,
+    pub has_phyrexian_in_cost: bool,
     pub has_toxic: bool,
     pub has_no_abilities: bool,
     pub toxic_value: Option<RulesInteger>,
@@ -238,6 +239,7 @@ impl SupportedAppearance {
             exerted: false,
             has_adventure: false,
             has_x_in_cost: false,
+            has_phyrexian_in_cost: false,
             has_toxic: false,
             has_no_abilities: false,
             toxic_value: None,
@@ -2158,6 +2160,7 @@ impl RulesView<'_> {
                 .contains(&object),
             has_adventure: current.defined.has_adventure,
             has_x_in_cost: current.defined.has_x_in_cost,
+            has_phyrexian_in_cost: current.defined.has_phyrexian_in_cost,
             has_toxic: current
                 .toxic_value
                 .as_ref()

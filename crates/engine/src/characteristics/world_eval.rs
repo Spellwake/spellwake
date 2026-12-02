@@ -1705,6 +1705,13 @@ fn matches_world_clause_with_loop(
     if clause.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !p.defined.has_x_in_cost {
         return false;
     }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
+        && !p.defined.has_phyrexian_in_cost
+    {
+        return false;
+    }
     if clause.flags.contains(ObjectFilterFlags::HAS_TOXIC)
         && !p
             .toxic_value
@@ -6911,6 +6918,10 @@ pub(crate) fn matches_selector_extra_flags(
         return false;
     }
     if flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !p.defined.has_x_in_cost {
+        return false;
+    }
+    if flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST) && !p.defined.has_phyrexian_in_cost
+    {
         return false;
     }
     if flags.contains(ObjectFilterFlags::HAS_TOXIC)

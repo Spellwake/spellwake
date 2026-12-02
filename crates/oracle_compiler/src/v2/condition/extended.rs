@@ -1692,6 +1692,16 @@ fn parse_pillar5_flag_and_vote_conditions(ts: &mut TokenStream<'_>) -> Option<Co
     }
     ts.restore(cp);
 
+    // `it wasn't put onto the battlefield with this ability`
+    if ts.eat_phrase(&["it", "wasn't", "put", "onto", "the", "battlefield"])
+        && ts.eat_phrase(&["with", "this", "ability"])
+    {
+        return Some(ConditionExpr::Flag(
+            ConditionFlag::NotPutOntoBattlefieldWithThisAbility,
+        ));
+    }
+    ts.restore(cp);
+
     // `you haven't activated an exhaust ability this turn`
     if ts.eat_phrase(&["you", "haven't", "activated"])
         && ts.eat_phrase(&["an", "exhaust", "ability", "this", "turn"])

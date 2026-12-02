@@ -16165,12 +16165,30 @@ fn try_fuse_for_each_player_who_cant(
     if ctx.in_loop_player {
         return Ok(None);
     }
-    let Some(v2::Effect::ForEach {
-        over: v2::ForEachDomain::EachPlayerWhoCant(cant_player),
-        body: cant_body,
-    }) = effects.get(i + 1)
-    else {
-        return Ok(None);
+    let (cant_player, cant_body): (v2::PlayerRef, &[v2::Effect]) = match effects.get(i + 1) {
+        Some(v2::Effect::ForEach {
+            over: v2::ForEachDomain::EachPlayerWhoCant(cant_player),
+            body: cant_body,
+        }) => (*cant_player, cant_body.as_slice()),
+        Some(v2::Effect::IfPrevious {
+            succeeded: false,
+            body: cant_body,
+        }) => match &effects[i] {
+            v2::Effect::Optional { actor, body }
+                if !body.is_empty()
+                    && matches!(
+                        actor,
+                        v2::PlayerRef::EachPlayer
+                            | v2::PlayerRef::EachOpponent
+                            | v2::PlayerRef::EachOtherPlayer
+                            | v2::PlayerRef::EachOtherOpponent
+                    ) =>
+            {
+                (*actor, cant_body.as_slice())
+            }
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
     };
     if cant_body.is_empty()
         || !matches!(
@@ -16185,8 +16203,8 @@ fn try_fuse_for_each_player_who_cant(
     }
 
     let first_player_matches = |p: v2::PlayerRef| {
-        p == *cant_player
-            || (p == v2::PlayerRef::EachPlayer && *cant_player == v2::PlayerRef::EachOpponent)
+        p == cant_player
+            || (p == v2::PlayerRef::EachPlayer && cant_player == v2::PlayerRef::EachOpponent)
     };
     if let v2::Effect::IfPrevious {
         succeeded: true,
@@ -16275,14 +16293,14 @@ fn try_fuse_for_each_player_who_cant(
     for sub in &mut rewritten_first {
         rewrite_loop_effect(sub, first_actor);
     }
-    let mut rewritten_cant_body = cant_body.clone();
+    let mut rewritten_cant_body = cant_body.to_vec();
     for sub in &mut rewritten_cant_body {
-        rewrite_loop_effect(sub, *cant_player);
+        rewrite_loop_effect(sub, cant_player);
     }
 
-    if first_actor != *cant_player {
+    if first_actor != cant_player {
         let first_sel = lower_player_selector(first_actor, acc, ctx)?;
-        let cant_sel = lower_player_selector(*cant_player, acc, ctx)?;
+        let cant_sel = lower_player_selector(cant_player, acc, ctx)?;
         let track_slot = ctx.alloc_binding()?;
         let per_player_key = StateTrackKeySpec {
             scope: StateTrackScope::Player(Box::new(PlayerSelector::Bound(BindingId::LOOP_PLAYER))),
@@ -16383,7 +16401,7 @@ fn try_fuse_for_each_player_who_cant(
         return Ok(Some(i + 2));
     }
 
-    let selector = lower_player_selector(*cant_player, acc, ctx)?;
+    let selector = lower_player_selector(cant_player, acc, ctx)?;
     let count_key = if effects_use_prior_player_action_count(&effects[i + 2..]) {
         let track_slot = ctx.alloc_binding()?;
         Some(StateTrackKeySpec {

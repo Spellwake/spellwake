@@ -67,6 +67,8 @@ pub enum CastEntryKind {
     NotCast,
     Kicked,
     Evoked,
+    /// Entered the battlefield without being put onto the battlefield by this triggered ability (CR 603.4, Kodama of the East Tree).
+    NotPutByThisAbility,
 }
 
 /// Matching mode for a battlefield-to-graveyard trigger.

@@ -1596,6 +1596,8 @@ pub enum ConditionFlag {
     TwoCreaturesPutOntoBattlefieldThisWay,
     TwoOrMoreExiledSameName,
     TwoOrMorePlayersTiedForGreatest,
+    /// Intervening-if check that an entering permanent was not put onto the battlefield with this ability.
+    NotPutOntoBattlefieldWithThisAbility,
 }
 
 /// Player-scoped boolean condition predicate.

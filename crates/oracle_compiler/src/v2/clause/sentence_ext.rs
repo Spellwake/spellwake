@@ -2409,13 +2409,11 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         ts.restore(cp);
     }
 
-    // 25. `If it wasn't (sacrificed | put onto the battlefield with this ability), <body>`
+    // 25. `If it wasn't sacrificed, <body>`
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["if", "it", "wasn't"])
-            && (ts.eat_word("sacrificed")
-                || (ts.eat_phrase(&["put", "onto", "the", "battlefield"])
-                    && ts.eat_phrase(&["with", "this", "ability"])))
+            && ts.eat_word("sacrificed")
             && ts.eat_comma()
             && let Ok(body) = try_parse(ts, parse_sentence_top)
         {

@@ -56070,3 +56070,567 @@ fn wave_a26_wood_elemental_as_enters_sacrifice_cda() {
         "Wood Elemental must have toughness equal to the 2 Forests sacrificed as it entered"
     );
 }
+
+#[test]
+fn wave_a27_professor_onyx_repeat_optional_discard_or_lose_life() {
+    let vocab = test_vocab();
+    let onyx_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000a271".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000a271".to_string()),
+        name: "Professor Onyx".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Professor Onyx".to_string(),
+            type_line: Some("Legendary Planeswalker \u{2014} Liliana".to_string()),
+            oracle_text: Some(
+                "Magecraft \u{2014} Whenever you cast or copy an instant or sorcery spell, each opponent loses 2 life and you gain 2 life.\n+1: You lose 1 life. Look at the top three cards of your library. Put one of them into your hand and the rest into your graveyard.\n\u{2212}3: Each opponent sacrifices a creature with the greatest power among creatures that player controls.\n\u{2212}8: Each opponent may discard a card. If they don't, they lose 3 life. Repeat this process six more times."
+                    .to_string(),
+            ),
+            mana_cost: Some("{4}{B}{B}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let onyx_inv = spellwake_content::Inventory::single_custom(
+        onyx_card,
+        vec![Some("8".to_string())],
+        vec![None],
+        None,
+        vec!["B".to_string()],
+    );
+    let onyx = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &onyx_inv.cards[0],
+        Some(&onyx_inv),
+        &vocab,
+        true,
+    )
+    .expect("Professor Onyx must compile cleanly");
+    // Program sanity audit against Oracle text and MTG CR:
+    assert_eq!(
+        onyx.triggered.len(),
+        1,
+        "Professor Onyx must have exactly 1 triggered ability (Magecraft)"
+    );
+    assert_eq!(
+        onyx.activated.len(),
+        3,
+        "Professor Onyx must have exactly 3 loyalty activated abilities (+1, -3, -8)"
+    );
+    assert!(
+        onyx.mana.is_empty(),
+        "Professor Onyx must not emit any mana abilities"
+    );
+    let ult_id = onyx.activated[2].id;
+
+    let bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: onyx,
+            },
+            // Bob has 2 cards in hand.
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+    );
+
+    // Cast Professor Onyx so she enters with 8 loyalty counters.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let onyx_id = object(&g, 1).id();
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+
+    // Activate Professor Onyx's -8 loyalty ability.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: onyx_id,
+            ability: ult_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    // Pass priority so -8 begins resolving (7 iterations total: 1 + 6 repeats).
+    g = advance(&g, ALICE, GameCommand::Pass).into_state();
+    g = advance(&g, BOB, GameCommand::Pass).into_state();
+
+    // Drive all 7 iterations:
+    // Iter 1: Bob accepts & discards card #2 (0 life lost).
+    // Iter 2: Bob declines (loses 3 life: 20 -> 17).
+    // Iter 3: Bob accepts & discards card #3 (0 life lost, hand now empty).
+    // Iters 4..7: Bob accepts (or declines) with empty hand -> cannot discard, loses 3 life each time (17 -> 5).
+    let mut optional_count = 0usize;
+    let mut discard_count = 0usize;
+    let bob_cards = [object(&g, 2).id(), object(&g, 3).id()];
+    for _ in 0..40 {
+        let Some(decision) = g.pending_decision() else {
+            break;
+        };
+        match decision.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                optional_count += 1;
+                if optional_count == 2 {
+                    g = reply(
+                        &g,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                    );
+                } else if optional_count >= 4 {
+                    // Empty hand: engine enforces CR 608.2d (cannot choose Take when discard is impossible).
+                    let decision_id = decision.id();
+                    let actor = decision.chooser();
+                    assert!(
+                        g.advance(GameInput {
+                            basis: g.basis().clone(),
+                            actor,
+                            command: GameCommand::Reply {
+                                decision: decision_id,
+                                choice: DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                            },
+                        })
+                        .is_err(),
+                        "Optional discard with empty hand must reject Take"
+                    );
+                    g = reply(
+                        &g,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                    );
+                } else {
+                    g = reply(
+                        &g,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+            }
+            RuleFrame::PromptChoice(_) => {
+                let chosen = bob_cards[discard_count];
+                discard_count += 1;
+                g = reply(
+                    &g,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![chosen])),
+                );
+            }
+            other => panic!("unexpected decision during Professor Onyx -8: {other:?}"),
+        }
+    }
+
+    assert_eq!(
+        optional_count, 7,
+        "Professor Onyx -8 must run exactly 7 iterations (1 initial + 6 repeats)"
+    );
+    assert_eq!(
+        discard_count, 1,
+        "Only the first discard (2 cards in hand) needs a PromptChoice; the second auto-discards the sole remaining card"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's first card must be discarded"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's second card must be discarded"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        5.into(),
+        "Bob must lose 3 life on each of the 5 iterations he did not discard (20 - 15 = 5)"
+    );
+}
+
+#[test]
+fn wave_a27_kodama_of_the_east_tree_self_origin_exclusion() {
+    let vocab = test_vocab();
+    let kodama = compile_card(
+        &vocab,
+        "Kodama of the East Tree",
+        "Legendary Creature \u{2014} Spirit",
+        Some("{4}{G}{G}"),
+        Some(("6", "6")),
+        "Reach\nWhenever another permanent you control enters, if it wasn't put onto the battlefield with this ability, you may put a permanent card with equal or lesser mana value from your hand onto the battlefield.\nPartner (You can have two commanders if both have partner.)",
+    );
+    // Program sanity audit against Oracle text and MTG CR:
+    assert_eq!(
+        kodama.triggered.len(),
+        1,
+        "Kodama of the East Tree must have exactly 1 triggered ability (no bogus Partner ETB trigger)"
+    );
+    assert!(
+        matches!(
+            kodama.triggered[0].condition.event,
+            spellwake_engine::program::TriggerEvent::Enters {
+                cast_origin: Some(spellwake_engine::program::CastEntryKind::NotPutByThisAbility),
+                ..
+            }
+        ),
+        "Kodama's trigger must use CastEntryKind::NotPutByThisAbility"
+    );
+
+    let courser = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature \u{2014} Centaur Warrior",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kodama,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: courser,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+
+    // Cast Centaur Courser (MV 3). When it enters, Kodama triggers!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Centaur Courser -> Kodama's trigger goes on the stack.
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Centaur Courser entering must trigger Kodama of the East Tree"
+    );
+
+    // Resolve Kodama's trigger: Alice accepts and puts Runeclaw Bear #3 (MV 2 <= 3) onto the battlefield.
+    g = advance(&g, ALICE, GameCommand::Pass).into_state();
+    g = advance(&g, BOB, GameCommand::Pass).into_state();
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    let bear3_id = object(&g, 3).id();
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bear3_id])),
+    );
+
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Runeclaw Bear #3 must be put onto the battlefield by Kodama's trigger"
+    );
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 603.4: Permanent put onto the battlefield with Kodama's ability MUST NOT trigger Kodama again"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "Runeclaw Bear #4 must remain in Alice's hand"
+    );
+}
+
+#[test]
+fn wave_a27_henge_walker_adamant_same_color_mana_spent() {
+    let vocab = test_vocab();
+    let henge_walker = compile_card(
+        &vocab,
+        "Henge Walker",
+        "Artifact Creature \u{2014} Golem",
+        Some("{3}"),
+        Some(("2", "2")),
+        "Adamant \u{2014} If at least three mana of the same color was spent to cast this spell, this creature enters with a +1/+1 counter on it.",
+    );
+    // Program sanity audit against Oracle text and MTG CR:
+    assert!(
+        henge_walker.triggered.is_empty()
+            && henge_walker.activated.is_empty()
+            && henge_walker.mana.is_empty(),
+        "Henge Walker must have no triggered, activated, or mana abilities"
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: henge_walker.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: henge_walker,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 5), (ALICE, ManaType::Green, 1)],
+    );
+
+    // Cast #1 paying {R}{R}{R} (3 mana of the same color) -> enters with a +1/+1 counter (3/3).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let hw1 = object(&g, 1).id();
+    let eval1 = g.execution().evaluated_characteristics().unwrap();
+    let pt1 = eval1
+        .get(hw1)
+        .and_then(|c| c.power_toughness.as_ref())
+        .expect("Henge Walker #1 P/T");
+    assert_eq!(
+        pt1.derived.power,
+        3.into(),
+        "Henge Walker cast with {{R}}{{R}}{{R}} must enter with a +1/+1 counter (3/3)"
+    );
+    assert_eq!(pt1.derived.toughness, 3.into());
+
+    // Cast #2 paying {R}{R}{G} (only 2 of the same color) -> enters with NO +1/+1 counter (2/2).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let hw2 = object(&g, 2).id();
+    let eval2 = g.execution().evaluated_characteristics().unwrap();
+    let pt2 = eval2
+        .get(hw2)
+        .and_then(|c| c.power_toughness.as_ref())
+        .expect("Henge Walker #2 P/T");
+    assert_eq!(
+        pt2.derived.power,
+        2.into(),
+        "Henge Walker cast with {{R}}{{R}}{{G}} must NOT get a +1/+1 counter (2/2)"
+    );
+    assert_eq!(pt2.derived.toughness, 2.into());
+}
+
+#[test]
+fn wave_a27_rage_extractor_phyrexian_mana_cost_trigger() {
+    let vocab = test_vocab();
+    let rage_extractor = compile_card(
+        &vocab,
+        "Rage Extractor",
+        "Artifact",
+        Some("{4}{R/P}"),
+        None,
+        "({R/P} can be paid with either {R} or 2 life.)\nWhenever you cast a spell with {H} in its mana cost, this artifact deals damage equal to that spell's mana value to any target.",
+    );
+    // Program sanity audit against Oracle text and MTG CR:
+    assert_eq!(
+        rage_extractor.triggered.len(),
+        1,
+        "Rage Extractor must have exactly 1 triggered ability"
+    );
+    assert!(
+        rage_extractor.hybrid_symbols.iter().any(|h| matches!(
+            h.alternative,
+            spellwake_engine::mana::HybridAlternative::TwoLife
+        )),
+        "Rage Extractor itself must record its {{R/P}} Phyrexian hybrid symbol"
+    );
+
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let slash_panther = compile_card(
+        &vocab,
+        "Slash Panther",
+        "Artifact Creature \u{2014} Phyrexian Cat",
+        Some("{4}{R/P}"),
+        Some(("4", "2")),
+        "({R/P} can be paid with either {R} or 2 life.)\nHaste",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: rage_extractor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: slash_panther,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 4)],
+    );
+
+    // Cast Shock ({R}, no Phyrexian mana symbol) targeting Bob -> Rage Extractor MUST NOT trigger.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Shock has no Phyrexian symbol so Rage Extractor must NOT trigger"
+    );
+    g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), 18.into(), "Shock deals 2 damage (20 -> 18)");
+
+    // Cast Slash Panther ({4}{R/P}, MV 5, paying 2 life for {R/P}) -> Rage Extractor MUST trigger!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 4)]),
+                hybrid_choices: vec![spellwake_engine::mana::HybridSide::Second],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        life(&g, ALICE),
+        18.into(),
+        "Alice pays 2 life for Slash Panther's {{R/P}}"
+    );
+    // Rage Extractor's trigger requires choosing any target -> target Bob.
+    g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Slash Panther + Rage Extractor trigger must both be on the stack"
+    );
+    // Resolve Rage Extractor's trigger (deals 5 damage = Slash Panther's MV to Bob).
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        13.into(),
+        "Rage Extractor must deal 5 damage (Slash Panther's MV) to Bob (18 -> 13)"
+    );
+    // Resolve Slash Panther onto the battlefield.
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+}
