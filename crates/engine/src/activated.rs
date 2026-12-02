@@ -57,6 +57,8 @@ pub enum ActivationRestriction {
     Boast,
     /// Activate only if a composable [`crate::toolbox::ConditionExpr`] evaluates true at activation time.
     Condition(Box<crate::toolbox::ConditionExpr>),
+    /// Add dynamically evaluated generic mana to this ability's activation cost (e.g. Bludgeon Brawl's equip {X}).
+    ExtraGenericMana(Box<crate::program::ValueExpr>),
     /// Activate only if every sub-restriction is satisfied.
     All(Vec<ActivationRestriction>),
 }
@@ -168,6 +170,16 @@ impl ActivationRestriction {
             Self::DiscountLegendaryCreaturesAndPlaneswalkers => true,
             Self::All(items) => items.iter().any(Self::has_legendary_discount),
             _ => false,
+        }
+    }
+
+    /// Return the dynamic extra generic mana expression if this restriction adds one.
+    #[must_use]
+    pub fn extra_generic_mana(&self) -> Option<&crate::program::ValueExpr> {
+        match self {
+            Self::ExtraGenericMana(expr) => Some(expr),
+            Self::All(items) => items.iter().find_map(Self::extra_generic_mana),
+            _ => None,
         }
     }
 
@@ -1076,7 +1088,7 @@ pub enum ExtraActivationCost {
         exclude_source: bool,
         count_expr: Option<Box<crate::program::ValueExpr>>,
     },
-    CollectEvidence(u16),
+    CollectEvidence(Box<crate::program::ValueExpr>),
     Forage,
     Waterbend {
         mana: ManaCost,
@@ -1180,6 +1192,7 @@ impl ExtraActivationCost {
                     Err(crate::program::DefinitionError::CastingCost)
                 }
             }
+            Self::CollectEvidence(expr) => expr.validate_vocabulary(vocabulary),
             Self::Either(a, b) => {
                 a.validate(vocabulary)?;
                 b.validate(vocabulary)
@@ -1197,7 +1210,6 @@ impl ExtraActivationCost {
             | Self::PaySnowMana(_)
             | Self::ExileTopLibrary { .. }
             | Self::Mill(_)
-            | Self::CollectEvidence(_)
             | Self::Forage
             | Self::Blight(_)
             | Self::ProcessExiledCard

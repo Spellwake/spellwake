@@ -4297,6 +4297,36 @@ fn lower_aggregate_stat_expr(
     if let Some(agg) = try_lower_prior_set_aggregate(filter, stat_kind, agg_op, ctx)? {
         return Ok(agg);
     }
+    if filter
+        .predicates
+        .iter()
+        .any(|p| matches!(p, v2::FilterPredicate::TargetOfSpell))
+    {
+        let mut stripped = filter.clone();
+        stripped
+            .predicates
+            .retain(|p| !matches!(p, v2::FilterPredicate::TargetOfSpell));
+        let target_query = if stripped.any_permanent
+            && stripped.all_types.is_empty()
+            && stripped.any_types.is_empty()
+            && stripped.forbidden_types.is_empty()
+            && stripped.subtypes.is_empty()
+            && stripped.predicates.is_empty()
+            && stripped.controller.is_none()
+        {
+            ObjectQuery::Targets
+        } else {
+            let ef = lower_object_filter(&stripped, ctx)?;
+            ObjectQuery::filtered(ObjectQuery::Targets, ef)
+        };
+        return Ok(EngineValueExpr::QueryAggregate {
+            query: Box::new(target_query),
+            op: spellwake_engine::program::QueryAggregateOp::Stat {
+                stat: stat_kind,
+                op: agg_op,
+            },
+        });
+    }
     let obj_filter = lower_object_filter(filter, ctx)?;
 
     if filter.zones.is_empty()

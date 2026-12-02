@@ -1261,12 +1261,14 @@ pub(crate) fn lower_extra_cost_atom(
             Ok(ExtraActivationCost::Mill(nz))
         }
         v2::Cost::CollectEvidence(val) => {
-            let n = match val {
-                v2::ValueExpr::Const(v) if *v > 0 => u16::try_from(*v)
-                    .map_err(|_| LoweringError::Unsupported("v2:cost:evidence-overflow"))?,
-                _ => return Err(LoweringError::Unsupported("v2:cost:dynamic-evidence")),
+            let expr = match val {
+                v2::ValueExpr::Const(v) if *v > 0 => EngineValueExpr::literal(i64::from(*v)),
+                v2::ValueExpr::Const(_) => {
+                    return Err(LoweringError::Unsupported("v2:cost:evidence-overflow"));
+                }
+                _ => crate::v2_lowering::value::lower_value_expr(val, ctx)?,
             };
-            Ok(ExtraActivationCost::CollectEvidence(n))
+            Ok(ExtraActivationCost::CollectEvidence(Box::new(expr)))
         }
         v2::Cost::Blight(val) => {
             let opt_count = value_to_opt_nonzero_u8(val, "v2:cost:blight-count")?;

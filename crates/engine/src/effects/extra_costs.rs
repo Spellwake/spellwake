@@ -1077,7 +1077,66 @@ impl EffectWindow {
                 }
             }
             ExtraActivationCost::CollectEvidence(min_mv) => {
-                let needed = RulesInteger::from(i64::from(*min_mv));
+                let stack_entry = self
+                    .window
+                    .entries()
+                    .iter()
+                    .chain(self.window.resolving())
+                    .find(|e| e.id() == entry);
+                let needed = if let crate::program::ValueExpr::QueryAggregate {
+                    query,
+                    op: crate::program::QueryAggregateOp::Stat { stat, op },
+                } = min_mv.as_ref()
+                    && let Some(se) = stack_entry
+                {
+                    let ids = self.eval_object_query_at(
+                        actor,
+                        Some(se),
+                        query,
+                        self.resolution_cursor(),
+                    )?;
+                    let evaluated = self.evaluated_characteristics()?;
+                    let mut acc: Option<RulesInteger> = None;
+                    for id in ids {
+                        let val = match stat {
+                            crate::program::ObjectStatKind::ManaValue => {
+                                self.permanent_mana_value(id).unwrap_or_else(|| 0.into())
+                            }
+                            crate::program::ObjectStatKind::Power => evaluated
+                                .get(id)
+                                .and_then(|o| o.power_toughness.as_ref())
+                                .map(|pt| pt.derived.power.clone())
+                                .unwrap_or_else(|| 0.into()),
+                            crate::program::ObjectStatKind::Toughness => evaluated
+                                .get(id)
+                                .and_then(|o| o.power_toughness.as_ref())
+                                .map(|pt| pt.derived.toughness.clone())
+                                .unwrap_or_else(|| 0.into()),
+                            crate::program::ObjectStatKind::Loyalty => {
+                                self.counters_of_kind(id, CounterKind::Loyalty)
+                            }
+                            _ => self.permanent_mana_value(id).unwrap_or_else(|| 0.into()),
+                        };
+                        acc = Some(match (acc, op) {
+                            (None, _) => val,
+                            (Some(a), crate::program::StatAggregate::Sum) => a.plus(&val),
+                            (Some(a), crate::program::StatAggregate::Max) => a.max(val),
+                            (Some(a), crate::program::StatAggregate::Min) => a.min(val),
+                            (Some(a), crate::program::StatAggregate::CountDistinct) => {
+                                a.plus(&1.into())
+                            }
+                        });
+                    }
+                    acc.unwrap_or_else(|| 0.into()).max(0.into())
+                } else {
+                    self.resolve_value_expr_with_source(
+                        actor,
+                        min_mv,
+                        self.resolution_cursor(),
+                        source,
+                    )?
+                    .max(0.into())
+                };
                 let mut total = RulesInteger::from(0);
                 let mut ids = Vec::new();
                 while *cursor < selected.len() && total < needed {
@@ -1087,7 +1146,15 @@ impl EffectWindow {
                     }) {
                         return Err(EffectError::InvalidCastResource);
                     }
-                    total = total.plus(&self.permanent_mana_value(id).unwrap_or_else(|| 0.into()));
+                    let card_mv = self
+                        .window
+                        .cards()
+                        .get(id)
+                        .and_then(GameObject::card_id)
+                        .and_then(|cid| self.programs.get(&cid))
+                        .map(Program::mana_value)
+                        .unwrap_or_else(|| 0.into());
+                    total = total.plus(&card_mv);
                     ids.push(id);
                     *cursor += 1;
                 }

@@ -7647,6 +7647,13 @@ fn is_supported_inline_replacement_body_with(
                         && is_supported_inline_player_selector(player)
                         && spec.selector.as_ref().is_some_and(query_ok)
                 }
+                ContinuousPayload::ExchangeTextBox { other } => {
+                    spec.condition.is_none()
+                        && spec.as_emblem.is_none()
+                        && !spec.one_shot
+                        && spec.selector.as_ref().is_some_and(query_ok)
+                        && other.as_deref().is_none_or(query_ok)
+                }
                 ContinuousPayload::ResolvedParts(parts_spec) => {
                     spec.condition.is_none()
                         && spec.as_emblem.is_none()

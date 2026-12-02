@@ -88,6 +88,11 @@ pub enum ContinuousPayload {
         first_toughness: bool,
         second_toughness: bool,
     },
+    /// CR 612.5: Exchange the text boxes of two objects in Layer 3 for `spec.duration`.
+    /// When `other` is `Some`, exchanges the first object in `spec.selector` with the first
+    /// object in `other`; when `other` is `None`, exchanges the first two objects in
+    /// `spec.selector`.
+    ExchangeTextBox { other: Option<Box<ObjectQuery>> },
 }
 
 impl ContinuousPayload {
@@ -145,6 +150,9 @@ impl ContinuousPayload {
             },
             Self::BecomeCopy { donor, .. } => donor.uses_target(),
             Self::ExchangeStat { other, .. } => other.uses_target(),
+            Self::ExchangeTextBox { other } => {
+                other.as_deref().is_some_and(ObjectQuery::uses_target)
+            }
         }
     }
 
@@ -207,6 +215,12 @@ impl ContinuousPayload {
                 Ok(())
             }
             Self::ExchangeStat { other, .. } => other.validate_vocabulary(vocabulary),
+            Self::ExchangeTextBox { other } => {
+                if let Some(q) = other {
+                    q.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -588,6 +602,25 @@ impl ApplyContinuousSpec {
                 other: Box::new(second),
                 first_toughness,
                 second_toughness,
+            },
+            duration,
+            condition: None,
+            one_shot: false,
+            as_emblem: None,
+            emblem_label: None,
+        }
+    }
+
+    #[must_use]
+    pub fn exchange_text_box(
+        first: ObjectQuery,
+        second: Option<ObjectQuery>,
+        duration: ResolvedDuration,
+    ) -> Self {
+        Self {
+            selector: Some(first),
+            payload: ContinuousPayload::ExchangeTextBox {
+                other: second.map(Box::new),
             },
             duration,
             condition: None,

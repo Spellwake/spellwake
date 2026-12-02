@@ -890,6 +890,78 @@ pub(crate) fn evaluate(
             }
             remaining.remove(&selection.chosen);
         }
+        if bucket == CharacteristicBucket::Text {
+            let mut text_box_replaced: BTreeMap<ObjectId, CharacteristicTimestamp> =
+                BTreeMap::new();
+            for applied in &trace.applied {
+                if applied.bucket != CharacteristicBucket::Text {
+                    continue;
+                }
+                let eff_ts = instances
+                    .get(&applied.key)
+                    .map(|i| i.timestamp)
+                    .unwrap_or(CharacteristicTimestamp(0));
+                for (obj_id, part) in &applied.generated {
+                    if matches!(
+                        part,
+                        ResolvedPart::WordTextChange(super::types::WordTextChange::ReplaceTextBox(
+                            _
+                        ))
+                    ) {
+                        text_box_replaced
+                            .entry(*obj_id)
+                            .and_modify(|ts| *ts = (*ts).max(eff_ts))
+                            .or_insert(eff_ts);
+                    }
+                }
+            }
+            if !text_box_replaced.is_empty() {
+                instances.retain(|key, _| {
+                    !matches!(
+                        key,
+                        EffectInstanceKey::Static { source, .. }
+                            if text_box_replaced.contains_key(source)
+                    )
+                });
+                for (&id, &effect_ts) in &text_box_replaced {
+                    if !battlefield.contains(&id) {
+                        continue;
+                    }
+                    let Some(obj) = objects.get(&id) else {
+                        continue;
+                    };
+                    let host_ts = world
+                        .state
+                        .object_timestamp(id)
+                        .unwrap_or(CharacteristicTimestamp(0));
+                    let effective_ts = host_ts.max(effect_ts);
+                    for ability in obj
+                        .printed_text
+                        .continuous
+                        .iter()
+                        .chain(&obj.printed_text.additional_battlefield_abilities)
+                    {
+                        let active = obj.abilities.continuous == Some(ability.id())
+                            || obj
+                                .abilities
+                                .additional_battlefield_abilities
+                                .contains(&ability.id());
+                        if active && matches!(ability, StaticContinuousAbility::Battlefield { .. })
+                        {
+                            let key = EffectInstanceKey::Static {
+                                source: id,
+                                ability: ability.id(),
+                            };
+                            trace
+                                .bindings
+                                .entry(key)
+                                .or_insert(PassBinding::NotProcessed);
+                            granted_static_storage.push((id, effective_ts, ability.clone()));
+                        }
+                    }
+                }
+            }
+        }
         if bucket == CharacteristicBucket::Abilities {
             for &id in &battlefield {
                 let Some(obj) = objects.get(&id) else {
@@ -4643,7 +4715,7 @@ fn apply_part(
                 .retain(|color| !colors.contains(color)),
         },
         ResolvedPart::Text(change) => super::text::apply(*change, object),
-        ResolvedPart::WordTextChange(change) => super::text::apply_word_change(*change, object),
+        ResolvedPart::WordTextChange(change) => super::text::apply_word_change(change, object),
         ResolvedPart::Names(change) => match change {
             NameOperation::Set(names) => object.current_names = names.clone(),
             NameOperation::Add(names) => object.current_names.add(names),
@@ -4985,6 +5057,20 @@ fn apply_part(
             if let Some((art_sub, ench_sub)) = extra_subtypes {
                 if object.has_type(CardType::Artifact) {
                     apply_subtype_operation(art_sub, &mut object.current_artifact_subtypes);
+                    if object
+                        .current_artifact_subtypes
+                        .contains(&crate::program::ArtifactSubtype::Equipment)
+                        && object.attachment_kind.is_none()
+                    {
+                        object.attachment_kind = Some(crate::attachment::AttachmentKind::Equipment);
+                    } else if !object
+                        .current_artifact_subtypes
+                        .contains(&crate::program::ArtifactSubtype::Equipment)
+                        && object.attachment_kind
+                            == Some(crate::attachment::AttachmentKind::Equipment)
+                    {
+                        object.attachment_kind = None;
+                    }
                 }
                 if object.has_type(CardType::Enchantment) {
                     apply_subtype_operation(ench_sub, &mut object.current_enchantment_subtypes);

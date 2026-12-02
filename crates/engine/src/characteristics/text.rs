@@ -765,6 +765,9 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     crate::toolbox::ContinuousPayload::ExchangeStat { other, .. } => {
                         rewrite_object_query(change, other);
                     }
+                    crate::toolbox::ContinuousPayload::ExchangeTextBox { other: Some(other) } => {
+                        rewrite_object_query(change, other);
+                    }
                     _ => {}
                 }
             }
@@ -923,7 +926,7 @@ fn basic_landwalk_keyword(lt: crate::land::BasicLandType) -> KeywordAbility {
     }
 }
 
-fn rewrite_selector_word_change(change: WordTextChange, sel: &mut PermanentSelector) {
+fn rewrite_selector_word_change(change: &WordTextChange, sel: &mut PermanentSelector) {
     match change {
         WordTextChange::Color { from, to } => {
             let swap_mask = |mask: &mut u8| {
@@ -932,7 +935,7 @@ fn rewrite_selector_word_change(change: WordTextChange, sel: &mut PermanentSelec
                 }
             };
             match &mut sel.color {
-                ColorFilter::Has(c) | ColorFilter::Lacks(c) if *c == from => *c = to,
+                ColorFilter::Has(c) | ColorFilter::Lacks(c) if *c == *from => *c = *to,
                 ColorFilter::AnyOf(m) | ColorFilter::LacksAll(m) => swap_mask(m),
                 _ => {}
             }
@@ -953,20 +956,21 @@ fn rewrite_selector_word_change(change: WordTextChange, sel: &mut PermanentSelec
                 }
             }
         }
+        WordTextChange::ReplaceTextBox(_) => return,
     }
     for branch in &mut sel.any_of {
         rewrite_selector_word_change(change, branch);
     }
 }
 
-pub(super) fn apply_word_change(change: WordTextChange, object: &mut ObjectCharacteristics) {
+pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectCharacteristics) {
     match change {
         WordTextChange::Color { from, to } => {
             if from == to {
                 return;
             }
-            let from_kw = color_protection_keyword(from);
-            let to_kw = color_protection_keyword(to);
+            let from_kw = color_protection_keyword(*from);
+            let to_kw = color_protection_keyword(*to);
             if object.keywords.remove(&from_kw) {
                 object.keywords.insert(to_kw);
             }
@@ -975,11 +979,23 @@ pub(super) fn apply_word_change(change: WordTextChange, object: &mut ObjectChara
             if from == to {
                 return;
             }
-            let from_kw = basic_landwalk_keyword(from);
-            let to_kw = basic_landwalk_keyword(to);
+            let from_kw = basic_landwalk_keyword(*from);
+            let to_kw = basic_landwalk_keyword(*to);
             if object.keywords.remove(&from_kw) {
                 object.keywords.insert(to_kw);
             }
+        }
+        WordTextChange::ReplaceTextBox(snapshot) => {
+            let source = object.abilities.source;
+            let card = object.abilities.card;
+            object.printed_text = snapshot.printed_text.clone();
+            object.keywords = snapshot.keywords.clone();
+            object.toxic_value = snapshot.toxic_value.clone();
+            object.abilities = snapshot.abilities.clone();
+            object.abilities.source = source;
+            object.abilities.card = card;
+            object.abilities.cast_abilities_removed = false;
+            return;
         }
     }
     if let Some(StaticContinuousAbility::Battlefield { selector, .. }) =

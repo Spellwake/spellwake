@@ -12400,3 +12400,126 @@ pub(super) fn try_lower_special_effect_sequence(
 
     Ok(None)
 }
+
+#[inline(never)]
+pub(super) fn lower_exchange_stat(
+    subject1: &v2::SubjectRef,
+    stat1: spellwake_oracle_compiler::ast::StatKind,
+    subject2: &v2::SubjectRef,
+    stat2: spellwake_oracle_compiler::ast::StatKind,
+    duration: &v2::Duration,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let stat_is_toughness = |s: spellwake_oracle_compiler::ast::StatKind| match s {
+        spellwake_oracle_compiler::ast::StatKind::Power => Ok(false),
+        spellwake_oracle_compiler::ast::StatKind::Toughness => Ok(true),
+        _ => Err(LoweringError::Unsupported("v2:effect-exchange-stat")),
+    };
+    let first_toughness = stat_is_toughness(stat1)?;
+    let second_toughness = stat_is_toughness(stat2)?;
+    let eng_dur = atoms::lower_duration(duration)?;
+
+    let resolve_subj = |subj: &v2::SubjectRef,
+                        acc: &mut BodyAcc,
+                        ctx: &mut LowerCtx<'_>|
+     -> LowerResult<ObjectQuery> {
+        match subj {
+            v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                if ctx.self_antecedent || (!ctx.has_object_target && !acc.target_set) =>
+            {
+                Ok(ObjectQuery::Source)
+            }
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                if acc.target_set && atoms::target_is_object_like(&acc.target) =>
+            {
+                Ok(ObjectQuery::Targets)
+            }
+            v2::SubjectRef::TargetObject { .. } => {
+                let (bt, tc) = atoms::lower_subject_to_target(subj, ctx)?;
+                acc.register_target(bt, tc)?;
+                ctx.has_object_target = true;
+                Ok(ObjectQuery::Targets)
+            }
+            _ => Err(LoweringError::Unsupported("v2:effect-exchange-stat")),
+        }
+    };
+
+    let q1 = resolve_subj(subject1, acc, ctx)?;
+    let q2 = resolve_subj(subject2, acc, ctx)?;
+    acc.push(Instruction::ApplyContinuous(Box::new(
+        ApplyContinuousSpec::exchange_stat(q1, q2, first_toughness, second_toughness, eng_dur),
+    )));
+    Ok(())
+}
+
+#[inline(never)]
+pub(super) fn lower_exchange_text_box(
+    subject1: &v2::SubjectRef,
+    subject2: Option<&v2::SubjectRef>,
+    duration: &v2::Duration,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let eng_dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+
+    let resolve_subj = |subj: &v2::SubjectRef,
+                        acc: &mut BodyAcc,
+                        ctx: &mut LowerCtx<'_>|
+     -> LowerResult<ObjectQuery> {
+        match subj {
+            v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                | v2::AnaphoraRef::ThoseCreatures
+                | v2::AnaphoraRef::ThosePermanents
+                | v2::AnaphoraRef::Them,
+            ) if acc.target_set && atoms::target_is_object_like(&acc.target) => {
+                Ok(ObjectQuery::Targets)
+            }
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                if ctx.self_antecedent || (!ctx.has_object_target && !acc.target_set) =>
+            {
+                Ok(ObjectQuery::Source)
+            }
+            v2::SubjectRef::TargetObject { .. } => {
+                let (bt, tc) = atoms::lower_subject_to_target(subj, ctx)?;
+                acc.register_target(bt, tc)?;
+                ctx.has_object_target = true;
+                Ok(ObjectQuery::Targets)
+            }
+            v2::SubjectRef::Group(filter) => {
+                let ef = filter::lower_object_filter(filter, ctx)?;
+                let slot = ctx.alloc_binding()?;
+                let mut prompt = spellwake_engine::toolbox::PromptChoiceSpec::choose_value(
+                    ResolvingPlayer::Controller,
+                    spellwake_engine::toolbox::PromptDomain::Objects {
+                        query: ObjectQuery::zone(QueryZone::Battlefield, ef),
+                        min: Box::new(EngineValueExpr::literal(1)),
+                        max: Box::new(EngineValueExpr::literal(1)),
+                        constraint: None,
+                        max_total_power: None,
+                        min_total_power: None,
+                        hidden: false,
+                        append_bindings: false,
+                    },
+                );
+                prompt.bind_to = slot;
+                acc.push(Instruction::PromptChoice(Box::new(prompt)));
+                Ok(ObjectQuery::Bound(slot))
+            }
+            _ => Err(LoweringError::Unsupported("v2:effect-exchange-text-box")),
+        }
+    };
+
+    let q1 = resolve_subj(subject1, acc, ctx)?;
+    let q2 = match subject2 {
+        Some(s2) => Some(resolve_subj(s2, acc, ctx)?),
+        None => None,
+    };
+    acc.push(Instruction::ApplyContinuous(Box::new(
+        ApplyContinuousSpec::exchange_text_box(q1, q2, eng_dur),
+    )));
+    Ok(())
+}

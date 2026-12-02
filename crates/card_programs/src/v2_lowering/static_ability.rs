@@ -2717,6 +2717,7 @@ pub(crate) fn lower_static_into_program(
             }
             let flat = flatten_compound_static_parts(parts);
             let parts = flat.as_slice();
+            let before_compound_ids = collect_all_static_ids(program);
             let mut last_added_ids: Vec<StaticAbilityId> = Vec::new();
             let mut idx = 0usize;
             while idx < parts.len() {
@@ -2767,6 +2768,7 @@ pub(crate) fn lower_static_into_program(
                     .collect();
                 idx += 1;
             }
+            merge_compound_same_selector_battlefield_statics(program, &before_compound_ids);
             Ok(())
         }
         v2::StaticAbility::BaseStatSingle {
@@ -6789,13 +6791,74 @@ fn program_has_entry_chosen_number(program: &Program) -> bool {
                 perm.entry_tap,
                 Some(EntryTap::ChooseOptions(opts))
                     if !opts.is_empty() && opts.iter().all(|s| s.parse::<u32>().is_ok())
-            )
+            ) || perm.as_enters_body.as_deref().is_some_and(|spec| {
+                spec.body.instructions.iter().any(|ins| {
+                    matches!(
+                        ins,
+                        Instruction::ZoneOp(z)
+                            if matches!(
+                                z.destination,
+                                spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                    semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice
+                                }
+                            )
+                    )
+                })
+            })
     )
+}
+
+fn bind_attached_host_controller_in_world_expr(expr: &mut EngineValueExpr) {
+    match expr {
+        EngineValueExpr::Count {
+            filter,
+            controller_scope,
+            ..
+        } => {
+            if *controller_scope == Some(ResolvingPlayer::UniqueRelatedPlayer) {
+                *controller_scope = Some(ResolvingPlayer::AttachedHostController);
+            }
+            if controller_scope.is_none()
+                && filter.has_related_player()
+                && let ObjectFilter::Clause(mut clause) = **filter
+                && clause.controller == ControllerFilter::RelatedPlayer
+            {
+                clause.controller = ControllerFilter::Any;
+                **filter = ObjectFilter::Clause(clause);
+                *controller_scope = Some(ResolvingPlayer::AttachedHostController);
+            }
+        }
+        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) => {
+            bind_attached_host_controller_in_world_expr(a);
+            bind_attached_host_controller_in_world_expr(b);
+        }
+        EngineValueExpr::Scale { expr: inner, .. }
+        | EngineValueExpr::DivConst { expr: inner, .. } => {
+            bind_attached_host_controller_in_world_expr(inner);
+        }
+        EngineValueExpr::Conditional {
+            left,
+            right,
+            then_value,
+            else_value,
+            ..
+        } => {
+            bind_attached_host_controller_in_world_expr(left);
+            bind_attached_host_controller_in_world_expr(right);
+            bind_attached_host_controller_in_world_expr(then_value);
+            bind_attached_host_controller_in_world_expr(else_value);
+        }
+        _ => {}
+    }
 }
 
 fn bind_chosen_number_in_world_expr(expr: &mut EngineValueExpr) {
     match expr {
-        EngineValueExpr::EventValue(spellwake_engine::program::EventValueKind::ChosenX) => {
+        EngineValueExpr::EventValue(
+            spellwake_engine::program::EventValueKind::ChosenX
+            | spellwake_engine::program::EventValueKind::LastActionCount,
+        )
+        | EngineValueExpr::LastActionMatchingCount(_) => {
             *expr = EngineValueExpr::ObjectStat {
                 subject: spellwake_engine::program::ValueObjectRef::AbilitySource,
                 stat: spellwake_engine::program::ObjectStatKind::EntryChosenNumber,
@@ -6899,6 +6962,9 @@ fn lower_world_numeric_expr_with_number(
     }
     if has_chosen_number {
         bind_chosen_number_in_world_expr(&mut ve);
+    }
+    if ctx.attached_host_antecedent {
+        bind_attached_host_controller_in_world_expr(&mut ve);
     }
     if !ve.is_world_evaluable() {
         return Err(LoweringError::Unsupported("v2:static-nonworld-value-expr"));
@@ -7321,6 +7387,38 @@ fn lower_grant_keywords_into_program(
     let mut remaining_kws = Vec::with_capacity(keywords.len());
     for kw in keywords {
         match (kw.kind, &kw.param) {
+            (v2::KeywordKind::Equip, Some(v2::KeywordParam::VariableXBound(expr))) => {
+                let self_expr = rewrite_that_object_to_self_in_value(expr);
+                let extra_generic = crate::v2_lowering::value::lower_value_expr(&self_expr, ctx)?;
+                parts.push(StaticPart::GrantActivatedRestricted {
+                    ability: Box::new(spellwake_engine::activated::ActivatedAbility {
+                        id: spellwake_engine::activated::ActivatedAbilityId(0),
+                        mana_cost: ManaCost::free(),
+                        source_cost: spellwake_engine::activated::SourceCost::None,
+                        body: ExecutableBody::new(
+                            BodyTarget::filtered_permanent(ObjectFilter::from_clause({
+                                let mut c = ObjectClause::any();
+                                c.any_types = EngineCardTypeMask::CREATURE;
+                                c.controller = ControllerFilter::You;
+                                c
+                            })),
+                            vec![Instruction::MutateObject(Box::new(
+                                MutateObjectSpec::attach_ability(AttachAbility::Equip),
+                            ))],
+                        ),
+                    }),
+                    restriction: Some(Box::new(
+                        spellwake_engine::activated::ActivationRestriction::All(vec![
+                            spellwake_engine::activated::ActivationRestriction::Sorcery,
+                            spellwake_engine::activated::ActivationRestriction::ExtraGenericMana(
+                                Box::new(extra_generic),
+                            ),
+                        ]),
+                    )),
+                    extra_costs: Vec::new(),
+                    hybrid_symbols: Vec::new(),
+                });
+            }
             (v2::KeywordKind::Absorb, Some(v2::KeywordParam::Number(n))) if *n > 0 => {
                 let n_u8 = u8::try_from(*n)
                     .map_err(|_| LoweringError::Unsupported("v2:static-grant-absorb-overflow"))?;
@@ -13091,6 +13189,11 @@ fn subst_var_x_in_value(val: &v2::ValueExpr, replacement: &v2::ValueExpr) -> (v2
             let (nb, cb) = subst_var_x_in_value(b, replacement);
             (v2::ValueExpr::Mul(Box::new(na), Box::new(nb)), ca || cb)
         }
+        v2::ValueExpr::Min(a, b) => {
+            let (na, ca) = subst_var_x_in_value(a, replacement);
+            let (nb, cb) = subst_var_x_in_value(b, replacement);
+            (v2::ValueExpr::Min(Box::new(na), Box::new(nb)), ca || cb)
+        }
         v2::ValueExpr::Div {
             expr,
             denom,
@@ -13650,6 +13753,20 @@ fn subst_var_x_in_static(
                             param: Some(v2::KeywordParam::VariableXBound(Box::new(expr.clone()))),
                         }
                     }
+                    Some(v2::KeywordParam::Cost(costs))
+                        if matches!(
+                            costs.as_slice(),
+                            [v2::Cost::Mana(mc)]
+                                if mc.symbols.as_slice()
+                                    == [v2::ManaSymbol::VariableX]
+                        ) =>
+                    {
+                        any_changed = true;
+                        v2::KeywordSpec {
+                            kind: kw.kind,
+                            param: Some(v2::KeywordParam::VariableXBound(Box::new(expr.clone()))),
+                        }
+                    }
                     Some(v2::KeywordParam::VariableXBound(v)) => {
                         let (nv, changed) = subst_var_x_in_value(v, expr);
                         if changed {
@@ -13869,9 +13986,18 @@ fn subst_var_x_in_static(
         } => {
             let (ns, cs) = subst_var_x_in_subject(subject, expr);
             let (nc, cc) = subst_var_x_in_opt_cond(condition, expr);
-            (cs || cc).then(|| v2::StaticAbility::GrantAbility {
+            let self_expr = rewrite_that_object_to_self_in_value(expr);
+            let mut ca = false;
+            let mut new_face = ability.as_ref().clone();
+            for st in &mut new_face.statics {
+                if let Some(rewritten) = subst_var_x_in_static(st, &self_expr) {
+                    *st = rewritten;
+                    ca = true;
+                }
+            }
+            (cs || cc || ca).then(|| v2::StaticAbility::GrantAbility {
                 subject: ns,
-                ability: ability.clone(),
+                ability: Box::new(new_face),
                 condition: nc,
             })
         }
@@ -13902,6 +14028,39 @@ fn subst_var_x_in_static(
                 mana_source_filter: mana_source_filter.clone(),
                 on_cast_rider: on_cast_rider.clone(),
                 condition: nc,
+            })
+        }
+        v2::StaticAbility::AdditionalCost {
+            costs,
+            optional,
+            spell_filter,
+        } => {
+            let mut any_changed = false;
+            let new_costs: Vec<v2::Cost> = costs
+                .iter()
+                .map(|c| match c {
+                    v2::Cost::CollectEvidence(v) => {
+                        let (nv, ch) = subst_var_x_in_value(v, expr);
+                        any_changed |= ch;
+                        v2::Cost::CollectEvidence(nv)
+                    }
+                    v2::Cost::PayLife(v) => {
+                        let (nv, ch) = subst_var_x_in_value(v, expr);
+                        any_changed |= ch;
+                        v2::Cost::PayLife(nv)
+                    }
+                    v2::Cost::Mill(v) => {
+                        let (nv, ch) = subst_var_x_in_value(v, expr);
+                        any_changed |= ch;
+                        v2::Cost::Mill(nv)
+                    }
+                    other => other.clone(),
+                })
+                .collect();
+            any_changed.then_some(v2::StaticAbility::AdditionalCost {
+                costs: new_costs,
+                optional: *optional,
+                spell_filter: spell_filter.clone(),
             })
         }
         v2::StaticAbility::Compound(parts) => {
@@ -23822,7 +23981,8 @@ fn static_ability_uses_attached_host(ability: &v2::StaticAbility) -> bool {
         v2::StaticAbility::RuleRestriction { subject, .. } => {
             subject.as_ref().is_some_and(subject_is_attached_host)
         }
-        v2::StaticAbility::Conditional { inner, .. } => static_ability_uses_attached_host(inner),
+        v2::StaticAbility::Conditional { inner, .. }
+        | v2::StaticAbility::BindVariable { inner, .. } => static_ability_uses_attached_host(inner),
         _ => false,
     }
 }
@@ -24109,4 +24269,118 @@ fn lower_pay_alternative_keyword_cost(
     Err(LoweringError::Unsupported(
         "v2:static-pay-alternative-keyword-cost",
     ))
+}
+
+fn rewrite_that_object_to_self_in_value(expr: &v2::ValueExpr) -> v2::ValueExpr {
+    match expr {
+        v2::ValueExpr::ObjectStat { subject, stat }
+            if matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatObject
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::It
+                )
+            ) =>
+        {
+            v2::ValueExpr::ObjectStat {
+                subject: Box::new(v2::SubjectRef::SelfObject),
+                stat: *stat,
+            }
+        }
+        v2::ValueExpr::Add(a, b) => v2::ValueExpr::Add(
+            Box::new(rewrite_that_object_to_self_in_value(a)),
+            Box::new(rewrite_that_object_to_self_in_value(b)),
+        ),
+        v2::ValueExpr::Sub(a, b) => v2::ValueExpr::Sub(
+            Box::new(rewrite_that_object_to_self_in_value(a)),
+            Box::new(rewrite_that_object_to_self_in_value(b)),
+        ),
+        v2::ValueExpr::Mul(a, b) => v2::ValueExpr::Mul(
+            Box::new(rewrite_that_object_to_self_in_value(a)),
+            Box::new(rewrite_that_object_to_self_in_value(b)),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// CR 613.6: When a single compound static ability generates multiple unconditional
+/// `Battlefield` continuous effects targeting the exact same `PermanentSelector` (e.g.,
+/// Layer-4 type/subtype change plus Layer-6 ability grants like Bludgeon Brawl), merge
+/// their `StaticParts` into one `StaticContinuousAbility::Battlefield` so Layer 4 locks
+/// the affected object set for subsequent layers.
+fn merge_compound_same_selector_battlefield_statics(
+    program: &mut Program,
+    before_ids: &[StaticAbilityId],
+) {
+    let mut newly_added: Vec<StaticContinuousAbility> = Vec::new();
+    let mut kept_continuous: Option<StaticContinuousAbility> = None;
+    if let Some(ab) = program.continuous.take() {
+        if !before_ids.contains(&ab.id())
+            && !program.static_conditions.contains_key(&ab.id())
+            && matches!(ab, StaticContinuousAbility::Battlefield { .. })
+        {
+            newly_added.push(ab);
+        } else {
+            kept_continuous = Some(ab);
+        }
+    }
+    let mut kept_additional: Vec<StaticContinuousAbility> = Vec::new();
+    for ab in program.additional_battlefield_abilities.drain(..) {
+        if !before_ids.contains(&ab.id())
+            && !program.static_conditions.contains_key(&ab.id())
+            && matches!(ab, StaticContinuousAbility::Battlefield { .. })
+        {
+            newly_added.push(ab);
+        } else {
+            kept_additional.push(ab);
+        }
+    }
+    let mut merged: Vec<StaticContinuousAbility> = Vec::new();
+    for ab in newly_added {
+        if let StaticContinuousAbility::Battlefield { selector, parts, .. } = &ab
+            && let Some(StaticContinuousAbility::Battlefield {
+                parts: existing_parts,
+                ..
+            }) = merged.iter_mut().find(|prev| {
+                matches!(prev, StaticContinuousAbility::Battlefield { selector: s, .. } if s == selector)
+            })
+        {
+            let mut combined = existing_parts.0.clone();
+            combined.extend(parts.0.clone());
+            let has_type_part = combined
+                .iter()
+                .any(|p| p.bucket() == spellwake_engine::characteristics::CharacteristicBucket::Type);
+            let abilities_part_count = combined
+                .iter()
+                .filter(|p| matches!(p, StaticPart::Abilities(_)))
+                .count();
+            let buckets_ok = has_type_part
+                && abilities_part_count <= 1
+                && {
+                    let mut seen = BTreeSet::new();
+                    combined.iter().all(|p| {
+                        let b = p.bucket();
+                        b == spellwake_engine::characteristics::CharacteristicBucket::Abilities
+                            || seen.insert(b)
+                    })
+                };
+            if buckets_ok {
+                existing_parts.0 = combined;
+            } else {
+                merged.push(ab);
+            }
+        } else {
+            merged.push(ab);
+        }
+    }
+    program.continuous = kept_continuous;
+    program.additional_battlefield_abilities = kept_additional;
+    for ab in merged {
+        if program.continuous.is_none() {
+            program.continuous = Some(ab);
+        } else {
+            program.additional_battlefield_abilities.push(ab);
+        }
+    }
 }
