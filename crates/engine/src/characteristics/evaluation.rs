@@ -352,6 +352,7 @@ pub(crate) fn evaluate(
             cannot_be_targeted_by_colors: crate::program::ColorMask::EMPTY,
             cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask::EMPTY,
             cannot_be_targeted_by_spells: false,
+            cannot_be_targeted_by_activated_abilities: false,
             cannot_be_targeted_by_non_colors: Vec::new(),
             cannot_be_targeted_by_opponent_spells_of_colors: crate::program::ColorMask::EMPTY,
             cannot_be_enchanted_by_other_auras: BTreeSet::new(),
@@ -1025,6 +1026,12 @@ pub(crate) fn evaluate(
         }
     }
     // Stamp selector-driven static restriction flags after conditional statics are resolved.
+    let mut player_targeting_restrictions: Vec<(
+        SeatId,
+        crate::program::PlayerRelation,
+        bool,
+        bool,
+    )> = Vec::new();
     {
         use crate::characteristics::StaticRestriction;
         enum RestrictionFlag {
@@ -1042,6 +1049,7 @@ pub(crate) fn evaluate(
             CantBeTargetedByExtended {
                 source_id: ObjectId,
                 any_spell: bool,
+                any_activated_ability: bool,
                 non_colors: crate::program::ColorMask,
                 opponent_spells_of_colors: crate::program::ColorMask,
                 other_auras: bool,
@@ -1050,112 +1058,132 @@ pub(crate) fn evaluate(
             },
         }
         let mut stamped: Vec<(ObjectId, RestrictionFlag)> = Vec::new();
-        let collect_restriction =
-            |source_id: ObjectId,
-             ctrl: SeatId,
-             rule: &StaticRestriction,
-             stamped: &mut Vec<(ObjectId, RestrictionFlag)>| {
-                let (selector, kind) = match rule {
-                    StaticRestriction::IgnoreOpponentsHexproof {
-                        selector: sel,
-                        include_shroud,
-                    } => (
-                        sel.as_ref(),
-                        RestrictionFlag::IgnoreHexproof {
-                            seat: ctrl,
-                            include_shroud: *include_shroud,
-                        },
-                    ),
-                    StaticRestriction::ActivateAbilitiesAsThoughHaste(sel) => {
-                        (sel.as_ref(), RestrictionFlag::ActivateAsHaste)
+        let collect_restriction = |source_id: ObjectId,
+                                   ctrl: SeatId,
+                                   rule: &StaticRestriction,
+                                   stamped: &mut Vec<(ObjectId, RestrictionFlag)>,
+                                   player_targeting_restrictions: &mut Vec<(
+            SeatId,
+            crate::program::PlayerRelation,
+            bool,
+            bool,
+        )>| {
+            let (selector, kind) = match rule {
+                StaticRestriction::IgnoreOpponentsHexproof {
+                    selector: sel,
+                    include_shroud,
+                } => (
+                    sel.as_ref(),
+                    RestrictionFlag::IgnoreHexproof {
+                        seat: ctrl,
+                        include_shroud: *include_shroud,
+                    },
+                ),
+                StaticRestriction::ActivateAbilitiesAsThoughHaste(sel) => {
+                    (sel.as_ref(), RestrictionFlag::ActivateAsHaste)
+                }
+                StaticRestriction::CannotBeSacrificed(sel) => {
+                    (sel.as_ref(), RestrictionFlag::CannotBeSacrificed)
+                }
+                StaticRestriction::CannotBeUntapped(sel) => {
+                    (sel.as_ref(), RestrictionFlag::CannotBeUntapped)
+                }
+                StaticRestriction::CantBeTargetedBy {
+                    selector: sel,
+                    auras_only,
+                    colors,
+                } => (
+                    sel.as_ref(),
+                    RestrictionFlag::CantBeTargetedBy {
+                        auras_only: *auras_only,
+                        colors: *colors,
+                    },
+                ),
+                StaticRestriction::CantBeTargetedByExtended {
+                    selector: sel,
+                    any_spell,
+                    any_activated_ability,
+                    players,
+                    non_colors,
+                    opponent_spells_of_colors,
+                    other_auras,
+                    cant_be_enchanted,
+                    cant_be_equipped,
+                    ..
+                } => {
+                    if let Some(rel) = *players {
+                        player_targeting_restrictions.push((
+                            ctrl,
+                            rel,
+                            *any_spell,
+                            *any_activated_ability,
+                        ));
                     }
-                    StaticRestriction::CannotBeSacrificed(sel) => {
-                        (sel.as_ref(), RestrictionFlag::CannotBeSacrificed)
-                    }
-                    StaticRestriction::CannotBeUntapped(sel) => {
-                        (sel.as_ref(), RestrictionFlag::CannotBeUntapped)
-                    }
-                    StaticRestriction::CantBeTargetedBy {
-                        selector: sel,
-                        auras_only,
-                        colors,
-                    } => (
-                        sel.as_ref(),
-                        RestrictionFlag::CantBeTargetedBy {
-                            auras_only: *auras_only,
-                            colors: *colors,
-                        },
-                    ),
-                    StaticRestriction::CantBeTargetedByExtended {
-                        selector: sel,
-                        any_spell,
-                        non_colors,
-                        opponent_spells_of_colors,
-                        other_auras,
-                        cant_be_enchanted,
-                        cant_be_equipped,
-                        ..
-                    } => (
+                    (
                         sel.as_ref(),
                         RestrictionFlag::CantBeTargetedByExtended {
                             source_id,
                             any_spell: *any_spell,
+                            any_activated_ability: *any_activated_ability,
                             non_colors: *non_colors,
                             opponent_spells_of_colors: *opponent_spells_of_colors,
                             other_auras: *other_auras,
                             cant_be_enchanted: *cant_be_enchanted,
                             cant_be_equipped: *cant_be_equipped,
                         },
-                    ),
-                    _ => return,
-                };
-                let affected = select_affected(
-                    selector,
-                    source_id,
-                    ctrl,
-                    &objects,
-                    &battlefield,
-                    world.name_rules,
-                    world.combat,
-                    Some(world.state),
-                    Some(world.cards),
-                );
-                for target_id in affected {
-                    let flag = match kind {
-                        RestrictionFlag::IgnoreHexproof {
-                            seat,
-                            include_shroud,
-                        } => RestrictionFlag::IgnoreHexproof {
-                            seat,
-                            include_shroud,
-                        },
-                        RestrictionFlag::ActivateAsHaste => RestrictionFlag::ActivateAsHaste,
-                        RestrictionFlag::CannotBeSacrificed => RestrictionFlag::CannotBeSacrificed,
-                        RestrictionFlag::CannotBeUntapped => RestrictionFlag::CannotBeUntapped,
-                        RestrictionFlag::CantBeTargetedBy { auras_only, colors } => {
-                            RestrictionFlag::CantBeTargetedBy { auras_only, colors }
-                        }
-                        RestrictionFlag::CantBeTargetedByExtended {
-                            source_id,
-                            any_spell,
-                            non_colors,
-                            opponent_spells_of_colors,
-                            other_auras,
-                            cant_be_enchanted,
-                            cant_be_equipped,
-                        } => RestrictionFlag::CantBeTargetedByExtended {
-                            source_id,
-                            any_spell,
-                            non_colors,
-                            opponent_spells_of_colors,
-                            other_auras,
-                            cant_be_enchanted,
-                            cant_be_equipped,
-                        },
-                    };
-                    stamped.push((target_id, flag));
+                    )
                 }
+                _ => return,
             };
+            let affected = select_affected(
+                selector,
+                source_id,
+                ctrl,
+                &objects,
+                &battlefield,
+                world.name_rules,
+                world.combat,
+                Some(world.state),
+                Some(world.cards),
+            );
+            for target_id in affected {
+                let flag = match kind {
+                    RestrictionFlag::IgnoreHexproof {
+                        seat,
+                        include_shroud,
+                    } => RestrictionFlag::IgnoreHexproof {
+                        seat,
+                        include_shroud,
+                    },
+                    RestrictionFlag::ActivateAsHaste => RestrictionFlag::ActivateAsHaste,
+                    RestrictionFlag::CannotBeSacrificed => RestrictionFlag::CannotBeSacrificed,
+                    RestrictionFlag::CannotBeUntapped => RestrictionFlag::CannotBeUntapped,
+                    RestrictionFlag::CantBeTargetedBy { auras_only, colors } => {
+                        RestrictionFlag::CantBeTargetedBy { auras_only, colors }
+                    }
+                    RestrictionFlag::CantBeTargetedByExtended {
+                        source_id,
+                        any_spell,
+                        any_activated_ability,
+                        non_colors,
+                        opponent_spells_of_colors,
+                        other_auras,
+                        cant_be_enchanted,
+                        cant_be_equipped,
+                    } => RestrictionFlag::CantBeTargetedByExtended {
+                        source_id,
+                        any_spell,
+                        any_activated_ability,
+                        non_colors,
+                        opponent_spells_of_colors,
+                        other_auras,
+                        cant_be_enchanted,
+                        cant_be_equipped,
+                    },
+                };
+                stamped.push((target_id, flag));
+            }
+        };
         for source in objects.values() {
             if source.zone != ObjectZone::Battlefield {
                 continue;
@@ -1178,17 +1206,35 @@ pub(crate) fn evaluate(
                     continue;
                 }
                 if let StaticContinuousAbility::Restriction { rule, .. } = ability {
-                    collect_restriction(source.object, ctrl, rule, &mut stamped);
+                    collect_restriction(
+                        source.object,
+                        ctrl,
+                        rule,
+                        &mut stamped,
+                        &mut player_targeting_restrictions,
+                    );
                 }
             }
             for rule in &source.granted_restrictions {
-                collect_restriction(source.object, ctrl, rule, &mut stamped);
+                collect_restriction(
+                    source.object,
+                    ctrl,
+                    rule,
+                    &mut stamped,
+                    &mut player_targeting_restrictions,
+                );
             }
         }
         for temp in world.state.temporary_statics.values() {
             if let StaticContinuousAbility::Restriction { rule, .. } = &temp.ability {
                 let src_id = temp.source_object.unwrap_or(ObjectId::SENTINEL);
-                collect_restriction(src_id, temp.controller, rule, &mut stamped);
+                collect_restriction(
+                    src_id,
+                    temp.controller,
+                    rule,
+                    &mut stamped,
+                    &mut player_targeting_restrictions,
+                );
             }
         }
         for (target_id, flag) in stamped {
@@ -1222,6 +1268,7 @@ pub(crate) fn evaluate(
                     RestrictionFlag::CantBeTargetedByExtended {
                         source_id,
                         any_spell,
+                        any_activated_ability,
                         non_colors,
                         opponent_spells_of_colors,
                         other_auras,
@@ -1230,6 +1277,9 @@ pub(crate) fn evaluate(
                     } => {
                         if any_spell {
                             target.cannot_be_targeted_by_spells = true;
+                        }
+                        if any_activated_ability {
+                            target.cannot_be_targeted_by_activated_abilities = true;
                         }
                         if !non_colors.is_empty() {
                             target.cannot_be_targeted_by_non_colors.push(non_colors);
@@ -1395,6 +1445,7 @@ pub(crate) fn evaluate(
         player_color_protection: world.state.player_color_protection.clone(),
         player_granted_keywords: BTreeMap::new(),
         player_sourced_keywords,
+        player_targeting_restrictions,
         emblem_rules,
     };
     let improvised: Vec<_> = evaluated

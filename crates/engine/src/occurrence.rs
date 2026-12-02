@@ -1263,6 +1263,13 @@ pub enum RulesOccurrence {
         before: RulesInteger,
         after: RulesInteger,
     },
+    /// An upkeep keyword cost (echo or cumulative upkeep) on `object` was paid or not paid by `player`.
+    UpkeepKeywordOutcome {
+        object: ObjectId,
+        player: SeatId,
+        keyword: crate::program::UpkeepKeyword,
+        paid: bool,
+    },
     /// Physical loyalty counters changed while paying an activated ability cost.
     PermanentCountersDoubled {
         selected: BTreeMap<crate::targets::TargetRef, BTreeSet<crate::effects::CounterKind>>,
@@ -3232,6 +3239,41 @@ impl TriggerState {
             let existing = std::mem::take(&mut self.delayed_event_triggers);
             let mut retained = Vec::with_capacity(existing.len());
             for delay in existing {
+                let expired_by_state = match delay.expires {
+                    crate::characteristics::ResolvedDuration::WhileAbilitySourceTapped
+                    | crate::characteristics::ResolvedDuration::WhileSourceTapped { .. } => !after
+                        .evaluated
+                        .get(delay.source.object.id())
+                        .is_some_and(|o| {
+                            o.zone == ObjectZone::Battlefield && o.tapped == Some(true)
+                        }),
+                    crate::characteristics::ResolvedDuration::WhileAbilitySourceOnBattlefield
+                    | crate::characteristics::ResolvedDuration::WhileSourceOnBattlefield {
+                        ..
+                    } => !after
+                        .evaluated
+                        .get(delay.source.object.id())
+                        .is_some_and(|o| o.zone == ObjectZone::Battlefield),
+                    crate::characteristics::ResolvedDuration::WhileControllingAbilitySource
+                    | crate::characteristics::ResolvedDuration::WhileSourceControlled { .. } => {
+                        !after.evaluated.get(delay.source.object.id()).is_some_and(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(delay.controller)
+                        })
+                    }
+                    crate::characteristics::ResolvedDuration::WhileControllingTappedAbilitySource
+                    | crate::characteristics::ResolvedDuration::WhileSourceControlledAndTapped {
+                        ..
+                    } => !after.evaluated.get(delay.source.object.id()).is_some_and(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.tapped == Some(true)
+                            && o.controller == Some(delay.controller)
+                    }),
+                    _ => false,
+                };
+                if expired_by_state {
+                    continue;
+                }
                 let synth_ability = crate::program::TriggeredAbility {
                     id: TriggeredAbilityId(0),
                     condition: delay.trigger.clone(),

@@ -2742,6 +2742,15 @@ impl EffectWindow {
                 } if matches!(
                     ability.as_ref(),
                     crate::characteristics::StaticContinuousAbility::Battlefield { .. }
+                        | crate::characteristics::StaticContinuousAbility::Restriction {
+                            rule: crate::characteristics::StaticRestriction::CantBeTargetedBy { .. }
+                                | crate::characteristics::StaticRestriction::CantBeTargetedByExtended { .. }
+                                | crate::characteristics::StaticRestriction::IgnoreOpponentsHexproof { .. }
+                                | crate::characteristics::StaticRestriction::ActivateAbilitiesAsThoughHaste(_)
+                                | crate::characteristics::StaticRestriction::CannotBeSacrificed(_)
+                                | crate::characteristics::StaticRestriction::CannotBeUntapped(_),
+                            ..
+                        }
                 ) =>
                 {
                     self.characteristics.add_temporary_static(

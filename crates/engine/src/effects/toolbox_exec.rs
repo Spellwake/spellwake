@@ -1393,6 +1393,42 @@ impl EffectWindow {
                             result,
                             next,
                         });
+                    if matches!(
+                        res_cond.left,
+                        crate::program::ValueExpr::EventValue(
+                            crate::program::EventValueKind::LastActionSucceeded
+                        )
+                    ) && let Some((source_id, keyword)) = self
+                        .execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.upkeep_keyword.map(|kw| (t.source.object.id(), kw)))
+                        && matches!(
+                            keyword,
+                            crate::program::UpkeepKeyword::Echo
+                                | crate::program::UpkeepKeyword::CumulativeUpkeep
+                        )
+                    {
+                        let snapshot = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            crate::occurrence::EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &snapshot,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![
+                                    crate::occurrence::RulesOccurrence::UpkeepKeywordOutcome {
+                                        object: source_id,
+                                        player: controller,
+                                        keyword,
+                                        paid: !result,
+                                    },
+                                ])
+                            },
+                        )?;
+                    }
                     return Ok(StepOutcome::Continue);
                 }
                 let holds = self.eval_condition_expr_at(

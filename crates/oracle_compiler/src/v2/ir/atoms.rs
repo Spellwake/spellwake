@@ -903,6 +903,8 @@ pub enum FilterPredicate {
     CausedGuessOrPileThisTurn,
     NotPhasedOutWithSelf,
     NotAttackedBySelfLastCombat,
+    /// Restricts an `is_ability` filter to activated abilities only (excluding triggered abilities).
+    ActivatedAbilityOnly,
     BlockedBySubjectThisTurn(Box<SubjectRef>),
     DealtDamageBySelfThisGame,
     CanBlockAdditionalCreatures,

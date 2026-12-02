@@ -8971,4 +8971,96 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a16_cards_lower_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-a16-inline".to_string(),
+            [0u8; 32],
+            ["Efreet", "Eldrazi", "Oyster"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("inline vocab");
+
+        let cases = [
+            (
+                "Peace Talks",
+                "Sorcery",
+                Some("{1}{W}"),
+                None,
+                "This turn and next turn, creatures can't attack, and players and permanents can't be the targets of spells or activated abilities.",
+            ),
+            (
+                "Shah of Naar Isle",
+                "Creature \u{2014} Efreet",
+                Some("{3}{R}"),
+                Some(("6", "6")),
+                "Trample\nEcho {0} (At the beginning of your upkeep, if this came under your control since the beginning of your last upkeep, sacrifice it unless you pay its echo cost.)\nWhen this creature's echo cost is paid, each opponent may draw up to three cards.",
+            ),
+            (
+                "Hibernation's End",
+                "Enchantment",
+                Some("{4}{G}"),
+                None,
+                "Cumulative upkeep {1} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nWhenever you pay this enchantment's cumulative upkeep, you may search your library for a creature card with mana value equal to the number of age counters on this enchantment, put it onto the battlefield, then shuffle.",
+            ),
+            (
+                "Thought Lash",
+                "Enchantment",
+                Some("{2}{U}{U}"),
+                None,
+                "Cumulative upkeep\u{2014}Exile the top card of your library. (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nWhen a player doesn't pay this enchantment's cumulative upkeep, that player exiles all cards from their library.\nExile the top card of your library: Prevent the next 1 damage that would be dealt to you this turn.",
+            ),
+            (
+                "Heart of Bogardan",
+                "Enchantment",
+                Some("{2}{R}{R}"),
+                None,
+                "Cumulative upkeep {2} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nWhen a player doesn't pay this enchantment's cumulative upkeep, this enchantment deals X damage to target player or planeswalker and each creature that player or that planeswalker's controller controls, where X is twice the number of age counters on this enchantment minus 2.",
+            ),
+            (
+                "Emrakul, the Promised End",
+                "Legendary Creature \u{2014} Eldrazi",
+                Some("{13}"),
+                Some(("13", "13")),
+                "This spell costs {1} less to cast for each card type among cards in your graveyard.\nWhen you cast this spell, you gain control of target opponent during that player's next turn. After that turn, that player takes an extra turn.\nFlying, trample, protection from instants",
+            ),
+            (
+                "Giant Oyster",
+                "Creature \u{2014} Oyster",
+                Some("{2}{U}{U}"),
+                Some(("0", "3")),
+                "You may choose not to untap this creature during your untap step.\n{T}: For as long as this creature remains tapped, target tapped creature doesn't untap during its controller's untap step, and at the beginning of each of your draw steps, put a -1/-1 counter on that creature. When this creature leaves the battlefield or becomes untapped, remove all -1/-1 counters from the creature.",
+            ),
+            (
+                "Dimensional Breach",
+                "Sorcery",
+                Some("{5}{W}{W}"),
+                None,
+                "Exile all permanents. For as long as any of those cards remain exiled, at the beginning of each player's upkeep, that player returns one of the exiled cards they own to the battlefield.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A16 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

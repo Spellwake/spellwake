@@ -50,6 +50,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Demon".to_string(),
         "Dragon".to_string(),
         "Druid".to_string(),
+        "Efreet".to_string(),
         "Elemental".to_string(),
         "Elf".to_string(),
         "Advisor".to_string(),
@@ -32085,5 +32086,340 @@ fn yuriko_blade_of_the_mighty_attacks_player_alone_grants_double_strike() {
     assert!(
         bear_view.has_keyword(spellwake_engine::characteristics::KeywordAbility::DoubleStrike),
         "Alone attacker must gain double strike until end of turn"
+    );
+}
+
+#[test]
+fn lane_a_wave_a16_peace_talks_blocks_spells_and_activated_abilities_not_triggered() {
+    let vocab = test_vocab();
+    let peace_talks = compile_card(
+        &vocab,
+        "Peace Talks",
+        "Sorcery",
+        Some("{1}{W}"),
+        None,
+        "This turn and next turn, creatures can't attack, and players and permanents can't be the targets of spells or activated abilities.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let pinger = compile_card(
+        &vocab,
+        "Prodigal Sorcerer",
+        "Creature \u{2014} Human Wizard",
+        Some("{2}{U}"),
+        Some(("1", "1")),
+        "{T}: This creature deals 1 damage to any target.",
+    );
+    let etb_pinger = compile_card(
+        &vocab,
+        "Spark Imp",
+        "Creature \u{2014} Beast",
+        Some("{R}"),
+        Some(("1", "1")),
+        "When this creature enters, it deals 1 damage to target player.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Beast",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: peace_talks,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pinger,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: etb_pinger,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::White, 2), (ALICE, ManaType::Red, 2)],
+        0,
+    );
+
+    // Cast and resolve Peace Talks.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // 1. Spells cannot target players or permanents.
+    let spell_on_player = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        spell_on_player.is_err(),
+        "Peace Talks must prevent spells from targeting players"
+    );
+
+    let bear_id = object(&game, 5).id();
+    let spell_on_perm = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        spell_on_perm.is_err(),
+        "Peace Talks must prevent spells from targeting permanents"
+    );
+
+    // 2. Activated abilities cannot target players or permanents.
+    let pinger_id = object(&game, 3).id();
+    let pinger_ab = first_activated_id(&game, 3);
+    let act_on_player = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateAbility {
+            source: pinger_id,
+            ability: pinger_ab,
+            target: TargetRef::Player(BOB),
+            payment: None,
+        },
+    });
+    assert!(
+        act_on_player.is_err(),
+        "Peace Talks must prevent activated abilities from targeting players"
+    );
+
+    let act_on_perm = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateAbility {
+            source: pinger_id,
+            ability: pinger_ab,
+            target: TargetRef::Object(bear_id),
+            payment: None,
+        },
+    });
+    assert!(
+        act_on_perm.is_err(),
+        "Peace Talks must prevent activated abilities from targeting permanents"
+    );
+
+    // 3. Triggered abilities CAN still target players and permanents.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let pending = game
+        .pending_decision()
+        .expect("expected triggered ability target choice for Spark Imp ETB");
+    assert!(
+        matches!(pending.frame(), RuleFrame::TriggerTarget(_)),
+        "expected TriggerTarget frame, got {:?}",
+        pending.frame()
+    );
+    game = reply(&game, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        19.into(),
+        "Peace Talks must still allow triggered abilities to target players"
+    );
+}
+
+#[test]
+fn lane_a_wave_a16_shah_of_naar_isle_echo_paid_triggers_opponent_draw() {
+    let vocab = test_vocab();
+    let shah = compile_card(
+        &vocab,
+        "Shah of Naar Isle",
+        "Creature \u{2014} Efreet",
+        Some("{3}{R}"),
+        Some(("6", "6")),
+        "Trample\nEcho {0} (At the beginning of your upkeep, if this came under your control since the beginning of your last upkeep, sacrifice it unless you pay its echo cost.)\nWhen this creature's echo cost is paid, each opponent may draw up to three cards.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: shah,
+        }],
+        &[(ALICE, ManaType::Red, 4)],
+        10,
+    );
+
+    // Cast Shah of Naar Isle on Alice's turn so echo triggers on Alice's next upkeep.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    let bob_hand_before = hand_count(&game, BOB);
+
+    // Advance until Alice's next upkeep where Echo {0} triggers and prompts for payment.
+    let mut safety = 0usize;
+    let mut saw_echo_payment = false;
+    while safety < 200 {
+        safety += 1;
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame() {
+                RuleFrame::ResolutionPayment(_) => {
+                    saw_echo_payment = true;
+                    game = reply(
+                        &game,
+                        DecisionReply::ResolutionPayment(ResolutionPaymentReply::Pay(
+                            ManaPayment::default(),
+                        )),
+                    );
+                    break;
+                }
+                _ => panic!(
+                    "unexpected decision before echo payment: {:?}",
+                    pending.frame()
+                ),
+            }
+        }
+        let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
+            game.execution().window().phase()
+        else {
+            break;
+        };
+        game = advance(&game, holder, GameCommand::Pass).into_state();
+    }
+    assert!(
+        saw_echo_payment,
+        "expected Echo {{0}} payment prompt on Alice's next upkeep"
+    );
+
+    // Shah stays on the battlefield and its echo-paid trigger must now offer Bob up to 3 cards.
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+    let mut saw_bob_draw_choice = false;
+    let mut steps = 0usize;
+    while steps < 40 {
+        steps += 1;
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    saw_bob_draw_choice = true;
+                    game = reply(
+                        &game,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+                RuleFrame::PromptChoice(frame) => {
+                    saw_bob_draw_choice = true;
+                    match &frame.domain {
+                        spellwake_engine::toolbox::ResolvedPromptDomain::Number { max, .. } => {
+                            game = reply(
+                                &game,
+                                DecisionReply::PromptChoice(PromptChoiceReply::Number(max.clone())),
+                            );
+                        }
+                        spellwake_engine::toolbox::ResolvedPromptDomain::Options { .. } => {
+                            game = reply(
+                                &game,
+                                DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                            );
+                        }
+                        other => panic!("unexpected prompt domain: {other:?}"),
+                    }
+                }
+                other => panic!("unexpected decision after echo paid: {other:?}"),
+            }
+            continue;
+        }
+        if saw_bob_draw_choice && game.execution().window().entries().is_empty() {
+            break;
+        }
+        let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
+            game.execution().window().phase()
+        else {
+            break;
+        };
+        game = advance(&game, holder, GameCommand::Pass).into_state();
+    }
+    assert!(
+        saw_bob_draw_choice,
+        "expected Shah of Naar Isle echo-paid trigger to offer Bob up to 3 cards"
+    );
+    let bob_hand_after = hand_count(&game, BOB);
+    assert!(
+        bob_hand_after > bob_hand_before,
+        "expected Bob to draw cards from Shah of Naar Isle's echo-paid trigger (before={bob_hand_before}, after={bob_hand_after})"
     );
 }

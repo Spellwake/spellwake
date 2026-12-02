@@ -1479,8 +1479,9 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::GainControl { controller } => {
-            if let v2::Duration::DuringNextTurnOf(_) | v2::Duration::DuringNextCombatOf(_) =
-                duration
+            if let v2::Duration::DuringNextTurnOf(_)
+            | v2::Duration::DuringNextCombatOf(_)
+            | v2::Duration::UntilEndOfNextTurn = duration
                 && atoms::is_player_subject(subject)
             {
                 let scope = match duration {
@@ -4339,6 +4340,8 @@ fn lower_apply_rule_mutation(
                                 rule: spellwake_engine::characteristics::StaticRestriction::CantBeTargetedByExtended {
                                     selector: Box::new(sel),
                                     any_spell: false,
+                                    any_activated_ability: false,
+                                    players: None,
                                     non_colors: EngineColorMask::EMPTY,
                                     opponent_spells_of_colors: opp_colors,
                                     other_auras: false,

@@ -5272,6 +5272,7 @@ fn substitute_you_in_filter(flt: &mut ObjectFilter, target_player: PlayerRef) ->
                     return false;
                 }
             }
+            Fp::ActivatedAbilityOnly => {}
         }
     }
     true

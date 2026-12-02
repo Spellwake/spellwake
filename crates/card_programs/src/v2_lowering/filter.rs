@@ -4543,6 +4543,11 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::HistoricalBlockerZoneOwner { .. } => {
                 return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
             }
+            v2::FilterPredicate::ActivatedAbilityOnly => {
+                return Err(LoweringError::Unsupported(
+                    "v2:filter:pred:activated-ability-only",
+                ));
+            }
         }
     }
 

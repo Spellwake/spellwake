@@ -587,10 +587,7 @@ fn lower_cumulative_upkeep_repeated_trigger(
 
     Ok(TriggeredAbility {
         id: ctx.alloc_triggered_id(),
-        condition: TriggerSpec::new(TriggerEvent::StepBegan {
-            step: Step::Upkeep,
-            player: TriggerPlayerScope::Relation(PlayerRelation::Controller),
-        }),
+        condition: TriggerSpec::upkeep_keyword(UpkeepKeyword::CumulativeUpkeep),
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(BodyTarget::None, instructions),
     })
@@ -675,10 +672,7 @@ fn lower_cumulative_upkeep_trigger(
 
     Ok(TriggeredAbility {
         id: ctx.alloc_triggered_id(),
-        condition: TriggerSpec::new(TriggerEvent::StepBegan {
-            step: Step::Upkeep,
-            player: TriggerPlayerScope::Relation(PlayerRelation::Controller),
-        }),
+        condition: TriggerSpec::upkeep_keyword(UpkeepKeyword::CumulativeUpkeep),
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(BodyTarget::None, instructions),
     })

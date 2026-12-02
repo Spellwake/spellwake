@@ -364,6 +364,11 @@ pub enum StatusTriggerKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TriggerKeywordEvent {
     Upkeep(UpkeepKeyword),
+    /// An upkeep keyword cost (echo or cumulative upkeep) on the source was paid or not paid.
+    UpkeepOutcome {
+        keyword: UpkeepKeyword,
+        paid: bool,
+    },
     Counter(CounterKeyword),
     Soulbond {
         entrant_only: bool,
