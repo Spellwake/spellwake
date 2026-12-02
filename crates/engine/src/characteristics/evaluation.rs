@@ -2532,7 +2532,9 @@ fn numeric(
                             | crate::program::ObjectStatKind::EntryChosenNumber
                             | crate::program::ObjectStatKind::ColoredManaSymbols
                             | crate::program::ObjectStatKind::ManaSymbolsOfColor(_)
-                            | crate::program::ObjectStatKind::TimesRegeneratedThisTurn => {
+                            | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
+                            | crate::program::ObjectStatKind::TotalToxic
+                            | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled => {
                                 return acc;
                             }
                         };
@@ -2560,7 +2562,11 @@ fn numeric(
                             | crate::program::ObjectStatKind::EntryChosenNumber
                             | crate::program::ObjectStatKind::ColoredManaSymbols
                             | crate::program::ObjectStatKind::ManaSymbolsOfColor(_)
-                            | crate::program::ObjectStatKind::TimesRegeneratedThisTurn => 0.into(),
+                            | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
+                            | crate::program::ObjectStatKind::TotalToxic
+                            | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled => {
+                                0.into()
+                            }
                         },
                     )
             }
@@ -2736,6 +2742,155 @@ fn numeric(
             name_rules,
         )
         .min(max.clone()),
+        NumericExpression::PerRecipient(metric) => eval_recipient_metric(
+            world,
+            metric,
+            source,
+            source,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_recipient_metric(
+    world: CharacteristicWorld<'_>,
+    metric: &RecipientMetric,
+    recipient: ObjectId,
+    source: ObjectId,
+    controller: SeatId,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    battlefield: &BTreeSet<ObjectId>,
+    name_rules: &NameRules,
+) -> RulesInteger {
+    match metric {
+        RecipientMetric::AttachedMatching(filter) => {
+            let ctx = super::world_eval::WorldEvalCtx {
+                active_player: world.active_player,
+                step: world.step,
+                participants: world.participants,
+                life: world.life,
+                combat: world.combat,
+                cards: world.cards,
+                programs: world.programs,
+                state: world.state,
+                objects,
+                source,
+                controller,
+                name_rules,
+                trigger_subject: Some(recipient),
+                related_player: None,
+                defending_player: defending_player_for_source(world.combat, objects, source),
+            };
+            RulesInteger::from_usize(
+                battlefield
+                    .iter()
+                    .filter(|id| {
+                        let obj = &objects[id];
+                        obj.attached_to == Some(crate::targets::TargetRef::Object(recipient))
+                            && super::world_eval::matches_world_object_filter(&ctx, **filter, obj)
+                    })
+                    .count(),
+            )
+        }
+        RecipientMetric::BushidoTotal => objects.get(&recipient).map_or_else(
+            || 0.into(),
+            |obj| {
+                obj.printed_text
+                    .triggered
+                    .iter()
+                    .filter_map(crate::program::TriggeredAbility::as_combat_keyword)
+                    .chain(obj.granted_combat_keywords.values().flatten())
+                    .fold(RulesInteger::from(0), |acc, kw| match kw {
+                        crate::program::CombatTriggerKeyword::Bushido(n) => acc.plus(n),
+                        _ => acc,
+                    })
+            },
+        ),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn numeric_for_recipient(
+    world: CharacteristicWorld<'_>,
+    value: &NumericExpression,
+    recipient: ObjectId,
+    source: ObjectId,
+    controller: SeatId,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    battlefield: &BTreeSet<ObjectId>,
+    name_rules: &NameRules,
+) -> RulesInteger {
+    match value {
+        NumericExpression::PerRecipient(metric) => eval_recipient_metric(
+            world,
+            metric,
+            recipient,
+            source,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+        ),
+        NumericExpression::Add(lhs, rhs) => numeric_for_recipient(
+            world,
+            lhs,
+            recipient,
+            source,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+        )
+        .plus(&numeric_for_recipient(
+            world,
+            rhs,
+            recipient,
+            source,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+        )),
+        NumericExpression::Scale {
+            expr,
+            multiplier,
+            offset,
+        } => numeric_for_recipient(
+            world,
+            expr,
+            recipient,
+            source,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+        )
+        .times(multiplier)
+        .plus(offset),
+        NumericExpression::Cap { expr, max } => numeric_for_recipient(
+            world,
+            expr,
+            recipient,
+            source,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+        )
+        .min(max.clone()),
+        other => numeric(
+            world,
+            other,
+            source,
+            controller,
+            objects,
+            battlefield,
+            name_rules,
+        ),
     }
 }
 
@@ -3313,6 +3468,48 @@ fn generate(
                             battlefield,
                             name_rules,
                         )),
+                        StaticPart::ModifyPT(pair)
+                            if pair.power.is_per_recipient()
+                                || pair.toughness.is_per_recipient() =>
+                        {
+                            let generated = affected
+                                .iter()
+                                .map(|id| {
+                                    (
+                                        *id,
+                                        ResolvedPart::ModifyPT(PowerToughness {
+                                            power: numeric_for_recipient(
+                                                world,
+                                                &pair.power,
+                                                *id,
+                                                sentinel,
+                                                controller,
+                                                objects,
+                                                battlefield,
+                                                name_rules,
+                                            ),
+                                            toughness: numeric_for_recipient(
+                                                world,
+                                                &pair.toughness,
+                                                *id,
+                                                sentinel,
+                                                controller,
+                                                objects,
+                                                battlefield,
+                                                name_rules,
+                                            ),
+                                        }),
+                                    )
+                                })
+                                .collect();
+                            return Ok(GeneratedComponent {
+                                key: instance.key,
+                                bucket,
+                                present: true,
+                                affected,
+                                generated,
+                            });
+                        }
                         StaticPart::ModifyPT(pair) => ResolvedPart::ModifyPT(PowerToughness {
                             power: numeric(
                                 world,
@@ -3807,6 +4004,48 @@ fn generate(
                             battlefield,
                             name_rules,
                         )),
+                        StaticPart::ModifyPT(pair)
+                            if pair.power.is_per_recipient()
+                                || pair.toughness.is_per_recipient() =>
+                        {
+                            let generated = affected
+                                .iter()
+                                .map(|id| {
+                                    (
+                                        *id,
+                                        ResolvedPart::ModifyPT(PowerToughness {
+                                            power: numeric_for_recipient(
+                                                world,
+                                                &pair.power,
+                                                *id,
+                                                source,
+                                                controller,
+                                                objects,
+                                                battlefield,
+                                                name_rules,
+                                            ),
+                                            toughness: numeric_for_recipient(
+                                                world,
+                                                &pair.toughness,
+                                                *id,
+                                                source,
+                                                controller,
+                                                objects,
+                                                battlefield,
+                                                name_rules,
+                                            ),
+                                        }),
+                                    )
+                                })
+                                .collect();
+                            return Ok(GeneratedComponent {
+                                key: instance.key,
+                                bucket,
+                                present: true,
+                                affected,
+                                generated,
+                            });
+                        }
                         StaticPart::ModifyPT(pair) => ResolvedPart::ModifyPT(PowerToughness {
                             power: numeric(
                                 world,

@@ -966,6 +966,18 @@ impl EffectWindow {
                                         ) => {
                                             self.entry_creature_type_choices.insert(object, *ct);
                                         }
+                                        crate::program::EntryOptionEffect::ChooseColorAndCreatureType(
+                                            mana,
+                                            ct,
+                                        ) => {
+                                            self.entry_color_choices.insert(object, *mana);
+                                            if let Some(color) = mana.color() {
+                                                self.characteristics
+                                                    .entry_color_choices
+                                                    .insert(object, color);
+                                            }
+                                            self.entry_creature_type_choices.insert(object, *ct);
+                                        }
                                         crate::program::EntryOptionEffect::PutCounters(_)
                                         | crate::program::EntryOptionEffect::ApplySelfParts(_) => {}
                                     }
@@ -1100,6 +1112,18 @@ impl EffectWindow {
                                         crate::program::EntryOptionEffect::ChooseCreatureType(
                                             ct,
                                         ) => {
+                                            self.entry_creature_type_choices.insert(object, *ct);
+                                        }
+                                        crate::program::EntryOptionEffect::ChooseColorAndCreatureType(
+                                            mana,
+                                            ct,
+                                        ) => {
+                                            self.entry_color_choices.insert(object, *mana);
+                                            if let Some(color) = mana.color() {
+                                                self.characteristics
+                                                    .entry_color_choices
+                                                    .insert(object, color);
+                                            }
                                             self.entry_creature_type_choices.insert(object, *ct);
                                         }
                                         crate::program::EntryOptionEffect::PutCounters(_)
@@ -2261,7 +2285,11 @@ impl EffectWindow {
                                     )?;
                                 }
                                 crate::program::EntryOptionEffect::ChooseColor(_)
-                                | crate::program::EntryOptionEffect::ChooseCreatureType(_) => {}
+                                | crate::program::EntryOptionEffect::ChooseCreatureType(_)
+                                | crate::program::EntryOptionEffect::ChooseColorAndCreatureType(
+                                    _,
+                                    _,
+                                ) => {}
                             }
                         }
                     }

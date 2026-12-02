@@ -1718,6 +1718,12 @@ pub enum ObjectTurnHistory {
         card_types: CardTypeMask,
         subtype: Option<CreatureTypeId>,
     },
+    /// Permanent was on the battlefield and untapped at the beginning of the current turn (e.g. Rasputin Dreamweaver).
+    StartedTurnUntapped,
+    /// Creature enlisted another creature during the current turn/combat (e.g. Aradesh, the Founder).
+    EnlistedThisTurn,
+    /// Creature was forced to attack (goaded or must-attack) during the current turn/combat (e.g. Firkraag).
+    HadToAttackThisTurn,
 }
 
 /// Sticker kind filter predicate on an [`ObjectClause`] (Unfinity sticker kinds).

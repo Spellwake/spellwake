@@ -2685,11 +2685,74 @@ pub(crate) fn lower_activation_cost_parts(
         {
             primary = SourceCost::HandDiscardSelf(HandDiscardKeyword::Channel);
         } else {
-            extra_costs.push(lower_extra_cost_atom(atom, ctx)?);
+            lower_extra_cost_atoms_into(atom, ctx, &mut extra_costs)?;
         }
     }
 
     Ok((mana, primary, hybrids, extra_costs))
+}
+
+fn lower_extra_cost_atoms_into(
+    atom: &v2::Cost,
+    ctx: &mut LowerCtx<'_>,
+    out: &mut Vec<ExtraActivationCost>,
+) -> LowerResult<()> {
+    match atom {
+        v2::Cost::Sacrifice { filter, .. } => {
+            let names: Vec<String> = filter
+                .predicates
+                .iter()
+                .filter_map(|p| match p {
+                    v2::FilterPredicate::Named(n) => Some(n.clone()),
+                    _ => None,
+                })
+                .collect();
+            if names.len() >= 2 {
+                let mut base = filter.clone();
+                base.predicates
+                    .retain(|p| !matches!(p, v2::FilterPredicate::Named(_)));
+                for name in names {
+                    let mut single = base.clone();
+                    single.predicates.push(v2::FilterPredicate::Named(name));
+                    let single_atom = v2::Cost::Sacrifice {
+                        count: v2::ValueExpr::Const(1),
+                        filter: single,
+                    };
+                    out.push(lower_extra_cost_atom(&single_atom, ctx)?);
+                }
+                return Ok(());
+            }
+        }
+        v2::Cost::Exile { filter, from, .. } => {
+            let names: Vec<String> = filter
+                .predicates
+                .iter()
+                .filter_map(|p| match p {
+                    v2::FilterPredicate::Named(n) => Some(n.clone()),
+                    _ => None,
+                })
+                .collect();
+            if names.len() >= 2 {
+                let mut base = filter.clone();
+                base.predicates
+                    .retain(|p| !matches!(p, v2::FilterPredicate::Named(_)));
+                for name in names {
+                    let mut single = base.clone();
+                    single.predicates.push(v2::FilterPredicate::Named(name));
+                    let single_atom = v2::Cost::Exile {
+                        count: v2::ValueExpr::Const(1),
+                        filter: single,
+                        from: from.clone(),
+                    };
+                    out.push(lower_extra_cost_atom(&single_atom, ctx)?);
+                }
+                return Ok(());
+            }
+        }
+        _ => {}
+    }
+    out.push(lower_extra_cost_atom(atom, ctx)?);
+    Ok(())
 }
 
 /// True when a `v2::ObjectFilter` is the bare `any_card: true` self-discard sentinel emitted by

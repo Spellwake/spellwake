@@ -616,6 +616,8 @@ pub enum StaticDamageOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DamageRedirectTarget {
     AbilitySource,
+    /// Owner of the source permanent or ability.
+    AbilitySourceOwner,
     AttachedHost,
     Controller,
     TargetObject,

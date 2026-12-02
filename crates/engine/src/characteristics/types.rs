@@ -1731,6 +1731,18 @@ pub enum StaticBonusCondition {
 
 // Keep PermanentSelector inline in NumericExpression::Count to match existing pattern-matching ergonomics.
 #[allow(clippy::large_enum_variant)]
+/// Per-recipient metric evaluated in Layer 7c for each affected permanent individually.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecipientMetric {
+    /// Count battlefield permanents currently attached to the recipient that match `filter`.
+    AttachedMatching(Box<crate::program::ObjectFilter>),
+    /// Sum of all printed and granted bushido values on the recipient (CR 702.45).
+    BushidoTotal,
+}
+
+/// Numeric expression evaluated in characteristic layers.
+// `Count` stores `PermanentSelector` inline by existing wire/API convention.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NumericExpression {
     /// Fixed integer constant.
@@ -1781,8 +1793,20 @@ pub enum NumericExpression {
         expr: Box<NumericExpression>,
         max: RulesInteger,
     },
+    /// Metric evaluated per affected recipient in Layer 7c (e.g. Equipment attached to it, bushido).
+    PerRecipient(RecipientMetric),
 }
 impl NumericExpression {
+    /// Whether this expression depends on the individual recipient permanent.
+    #[must_use]
+    pub fn is_per_recipient(&self) -> bool {
+        match self {
+            Self::PerRecipient(_) => true,
+            Self::Add(lhs, rhs) => lhs.is_per_recipient() || rhs.is_per_recipient(),
+            Self::Scale { expr, .. } | Self::Cap { expr, .. } => expr.is_per_recipient(),
+            _ => false,
+        }
+    }
     /// Author an unadjusted exact permanent count; wire operands remain explicit.
     pub fn count(selector: PermanentSelector) -> Self {
         Self::Count {
@@ -1816,6 +1840,10 @@ impl NumericExpression {
                 rhs.validate(vocabulary)
             }
             Self::Scale { expr, .. } | Self::Cap { expr, .. } => expr.validate(vocabulary),
+            Self::PerRecipient(RecipientMetric::AttachedMatching(filter)) => filter
+                .validate_vocabulary(vocabulary)
+                .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
+            Self::PerRecipient(RecipientMetric::BushidoTotal) => Ok(()),
         }
     }
 }

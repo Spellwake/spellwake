@@ -236,7 +236,9 @@ pub enum ConditionalCastCost {
         exile: u16,
         /// Printed number of +1/+1 counters the creature escapes with.
         entry_counters: u16,
-        /// Additional non-mana escape costs beyond exiling graveyard cards (e.g. Lunar Hatchling).
+        /// Minimum distinct card types required among the exiled graveyard cards (e.g. Nethergoyf).
+        min_card_types: u8,
+        /// Additional non-graveyard costs paid when escaping (e.g. Lunar Hatchling).
         extra_costs: Vec<crate::activated::ExtraActivationCost>,
     },
     /// Alternative mana cost (including `{0}` for "without paying its mana cost") available when `condition` holds.
@@ -322,6 +324,8 @@ pub enum EntryOptionEffect {
     ChooseColor(crate::mana::ManaType),
     /// Store the chosen creature type as the permanent's entry creature-type choice.
     ChooseCreatureType(CreatureTypeId),
+    /// Store both a chosen color and a chosen creature type for the permanent.
+    ChooseColorAndCreatureType(crate::mana::ManaType, CreatureTypeId),
     /// Enter with the listed permanent counters.
     PutCounters(Vec<(crate::effects::CounterKind, RulesInteger)>),
     /// Apply permanent characteristic parts to self as this permanent enters.
@@ -8146,12 +8150,16 @@ impl ExecutableBody {
                         crate::toolbox::PromptDomain::ManaPayment {
                             fixed,
                             extra_generic,
+                            snow_required,
                             paid_destination,
                             declined_destination,
                             from_object,
                         } => {
                             if !fixed.valid() {
                                 return Err(DefinitionError::InvalidResolutionPaymentCost);
+                            }
+                            if let Some(snow) = snow_required {
+                                snow.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             }
                             let is_chosen_x_payment = **extra_generic == ValueExpr::chosen_x()
                                 || matches!(
@@ -9980,6 +9988,7 @@ impl ExecutableBody {
                                 ) && !matches!(
                                     to,
                                     crate::characteristics::DamageRedirectTarget::AbilitySource
+                                        | crate::characteristics::DamageRedirectTarget::AbilitySourceOwner
                                         | crate::characteristics::DamageRedirectTarget::AttachedHost
                                 ))
                         }
@@ -10262,6 +10271,7 @@ impl ExecutableBody {
                 if matches!(
                     to,
                     crate::characteristics::DamageRedirectTarget::AbilitySource
+                        | crate::characteristics::DamageRedirectTarget::AbilitySourceOwner
                         | crate::characteristics::DamageRedirectTarget::AttachedHost
                 ) && !context.has_source()
                 {
@@ -12438,11 +12448,19 @@ impl Program {
         if let Some(ConditionalCastCost::Escape {
             exile,
             entry_counters,
+            min_card_types,
+            extra_costs,
             ..
         }) = &self.conditional_cost
-            && (*exile == 0 || (*entry_counters > 0 && !self.has_type(CardType::Creature)))
         {
-            return Err(DefinitionError::CastingCost);
+            if (*exile == 0 && *min_card_types == 0)
+                || (*entry_counters > 0 && !self.has_type(CardType::Creature))
+            {
+                return Err(DefinitionError::CastingCost);
+            }
+            for extra in extra_costs {
+                extra.validate(vocabulary)?;
+            }
         }
         if let Some(price) = &self.additional_life_cost
             && (self.has_type(CardType::Land)
@@ -12691,6 +12709,9 @@ impl Program {
                                 Some(crate::land::EntryTap::ChooseOptions(labels)) => {
                                     Some(labels.len())
                                 }
+                                Some(crate::land::EntryTap::ChooseProgramOptions { .. }) => {
+                                    Some(self.entry_choice_labels.len())
+                                }
                                 _ => None,
                             };
                             if expected_len != Some(effects.len()) || effects.is_empty() {
@@ -12702,6 +12723,10 @@ impl Program {
                                     }
                                     EntryOptionEffect::ChooseCreatureType(ct) => {
                                         vocabulary.label(*ct).is_none()
+                                    }
+                                    EntryOptionEffect::ChooseColorAndCreatureType(mana, ct) => {
+                                        *mana == crate::mana::ManaType::Colourless
+                                            || vocabulary.label(*ct).is_none()
                                     }
                                     EntryOptionEffect::PutCounters(bundles) => {
                                         bundles.is_empty()

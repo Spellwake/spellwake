@@ -3443,6 +3443,18 @@ impl EffectWindow {
                         if let Some(view) = before.evaluated.get(attack.attacker)
                             && let Some(ctrl) = view.controller
                         {
+                            if self.characteristics.goaded_objects.contains(&attack.attacker)
+                                || view.blocking_restrictions.iter().any(|r| {
+                                    matches!(
+                                        r,
+                                        crate::characteristics::BlockingRestriction::MustAttackEachCombatIfAble
+                                    )
+                                })
+                            {
+                                self.characteristics
+                                    .forced_attackers_this_turn
+                                    .insert(attack.attacker);
+                            }
                             self.characteristics.attacked_this_turn_players.insert(ctrl);
                             self.characteristics
                                 .attacking_creatures_this_turn

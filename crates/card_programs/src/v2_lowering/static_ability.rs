@@ -1116,6 +1116,57 @@ pub(crate) fn lower_static_into_program(
                     cond,
                 );
             }
+            if let Some(recipient_metric) =
+                try_lower_per_recipient_pt_scale(scale.as_deref(), subject, ctx)?
+            {
+                let delta_coeff = |d: v2::PtDelta| -> LowerResult<i64> {
+                    match d {
+                        v2::PtDelta::Fixed(k) => Ok(i64::from(k)),
+                        v2::PtDelta::PlusX => Ok(1),
+                        v2::PtDelta::MinusX => Ok(-1),
+                        v2::PtDelta::PlusY | v2::PtDelta::MinusY => {
+                            Err(LoweringError::Unsupported("v2:stage4c:static-pt-delta-y"))
+                        }
+                    }
+                };
+                let p_coeff = delta_coeff(*power)?;
+                let t_coeff = delta_coeff(*toughness)?;
+                let scale_metric = |coeff: i64| -> NumericExpression {
+                    if coeff == 0 {
+                        NumericExpression::Literal(0.into())
+                    } else if coeff == 1 {
+                        NumericExpression::PerRecipient(recipient_metric.clone())
+                    } else {
+                        NumericExpression::Scale {
+                            expr: Box::new(NumericExpression::PerRecipient(
+                                recipient_metric.clone(),
+                            )),
+                            multiplier: RulesInteger::from(coeff),
+                            offset: 0.into(),
+                        }
+                    }
+                };
+                let mut parts = Vec::new();
+                if p_coeff != 0 || t_coeff != 0 || grant_keywords.is_empty() {
+                    parts.push(StaticPart::ModifyPT(NumericPair {
+                        power: scale_metric(p_coeff),
+                        toughness: scale_metric(t_coeff),
+                    }));
+                }
+                if !grant_keywords.is_empty() {
+                    append_battlefield_keyword_grants(grant_keywords, &mut parts, ctx)?;
+                }
+                let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector,
+                        parts: StaticParts(parts),
+                    },
+                    cond,
+                );
+            }
             let prev_self_ant = ctx.self_antecedent;
             let prev_host_ant = ctx.attached_host_antecedent;
             if matches!(subject, v2::SubjectRef::SelfObject) {
@@ -7899,7 +7950,8 @@ fn numeric_expr_is_transferable(expr: &NumericExpression, controller_matches_sou
         | NumericExpression::PlayerStat(_)
         | NumericExpression::AttachedAurasAndEquipment { .. }
         | NumericExpression::ConditionalBonus { .. }
-        | NumericExpression::Eval(_) => false,
+        | NumericExpression::Eval(_)
+        | NumericExpression::PerRecipient(_) => false,
     }
 }
 
@@ -16286,7 +16338,41 @@ fn lower_subject_rule_into_program(
             "v2:static-assign-damage-as-positive-power",
         )),
         v2::SubjectStaticRule::HasChosenAbilities => {
-            Err(LoweringError::Unsupported("v2:static-has-chosen-abilities"))
+            if ctx.entry_chosen_ability_combos.is_empty() {
+                return Err(LoweringError::Unsupported("v2:static-has-chosen-abilities"));
+            }
+            let sel = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
+            let combos = ctx.entry_chosen_ability_combos.clone();
+            for (idx, combo) in combos.into_iter().enumerate() {
+                let idx_u8 = u8::try_from(idx)
+                    .map_err(|_| LoweringError::Unsupported("v2:static-has-chosen-abilities"))?;
+                let opt_cond = spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(
+                    spellwake_engine::program::ResolutionCondition {
+                        left: EngineValueExpr::SourceState(SourceStateExpr::EntryOptionChosen(
+                            idx_u8,
+                        )),
+                        comparison: Comparison::GreaterOrEqual,
+                        right: EngineValueExpr::literal(1),
+                    },
+                ));
+                let merged = match cond.clone() {
+                    Some(prev) => Some(spellwake_engine::toolbox::ConditionExpr::And(vec![
+                        prev, opt_cond,
+                    ])),
+                    None => Some(opt_cond),
+                };
+                let parts = vec![StaticPart::Abilities(AbilityChange::grant_keywords(combo))];
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: sel.clone(),
+                        parts: StaticParts(parts),
+                    },
+                    merged,
+                )?;
+            }
+            Ok(())
         }
         v2::SubjectStaticRule::EveryNonbasicLandType { .. } => Err(LoweringError::Unsupported(
             "v2:static-every-nonbasic-land-type",
@@ -18890,6 +18976,43 @@ fn is_opponent_abilities_only_filter(flt: &v2::ObjectFilter) -> bool {
             flt.controller,
             Some(ControllerRelation::Opponent | ControllerRelation::Opponents)
         )
+}
+
+fn try_lower_per_recipient_pt_scale(
+    scale: Option<&v2::ValueExpr>,
+    subject: &v2::SubjectRef,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<spellwake_engine::characteristics::RecipientMetric>> {
+    match scale {
+        Some(v2::ValueExpr::KeywordNumericValue {
+            subject: kw_subj,
+            keyword: v2::KeywordKind::Bushido,
+        }) if is_own_color_count_subject(kw_subj, subject) => Ok(Some(
+            spellwake_engine::characteristics::RecipientMetric::BushidoTotal,
+        )),
+        Some(v2::ValueExpr::Count(flt)) => {
+            let mut stripped = flt.as_ref().clone();
+            let mut matched_attached_it = false;
+            stripped.predicates.retain(|p| {
+                if !matched_attached_it
+                    && let v2::FilterPredicate::AttachedTo(inner) = p
+                    && is_own_color_count_subject(inner, subject)
+                {
+                    matched_attached_it = true;
+                    return false;
+                }
+                true
+            });
+            if !matched_attached_it {
+                return Ok(None);
+            }
+            let ef = lower_object_filter(&stripped, ctx)?;
+            Ok(Some(
+                spellwake_engine::characteristics::RecipientMetric::AttachedMatching(Box::new(ef)),
+            ))
+        }
+        _ => Ok(None),
+    }
 }
 
 fn is_own_color_count_subject(

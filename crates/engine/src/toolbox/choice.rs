@@ -114,6 +114,7 @@ pub enum PromptDomain {
     ManaPayment {
         fixed: crate::mana::ManaCost,
         extra_generic: Box<ValueExpr>,
+        snow_required: Option<Box<ValueExpr>>,
         paid_destination: usize,
         declined_destination: usize,
         from_object: Option<ObjectQuery>,
@@ -236,7 +237,14 @@ impl PromptDomain {
             Self::Players { selector, .. } => selector.uses_target(),
             Self::Number { min, max } => min.uses_target() || max.uses_target(),
             Self::Partition { query, .. } => query.uses_target(),
-            Self::ManaPayment { extra_generic, .. } => extra_generic.uses_target(),
+            Self::ManaPayment {
+                extra_generic,
+                snow_required,
+                ..
+            } => {
+                extra_generic.uses_target()
+                    || snow_required.as_deref().is_some_and(ValueExpr::uses_target)
+            }
             Self::SnowManaPayment { amount, .. } => amount.uses_target(),
             Self::Options { .. }
             | Self::Color { .. }
@@ -304,10 +312,18 @@ impl PromptDomain {
                 }
                 query.validate_vocabulary(vocabulary)?;
             }
-            Self::ManaPayment { extra_generic, .. } => {
+            Self::ManaPayment {
+                extra_generic,
+                snow_required,
+                ..
+            } => {
                 extra_generic
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let Some(snow) = snow_required {
+                    snow.validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
             }
             Self::SnowManaPayment { amount, .. } => {
                 amount
@@ -434,6 +450,7 @@ impl PromptChoiceSpec {
             domain: PromptDomain::ManaPayment {
                 fixed,
                 extra_generic: Box::new(extra_generic),
+                snow_required: None,
                 paid_destination,
                 declined_destination,
                 from_object: None,
@@ -469,6 +486,24 @@ impl PromptChoiceSpec {
             tag_partition: None,
             auto_resolve_trivial: false,
             option_branches: Vec::new(),
+        }
+    }
+
+    /// Require `snow` mana from snow sources (`{S}`, CR 107.4h) as part of this mana payment prompt.
+    #[must_use]
+    pub fn with_snow_required(mut self, snow: ValueExpr) -> Self {
+        if let PromptDomain::ManaPayment { snow_required, .. } = &mut self.domain {
+            *snow_required = Some(Box::new(snow));
+        }
+        self
+    }
+
+    /// Inspect the optional snow-mana requirement on a `PromptDomain::ManaPayment` spec.
+    #[must_use]
+    pub fn mana_payment_snow_required(&self) -> Option<&ValueExpr> {
+        match &self.domain {
+            PromptDomain::ManaPayment { snow_required, .. } => snow_required.as_deref(),
+            _ => None,
         }
     }
 

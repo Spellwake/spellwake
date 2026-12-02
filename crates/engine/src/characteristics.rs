@@ -73,11 +73,26 @@ pub enum DungeonId {
     Undercity,
 }
 
+impl DungeonId {
+    /// Bitmask bit representing completion of this specific dungeon.
+    #[must_use]
+    pub const fn completed_bit(self) -> u8 {
+        match self {
+            Self::LostMineOfPhandelver => 1 << 0,
+            Self::DungeonOfTheMadMage => 1 << 1,
+            Self::TombOfAnnihilation => 1 << 2,
+            Self::Undercity => 1 << 3,
+        }
+    }
+}
+
 /// Per-player dungeon venture progress (CR 309, 701.46).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DungeonProgress {
     pub active: Option<(DungeonId, u8)>,
     pub completed: u16,
+    /// Bitmask of specific [`DungeonId`]s completed by this player (using [`DungeonId::completed_bit`]).
+    pub completed_mask: u8,
 }
 
 /// Nested canonical state under EffectWindow, never a final-stat cache.
@@ -291,6 +306,12 @@ pub(crate) struct CharacteristicState {
     pub(crate) was_blocked_this_turn: BTreeSet<ObjectId>,
     /// Permanents turned face up this turn.
     pub(crate) turned_face_up_this_turn: BTreeSet<ObjectId>,
+    /// Battlefield permanents that were untapped at the beginning of the current turn.
+    pub(crate) started_turn_untapped: BTreeSet<ObjectId>,
+    /// Creatures that enlisted another creature during the current combat/turn.
+    pub(crate) enlisted_this_turn: BTreeSet<ObjectId>,
+    /// Creatures that were forced to attack (goaded or must-attack) during the current turn.
+    pub(crate) forced_attackers_this_turn: BTreeSet<ObjectId>,
     /// Creatures that fought another creature this turn.
     pub(crate) fought_this_turn: BTreeSet<ObjectId>,
     /// Cards milled into a graveyard this turn.
@@ -647,6 +668,9 @@ impl Default for CharacteristicState {
             goaded_objects: BTreeSet::new(),
             was_blocked_this_turn: BTreeSet::new(),
             turned_face_up_this_turn: BTreeSet::new(),
+            started_turn_untapped: BTreeSet::new(),
+            enlisted_this_turn: BTreeSet::new(),
+            forced_attackers_this_turn: BTreeSet::new(),
             fought_this_turn: BTreeSet::new(),
             milled_this_turn: BTreeSet::new(),
             surveilled_this_turn: BTreeSet::new(),
@@ -1534,6 +1558,9 @@ impl CharacteristicState {
         self.put_into_gy_from_library_this_turn.clear();
         self.was_blocked_this_turn.clear();
         self.turned_face_up_this_turn.clear();
+        self.started_turn_untapped.clear();
+        self.enlisted_this_turn.clear();
+        self.forced_attackers_this_turn.clear();
         self.max_damage_dealt_by_single_source_this_turn = 0.into();
         self.players_entered_face_down_this_turn.clear();
         self.players_turned_face_up_this_turn.clear();

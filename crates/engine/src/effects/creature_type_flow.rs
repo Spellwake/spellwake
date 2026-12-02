@@ -78,6 +78,10 @@ impl EffectWindow {
             ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(i64::from(
                 self.characteristics.regenerated_this_turn(id),
             ))),
+            ObjectStatKind::TotalToxic => {
+                Some(live.toxic_value.clone().unwrap_or_else(|| 0.into()))
+            }
+            ObjectStatKind::SharedCardTypesWithSourceExiled => Some(0.into()),
         }
     }
 
@@ -126,7 +130,9 @@ impl EffectWindow {
             ObjectStatKind::MutatedCount
             | ObjectStatKind::TimesAttackedThisTurn
             | ObjectStatKind::EntryChosenNumber
-            | ObjectStatKind::TimesRegeneratedThisTurn => Some(0.into()),
+            | ObjectStatKind::TimesRegeneratedThisTurn
+            | ObjectStatKind::SharedCardTypesWithSourceExiled => Some(0.into()),
+            ObjectStatKind::TotalToxic => Some(lki.toxic_value.clone().unwrap_or_else(|| 0.into())),
         }
     }
 
@@ -247,6 +253,9 @@ impl EffectWindow {
             ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(i64::from(
                 self.characteristics.regenerated_this_turn(app.object.id()),
             ))),
+            ObjectStatKind::TotalToxic | ObjectStatKind::SharedCardTypesWithSourceExiled => {
+                Some(0.into())
+            }
         }
     }
 
@@ -1955,6 +1964,8 @@ impl EffectWindow {
                         ObjectStatKind::TimesRegeneratedThisTurn => Ok(RulesInteger::from(
                             i64::from(self.characteristics.regenerated_this_turn(id)),
                         )),
+                        ObjectStatKind::TotalToxic
+                        | ObjectStatKind::SharedCardTypesWithSourceExiled => Ok(0.into()),
                     }
                 }
                 (ValueObjectRef::TriggerSource, stat) => {
@@ -4534,6 +4545,16 @@ impl EffectWindow {
                             } => {
                                 return Ok(x.clone());
                             }
+                            crate::occurrence::TriggerRelated::StatusChange(sc) => {
+                                if let Some(x) = self
+                                    .characteristics
+                                    .cast_summaries
+                                    .get(&sc.after.id())
+                                    .and_then(|s| s.chosen_x.clone())
+                                {
+                                    return Ok(x);
+                                }
+                            }
                             crate::occurrence::TriggerRelated::StateTriggerSource(obj) => {
                                 if let Some(x) = self.characteristics.monstrous_x.get(obj) {
                                     return Ok(x.clone());
@@ -5395,6 +5416,14 @@ impl EffectWindow {
                     .get(&seat)
                     .copied()
                     .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
+                TurnEventMetric::CompletedNamedDungeon(dungeon) => {
+                    let done = self
+                        .characteristics
+                        .dungeons
+                        .get(&seat)
+                        .is_some_and(|p| (p.completed_mask & dungeon.completed_bit()) != 0);
+                    i64::from(done).into()
+                }
                 TurnEventMetric::DamageDealtToPlayer {
                     combat_only,
                     noncombat_only,
@@ -5704,7 +5733,13 @@ impl EffectWindow {
                     let matched_count = ids
                         .into_iter()
                         .filter(|&oid| {
-                            object_satisfies_entry_provenance(&self.characteristics, oid, *kind)
+                            let evaluated = self.evaluated_characteristics().ok();
+                            object_satisfies_entry_provenance(
+                                &self.characteristics,
+                                evaluated.as_ref().map(|e| &e.objects),
+                                oid,
+                                *kind,
+                            )
                         })
                         .count();
                     RulesInteger::from_usize(matched_count)
