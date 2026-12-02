@@ -568,6 +568,7 @@ impl EffectWindow {
                                 minimum_total_mana,
                                 except_mana: false,
                                 first_each_turn,
+                                zero_cost: _,
                             },
                     } = ability
                     else {

@@ -2843,6 +2843,19 @@ fn parse_static_core_inner(
                                 zones.extend(zlist);
                             }
                         }
+                        if zones.is_empty()
+                            && filter
+                                .flags
+                                .contains(crate::v2::ir::FilterFlags::EXILED_WITH_SELF)
+                        {
+                            zones.push((
+                                crate::v2::ir::ZoneRef {
+                                    zone: crate::v2::ir::ZoneKind::Exile,
+                                    owner: crate::v2::ir::ZoneOwner::Default,
+                                },
+                                false,
+                            ));
+                        }
                         if !zones.is_empty() {
                             while ts.eat_word("or") {
                                 let oz_cp = ts.checkpoint();

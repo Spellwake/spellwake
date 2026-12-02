@@ -3126,12 +3126,32 @@ fn generate(
                                 generated,
                             });
                         }
-                        StaticPart::ModifyPTPerOwnColor { power, toughness } => {
+                        StaticPart::ModifyPTPerOwnColor {
+                            power,
+                            toughness,
+                            per_attached_equipment,
+                        } => {
                             let generated = affected
                                 .iter()
                                 .map(|id| {
-                                    let n =
-                                        RulesInteger::from_usize(objects[id].current_colors.len());
+                                    let count = if *per_attached_equipment {
+                                        battlefield
+                                            .iter()
+                                            .filter(|att_id| {
+                                                let att = &objects[att_id];
+                                                att.attached_to
+                                                    == Some(crate::targets::TargetRef::Object(*id))
+                                                    && att.attachment_kind
+                                                        == Some(
+                                                            crate::attachment::AttachmentKind::Equipment,
+                                                        )
+                                                    && att.has_type(CardType::Artifact)
+                                            })
+                                            .count()
+                                    } else {
+                                        objects[id].current_colors.len()
+                                    };
+                                    let n = RulesInteger::from_usize(count);
                                     (
                                         *id,
                                         ResolvedPart::ModifyPT(PowerToughness {
@@ -3614,12 +3634,32 @@ fn generate(
                                 generated,
                             });
                         }
-                        StaticPart::ModifyPTPerOwnColor { power, toughness } => {
+                        StaticPart::ModifyPTPerOwnColor {
+                            power,
+                            toughness,
+                            per_attached_equipment,
+                        } => {
                             let generated = affected
                                 .iter()
                                 .map(|id| {
-                                    let n =
-                                        RulesInteger::from_usize(objects[id].current_colors.len());
+                                    let count = if *per_attached_equipment {
+                                        battlefield
+                                            .iter()
+                                            .filter(|att_id| {
+                                                let att = &objects[att_id];
+                                                att.attached_to
+                                                    == Some(crate::targets::TargetRef::Object(*id))
+                                                    && att.attachment_kind
+                                                        == Some(
+                                                            crate::attachment::AttachmentKind::Equipment,
+                                                        )
+                                                    && att.has_type(CardType::Artifact)
+                                            })
+                                            .count()
+                                    } else {
+                                        objects[id].current_colors.len()
+                                    };
+                                    let n = RulesInteger::from_usize(count);
                                     (
                                         *id,
                                         ResolvedPart::ModifyPT(PowerToughness {

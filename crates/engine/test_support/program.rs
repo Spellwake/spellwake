@@ -10223,8 +10223,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     minimum_total_mana,
                     except_mana,
                     first_each_turn,
+                    zero_cost,
                 } => {
-                    json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana,"except_mana":except_mana,"first_each_turn":first_each_turn})
+                    json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana,"except_mana":except_mana,"first_each_turn":first_each_turn,"zero_cost":zero_cost})
                 }
                 StaticModifierRule::SpendManaAsAnyColor {
                     player,
@@ -10366,8 +10367,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         StaticPart::ModifyPT(value) => {
             json!({"tag":"ModifyPT","power":expression(&value.power),"toughness":expression(&value.toughness)})
         }
-        StaticPart::ModifyPTPerOwnColor { power, toughness } => {
-            json!({"tag":"ModifyPTPerOwnColor","power":power,"toughness":toughness})
+        StaticPart::ModifyPTPerOwnColor {
+            power,
+            toughness,
+            per_attached_equipment,
+        } => {
+            json!({"tag":"ModifyPTPerOwnColor","power":power,"toughness":toughness,"per_attached_equipment":per_attached_equipment})
         }
         StaticPart::SetPTToOwnManaValue => json!({"tag":"SetPTToOwnManaValue"}),
         StaticPart::SwitchPT => json!({"tag":"SwitchPT"}),

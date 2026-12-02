@@ -1935,10 +1935,13 @@ pub enum StaticPart {
     /// Set each recipient's base toughness in Layer 7b, preserving power.
     SetToughness(NumericExpression),
     ModifyPT(NumericPair),
-    /// Modify each recipient's power and toughness by `(power, toughness)` for each of its own colors.
+    /// Modify each recipient's power and toughness by `(power, toughness)` for each of its own
+    /// colors (when `per_attached_equipment` is false) or for each Equipment attached to it
+    /// (when `per_attached_equipment` is true, e.g. Bruenor Battlehammer).
     ModifyPTPerOwnColor {
         power: RulesInteger,
         toughness: RulesInteger,
+        per_attached_equipment: bool,
     },
     SwitchPT,
 }

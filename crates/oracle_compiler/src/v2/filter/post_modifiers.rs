@@ -1826,13 +1826,20 @@ pub(super) fn parse_filter_post_modifiers(
             flt.predicates.push(FilterPredicate::AmongPriorCards);
             continue;
         }
-        if ts.eat_any_phrase(&[
-            &["from", "among", "cards", "exiled", "with"],
-            &["among", "cards", "exiled", "with"],
-        ]) && (ts.eat_tilde() || ts.eat_word("it"))
-        {
-            flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
-            continue;
+        if flt.controller.is_none() {
+            let ex_cp = ts.checkpoint();
+            if ts.eat_any_phrase(&[
+                &["from", "among", "cards", "exiled", "with"],
+                &["among", "cards", "exiled", "with"],
+            ]) && (ts.eat_tilde() || ts.eat_word("it"))
+            {
+                flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
+                if ts.eat_phrase(&["this", "turn"]) {
+                    flt.flags = flt.flags.union(FilterFlags::ENTERED_THIS_TURN);
+                }
+                continue;
+            }
+            ts.restore(ex_cp);
         }
 
         // Attached-to relative clause

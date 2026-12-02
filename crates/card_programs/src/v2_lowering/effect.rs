@@ -16528,6 +16528,70 @@ fn lower_branch_condition(
         return Err(LoweringError::Unsupported("v2:branch-both-empty"));
     }
 
+    // `"each [other] creature you control gets +1/+1 if it has <keyword>"` (e.g. Akroma, Vision
+    // of Ixidor): the parser emits `BranchCondition(HasKeyword(It, kw), [MutateObject(Each(flt), ..)])`
+    // (or wrapped in `ScopedDuration` by `lower_scoped_duration`) where `It` refers to each creature
+    // matched by `flt`, not an outer target/trigger/binding.
+    if else_body.is_empty()
+        && !ctx.has_object_target
+        && ctx.in_loop_object.is_none()
+        && !(ctx.in_trigger && ctx.trigger_has_object_subject)
+        && let v2::ConditionExpr::HasKeyword { subject, keyword } = cond
+        && matches!(
+            subject.as_ref(),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+        )
+    {
+        let (outer_dur, inner_mut) = match then_body {
+            [m @ v2::Effect::MutateObject { .. }] => (None, Some(m)),
+            [
+                v2::Effect::ScopedDuration {
+                    duration: sd_dur,
+                    body: sd_body,
+                },
+            ] => match sd_body.as_slice() {
+                [m @ v2::Effect::MutateObject { .. }] => (Some(sd_dur.clone()), Some(m)),
+                _ => (None, None),
+            },
+            _ => (None, None),
+        };
+        if let Some(v2::Effect::MutateObject {
+            subject: mut_subj @ (v2::SubjectRef::Each(_) | v2::SubjectRef::All(_)),
+            mutation,
+            duration,
+        }) = inner_mut
+        {
+            let (is_each, flt) = match mut_subj {
+                v2::SubjectRef::Each(f) => (true, f),
+                v2::SubjectRef::All(f) => (false, f),
+                _ => unreachable!(),
+            };
+            if !flt.keywords_match_any {
+                let mut next_flt = (**flt).clone();
+                if !next_flt.required_keywords.contains(keyword) {
+                    next_flt.required_keywords.push(*keyword);
+                }
+                let rewritten_mut = v2::Effect::MutateObject {
+                    subject: if is_each {
+                        v2::SubjectRef::Each(Box::new(next_flt))
+                    } else {
+                        v2::SubjectRef::All(Box::new(next_flt))
+                    },
+                    mutation: mutation.clone(),
+                    duration: duration.clone(),
+                };
+                let rewritten = match outer_dur {
+                    Some(sd_dur) => v2::Effect::ScopedDuration {
+                        duration: sd_dur,
+                        body: vec![rewritten_mut],
+                    },
+                    None => rewritten_mut,
+                };
+                return lower_one_effect(&rewritten, acc, ctx);
+            }
+        }
+    }
+
     // `"Reveal a card in your hand, then put that card onto the battlefield if it has the same
     // name as a permanent"` (Retraced Image): the parser wraps both `Reveal` and `Move` in
     // `BranchCondition(SharesTypeWith(It, ...))`, so run the `Reveal` first to bind the card,
