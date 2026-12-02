@@ -3130,6 +3130,7 @@ impl EffectWindow {
                                             copy_card: false,
                                             pay_life_equal_to_mv: false,
                                             exile_if_would_go_to_graveyard: false,
+                                            bind_succeeded: None,
                                         },
                                     ),
                                 ))

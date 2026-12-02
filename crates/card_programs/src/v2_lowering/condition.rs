@@ -2706,6 +2706,29 @@ pub(crate) fn lower_resolution_condition(
                     obj_filter,
                 )));
             }
+            let is_attached_host_target = (target.flags.contains(v2::FilterFlags::ENCHANTED)
+                || target.flags.contains(v2::FilterFlags::EQUIPPED))
+                && target.predicates.is_empty()
+                && target.stat_bounds.is_empty()
+                && target.controller.is_none()
+                && target.owner.is_none()
+                && target.zones.is_empty();
+            if is_attached_host_target
+                && let Some((flt, min_count)) = extract_group_or_counted_subject(subject)
+            {
+                let exclude_source = flt.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
+                let mut cleaned = flt.clone();
+                cleaned.flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+                let ef = lower_object_filter(&cleaned, ctx)?;
+                return Ok(rc_ge_u16(
+                    EngineValueExpr::AttachedCount(AttachedCountKind::MatchingOnHost {
+                        host: ValueObjectRef::AttachedHost,
+                        filter: Box::new(ef),
+                        exclude_source,
+                    }),
+                    min_count,
+                ));
+            }
             let host_flag = if is_bare_card_type_filter(target, ast::CardTypeMask::CREATURE) {
                 ObjectFilterFlags::ATTACHED_TO_CREATURE
             } else if is_bare_card_type_filter(target, ast::CardTypeMask::LAND) {
@@ -7028,8 +7051,16 @@ fn lower_condition_flag(
                 name: "secret_choices_match".to_owned(),
             },
         )))),
-        v2::ConditionFlag::IsFirstEndStepOfTurn
-        | v2::ConditionFlag::BothTargetsStillLegal
+        v2::ConditionFlag::IsFirstEndStepOfTurn => Ok(ResolutionCondition {
+            left: EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                TurnEventMetric::StepCountThisTurn(spellwake_engine::turn::Step::End),
+                AffectedPlayers::One(ResolvingPlayer::Controller),
+                TurnEventAggregate::Sum,
+            ))),
+            comparison: Comparison::Equal,
+            right: EngineValueExpr::literal(RulesInteger::from(1)),
+        }),
+        v2::ConditionFlag::BothTargetsStillLegal
         | v2::ConditionFlag::PlayerDoesEither
         | v2::ConditionFlag::FaceUpDuringDraft
         | v2::ConditionFlag::WasEmbalmed
@@ -7930,9 +7961,29 @@ fn lower_subject_check_condition(
                 ))
             }
         }
-        v2::SubjectConditionKind::HadCountersOnIt => Err(LoweringError::Unsupported(
-            "v2:cond:subject:had-counters-on-it",
-        )),
+        v2::SubjectConditionKind::HadCountersOnIt => {
+            let counter_subj = match subject {
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::It,
+                ) if ctx.has_object_target => CounterSubjectRef::TargetObject,
+                v2::SubjectRef::SelfObject => CounterSubjectRef::AbilitySource,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cond:subject:had-counters-on-it",
+                    ));
+                }
+            };
+            if counter_subj == CounterSubjectRef::TargetObject {
+                ctx.had_counters_target = true;
+            }
+            Ok(rc_ge_one(EngineValueExpr::CounterCount {
+                subject: counter_subj,
+                kind: None,
+            }))
+        }
         v2::SubjectConditionKind::AttackedBattleThisTurn => {
             let flt = EngineObjectFilter::any().with_turn_history(
                 spellwake_engine::program::ObjectTurnHistory::AttackedBattleThisTurn,
@@ -9307,4 +9358,99 @@ pub(super) fn try_lower_unless_controller_chosen_color(
         ),
     )));
     Ok(true)
+}
+
+pub(super) fn lower_branch_or_else(
+    condition: &v2::ConditionExpr,
+    then_body: &[v2::Effect],
+    otherwise_body: &[v2::Effect],
+    acc: &mut super::ctx::BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    use spellwake_engine::program::Instruction;
+    let has_optional_cast = then_body.iter().any(|e| {
+        matches!(
+            e,
+            v2::Effect::Optional { body, .. }
+                if body.iter().any(|inner| matches!(
+                    inner,
+                    v2::Effect::MutatePlayer {
+                        mutation: v2::PlayerMutation::GrantPlayPermission { .. },
+                        ..
+                    }
+                ))
+        )
+    });
+    if !has_optional_cast {
+        return super::effect::lower_branch_condition(
+            condition,
+            then_body,
+            otherwise_body,
+            acc,
+            ctx,
+        );
+    }
+    let cast_slot = ctx.alloc_binding()?;
+    let saved_len = acc.instructions.len();
+    super::effect::lower_branch_condition(condition, then_body, &[], acc, ctx)?;
+    let mut wired_cast = false;
+    for ins in &mut acc.instructions[saved_len..] {
+        if let Instruction::StackOp(spec) = ins
+            && let spellwake_engine::toolbox::StackOpKind::ImmediateCast(imm) = &mut spec.op
+            && imm.bind_succeeded.is_none()
+        {
+            imm.bind_succeeded = Some(cast_slot);
+            wired_cast = true;
+        }
+    }
+    if !wired_cast {
+        acc.instructions.truncate(saved_len);
+        return super::effect::lower_branch_condition(
+            condition,
+            then_body,
+            otherwise_body,
+            acc,
+            ctx,
+        );
+    }
+    acc.instructions.insert(
+        saved_len,
+        Instruction::BindEnv {
+            binding: cast_slot,
+            value: Box::new(spellwake_engine::toolbox::ExecValue::Bool(false)),
+        },
+    );
+    for ins in &mut acc.instructions[saved_len + 1..] {
+        match ins {
+            Instruction::BranchCondition { destination, .. }
+            | Instruction::Jump { destination } => *destination += 1,
+            _ => {}
+        }
+    }
+    let mut else_acc = super::ctx::BodyAcc::new();
+    else_acc.target = acc.target.clone();
+    else_acc.target_set = acc.target_set;
+    super::effect::lower_effects_into(otherwise_body, &mut else_acc, ctx)?;
+    if else_acc.target_set && !acc.target_set {
+        acc.target = else_acc.target;
+        acc.target_set = true;
+    }
+    let branch_idx = acc.instructions.len();
+    let skip_dest = branch_idx + 1 + else_acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Not(Box::new(
+            spellwake_engine::toolbox::ConditionExpr::BoundBool(cast_slot),
+        ))),
+        destination: skip_dest,
+    });
+    let base = acc.instructions.len();
+    for mut ins in else_acc.instructions {
+        match &mut ins {
+            Instruction::BranchCondition { destination, .. }
+            | Instruction::Jump { destination } => *destination += base,
+            _ => {}
+        }
+        acc.push(ins);
+    }
+    Ok(())
 }

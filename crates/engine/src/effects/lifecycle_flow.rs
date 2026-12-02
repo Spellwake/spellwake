@@ -571,7 +571,9 @@ impl EffectWindow {
             return Err(EffectError::WrongPhase);
         }
         let position = next_turn.position();
-        let entered = previous.is_none_or(|turn| turn.position() != position);
+        let entered = previous.is_none_or(|turn| {
+            turn.position() != position || turn.step_ordinal() != next_turn.step_ordinal()
+        });
         let starts_turn = previous.is_none_or(|turn| turn.position().number != position.number);
         let mut next = self.clone();
         let mut append = RulesJournal::default();
@@ -855,6 +857,8 @@ impl EffectWindow {
             next.characteristics.players_attacked_this_step.clear();
             // The new active/window and actual control-history stamp already exist.
             let before = next.rules_snapshot(Some(next_turn))?;
+            next.characteristics
+                .record_step_begun_this_turn(position.step);
             if position.step == Step::BeginningCombat {
                 next.characteristics.combat_phases_this_turn = next
                     .characteristics

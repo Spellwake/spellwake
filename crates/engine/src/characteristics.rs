@@ -464,8 +464,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) token_creations_this_turn: BTreeMap<SeatId, u16>,
     /// Number of activated ability activations per seat during the current turn (`FirstActivatedAbilityThisTurn`).
     pub(crate) activated_abilities_this_turn: BTreeMap<SeatId, u16>,
-    /// Number of end steps that have begun during the current turn (`IsFirstEndStepOfTurn`).
-    pub(crate) end_steps_begun_this_turn: u8,
+    /// Number of times each step has begun during the current turn (`StepCountThisTurn`).
+    pub(crate) steps_begun_this_turn: BTreeMap<crate::turn::Step, u8>,
     /// Number chosen as a permanent entered the battlefield (Shapeshifter).
     pub(crate) entry_chosen_numbers: BTreeMap<ObjectId, u32>,
     /// Number of permanents sacrificed as a permanent entered the battlefield (Wood Elemental).
@@ -768,7 +768,7 @@ impl Default for CharacteristicState {
             creatures_left_graveyard_this_turn: BTreeSet::new(),
             token_creations_this_turn: BTreeMap::new(),
             activated_abilities_this_turn: BTreeMap::new(),
-            end_steps_begun_this_turn: 0,
+            steps_begun_this_turn: BTreeMap::new(),
             entry_chosen_numbers: BTreeMap::new(),
             entry_sacrificed_counts: BTreeMap::new(),
             entry_chosen_permanents: BTreeMap::new(),
@@ -1729,7 +1729,7 @@ impl CharacteristicState {
         self.creatures_left_graveyard_this_turn.clear();
         self.token_creations_this_turn.clear();
         self.activated_abilities_this_turn.clear();
-        self.end_steps_begun_this_turn = 0;
+        self.steps_begun_this_turn.clear();
         self.dealt_combat_damage_objects_this_turn.clear();
         self.attacked_by_objects_this_turn.clear();
         self.blocked_by_this_turn.clear();
@@ -2935,14 +2935,14 @@ impl CharacteristicState {
             .unwrap_or(0)
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn record_end_step_begun_this_turn(&mut self) {
-        self.end_steps_begun_this_turn = self.end_steps_begun_this_turn.saturating_add(1);
+    pub(crate) fn record_step_begun_this_turn(&mut self, step: crate::turn::Step) {
+        let count = self.steps_begun_this_turn.entry(step).or_insert(0);
+        *count = count.saturating_add(1);
     }
 
     #[must_use]
-    pub(crate) fn end_steps_begun_this_turn(&self) -> u8 {
-        self.end_steps_begun_this_turn
+    pub(crate) fn step_count_this_turn(&self, step: crate::turn::Step) -> u8 {
+        self.steps_begun_this_turn.get(&step).copied().unwrap_or(0)
     }
 
     #[allow(dead_code)]

@@ -4245,6 +4245,7 @@ pub(crate) fn lower_grant_play_permission(
                     copy_card: false,
                     pay_life_equal_to_mv: false,
                     exile_if_would_go_to_graveyard: false,
+                    bind_succeeded: None,
                 },
             ))));
         } else {
@@ -4282,6 +4283,7 @@ pub(crate) fn lower_grant_play_permission(
                     copy_card: false,
                     pay_life_equal_to_mv: false,
                     exile_if_would_go_to_graveyard: false,
+                    bind_succeeded: None,
                 })));
             acc.push(Instruction::ForEach {
                 query: Box::new(ObjectQuery::Bound(chosen_slot)),
@@ -4363,6 +4365,7 @@ pub(crate) fn lower_grant_play_permission(
                 copy_card,
                 pay_life_equal_to_mv: false,
                 exile_if_would_go_to_graveyard: false,
+                bind_succeeded: None,
             },
         ))));
         if ctx.last_unchosen_binding.is_none() && ctx.last_moved_binding.is_some() {

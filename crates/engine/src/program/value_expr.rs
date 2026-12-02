@@ -194,11 +194,18 @@ pub enum CounterSubjectRef {
 }
 
 /// Attached permanents counted by [`ValueExpr::AttachedCount`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttachedCountKind {
     EquipmentOnSource,
     AurasAndEquipmentOnSource,
     CursesOnRelatedPlayer,
+    /// Count of battlefield permanents attached to `host` matching `filter`
+    /// (excluding the ability source when `exclude_source` is true).
+    MatchingOnHost {
+        host: ValueObjectRef,
+        filter: Box<ObjectFilter>,
+        exclude_source: bool,
+    },
 }
 
 /// Player-agnostic zone kind for [`SourceStateExpr::InZone`].
@@ -910,6 +917,8 @@ pub enum TurnEventMetric {
     /// `1` if the player voted for the same (`same_choice == true`) or a different
     /// (`same_choice == false`) choice as the resolving controller in the most recent vote.
     VotedRelativeToController { same_choice: bool },
+    /// Number of times `step` has begun during the current turn (CR 500.8).
+    StepCountThisTurn(crate::turn::Step),
 }
 
 /// Compositional query over per-turn or cast/entry event history.
@@ -1571,10 +1580,17 @@ impl ValueExpr {
                 CounterSubjectRef::PlayerCounter(p, _) => world_player(*p),
                 _ => false,
             },
-            Self::AttachedCount(kind) => matches!(
-                kind,
-                AttachedCountKind::EquipmentOnSource | AttachedCountKind::AurasAndEquipmentOnSource
-            ),
+            Self::AttachedCount(kind) => match kind {
+                AttachedCountKind::EquipmentOnSource
+                | AttachedCountKind::AurasAndEquipmentOnSource => true,
+                AttachedCountKind::MatchingOnHost { host, filter, .. } => {
+                    matches!(
+                        host,
+                        ValueObjectRef::AbilitySource | ValueObjectRef::AttachedHost
+                    ) && world_filter(filter)
+                }
+                AttachedCountKind::CursesOnRelatedPlayer => false,
+            },
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::CardsShortOfHandSize(_) => false,
                 PlayerStatExpr::PlayerIsActivePlayer(p)
@@ -1897,10 +1913,19 @@ impl ValueExpr {
                 CounterSubjectRef::PlayerCounter(p, _) => trig_player(*p),
                 _ => false,
             },
-            Self::AttachedCount(kind) => matches!(
-                kind,
-                AttachedCountKind::EquipmentOnSource | AttachedCountKind::AurasAndEquipmentOnSource
-            ),
+            Self::AttachedCount(kind) => match kind {
+                AttachedCountKind::EquipmentOnSource
+                | AttachedCountKind::AurasAndEquipmentOnSource => true,
+                AttachedCountKind::MatchingOnHost { host, filter, .. } => {
+                    matches!(
+                        host,
+                        ValueObjectRef::AbilitySource
+                            | ValueObjectRef::AttachedHost
+                            | ValueObjectRef::TriggerSubject
+                    ) && world_filter(filter)
+                }
+                AttachedCountKind::CursesOnRelatedPlayer => false,
+            },
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::CardsShortOfHandSize(_) => false,
                 PlayerStatExpr::PlayerIsActivePlayer(p)
@@ -3426,6 +3451,19 @@ impl ValueExpr {
                         Ok(())
                     } else {
                         Err(DefinitionError::InvalidInstruction)
+                    }
+                }
+                AttachedCountKind::MatchingOnHost { host, filter, .. } => {
+                    filter.validate_vocabulary(vocabulary)?;
+                    match host {
+                        ValueObjectRef::AbilitySource | ValueObjectRef::AttachedHost => {
+                            if context.has_source() {
+                                Ok(())
+                            } else {
+                                Err(DefinitionError::InvalidInstruction)
+                            }
+                        }
+                        _ => Ok(()),
                     }
                 }
                 AttachedCountKind::CursesOnRelatedPlayer => {

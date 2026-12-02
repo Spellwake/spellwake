@@ -159,6 +159,7 @@ pub struct TurnScheduler {
     stage: TurnStage,
     skip_first_draw: bool,
     additional_damage_required: bool,
+    step_ordinal: u32,
 }
 impl TurnScheduler {
     /// Private operational fault at an already reached cleanup-priority cut.
@@ -188,6 +189,7 @@ impl TurnScheduler {
             stage: TurnStage::Priority,
             skip_first_draw,
             additional_damage_required: false,
+            step_ordinal: 0,
         };
         state.enter(start.step);
         Ok(state)
@@ -226,6 +228,9 @@ impl TurnScheduler {
     pub fn position(&self) -> TurnPosition {
         self.position
     }
+    pub(crate) fn step_ordinal(&self) -> u32 {
+        self.step_ordinal
+    }
     pub fn stage(&self) -> TurnStage {
         self.stage
     }
@@ -244,6 +249,7 @@ impl TurnScheduler {
     }
     fn enter(&mut self, step: Step) {
         self.position.step = step;
+        self.step_ordinal = self.step_ordinal.wrapping_add(1);
         self.stage = match step {
             Step::Untap => TurnStage::Work(TurnWork::Untap),
             Step::Draw => TurnStage::Work(TurnWork::Draw),

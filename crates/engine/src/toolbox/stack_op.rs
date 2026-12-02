@@ -94,6 +94,8 @@ pub struct ImmediateCastSpec {
     pub copy_card: bool,
     pub pay_life_equal_to_mv: bool,
     pub exile_if_would_go_to_graveyard: bool,
+    /// Optional binding updated with `ExecValue::Bool(true/false)` indicating whether a card was cast/played.
+    pub bind_succeeded: Option<crate::toolbox::BindingId>,
 }
 
 impl ImmediateCastSpec {
@@ -116,6 +118,7 @@ impl ImmediateCastSpec {
             copy_card: false,
             pay_life_equal_to_mv: false,
             exile_if_would_go_to_graveyard: false,
+            bind_succeeded: None,
         }
     }
 

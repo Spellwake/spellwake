@@ -1044,6 +1044,11 @@ impl EffectWindow {
             if let Some(cursor) = self.resolution_cursor_mut() {
                 cursor.results.last_action_succeeded = false;
                 cursor.results.last_action_count = Some(0.into());
+                if let Some(slot) = spec.bind_succeeded {
+                    cursor
+                        .env
+                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                }
             }
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
@@ -1084,6 +1089,11 @@ impl EffectWindow {
             if let Some(cursor) = self.resolution_cursor_mut() {
                 cursor.results.last_action_succeeded = false;
                 cursor.results.last_action_count = Some(0.into());
+                if let Some(slot) = spec.bind_succeeded {
+                    cursor
+                        .env
+                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                }
             }
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
@@ -1140,6 +1150,9 @@ impl EffectWindow {
             if let Some(cursor) = self.resolution_cursor_mut() {
                 cursor.results.last_action_succeeded = true;
                 cursor.results.last_action_count = Some(1.into());
+                if let Some(slot) = spec.bind_succeeded {
+                    cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
+                }
             }
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
@@ -1184,6 +1197,11 @@ impl EffectWindow {
             if let Some(cursor) = self.resolution_cursor_mut() {
                 cursor.results.last_action_succeeded = false;
                 cursor.results.last_action_count = Some(0.into());
+                if let Some(slot) = spec.bind_succeeded {
+                    cursor
+                        .env
+                        .bind(slot, crate::toolbox::ExecValue::Bool(false));
+                }
             }
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
@@ -1282,6 +1300,9 @@ impl EffectWindow {
             if let Some(cursor) = self.resolution_cursor_mut() {
                 cursor.results.last_action_succeeded = true;
                 cursor.results.last_action_count = Some(1.into());
+                if let Some(slot) = spec.bind_succeeded {
+                    cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
+                }
             }
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);
@@ -1314,6 +1335,9 @@ impl EffectWindow {
         if let Some(cursor) = self.resolution_cursor_mut() {
             cursor.results.last_action_succeeded = true;
             cursor.results.last_action_count = Some(1.into());
+            if let Some(slot) = spec.bind_succeeded {
+                cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
+            }
         }
         self.advance_instruction()?;
         Ok(StepOutcome::Continue)
