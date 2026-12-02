@@ -1001,39 +1001,21 @@ impl EffectWindow {
                 }
             }
             ObjectMutation::Control(ControlOp::Exchange { other }) => {
-                let (a_opt, b_opt) = if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
-                    && matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
-                    && self.window.target_assessment().is_some()
-                {
-                    let targets: Vec<ObjectId> =
-                        self.legal_permanent_targets()?.into_iter().collect();
-                    if targets.len() == 2 {
-                        (Some(targets[0]), Some(targets[1]))
+                // CR 701.10a: support exchanging control of a bound spell on the stack and a
+                // permanent on the battlefield (e.g. Sudden Substitution).
+                let bound_stack_entry = |q: &crate::toolbox::ObjectQuery| -> Option<StackEntryId> {
+                    if let crate::toolbox::ObjectQuery::Bound(slot) = q {
+                        self.resolution_cursor()
+                            .and_then(|c| c.env.target_stack_entries(*slot).into_iter().next())
                     } else {
-                        // CR 701.10a: if the entire exchange cannot be completed because fewer
-                        // than two legal permanent targets remain, nothing happens.
-                        (None, None)
+                        None
                     }
-                } else if other.as_ref() == &spec.source {
-                    if selected.len() == 2 {
-                        (Some(selected[0]), Some(selected[1]))
-                    } else {
-                        (None, None)
-                    }
-                } else {
-                    let a_opt = if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
-                        && self.window.target_assessment().is_some()
-                    {
-                        self.legal_permanent_targets()?.into_iter().next()
-                    } else {
-                        selected.first().copied()
-                    };
-                    let b_opt = if matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
-                        && self.window.target_assessment().is_some()
-                    {
-                        self.legal_permanent_targets()?.into_iter().next()
-                    } else {
-                        self.eval_object_query_at(
+                };
+                let stack_a = bound_stack_entry(&spec.source);
+                let stack_b = bound_stack_entry(other);
+                if let Some((spell_id, perm_id)) = match (stack_a, stack_b) {
+                    (Some(s), None) => self
+                        .eval_object_query_at(
                             controller,
                             Some(entry),
                             other,
@@ -1041,77 +1023,171 @@ impl EffectWindow {
                         )?
                         .into_iter()
                         .next()
-                    };
-                    (a_opt, b_opt)
-                };
-                if let (Some(a), Some(b)) = (a_opt, b_opt)
-                    && a != b
-                {
+                        .map(|p| (s, p)),
+                    (None, Some(s)) => selected.first().copied().map(|p| (s, p)),
+                    _ => None,
+                } {
                     let before = self.rules_snapshot(None)?;
                     let current = &before.view().evaluated;
-                    let pairwise_ok = self
-                        .payloads
-                        .get(&entry.id())
-                        .and_then(|p| match p {
-                            crate::effects::StackPayload::Instructions(inner) => Some(&inner.body),
-                            crate::effects::StackPayload::Permanent => None,
-                        })
-                        .is_none_or(|body| {
-                            self.validate_multi_target_constraints(
-                                body,
-                                &[TargetRef::Object(a), TargetRef::Object(b)],
-                                current,
-                            )
-                            .is_ok()
-                        });
-                    let ctrl_a = current
-                        .get(a)
+                    let spell_ctrl = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == spell_id)
+                        .map(StackEntry::controller);
+                    let perm_ctrl = current
+                        .get(perm_id)
                         .filter(|o| o.zone == ObjectZone::Battlefield)
                         .and_then(|o| o.controller);
-                    let ctrl_b = current
-                        .get(b)
-                        .filter(|o| o.zone == ObjectZone::Battlefield)
-                        .and_then(|o| o.controller);
-                    if pairwise_ok
-                        && let (Some(ca), Some(cb)) = (ctrl_a, ctrl_b)
-                        && ca != cb
+                    if let (Some(sc), Some(pc)) = (spell_ctrl, perm_ctrl)
+                        && sc != pc
                     {
-                        let eff_a = self.characteristics.add_effect(
+                        let prev_spell_ctrl = self.window.gain_spell_control(spell_id, pc)?;
+                        let eff_perm = self.characteristics.add_effect(
                             entry.id(),
-                            a,
-                            ResolvedParts(vec![ResolvedPart::Control(cb)]),
-                            crate::characteristics::ResolvedDuration::NoStatedDuration,
-                        )?;
-                        let eff_b = self.characteristics.add_effect(
-                            entry.id(),
-                            b,
-                            ResolvedParts(vec![ResolvedPart::Control(ca)]),
+                            perm_id,
+                            ResolvedParts(vec![ResolvedPart::Control(sc)]),
                             crate::characteristics::ResolvedDuration::NoStatedDuration,
                         )?;
                         self.emit_from(cause, &before, None, ctx.append, |old, new, _| {
-                            let app_a = characteristic_appearance_changes(
+                            let app = characteristic_appearance_changes(
                                 old,
                                 new,
-                                eff_a.affected.iter().copied(),
-                            )?;
-                            let app_b = characteristic_appearance_changes(
-                                old,
-                                new,
-                                eff_b.affected.iter().copied(),
+                                eff_perm.affected.iter().copied(),
                             )?;
                             Ok(vec![
-                                RulesOccurrence::ContinuousEffectCreated {
-                                    effect: eff_a,
-                                    appearances: app_a,
+                                RulesOccurrence::SpellControllerChanged {
+                                    entry: spell_id,
+                                    before: prev_spell_ctrl,
+                                    after: pc,
                                 },
                                 RulesOccurrence::ContinuousEffectCreated {
-                                    effect: eff_b,
-                                    appearances: app_b,
+                                    effect: eff_perm,
+                                    appearances: app,
                                 },
                             ])
                         })?;
-                        mutated = vec![a, b];
+                        mutated = vec![perm_id];
                         succeeded = true;
+                    }
+                } else {
+                    let (a_opt, b_opt) =
+                        if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                            && matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
+                            && self.window.target_assessment().is_some()
+                        {
+                            let targets: Vec<ObjectId> =
+                                self.legal_permanent_targets()?.into_iter().collect();
+                            if targets.len() == 2 {
+                                (Some(targets[0]), Some(targets[1]))
+                            } else {
+                                // CR 701.10a: if the entire exchange cannot be completed because fewer
+                                // than two legal permanent targets remain, nothing happens.
+                                (None, None)
+                            }
+                        } else if other.as_ref() == &spec.source {
+                            if selected.len() == 2 {
+                                (Some(selected[0]), Some(selected[1]))
+                            } else {
+                                (None, None)
+                            }
+                        } else {
+                            let a_opt =
+                                if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                                    && self.window.target_assessment().is_some()
+                                {
+                                    self.legal_permanent_targets()?.into_iter().next()
+                                } else {
+                                    selected.first().copied()
+                                };
+                            let b_opt =
+                                if matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
+                                    && self.window.target_assessment().is_some()
+                                {
+                                    self.legal_permanent_targets()?.into_iter().next()
+                                } else {
+                                    self.eval_object_query_at(
+                                        controller,
+                                        Some(entry),
+                                        other,
+                                        self.resolution_cursor(),
+                                    )?
+                                    .into_iter()
+                                    .next()
+                                };
+                            (a_opt, b_opt)
+                        };
+                    if let (Some(a), Some(b)) = (a_opt, b_opt)
+                        && a != b
+                    {
+                        let before = self.rules_snapshot(None)?;
+                        let current = &before.view().evaluated;
+                        let pairwise_ok = self
+                            .payloads
+                            .get(&entry.id())
+                            .and_then(|p| match p {
+                                crate::effects::StackPayload::Instructions(inner) => {
+                                    Some(&inner.body)
+                                }
+                                crate::effects::StackPayload::Permanent => None,
+                            })
+                            .is_none_or(|body| {
+                                self.validate_multi_target_constraints(
+                                    body,
+                                    &[TargetRef::Object(a), TargetRef::Object(b)],
+                                    current,
+                                )
+                                .is_ok()
+                            });
+                        let ctrl_a = current
+                            .get(a)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .and_then(|o| o.controller);
+                        let ctrl_b = current
+                            .get(b)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .and_then(|o| o.controller);
+                        if pairwise_ok
+                            && let (Some(ca), Some(cb)) = (ctrl_a, ctrl_b)
+                            && ca != cb
+                        {
+                            let eff_a = self.characteristics.add_effect(
+                                entry.id(),
+                                a,
+                                ResolvedParts(vec![ResolvedPart::Control(cb)]),
+                                crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            )?;
+                            let eff_b = self.characteristics.add_effect(
+                                entry.id(),
+                                b,
+                                ResolvedParts(vec![ResolvedPart::Control(ca)]),
+                                crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            )?;
+                            self.emit_from(cause, &before, None, ctx.append, |old, new, _| {
+                                let app_a = characteristic_appearance_changes(
+                                    old,
+                                    new,
+                                    eff_a.affected.iter().copied(),
+                                )?;
+                                let app_b = characteristic_appearance_changes(
+                                    old,
+                                    new,
+                                    eff_b.affected.iter().copied(),
+                                )?;
+                                Ok(vec![
+                                    RulesOccurrence::ContinuousEffectCreated {
+                                        effect: eff_a,
+                                        appearances: app_a,
+                                    },
+                                    RulesOccurrence::ContinuousEffectCreated {
+                                        effect: eff_b,
+                                        appearances: app_b,
+                                    },
+                                ])
+                            })?;
+                            mutated = vec![a, b];
+                            succeeded = true;
+                        }
                     }
                 }
             }

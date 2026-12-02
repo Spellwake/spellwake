@@ -7679,6 +7679,16 @@ fn eval_world_player_selector(
                 Vec::new()
             }
         }
+        PlayerSelector::DealtCombatDamageByNameThisGame { base, source_name } => {
+            eval_world_player_selector(ctx, base)
+                .into_iter()
+                .filter(|seat| {
+                    ctx.state
+                        .players_dealt_combat_damage_by_name_this_game
+                        .contains(&(*seat, source_name.clone()))
+                })
+                .collect()
+        }
         PlayerSelector::StatExtremum {
             base,
             stat,

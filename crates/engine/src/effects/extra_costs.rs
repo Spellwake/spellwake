@@ -1879,7 +1879,7 @@ impl EffectWindow {
 
     // Internal helper takes counter target, delta, optional X amount, and journal context directly.
     #[allow(clippy::too_many_arguments)]
-    fn pay_counter_delta_at_cut(
+    pub(super) fn pay_counter_delta_at_cut(
         &mut self,
         target: ObjectId,
         kind: CounterKind,

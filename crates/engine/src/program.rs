@@ -4350,7 +4350,8 @@ fn validate_toolbox_player_selector(
         PlayerSelector::EachOtherOpponent => {
             ResolvingPlayer::UniqueRelatedPlayer.validate(context, target, definitely_exiled_target)
         }
-        PlayerSelector::StatExtremum { base, .. } => {
+        PlayerSelector::StatExtremum { base, .. }
+        | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. } => {
             validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
         PlayerSelector::Filtered { base, condition } => {

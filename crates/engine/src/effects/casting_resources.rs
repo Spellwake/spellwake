@@ -749,6 +749,20 @@ impl EffectWindow {
             if matches!(resource, CastResource::ExtraCost(_)) {
                 continue;
             }
+            if let CastResource::Convoke { creature, .. } = resource
+                && let Some(spell_obj) = self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry)
+                    .and_then(|e| self.window.spell_object(e))
+            {
+                self.object_tags.set(
+                    creature,
+                    crate::toolbox::TagKey::LinkedSource(spell_obj),
+                    crate::toolbox::TagValue::Text("convoke".to_owned()),
+                );
+            }
             if matches!(resource, CastResource::ExileHandForAlternative(_)) {
                 if !hand_exiles_paid {
                     let before = self.rules_snapshot(turn)?;

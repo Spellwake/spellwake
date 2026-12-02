@@ -127,6 +127,7 @@ impl EffectWindow {
         let mut tap_controlled_artifact = false;
         let mut discard_hand = false;
         let mut pay_life: Option<RulesInteger> = None;
+        let mut remove_self_counters: Vec<(crate::effects::CounterKind, u32)> = Vec::new();
         let mut skip_source_tap = false;
         let mut restriction: Option<ManaOutputRestriction> = None;
         let mut side_effect: Option<ManaSideEffect> = None;
@@ -169,6 +170,10 @@ impl EffectWindow {
                         Some(prev) => prev.plus(&amount),
                         None => amount,
                     });
+                    cursor = *output;
+                }
+                ManaOutputModifier::RemoveSelfCounters { kind, count } => {
+                    remove_self_counters.push((kind, count));
                     cursor = *output;
                 }
                 ManaOutputModifier::SkipSourceTap => {
@@ -523,7 +528,9 @@ impl EffectWindow {
             if cost_objects.is_some_and(|objects| !objects.is_empty()) {
                 return Err(EffectError::InvalidCastResource);
             }
-            Self::validate_creature_tap_history(card, current)?;
+            if !skip_source_tap {
+                Self::validate_creature_tap_history(card, current)?;
+            }
             card
         };
         let mut consumed_first_each_turn: Vec<(ObjectId, crate::characteristics::StaticAbilityId)> =
@@ -1073,6 +1080,23 @@ impl EffectWindow {
                 crate::mana::ManaRestriction::Predicate(pred)
             }
         });
+        for (kind, count) in remove_self_counters {
+            let needed = RulesInteger::from(i64::from(count));
+            let removed = next
+                .pay_counter_delta_at_cut(
+                    source,
+                    kind,
+                    crate::activated::CounterCostDelta::RemoveX,
+                    Some(&needed),
+                    crate::occurrence::EventCause::ManaAbilityCost { source, ability },
+                    None,
+                    &mut append,
+                )
+                .map_err(|_| EffectError::InvalidCastResource)?;
+            if removed < needed {
+                return Err(EffectError::InvalidCastResource);
+            }
+        }
         if let Some(cost_life) = pay_life {
             if !next
                 .life

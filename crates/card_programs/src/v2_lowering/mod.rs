@@ -9978,4 +9978,135 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a21_cards_lower_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-a21-test".to_string(),
+            [1u8; 32],
+            vec![
+                "Bear".to_string(),
+                "Druid".to_string(),
+                "Elf".to_string(),
+                "Goblin".to_string(),
+                "Halfling".to_string(),
+                "Horror".to_string(),
+                "Human".to_string(),
+                "Servo".to_string(),
+                "Warrior".to_string(),
+                "Wizard".to_string(),
+            ],
+        )
+        .expect("vocab");
+        type CardCase<'a> = (
+            &'a str,
+            &'a str,
+            &'a str,
+            Option<(&'a str, &'a str)>,
+            &'a str,
+        );
+        let cards: &[CardCase<'_>] = &[
+            (
+                "Rasputin Dreamweaver",
+                "Legendary Creature \u{2014} Human Wizard",
+                "{4}{W}{U}",
+                Some(("4", "1")),
+                "Rasputin enters with seven dream counters on it.\nRemove a dream counter from Rasputin: Add {C}.\nRemove a dream counter from Rasputin: Prevent the next 1 damage that would be dealt to Rasputin this turn.\nAt the beginning of your upkeep, if Rasputin started the turn untapped, put a dream counter on it.\nRasputin can't have more than seven dream counters on it.",
+            ),
+            (
+                "Sudden Substitution",
+                "Instant",
+                "{2}{U}{U}",
+                None,
+                "Split second\nExchange control of target noncreature spell and target creature. Then the spell's controller may choose new targets for it.",
+            ),
+            (
+                "Animation Module",
+                "Artifact",
+                "{1}",
+                None,
+                "Whenever one or more +1/+1 counters are put on a permanent you control, you may pay {1}. If you do, create a 1/1 colorless Servo artifact creature token.\n{3}, {T}: Choose a counter on target permanent or player. Give that permanent or player another counter of that kind.",
+            ),
+            (
+                "Illusionist's Gambit",
+                "Instant",
+                "{2}{U}{U}",
+                None,
+                "Cast this spell only during the declare blockers step on an opponent's turn.\nRemove all attacking creatures from combat and untap them. After this phase, there is an additional combat phase. Each of those creatures attacks that combat if able. They can't attack you or planeswalkers you control that combat.",
+            ),
+            (
+                "Doomsday",
+                "Sorcery",
+                "{B}{B}{B}",
+                None,
+                "Search your library and graveyard for five cards and exile the rest. Put the chosen cards on top of your library in any order. You lose half your life, rounded up.",
+            ),
+            (
+                "Gollum, Obsessed Stalker",
+                "Legendary Creature \u{2014} Halfling Horror",
+                "{1}{B}",
+                Some(("1", "1")),
+                "Skulk\nAt the beginning of your end step, each opponent dealt combat damage this game by a creature named Gollum, Obsessed Stalker loses life equal to the amount of life you gained this turn.",
+            ),
+            (
+                "Cultural Exchange",
+                "Sorcery",
+                "{4}{U}{U}",
+                None,
+                "Choose any number of creatures target player controls. Choose the same number of creatures another target player controls. Those players exchange control of those creatures.",
+            ),
+            (
+                "Everything Comes to Dust",
+                "Sorcery",
+                "{7}{W}{W}{W}",
+                None,
+                "Convoke\nExile all creatures except those that share a creature type with a creature that convoked this spell, all artifacts, and all enchantments.",
+            ),
+        ];
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle_text) in cards {
+            let card = spellwake_content::InventoryCard {
+                scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+                oracle_id: Some("00000000-0000-0000-0000-000000000001".to_string()),
+                name: name.to_string(),
+                layout: "normal".to_string(),
+                faces: vec![spellwake_content::CatalogFace {
+                    name: name.to_string(),
+                    type_line: Some(type_line.to_string()),
+                    oracle_text: Some(oracle_text.to_string()),
+                    mana_cost: Some(mana_cost.to_string()),
+                    power: pt.map(|(p, _)| p.to_string()),
+                    toughness: pt.map(|(_, t)| t.to_string()),
+                }],
+                legalities: BTreeMap::new(),
+                eligible_formats: Vec::new(),
+                required_by_base_formats: true,
+                program_evidence: "wave-a21-unit-test",
+            };
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                    if name == "Rasputin Dreamweaver" && prog.mana.len() != 1 {
+                        failures.push(format!(
+                            "{name}: expected 1 CR 605.1a mana ability, got {}",
+                            prog.mana.len()
+                        ));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!(
+                        "{name}: lowering err = {} ({err:?})",
+                        err.reason_code()
+                    ));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A21 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

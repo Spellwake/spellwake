@@ -723,6 +723,17 @@ impl EffectWindow {
     ) -> Result<Vec<SeatId>, EffectError> {
         let mut out = Vec::new();
         match selector {
+            PlayerSelector::DealtCombatDamageByNameThisGame { base, source_name } => {
+                let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                return Ok(candidates
+                    .into_iter()
+                    .filter(|seat| {
+                        self.characteristics
+                            .players_dealt_combat_damage_by_name_this_game
+                            .contains(&(*seat, source_name.clone()))
+                    })
+                    .collect());
+            }
             PlayerSelector::StatExtremum {
                 base,
                 stat,

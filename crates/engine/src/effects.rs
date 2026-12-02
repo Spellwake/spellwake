@@ -9503,17 +9503,37 @@ impl EffectWindow {
         {
             self.copying_original(entry.id())
                 .ok_or(EffectError::WrongResolutionFrame)?
-        } else if matches!(
-            self.current_instruction()?,
-            Instruction::StackOp(spec) if spec.is_interactive_copy_or_retarget()
-        ) {
-            let bound = self.instruction_target(entry)?;
-            let TargetRef::Stack(original) = bound.choice().target else {
-                return Err(EffectError::InconsistentProgram);
-            };
-            original
+        } else if let Instruction::StackOp(spec) = self.current_instruction()?
+            && spec.is_interactive_copy_or_retarget()
+        {
+            match spec.target {
+                crate::toolbox::StackTargetSelector::Bound(binding) => self
+                    .resolution_cursor()
+                    .and_then(|c| c.env.target_stack_entries(binding).into_iter().next())
+                    .ok_or(EffectError::InconsistentProgram)?,
+                _ => {
+                    let bound = self.instruction_target(entry)?;
+                    let TargetRef::Stack(original) = bound.choice().target else {
+                        return Err(EffectError::InconsistentProgram);
+                    };
+                    original
+                }
+            }
         } else {
             return Err(EffectError::WrongResolutionFrame);
+        };
+        let bound_retarget_chooser = if let Instruction::StackOp(spec) =
+            self.current_instruction()?
+            && matches!(spec.target, crate::toolbox::StackTargetSelector::Bound(_))
+            && matches!(spec.op, crate::toolbox::StackOpKind::Retarget { .. })
+        {
+            self.window
+                .entries()
+                .iter()
+                .find(|s| s.id() == original)
+                .map(|s| s.controller())
+        } else {
+            None
         };
         Ok(CopyResolution {
             revision: self.revision,
@@ -9525,7 +9545,9 @@ impl EffectWindow {
                     .unwrap_or(payload.pending_copy_targets.len()),
                 _ => return Err(EffectError::WrongResolutionFrame),
             },
-            chooser: self.copy_chooser(entry.id()).unwrap_or(entry.controller()),
+            chooser: bound_retarget_chooser
+                .or_else(|| self.copy_chooser(entry.id()))
+                .unwrap_or(entry.controller()),
             instruction: self
                 .instruction_index()
                 .ok_or(EffectError::WrongResolutionFrame)?,

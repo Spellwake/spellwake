@@ -1869,7 +1869,9 @@ impl EffectWindow {
             Instruction::StackOp(spec) if spec.is_keyword_cast_or_copy_op() => {
                 Ok(StepOutcome::Next(Instruction::StackOp(spec)))
             }
-            Instruction::StackOp(spec) if !spec.requires_stack_target() => {
+            Instruction::StackOp(spec)
+                if !spec.requires_stack_target() && !spec.is_interactive_copy_or_retarget() =>
+            {
                 self.execute_non_targeted_stack_op(ctx, entry, index, &spec)
             }
             other => Ok(StepOutcome::Next(other)),

@@ -2342,8 +2342,21 @@ impl EffectWindow {
         instruction: Instruction,
     ) -> Result<StepOutcome, EffectError> {
         let _ = index;
-        let bound = self.instruction_target(&entry)?;
-        let target = bound.choice().target;
+        let target = if let Instruction::StackOp(ref spec) = instruction
+            && let crate::toolbox::StackTargetSelector::Bound(binding) = spec.target
+        {
+            let Some(id) = self
+                .resolution_cursor()
+                .and_then(|c| c.env.target_stack_entries(binding).into_iter().next())
+            else {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+            TargetRef::Stack(id)
+        } else {
+            let bound = self.instruction_target(&entry)?;
+            bound.choice().target
+        };
         if !self.operation_available(&instruction, target)? {
             self.advance_instruction()?;
             #[cfg(test)]
@@ -2383,15 +2396,36 @@ impl EffectWindow {
                     }
                 );
                 let required_filter = spec.interactive_retarget_filter();
-                let TargetRef::Stack(original) = target else {
-                    return Err(EffectError::InconsistentProgram);
+                let original = match spec.target {
+                    crate::toolbox::StackTargetSelector::Bound(binding) => {
+                        let Some(id) = self
+                            .resolution_cursor()
+                            .and_then(|c| c.env.target_stack_entries(binding).into_iter().next())
+                        else {
+                            self.advance_instruction()?;
+                            return Ok(StepOutcome::Continue);
+                        };
+                        id
+                    }
+                    _ => {
+                        let TargetRef::Stack(original) = target else {
+                            return Err(EffectError::InconsistentProgram);
+                        };
+                        original
+                    }
                 };
-                let source = self
+                let Some(source) = self
                     .window
                     .entries()
                     .iter()
                     .find(|spell| spell.id() == original)
-                    .ok_or(EffectError::InconsistentProgram)?;
+                else {
+                    if matches!(spec.target, crate::toolbox::StackTargetSelector::Bound(_)) {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                    return Err(EffectError::InconsistentProgram);
+                };
                 if is_change_only
                     && !self.can_change_only_target(source, required_filter, entry.controller())?
                 {
@@ -2401,7 +2435,12 @@ impl EffectWindow {
                 if source.targets().targets().is_empty() {
                     #[cfg(test)]
                     let copying_entry = entry.id();
-                    let controller = entry.controller();
+                    let controller =
+                        if matches!(spec.target, crate::toolbox::StackTargetSelector::Bound(_)) {
+                            source.controller()
+                        } else {
+                            entry.controller()
+                        };
                     self.apply_instruction(
                         entry,
                         instruction,

@@ -4060,6 +4060,16 @@ impl EffectWindow {
                                 self.characteristics
                                     .players_dealt_combat_damage_since_last_turn
                                     .insert(player);
+                                if let crate::damage::DamageSourceId::Object(dealer) =
+                                    damage.source.id()
+                                    && let Some(eval_obj) = before.evaluated.get(dealer)
+                                {
+                                    for name in eval_obj.current_names.iter() {
+                                        self.characteristics
+                                            .players_dealt_combat_damage_by_name_this_game
+                                            .insert((player, name.to_string()));
+                                    }
+                                }
                             }
                         }
                         crate::damage::DamageRecipient::Creature(id) => {

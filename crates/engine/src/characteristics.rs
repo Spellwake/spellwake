@@ -255,6 +255,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) players_dealt_combat_damage_this_turn: BTreeSet<SeatId>,
     /// Players dealt combat damage since their last turn ended (cleared for a player when their turn ends).
     pub(crate) players_dealt_combat_damage_since_last_turn: BTreeSet<SeatId>,
+    /// `(damaged_player, source_name)` pairs for combat damage dealt by objects this game (e.g. Gollum, Obsessed Stalker).
+    pub(crate) players_dealt_combat_damage_by_name_this_game: BTreeSet<(SeatId, String)>,
     /// Greatest amount of damage dealt by a single source in a single damage event this turn.
     pub(crate) max_damage_dealt_by_single_source_this_turn: RulesInteger,
     /// Players under whose control a permanent entered the battlefield face down this turn.
@@ -649,6 +651,7 @@ impl Default for CharacteristicState {
             players_dealt_damage_this_turn: BTreeSet::new(),
             players_dealt_combat_damage_this_turn: BTreeSet::new(),
             players_dealt_combat_damage_since_last_turn: BTreeSet::new(),
+            players_dealt_combat_damage_by_name_this_game: BTreeSet::new(),
             max_damage_dealt_by_single_source_this_turn: 0.into(),
             players_entered_face_down_this_turn: BTreeSet::new(),
             players_turned_face_up_this_turn: BTreeSet::new(),

@@ -1376,9 +1376,9 @@ fn cond_sole_object_antecedent(cond: &v2::ConditionExpr) -> CondAntecedent {
         v2::ConditionExpr::Compare { lhs, rhs, .. } => {
             value_sole_object_antecedent(lhs).join(value_sole_object_antecedent(rhs))
         }
-        v2::ConditionExpr::Flag(v2::ConditionFlag::CardsExiledWithSelf) => {
-            CondAntecedent::SelfObject
-        }
+        v2::ConditionExpr::Flag(
+            v2::ConditionFlag::CardsExiledWithSelf | v2::ConditionFlag::StartedTurnUntapped,
+        ) => CondAntecedent::SelfObject,
         v2::ConditionExpr::ZoneHasCount { filter, .. }
             if filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) =>
         {
