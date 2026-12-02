@@ -719,6 +719,9 @@ impl EffectWindow {
                         {
                             continue;
                         }
+                        if self.try_replace_destroy_permanent(id)? {
+                            continue;
+                        }
                         if *allow_regenerate
                             && let Some(shields) = self.regeneration_shields.get_mut(&id)
                             && let Some(first) = shields.iter().next().copied()
@@ -1538,6 +1541,7 @@ impl EffectWindow {
                         }
                         let new_id = mv.after.id();
                         self.characteristics.register_battlefield_entry(new_id)?;
+                        self.apply_battlefield_entry_replacements(&[new_id])?;
                         if *tapped && let Ok(updated) = self.window.enter_tapped(new_id) {
                             mv.after = updated;
                         }

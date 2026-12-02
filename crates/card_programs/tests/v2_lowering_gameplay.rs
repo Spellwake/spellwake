@@ -27481,5 +27481,295 @@ Dredge 2",
     );
 }
 
+
+#[test]
+fn wave_b11_gather_specimens_and_mystic_reflection_runtime() {
+    let vocab = test_vocab();
+    let gather = compile_card(
+        &vocab,
+        "Gather Specimens",
+        "Instant",
+        Some("{3}{U}{U}{U}"),
+        None,
+        "If a creature would enter the battlefield under an opponent's control this turn, it enters under your control instead.",
+    );
+    let mystic = compile_card(
+        &vocab,
+        "Mystic Reflection",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Choose target nonlegendary creature. The next time one or more creatures or planeswalkers enter this turn, they enter as copies of the chosen creature.\nForetell {U}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let flash_giant = compile_card(
+        &vocab,
+        "Flash Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("4", "4")),
+        "Flash",
+    );
+
+    // 1. Gather Specimens: Alice casts Gather Specimens, Bob casts Flash Giant, Alice gets control of it!
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gather,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: flash_giant.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 3),
+            (ALICE, ManaType::Colourless, 3),
+            (BOB, ManaType::Red, 1),
+            (BOB, ManaType::Colourless, 3),
+        ],
+        0,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = pass(&game);
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let giant_obj = object(&game, 2);
+    assert_eq!(giant_obj.zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        giant_obj.controller(),
+        Some(ALICE),
+        "Gather Specimens must cause Bob's entering creature to enter under Alice's control"
+    );
+
+    // 2. Mystic Reflection: Alice casts Mystic Reflection targeting Grizzly Bears (2/2),
+    //    then Bob casts Flash Giant (4/4) -> it enters as a copy of Grizzly Bears (2/2)!
+    let mut game2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mystic,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: flash_giant,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 1),
+            (BOB, ManaType::Red, 1),
+            (BOB, ManaType::Colourless, 3),
+        ],
+        0,
+    );
+    let bear_id = object(&game2, 10).id();
+    game2 = advance(
+        &game2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game2, 11).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game2 = resolve_top(&game2);
+    game2 = pass(&game2);
+    game2 = advance(
+        &game2,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game2, 12).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game2 = resolve_top(&game2);
+    let copied_chars = game2
+        .execution()
+        .current_characteristics(object(&game2, 12).id())
+        .unwrap()
+        .unwrap();
+    let pt = copied_chars.power_toughness.as_ref().unwrap();
+    assert_eq!(
+        pt.derived.power,
+        2.into(),
+        "Mystic Reflection must make the entering 4/4 Giant enter as a 2/2 copy of Grizzly Bears"
+    );
+    assert_eq!(pt.derived.toughness, 2.into());
+}
+
+#[test]
+fn wave_b11_pyramids_replaces_land_destruction_one_shot() {
+    let vocab = test_vocab();
+    let pyramids = compile_card(
+        &vocab,
+        "Pyramids",
+        "Artifact",
+        Some("{6}"),
+        None,
+        "{2}: Choose one —\n• Destroy target Aura attached to a land.\n• The next time target land would be destroyed this turn, remove all damage marked on it instead.",
+    );
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let stone_rain = compile_card(
+        &vocab,
+        "Stone Rain",
+        "Sorcery",
+        Some("{2}{R}"),
+        None,
+        "Destroy target land.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pyramids,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: stone_rain.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: stone_rain,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (ALICE, ManaType::Colourless, 6)],
+        0,
+    );
+    let pyramids_id = object(&game, 1).id();
+    let forest_id = object(&game, 2).id();
+
+    // Activate Pyramids mode 1 (0-indexed: mode 1 = "The next time target land would be destroyed this turn...")
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateModalAbility {
+            source: pyramids_id,
+            ability: first_activated_id(&game, 1),
+            modes: vec![spellwake_engine::mana::CastMode {
+                mode: 1,
+                target: Some(TargetRef::Object(forest_id)),
+                targets: Vec::new(),
+            }],
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // First Stone Rain targeting Forest -> destruction is replaced by Pyramids; Forest survives!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(forest_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Battlefield,
+        "Pyramids must replace the first destruction of the targeted land"
+    );
+
+    // Second Stone Rain targeting Forest -> one-shot shield was consumed, so Forest is now destroyed!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Object(forest_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Pyramids replacement shield must be one-shot, allowing the second Stone Rain to destroy the land"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

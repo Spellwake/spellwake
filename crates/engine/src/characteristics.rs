@@ -142,6 +142,8 @@ pub(crate) struct CharacteristicState {
     /// Physical commander designations used by rules that inspect the evaluated battlefield.
     pub(crate) commander_cards: BTreeSet<CardId>,
     pub(crate) entry_copies: BTreeMap<ObjectId, std::sync::Arc<crate::program::Program>>,
+    /// Entry copies that expire at cleanup of the turn they entered (e.g. Cursed Mirror).
+    pub(crate) until_eot_entry_copies: BTreeSet<ObjectId>,
     /// Component additions that postdate an individual copy effect, for this permanent only.
     mutated_copies: BTreeMap<
         (ObjectId, ContinuousEffectId),
@@ -547,6 +549,7 @@ impl Default for CharacteristicState {
         Self {
             commander_cards: BTreeSet::new(),
             entry_copies: BTreeMap::new(),
+            until_eot_entry_copies: BTreeSet::new(),
             mutated_copies: BTreeMap::new(),
             mutated_entry_faces: BTreeMap::new(),
             commander_chosen_colors: BTreeMap::new(),
@@ -1452,6 +1455,9 @@ impl CharacteristicState {
         turn: u64,
     ) -> Vec<ContinuousEffectId> {
         self.player_color_protection.clear();
+        for id in std::mem::take(&mut self.until_eot_entry_copies) {
+            self.entry_copies.remove(&id);
+        }
         let active_attackers = self
             .attacking_creatures_this_turn
             .get(&active)

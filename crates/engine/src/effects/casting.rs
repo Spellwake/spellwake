@@ -2630,6 +2630,16 @@ impl EffectWindow {
         let active_escalate_extra_uses_x = escalate_extra_costs
             .iter()
             .any(crate::activated::ExtraActivationCost::uses_chosen_x);
+        let active_madness_extra_uses_x = cast_for_madness
+            && current_spell
+                .printed_text
+                .madness
+                .as_ref()
+                .is_some_and(|m| {
+                    m.extra_costs
+                        .iter()
+                        .any(crate::activated::ExtraActivationCost::uses_chosen_x)
+                });
         let extra_cast_uses_x = program
             .extra_cast_costs
             .iter()
@@ -2638,9 +2648,11 @@ impl EffectWindow {
             || active_kicker_extra_uses_x
             || active_alt_extra_uses_x
             || active_gy_self_extra_uses_x
-            || active_flashback_extra_uses_x;
+            || active_flashback_extra_uses_x
+            || active_madness_extra_uses_x;
         let chosen_x = if priced_x_symbols == 0
             && (!cast_for_miracle || program.x_mana_symbols == 0)
+            && (!cast_for_madness || program.x_mana_symbols == 0)
             && !program.graveyard_exile_x_cost
             && !variable_kicker
             && !life_price.is_some_and(ValueExpr::is_chosen_x)
@@ -2664,12 +2676,16 @@ impl EffectWindow {
                 || from_plot
                 || resolving_cast.is_some_and(|cast| {
                     cast.kind != ExileCastAbility::Impulse
-                        && !(cast.kind == ExileCastAbility::Madness && priced_x_symbols != 0)
+                        && !(cast.kind == ExileCastAbility::Madness
+                            && (priced_x_symbols != 0 || active_madness_extra_uses_x))
                 })
                 || (payment.use_alternative && !via_granted_escape);
             if x < 0.into()
-                || (priced_x_symbols == 0 && cast_for_miracle
-                    || program.x_mana_symbols != 0 && fixed_alternative && !cast_for_miracle)
+                || (priced_x_symbols == 0 && (cast_for_miracle || cast_for_madness)
+                    || program.x_mana_symbols != 0
+                        && fixed_alternative
+                        && !cast_for_miracle
+                        && !cast_for_madness)
                     && x.is_positive()
             {
                 return Err(EffectError::InvalidCastResource);
@@ -4135,19 +4151,6 @@ impl EffectWindow {
                     .unwrap_or_else(|| 0.into())
                     .plus(&i64::from(program.flashback_life).into()),
             )
-        } else if cast_for_madness
-            && let Some(madness_life) = current_spell
-                .printed_text
-                .madness
-                .as_ref()
-                .map(|m| m.life)
-                .filter(|&l| l > 0)
-        {
-            Some(
-                life_payment
-                    .unwrap_or_else(|| 0.into())
-                    .plus(&i64::from(madness_life).into()),
-            )
         } else {
             life_payment
         };
@@ -4358,6 +4361,9 @@ impl EffectWindow {
             StackKind::CardSpell(id) => *id,
             _ => return Err(EffectError::InconsistentProgram),
         };
+        if cast_for_madness {
+            next.window.mark_cast_with_madness(entry);
+        }
         if cast_bestowed {
             next.characteristics.bestowed_spells.insert(admitted_object);
         }
@@ -4659,6 +4665,28 @@ impl EffectWindow {
             R::DuringOwnStep(expected) => Ok(active == caster && step == Some(*expected)),
             R::DuringOpponentsStep(expected) => Ok(active != caster && step == Some(*expected)),
             R::XNonZero => Ok(chosen_x.is_some_and(RulesInteger::is_positive)),
+            R::XAtMost(bound) => {
+                let evaluated = self.evaluated_characteristics()?;
+                let ctx = crate::characteristics::WorldEvalCtx {
+                    active_player: active,
+                    step,
+                    participants: self.window.participants(),
+                    life: Some(&self.life),
+                    combat: self.combat.as_ref(),
+                    cards: self.window.cards(),
+                    programs: &self.programs,
+                    state: &self.characteristics,
+                    objects: &evaluated.objects,
+                    source,
+                    controller: caster,
+                    name_rules: &self.name_rules,
+                    trigger_subject: None,
+                    related_player: None,
+                    defending_player: None,
+                };
+                let max_val = crate::characteristics::eval_world_value_expr(&ctx, bound);
+                Ok(chosen_x.is_none_or(|x| *x <= max_val))
+            }
             R::AfterCombat => Ok(matches!(
                 step,
                 Some(Step::PostcombatMain | Step::End | Step::Cleanup)

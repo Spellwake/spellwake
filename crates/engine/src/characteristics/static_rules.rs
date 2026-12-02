@@ -771,6 +771,16 @@ pub enum ReplaceableEvent {
     RollDice {
         player: crate::program::AffectedPlayers,
     },
+    /// Battlefield-entry replacement for permanents matching `filter` (CR 614.1c, e.g. Gather Specimens, Mystic Reflection).
+    EnterBattlefield {
+        filter: crate::program::ObjectFilter,
+        opponents_only: bool,
+    },
+    /// Destruction replacement for a permanent matching `filter` (or the captured target when `target_only`, e.g. Pyramids).
+    DestroyPermanent {
+        target_only: bool,
+        filter: crate::program::ObjectFilter,
+    },
 }
 
 /// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).
@@ -835,10 +845,20 @@ pub enum StaticReplacementAction {
         definitions: Vec<crate::token::TokenDefinition>,
         optional: bool,
     },
+    /// Replace created tokens with copies of a permanent resolved by `donor`
+    /// (e.g. Mirrormind Crown, Moonlit Meditation, Esix, Fractal Bloom).
+    ReplaceTokensWithCopyOf {
+        donor: Box<crate::toolbox::ObjectQuery>,
+        optional: bool,
+    },
     /// Roll one additional die and ignore the lowest result (CR 706.6, Wyll, Barbarian Class, Pixie Guide).
     RollExtraDieIgnoreLowest,
     /// Roll one additional die and ignore the highest result (Squid Fire Knight, Bamboozling Beeble).
     RollExtraDieIgnoreHighest,
+    /// Permanent enters the battlefield under this rule's controller's control instead (Gather Specimens).
+    EnterUnderRuleController,
+    /// Instead of being destroyed, remove all damage marked on the permanent (Pyramids).
+    RemoveAllMarkedDamage,
 }
 
 /// Static draw replacement, draw limit, or hand-size rule.
@@ -1816,11 +1836,16 @@ impl StaticContinuousAbility {
                     }
                     StaticReplacementAction::Skip
                     | StaticReplacementAction::RollExtraDieIgnoreLowest
-                    | StaticReplacementAction::RollExtraDieIgnoreHighest => {}
+                    | StaticReplacementAction::RollExtraDieIgnoreHighest
+                    | StaticReplacementAction::EnterUnderRuleController
+                    | StaticReplacementAction::RemoveAllMarkedDamage => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         for definition in definitions {
                             definition.rewrite_creature_types(change);
                         }
+                    }
+                    StaticReplacementAction::ReplaceTokensWithCopyOf { donor, .. } => {
+                        crate::characteristics::text::rewrite_object_query(change, donor);
                     }
                 }
             }
@@ -2287,7 +2312,9 @@ impl StaticContinuousAbility {
                     }
                     StaticReplacementAction::Skip
                     | StaticReplacementAction::RollExtraDieIgnoreLowest
-                    | StaticReplacementAction::RollExtraDieIgnoreHighest => {}
+                    | StaticReplacementAction::RollExtraDieIgnoreHighest
+                    | StaticReplacementAction::EnterUnderRuleController
+                    | StaticReplacementAction::RemoveAllMarkedDamage => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         if definitions.is_empty() {
                             return Err(CharacteristicDefinitionError::EmptyParts);
@@ -2297,6 +2324,11 @@ impl StaticContinuousAbility {
                                 .validate(vocabulary)
                                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                         }
+                    }
+                    StaticReplacementAction::ReplaceTokensWithCopyOf { donor, .. } => {
+                        donor
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
                     StaticReplacementAction::ReplaceWithBody { body, .. } => {
                         let rep_spec = crate::program::TriggerSpec::new(

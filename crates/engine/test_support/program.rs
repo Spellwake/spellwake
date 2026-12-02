@@ -8541,7 +8541,11 @@ pub fn decode_for_owner(
         modal_back: None,
         flip_back: None,
         prototype: None,
-        madness: raw.madness.map(Cost::native).transpose()?.map(Into::into),
+        madness: raw
+            .madness
+            .map(Cost::native)
+            .transpose()?
+            .map(spellwake_engine::program::MadnessCost::mana),
         miracle: raw.miracle.map(|value| -> Result<_, String> {
             Ok(spellwake_engine::program::MiracleCost { mana: value.mana.native()?, x_symbols: value.x_symbols })
         }).transpose()?,
@@ -8953,6 +8957,9 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 }
                 ResolvedPartSpec::GrantLoyalty { ability, loyalty, variable_loyalty } => {
                     json!({"tag":"GrantLoyalty","ability":format!("{ability:?}"),"loyalty":loyalty,"variable_loyalty":variable_loyalty})
+                }
+                ResolvedPartSpec::InheritAbilitiesFrom { donor, scope } => {
+                    json!({"tag":"InheritAbilitiesFrom","donor":format!("{donor:?}"),"scope":format!("{scope:?}")})
                 }
             })
             .collect::<Vec<_>>()

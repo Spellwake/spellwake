@@ -2832,9 +2832,19 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::ActivateGrantedAbilitiesOnceEachTurn => Err(LoweringError::Unsupported(
             "v2:static-activate-granted-once-each-turn",
         )),
-        v2::StaticAbility::SpendAnyColorForGrantedAbilities => Err(LoweringError::Unsupported(
-            "v2:static-spend-any-color-for-granted",
-        )),
+        v2::StaticAbility::SpendAnyColorForGrantedAbilities => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::SpendManaAsAnyColor {
+                    player: PlayerRelation::Controller,
+                    filter: None,
+                    ability_source: Some(Box::new(ObjectFilter::self_object())),
+                    any_type: false,
+                },
+            },
+            None,
+        ),
         v2::StaticAbility::PayAlternativeKeywordCost { .. } => Err(LoweringError::Unsupported(
             "v2:static-pay-alternative-keyword-cost",
         )),
@@ -4426,6 +4436,44 @@ pub(crate) fn lower_temporary_static(
                 }
                 Err(err) => Err(err),
             }
+        }
+        v2::StaticAbility::HasAbilitiesOf {
+            subject,
+            source,
+            scope,
+            exclude_loyalty,
+        } => {
+            use spellwake_engine::characteristics::InheritAbilityScope;
+            let inherit_scope = if *exclude_loyalty {
+                match scope {
+                    v2::AbilityCopyScope::ActivatedOnly => {
+                        InheritAbilityScope::ActivatedExceptLoyalty
+                    }
+                    _ => return Err(LoweringError::Unsupported("v2:temp-static-unsupported")),
+                }
+            } else {
+                match scope {
+                    v2::AbilityCopyScope::ActivatedOnly => InheritAbilityScope::Activated,
+                    v2::AbilityCopyScope::LoyaltyOnly => InheritAbilityScope::LoyaltyOnly,
+                    v2::AbilityCopyScope::ActivatedAndTriggered | v2::AbilityCopyScope::All => {
+                        InheritAbilityScope::ActivatedAndTriggered
+                    }
+                    _ => return Err(LoweringError::Unsupported("v2:temp-static-unsupported")),
+                }
+            };
+            let query = lower_subject_to_query(subject, acc, ctx)?;
+            let donor = lower_subject_to_query(source, acc, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    query,
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::InheritAbilitiesFrom {
+                        donor: Box::new(donor),
+                        scope: inherit_scope,
+                    }]),
+                    duration,
+                ),
+            )));
+            Ok(())
         }
         v2::StaticAbility::CantUntapMoreThan {
             player,
@@ -6679,6 +6727,45 @@ fn lower_temp_subject_rule(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     match rule {
+        v2::SubjectStaticRule::CopyActivatedAbilities(flt) => {
+            let query = lower_subject_to_query(subject, acc, ctx)?;
+            let donor = if *flt == v2::ObjectFilter::default() {
+                if !acc.target_set {
+                    acc.register_target(
+                        BodyTarget::filtered_permanent(ObjectFilter::creature()),
+                        v2::TargetCount::Exact(1),
+                    )?;
+                    ctx.has_object_target = true;
+                }
+                ObjectQuery::EffectSubject(Box::new(
+                    spellwake_engine::program::EffectSubject::TargetObject,
+                ))
+            } else if flt.zones.is_empty() && !acc.target_set {
+                let ef = lower_object_filter(flt, ctx)?;
+                acc.register_target(
+                    BodyTarget::filtered_permanent(ef),
+                    v2::TargetCount::Exact(1),
+                )?;
+                ctx.has_object_target = true;
+                ObjectQuery::EffectSubject(Box::new(
+                    spellwake_engine::program::EffectSubject::TargetObject,
+                ))
+            } else {
+                let ef = lower_object_filter(flt, ctx)?;
+                ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Battlefield, ef)
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    query,
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::InheritAbilitiesFrom {
+                        donor: Box::new(donor),
+                        scope: spellwake_engine::characteristics::InheritAbilityScope::Activated,
+                    }]),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
         v2::SubjectStaticRule::CanAttackWithDefender => {
             let query = lower_subject_to_query(subject, acc, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
@@ -7284,7 +7371,7 @@ fn numeric_expr_is_transferable(expr: &NumericExpression, controller_matches_sou
             | StaticZone::OwnGraveyard
             | StaticZone::OwnHand
             | StaticZone::OwnExile => controller_matches_source,
-            StaticZone::LinkedExile | StaticZone::SourceObject => false,
+            StaticZone::LinkedExile | StaticZone::SourceObject | StaticZone::ChosenObject => false,
         },
         NumericExpression::Count { selector, .. } => {
             permanent_selector_is_transferable(selector, controller_matches_source)
@@ -12785,6 +12872,7 @@ pub(crate) fn is_pay_life_equal_to_mv_cost(costs: &[v2::Cost]) -> bool {
                     v2::AnaphoraRef::It
                         | v2::AnaphoraRef::ThatSpell
                         | v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::ThatObject
                 )
         )
     )
@@ -18510,10 +18598,19 @@ fn lower_has_abilities_of_into_program(
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject,
         ) => (StaticZone::LinkedExile, ObjectFilter::any()),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::SameTarget
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ChosenObject,
+        )
+        | v2::SubjectRef::LastChosenCard => (StaticZone::ChosenObject, ObjectFilter::any()),
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::ThatObject)
             if ctx.link_exiles_to_source =>
         {
             (StaticZone::LinkedExile, ObjectFilter::any())
+        }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::ThatObject) => {
+            (StaticZone::ChosenObject, ObjectFilter::any())
         }
         _ => return Err(LoweringError::Unsupported("v2:static-has-abilities-of")),
     };

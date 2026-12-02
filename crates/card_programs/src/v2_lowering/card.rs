@@ -2261,6 +2261,7 @@ fn lower_face_v2_inner(
     if is_spell {
         let mut spell_restrictions: Vec<v2::ActivationRestriction> = Vec::new();
         let mut spell_x_non_zero = false;
+        let mut spell_x_max_bounds: Vec<spellwake_engine::program::ValueExpr> = Vec::new();
         for eff in &compiled.spell_effects {
             if let v2::Effect::Restriction(rs) = eff {
                 spell_restrictions.extend(rs.iter().cloned());
@@ -2300,6 +2301,17 @@ fn lower_face_v2_inner(
                 }
             ) {
                 spell_x_non_zero = true;
+            } else if let v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation: v2::PlayerMutation::XMaxBound(bound_expr),
+                duration: v2::Duration::Instant,
+            } = eff
+            {
+                let ve = super::value::lower_value_expr(bound_expr, &mut ctx)?;
+                if !ve.is_world_evaluable() {
+                    return Err(LoweringError::Unsupported("v2:player-mutation-x-max-bound"));
+                }
+                spell_x_max_bounds.push(ve);
             } else if matches!(
                 eff,
                 v2::Effect::MutateObject {
@@ -2315,6 +2327,13 @@ fn lower_face_v2_inner(
                 else_body,
             } = eff
                 && else_body.is_empty()
+                && !matches!(
+                    condition,
+                    v2::ConditionExpr::PriorActionMatched {
+                        action: v2::PriorActionKind::CastThisWay,
+                        ..
+                    }
+                )
                 && let [
                     v2::Effect::ApplyContinuous {
                         effect,
@@ -2371,6 +2390,9 @@ fn lower_face_v2_inner(
                     v2::StaticAbility::CostModifier {
                         self_spell: true,
                         ..
+                    } | v2::StaticAbility::AdditionalCost {
+                        spell_filter: None,
+                        ..
                     }
                 )
             {
@@ -2410,15 +2432,26 @@ fn lower_face_v2_inner(
                 duration: v2::Duration::ForAsLongAs(dur_cond),
                 body: scoped_body,
             } = eff
-                && let [v2::Effect::ApplyContinuous { effect, .. }] = scoped_body.as_slice()
-                && let v2::StaticAbility::ZoneCastPermission {
+                && let Some(v2::StaticAbility::ZoneCastPermission {
                     player,
                     filter,
                     subject: Some(v2::SubjectRef::SelfObject),
                     zone: Some(zr),
                     mode,
                     condition: inner_cond,
-                } = effect.as_ref()
+                }) = (match scoped_body.as_slice() {
+                    [v2::Effect::ApplyContinuous { effect, .. }] => Some(effect.as_ref()),
+                    [
+                        v2::Effect::Optional {
+                            actor: v2::PlayerRef::You,
+                            body: opt_body,
+                        },
+                    ] => match opt_body.as_slice() {
+                        [v2::Effect::ApplyContinuous { effect, .. }] => Some(effect.as_ref()),
+                        _ => None,
+                    },
+                    _ => None,
+                })
                 && zr.zone == v2::ZoneKind::Graveyard
             {
                 let merged_cond = match inner_cond {
@@ -2477,6 +2510,9 @@ fn lower_face_v2_inner(
                     eff,
                     v2::Effect::ApplyReplacement { replacement, .. }
                         if matches!(
+                            replacement.as_ref(),
+                            v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead)
+                        ) || matches!(
                             replacement.as_ref(),
                             v2::Replacement::EventInstead {
                                 event: v2::TriggerEvent::ZoneChange {
@@ -2553,6 +2589,17 @@ fn lower_face_v2_inner(
                     existing,
                     CastTimingRestriction::XNonZero,
                 ])),
+            };
+        }
+        for bound in spell_x_max_bounds {
+            let entry = CastTimingRestriction::XAtMost(Box::new(bound));
+            program.cast_timing = match program.cast_timing.take() {
+                None => Some(entry),
+                Some(CastTimingRestriction::All(mut items)) => {
+                    items.push(entry);
+                    Some(CastTimingRestriction::All(items))
+                }
+                Some(existing) => Some(CastTimingRestriction::All(vec![existing, entry])),
             };
         }
         if !spell_exec_effects.is_empty() {

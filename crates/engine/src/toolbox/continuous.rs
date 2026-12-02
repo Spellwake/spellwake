@@ -99,6 +99,9 @@ impl ContinuousPayload {
                 | crate::characteristics::ResolvedPartSpec::SetToughness(expr) => {
                     expr.uses_target()
                 }
+                crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom {
+                    donor, ..
+                } => donor.uses_target(),
                 _ => false,
             }),
             Self::TemporaryRule(rule) => rule.uses_target(),

@@ -418,7 +418,137 @@ impl EffectWindow {
                 None
             }
         });
-        Ok(parts.materialize_full(
+        let expanded_storage: crate::characteristics::ResolvedPartsSpec;
+        let effective_parts = if parts.0.iter().any(|p| {
+            matches!(
+                p,
+                crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom { .. }
+            )
+        }) {
+            let evaluated = self.evaluated_characteristics()?;
+            let mut out = Vec::with_capacity(parts.0.len());
+            for part in &parts.0 {
+                if let crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom {
+                    donor,
+                    scope,
+                } = part
+                {
+                    let donor_ids =
+                        self.eval_object_query_at(entry.controller(), Some(entry), donor, cursor)?;
+                    for donor_id in donor_ids {
+                        let Some(donor_prog) = evaluated
+                            .get(donor_id)
+                            .map(|v| &v.printed_text)
+                            .map(|pt| {
+                                (
+                                    pt.activated.clone(),
+                                    pt.activation_tables.clone(),
+                                    pt.mana.clone(),
+                                    pt.triggered.clone(),
+                                )
+                            })
+                            .or_else(|| {
+                                self.copiable_program(donor_id).map(|p| {
+                                    (
+                                        p.activated.clone(),
+                                        p.activation_tables.clone(),
+                                        p.mana.clone(),
+                                        p.triggered.clone(),
+                                    )
+                                })
+                            })
+                        else {
+                            continue;
+                        };
+                        let (activated, tables, mana_abs, triggered) = donor_prog;
+                        let include_activated = !matches!(
+                            scope,
+                            crate::characteristics::InheritAbilityScope::LoyaltyOnly
+                        );
+                        let include_loyalty = !matches!(
+                            scope,
+                            crate::characteristics::InheritAbilityScope::ActivatedExceptLoyalty
+                        );
+                        let include_triggered = matches!(
+                            scope,
+                            crate::characteristics::InheritAbilityScope::ActivatedAndTriggered
+                        );
+                        if include_activated {
+                            for mut ab in activated {
+                                let ab_id = ab.id;
+                                if let Some(&loyalty_delta) = tables.loyalty_costs.get(&ab_id) {
+                                    if !include_loyalty {
+                                        continue;
+                                    }
+                                    let var_loyalty =
+                                        tables.variable_loyalty_costs.contains(&ab_id);
+                                    ab.id = crate::activated::ActivatedAbilityId(0);
+                                    out.push(
+                                        crate::characteristics::ResolvedPartSpec::GrantLoyalty {
+                                            ability: Box::new(ab),
+                                            loyalty: if var_loyalty {
+                                                None
+                                            } else {
+                                                Some(loyalty_delta)
+                                            },
+                                            variable_loyalty: var_loyalty,
+                                        },
+                                    );
+                                    continue;
+                                }
+                                let restriction = tables.restrictions.get(&ab_id).cloned();
+                                let extra_costs =
+                                    tables.extra_costs.get(&ab_id).cloned().unwrap_or_default();
+                                let hybrid_symbols = tables
+                                    .hybrid_symbols
+                                    .get(&ab_id)
+                                    .cloned()
+                                    .unwrap_or_default();
+                                ab.id = crate::activated::ActivatedAbilityId(0);
+                                if restriction.is_some()
+                                    || !extra_costs.is_empty()
+                                    || !hybrid_symbols.is_empty()
+                                {
+                                    out.push(
+                                        crate::characteristics::ResolvedPartSpec::GrantActivatedRestricted {
+                                            ability: Box::new(ab),
+                                            restriction: restriction.map(Box::new),
+                                            extra_costs,
+                                            hybrid_symbols,
+                                        },
+                                    );
+                                } else {
+                                    out.push(
+                                        crate::characteristics::ResolvedPartSpec::GrantActivated(
+                                            Box::new(ab),
+                                        ),
+                                    );
+                                }
+                            }
+                            for ma in mana_abs {
+                                out.push(crate::characteristics::ResolvedPartSpec::GrantMana(
+                                    Box::new(ma.output),
+                                ));
+                            }
+                        }
+                        if include_triggered {
+                            for trig in triggered {
+                                out.push(crate::characteristics::ResolvedPartSpec::GrantTrigger(
+                                    Box::new(trig),
+                                ));
+                            }
+                        }
+                    }
+                } else {
+                    out.push(part.clone());
+                }
+            }
+            expanded_storage = crate::characteristics::ResolvedPartsSpec(out);
+            &expanded_storage
+        } else {
+            parts
+        };
+        Ok(effective_parts.materialize_full(
             locals,
             entry.controller(),
             target_owner,

@@ -39,7 +39,8 @@ fn is_supported_inline_query_zone(zone: &crate::toolbox::QueryZone) -> bool {
         | crate::toolbox::QueryZone::Library(p)
         | crate::toolbox::QueryZone::Graveyard(p)
         | crate::toolbox::QueryZone::Hand(p)
-        | crate::toolbox::QueryZone::ExileOwnedBy(p) => is_supported_inline_player_selector(p),
+        | crate::toolbox::QueryZone::ExileOwnedBy(p)
+        | crate::toolbox::QueryZone::OutsideTheGame(p) => is_supported_inline_player_selector(p),
         _ => false,
     }
 }
@@ -49,6 +50,7 @@ fn is_supported_inline_object_query(query: &crate::toolbox::ObjectQuery) -> bool
         crate::toolbox::ObjectQuery::Empty
         | crate::toolbox::ObjectQuery::Fixed(_)
         | crate::toolbox::ObjectQuery::Source
+        | crate::toolbox::ObjectQuery::TriggerSubject
         | crate::toolbox::ObjectQuery::LastMoved
         | crate::toolbox::ObjectQuery::Revealed
         | crate::toolbox::ObjectQuery::Bound(_)
@@ -353,6 +355,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                             spec.duration,
                             crate::characteristics::ResolvedDuration::UntilEndOfTurn
                                 | crate::characteristics::ResolvedDuration::NoStatedDuration
+                                | crate::characteristics::ResolvedDuration::WhileControllingAbilitySource
                         )
                         && spec
                             .selector
@@ -465,7 +468,247 @@ pub(super) struct LifeReplacementOutcome {
 }
 
 impl EffectWindow {
-    /// True if any card definition or active temporary rule defines a `ReplaceWithBody` draw replacement.
+    /// Check active `ReplaceableEvent::EnterBattlefield` controller-override replacements
+    /// (e.g. Gather Specimens, CR 614.1c) for a permanent just placed on the battlefield.
+    pub(super) fn entry_controller_override(
+        &self,
+        object: ObjectId,
+    ) -> Result<Option<SeatId>, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let Some(view) = evaluated.get(object) else {
+            return Ok(None);
+        };
+        let Some(current_ctrl) = view.controller else {
+            return Ok(None);
+        };
+        let excluded = BTreeSet::new();
+        for active in &self.temporary_rules {
+            let Some(ab) = self.active_temporary_static(active, &evaluated) else {
+                continue;
+            };
+            if let StaticContinuousAbility::EventReplacement {
+                event:
+                    ReplaceableEvent::EnterBattlefield {
+                        filter,
+                        opponents_only,
+                    },
+                condition,
+                action: StaticReplacementAction::EnterUnderRuleController,
+                ..
+            } = ab
+            {
+                if *opponents_only && current_ctrl == active.controller {
+                    continue;
+                }
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(
+                        &evaluated,
+                        cond.as_ref(),
+                        active.source_object,
+                        active.controller,
+                        Some(current_ctrl),
+                    )
+                {
+                    continue;
+                }
+                if self.matches_object_filter(
+                    *filter,
+                    view,
+                    active.controller,
+                    active.source_object,
+                    &excluded,
+                    &evaluated,
+                ) {
+                    return Ok(Some(active.controller));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Check active one-shot `ReplaceableEvent::DestroyPermanent` replacements (e.g. Pyramids).
+    /// Returns `true` when destruction is replaced (e.g. marked damage removed instead).
+    pub(super) fn try_replace_destroy_permanent(
+        &mut self,
+        object: ObjectId,
+    ) -> Result<bool, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let Some(view) = evaluated.get(object) else {
+            return Ok(false);
+        };
+        let excluded = BTreeSet::new();
+        let mut matched: Option<(usize, bool)> = None;
+        for (idx, active) in self.temporary_rules.iter().enumerate() {
+            let Some(ab) = self.active_temporary_static(active, &evaluated) else {
+                continue;
+            };
+            if let StaticContinuousAbility::EventReplacement {
+                event:
+                    ReplaceableEvent::DestroyPermanent {
+                        target_only,
+                        filter,
+                    },
+                condition,
+                action: StaticReplacementAction::RemoveAllMarkedDamage,
+                ..
+            } = ab
+            {
+                if *target_only && active.target != Some(TargetRef::Object(object)) {
+                    continue;
+                }
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(
+                        &evaluated,
+                        cond.as_ref(),
+                        active.source_object,
+                        active.controller,
+                        view.controller,
+                    )
+                {
+                    continue;
+                }
+                if !self.matches_object_filter(
+                    *filter,
+                    view,
+                    active.controller,
+                    active.source_object,
+                    &excluded,
+                    &evaluated,
+                ) {
+                    continue;
+                }
+                let one_shot = matches!(
+                    active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryStatic { one_shot: true, .. }
+                );
+                matched = Some((idx, one_shot));
+                break;
+            }
+        }
+        if let Some((idx, one_shot)) = matched {
+            if one_shot {
+                self.temporary_rules[idx].consumed = true;
+            }
+            self.damage.remove(&object);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Apply active `ReplaceableEvent::EnterBattlefield` copy replacements (e.g. Mystic Reflection)
+    /// to a simultaneous entering batch of permanents/tokens, consuming a one-shot shield once per batch.
+    pub(super) fn apply_entry_copy_overrides_for_batch(
+        &mut self,
+        objects: &[ObjectId],
+    ) -> Result<(), EffectError> {
+        if objects.is_empty() {
+            return Ok(());
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        let excluded = BTreeSet::new();
+        let mut matched: Option<(usize, bool, ObjectId, Vec<ObjectId>)> = None;
+        for (idx, active) in self.temporary_rules.iter().enumerate() {
+            let Some(ab) = self.active_temporary_static(active, &evaluated) else {
+                continue;
+            };
+            if let StaticContinuousAbility::EventReplacement {
+                event:
+                    ReplaceableEvent::EnterBattlefield {
+                        filter,
+                        opponents_only,
+                    },
+                condition,
+                action:
+                    StaticReplacementAction::ReplaceTokensWithCopyOf {
+                        donor,
+                        optional: false,
+                    },
+                ..
+            } = ab
+            {
+                let donor_id = match donor.as_ref() {
+                    crate::toolbox::ObjectQuery::Targets => match active.target {
+                        Some(TargetRef::Object(id)) => Some(id),
+                        _ => None,
+                    },
+                    crate::toolbox::ObjectQuery::Source => active.source_object,
+                    _ => None,
+                };
+                let Some(donor_id) = donor_id else {
+                    continue;
+                };
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(
+                        &evaluated,
+                        cond.as_ref(),
+                        active.source_object,
+                        active.controller,
+                        None,
+                    )
+                {
+                    continue;
+                }
+                let affected: Vec<ObjectId> = objects
+                    .iter()
+                    .copied()
+                    .filter(|&obj| {
+                        let Some(view) = evaluated.get(obj) else {
+                            return false;
+                        };
+                        if *opponents_only && view.controller == Some(active.controller) {
+                            return false;
+                        }
+                        self.matches_object_filter(
+                            *filter,
+                            view,
+                            active.controller,
+                            active.source_object,
+                            &excluded,
+                            &evaluated,
+                        )
+                    })
+                    .collect();
+                if !affected.is_empty() {
+                    let one_shot = matches!(
+                        active.rule,
+                        crate::program::TemporaryRuleKind::TemporaryStatic { one_shot: true, .. }
+                    );
+                    matched = Some((idx, one_shot, donor_id, affected));
+                    break;
+                }
+            }
+        }
+        if let Some((idx, one_shot, donor_id, affected)) = matched {
+            if one_shot {
+                self.temporary_rules[idx].consumed = true;
+            }
+            if let Some(donor_prog) = self.copiable_program(donor_id).cloned() {
+                let shared = std::sync::Arc::new(donor_prog);
+                for obj in affected {
+                    self.characteristics
+                        .entry_copies
+                        .insert(obj, std::sync::Arc::clone(&shared));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Apply active `ReplaceableEvent::EnterBattlefield` controller and copy replacements
+    /// (e.g. Gather Specimens, Mystic Reflection) right after battlefield timestamps are registered.
+    pub(super) fn apply_battlefield_entry_replacements(
+        &mut self,
+        objects: &[ObjectId],
+    ) -> Result<(), EffectError> {
+        for &id in objects {
+            if let Some(override_ctrl) = self.entry_controller_override(id)? {
+                self.window.set_entering_controller(id, override_ctrl)?;
+            }
+        }
+        self.apply_entry_copy_overrides_for_batch(objects)?;
+        Ok(())
+    }
+
     pub(super) fn has_draw_body_replacement_source(&self) -> bool {
         let is_draw_body = |ab: &StaticContinuousAbility| {
             matches!(
@@ -1078,8 +1321,11 @@ impl EffectWindow {
             }
             StaticReplacementAction::ModifyAmount { .. }
             | StaticReplacementAction::ReplaceTokensWith { .. }
+            | StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
             | StaticReplacementAction::RollExtraDieIgnoreLowest
-            | StaticReplacementAction::RollExtraDieIgnoreHighest => Ok(false),
+            | StaticReplacementAction::RollExtraDieIgnoreHighest
+            | StaticReplacementAction::EnterUnderRuleController
+            | StaticReplacementAction::RemoveAllMarkedDamage => Ok(false),
         }
     }
 
@@ -1221,6 +1467,35 @@ impl EffectWindow {
                     }
                     current_tokens = next_tokens;
                 }
+                StaticReplacementAction::ReplaceTokensWithCopyOf { donor, optional: _ } => {
+                    let rep = EventBodyReplacement {
+                        source: src,
+                        ability: *id,
+                        controller: ctrl,
+                        affected_player: creator,
+                        optional: false,
+                        body: ExecutableBody::new(crate::program::BodyTarget::None, Vec::new()),
+                    };
+                    let empty_env = InlineReplacementEnv::default();
+                    let candidates =
+                        self.eval_inline_object_query(donor, &rep, None, &empty_env)?;
+                    if let Some(&donor_id) = candidates.first()
+                        && let Some(donor_prog) = self.copiable_program(donor_id).cloned()
+                    {
+                        let mut next_tokens = Vec::with_capacity(current_tokens.len());
+                        for (prog, count) in std::mem::take(&mut current_tokens) {
+                            if count > 0
+                                && filter
+                                    .is_none_or(|f| Self::token_program_matches_filter(&prog, f))
+                            {
+                                next_tokens.push((donor_prog.clone(), count));
+                            } else if count > 0 {
+                                next_tokens.push((prog, count));
+                            }
+                        }
+                        current_tokens = next_tokens;
+                    }
+                }
                 StaticReplacementAction::ReplaceWithBody { optional, body } => {
                     if !*optional && is_inline_replacement_body_supported(body) {
                         return Ok(Some(TokenCreationReplacementOutcome::ReplacedByBody(Some(
@@ -1236,7 +1511,9 @@ impl EffectWindow {
                     }
                 }
                 StaticReplacementAction::RollExtraDieIgnoreLowest
-                | StaticReplacementAction::RollExtraDieIgnoreHighest => {}
+                | StaticReplacementAction::RollExtraDieIgnoreHighest
+                | StaticReplacementAction::EnterUnderRuleController
+                | StaticReplacementAction::RemoveAllMarkedDamage => {}
             }
             Ok(None)
         };
@@ -1402,8 +1679,11 @@ impl EffectWindow {
                     }
                 }
                 StaticReplacementAction::ReplaceTokensWith { .. }
+                | StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
                 | StaticReplacementAction::RollExtraDieIgnoreLowest
-                | StaticReplacementAction::RollExtraDieIgnoreHighest => {}
+                | StaticReplacementAction::RollExtraDieIgnoreHighest
+                | StaticReplacementAction::EnterUnderRuleController
+                | StaticReplacementAction::RemoveAllMarkedDamage => {}
             }
         };
 
@@ -1611,8 +1891,11 @@ impl EffectWindow {
                 }
                 StaticReplacementAction::ModifyAmount { .. }
                 | StaticReplacementAction::ReplaceTokensWith { .. }
+                | StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
                 | StaticReplacementAction::RollExtraDieIgnoreLowest
-                | StaticReplacementAction::RollExtraDieIgnoreHighest => {}
+                | StaticReplacementAction::RollExtraDieIgnoreHighest
+                | StaticReplacementAction::EnterUnderRuleController
+                | StaticReplacementAction::RemoveAllMarkedDamage => {}
             }
         };
 
@@ -1881,6 +2164,19 @@ impl EffectWindow {
                     .map(GameObject::id)
                     .collect())
             }
+            crate::toolbox::QueryZone::OutsideTheGame(players) => {
+                let seats: BTreeSet<SeatId> = self
+                    .resolve_inline_players(players, rep)?
+                    .into_iter()
+                    .collect();
+                Ok(cards
+                    .iter()
+                    .filter(|obj| {
+                        matches!(obj.zone(), ObjectZone::OutsideTheGame(owner) if seats.contains(&owner))
+                    })
+                    .map(GameObject::id)
+                    .collect())
+            }
             crate::toolbox::QueryZone::Hand(players) => {
                 let seats: BTreeSet<SeatId> = self
                     .resolve_inline_players(players, rep)?
@@ -1931,6 +2227,11 @@ impl EffectWindow {
                 .collect()),
             crate::toolbox::ObjectQuery::Source => Ok(rep
                 .source
+                .filter(|s| self.window.cards().get(*s).is_some())
+                .into_iter()
+                .collect()),
+            crate::toolbox::ObjectQuery::TriggerSubject => Ok(inline_env
+                .subject
                 .filter(|s| self.window.cards().get(*s).is_some())
                 .into_iter()
                 .collect()),
@@ -3328,6 +3629,24 @@ impl EffectWindow {
                                 let dur = match spec.duration {
                                     crate::characteristics::ResolvedDuration::UntilEndOfTurn => {
                                         crate::characteristics::ResolvedDuration::UntilEndOfTurn
+                                    }
+                                    crate::characteristics::ResolvedDuration::WhileControllingAbilitySource => {
+                                        match rep.source.and_then(|source| {
+                                            self.window
+                                                .cards()
+                                                .get(source)
+                                                .and_then(GameObject::control_epoch)
+                                                .map(|epoch| (source, epoch))
+                                        }) {
+                                            Some((source, epoch)) => {
+                                                crate::characteristics::ResolvedDuration::WhileSourceControlled {
+                                                    source,
+                                                    controller: rep.controller,
+                                                    epoch,
+                                                }
+                                            }
+                                            None => crate::characteristics::ResolvedDuration::NoStatedDuration,
+                                        }
                                     }
                                     _ => crate::characteristics::ResolvedDuration::NoStatedDuration,
                                 };

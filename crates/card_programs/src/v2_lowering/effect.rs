@@ -711,6 +711,14 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2zg. Fuse `[ZoneOp(Shuffle It from Graveyard to Library), ApplyReplacement(CycledEnoughTimesEnterBattlefield)]` (Yidaro).
+        if let Some(next_i) =
+            replacement::try_fuse_cycled_enough_times_enter_battlefield(effects, i, acc, ctx)?
+        {
+            i = next_i;
+            continue;
+        }
+
         // 2z0. Fuse `[PromptChoice(ChooseObject(Compound([TargetObject(ctrl=You), TargetObject(ctrl=Opp/NotYou)]))), ...]`
         //      so downstream references to "the creature you control" / "the creature an opponent controls"
         //      and "those creatures fight each other" bind cleanly to the two MultiTarget slots
@@ -19401,7 +19409,13 @@ fn lower_scoped_duration(
                 to,
                 modifiers,
                 except,
-                count: None,
+                count:
+                    None
+                    | Some(v2::CountSpec {
+                        count: v2::ValueExpr::Const(1),
+                        up_to: false,
+                        any_number: false,
+                    }),
             } if *outer_duration == v2::Duration::UntilEndOfCombat => {
                 lower_delayed_end_of_combat_zone_op(
                     *actor,
@@ -19517,6 +19531,12 @@ fn lower_scoped_duration(
                 payer: _,
                 cost: Some(cost),
                 condition: None,
+            } if try_lower_scoped_combat_tax(outer_duration, unless_body, cost, acc, ctx)? => {}
+            v2::Effect::Unless {
+                body: unless_body,
+                payer: _,
+                cost: None,
+                condition: Some(v2::ConditionExpr::PlayerPaysCost { cost, .. }),
             } if try_lower_scoped_combat_tax(outer_duration, unless_body, cost, acc, ctx)? => {}
             v2::Effect::BranchCondition {
                 condition: cond,
@@ -20515,6 +20535,235 @@ fn try_fuse_temp_cast_permission_riders(
             return Ok(None);
         }
     }
+
+    // 2c. Xander's Pact / Inside Information:
+    //     `[Optional([GrantPlayPermission(cast_only, ThoseCards/AmongPriorCards, UntilEndOfTurn)]), BranchCondition(PriorActionMatched(CastThisWay), [AlternativeCost([PayLife(MV)])])]`
+    if let v2::Effect::Optional {
+        actor: v2::PlayerRef::You,
+        body: opt_body,
+    } = &effects[i]
+        && let [
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation:
+                    v2::PlayerMutation::GrantPlayPermission {
+                        cast_only,
+                        subject,
+                        free: false,
+                    },
+                duration: v2::Duration::UntilEndOfTurn,
+            },
+        ] = opt_body.as_slice()
+        && (matches!(
+            subject.as_ref(),
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::ThoseCards | v2::AnaphoraRef::Them | v2::AnaphoraRef::ThatCard
+            )
+        ) || matches!(
+            subject.as_ref(),
+            v2::SubjectRef::Group(flt)
+                if flt.predicates.iter().any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards))
+        ))
+        && let Some(v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::PriorActionMatched {
+                    action: v2::PriorActionKind::CastThisWay,
+                    ..
+                },
+            then_body,
+            else_body,
+        }) = effects.get(i + 1)
+        && else_body.is_empty()
+        && let [
+            v2::Effect::ApplyContinuous {
+                effect: alt_st,
+                duration: v2::Duration::Instant,
+            },
+        ] = then_body.as_slice()
+        && let v2::StaticAbility::AlternativeCost(costs) = alt_st.as_ref()
+        && static_ability::is_pay_life_equal_to_mv_cost(costs)
+    {
+        let zspec = spellwake_engine::characteristics::ZoneCastPermissionSpec {
+            zones: vec![spellwake_engine::characteristics::CastPermissionZone::Exile],
+            filter: Box::new(spellwake_engine::program::ObjectFilter::any()),
+            lands_allowed: !*cast_only,
+            once_each_turn: false,
+            own_turn_only: false,
+            without_paying_mana_cost: false,
+            pay_life_equal_to_mv: true,
+            spend_mana_as_any_color: false,
+            linked_to_source: false,
+            exiled_this_turn: true,
+            additional_cost: None,
+            max_mv: None,
+            enters_tapped: false,
+            entry_counter: None,
+            grant_haste_eot: false,
+            put_into_gy_this_turn_non_bf: false,
+            milled_this_turn: false,
+            from_library_this_turn: false,
+            any_player: false,
+            snow_mana_as_any_color: false,
+            on_cast_trigger: None,
+            alt_cost:
+                spellwake_engine::characteristics::CastPermissionAltCost::PayLifeEqualToManaValue,
+            enters_with_counter: None,
+            exile_on_gy: false,
+            any_type: false,
+            bound_zone_owner: false,
+        };
+        acc.push(Instruction::ApplyContinuous(Box::new(
+            ApplyContinuousSpec::temporary_rule(
+                TemporaryRuleKind::temporary_static(StaticContinuousAbility::CastPermission {
+                    id: ctx.alloc_static_id(),
+                    permission: spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(
+                        Box::new(zspec),
+                    ),
+                }),
+                ResolvedDuration::UntilEndOfTurn,
+            ),
+        )));
+        return Ok(Some(i + 2));
+    }
+
+    // 2d. Ogre Battlecaster:
+    //     `[Optional([GrantPlayPermission(cast_only: true, target, Instant), AdditionalCost([Mana(extra)], Instant)]), ApplyReplacement(LeaveBattlefieldExileInstead, UntilEndOfTurn)]`
+    if let v2::Effect::Optional {
+        actor: v2::PlayerRef::You,
+        body: opt_body,
+    } = &effects[i]
+        && let [
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation:
+                    v2::PlayerMutation::GrantPlayPermission {
+                        cast_only: true,
+                        subject,
+                        free: false,
+                    },
+                duration: v2::Duration::Instant,
+            },
+            v2::Effect::ApplyContinuous {
+                effect: extra_st,
+                duration: v2::Duration::Instant,
+            },
+        ] = opt_body.as_slice()
+        && let v2::StaticAbility::AdditionalCost {
+            costs,
+            optional: false,
+            spell_filter: None,
+        } = extra_st.as_ref()
+        && let [v2::Cost::Mana(extra_mc)] = costs.as_slice()
+        && let Some(v2::Effect::ApplyReplacement {
+            replacement,
+            duration: v2::Duration::UntilEndOfTurn,
+        }) = effects.get(i + 1)
+        && matches!(
+            replacement.as_ref(),
+            v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead)
+        )
+    {
+        let extra_mana = cost::lower_v2_fixed_mana_cost(extra_mc)?;
+        let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+        acc.push(Instruction::StackOp(Box::new(
+            spellwake_engine::toolbox::StackOpSpec::immediate_cast(
+                spellwake_engine::toolbox::ImmediateCastSpec {
+                    query: query.clone(),
+                    caster: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    optional: true,
+                    without_paying_mana_cost: false,
+                    allow_lands: false,
+                    extra_mana_cost: Some(extra_mana),
+                    pay_life_equal_to_mv: false,
+                    exile_if_would_go_to_graveyard: true,
+                },
+            ),
+        )));
+        // Also fuse Ogre Battlecaster's trailing "When you cast that spell, this creature gets +X/+0
+        // until end of turn, where X is that spell's mana value."
+        if let Some(v2::Effect::BindVariable {
+            var: _,
+            expr:
+                v2::ValueExpr::ObjectStat {
+                    subject: mv_subj,
+                    stat: ast::StatKind::ManaValue,
+                },
+            body: bind_body,
+        }) = effects.get(i + 2)
+            && matches!(
+                mv_subj.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatObject
+                        | v2::AnaphoraRef::ThatSpell
+                        | v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::It
+                )
+            )
+            && let [
+                v2::Effect::DelayedTrigger {
+                    trigger: v2::DelayedTriggerKind::Event(tspec),
+                    body: trig_body,
+                },
+            ] = bind_body.as_slice()
+            && matches!(
+                tspec.events.as_slice(),
+                [v2::TriggerEvent::SpellCast {
+                    caster: v2::PlayerRef::You,
+                    ..
+                }]
+            )
+            && let [
+                v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::SelfObject,
+                    mutation:
+                        v2::ObjectMutation::ModifyPT {
+                            power: v2::PtDelta::PlusX,
+                            toughness: v2::PtDelta::Fixed(0),
+                            scale: None,
+                        },
+                    duration: v2::Duration::UntilEndOfTurn,
+                },
+            ] = trig_body.as_slice()
+        {
+            let mv_expr = EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::Stat {
+                    op: spellwake_engine::program::StatAggregate::Sum,
+                    stat: spellwake_engine::program::ObjectStatKind::ManaValue,
+                },
+            };
+            let skip_idx = acc.instructions.len() + 2;
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+                    Box::new(spellwake_engine::program::ResolutionCondition {
+                        left: EngineValueExpr::EventValue(
+                            spellwake_engine::program::EventValueKind::LastActionCount,
+                        ),
+                        comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
+                        right: EngineValueExpr::Literal(spellwake_contracts::RulesInteger::from(1)),
+                    }),
+                )),
+                destination: skip_idx,
+            });
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    ObjectQuery::Source,
+                    spellwake_engine::characteristics::ResolvedPartsSpec(vec![
+                        spellwake_engine::characteristics::ResolvedPartSpec::ModifyPTExpr {
+                            power: Box::new(mv_expr),
+                            toughness: Box::new(EngineValueExpr::Literal(
+                                spellwake_contracts::RulesInteger::from(0),
+                            )),
+                        },
+                    ]),
+                    ResolvedDuration::UntilEndOfTurn,
+                ),
+            )));
+            return Ok(Some(i + 3));
+        }
+        return Ok(Some(i + 2));
+    }
+
     Ok(None)
 }
 
@@ -20874,7 +21123,16 @@ fn lower_delayed_end_of_combat_zone_op(
     register_player_ref_target(actor, acc, ctx)?;
     register_subject_filter_player_targets(subject, acc, ctx)?;
 
-    let mut outer_query = if from.is_empty() {
+    let mut outer_query = if let v2::SubjectRef::Group(f) = subject
+        && f.token == Some(true)
+        && f.any_types.is_empty()
+        && f.all_types.is_empty()
+        && f.subtypes.is_empty()
+        && f.predicates.is_empty()
+        && let Some(slot) = ctx.last_moved_binding
+    {
+        ObjectQuery::Bound(slot)
+    } else if from.is_empty() {
         atoms::lower_subject_to_query(subject, acc, ctx)?
     } else {
         match subject {
@@ -27765,6 +28023,124 @@ fn lower_next_time_replacement(
                 return Ok(());
             }
 
+            Err(LoweringError::Unsupported(
+                "v2:effect-next-time-replacement",
+            ))
+        }
+        v2::TriggerEvent::WouldBeDestroyed(subject) => {
+            if let [
+                v2::Effect::MutateObject {
+                    subject:
+                        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatPermanent),
+                    mutation:
+                        v2::ObjectMutation::StateAction(v2::ObjectStateAction::RemoveAllMarkedDamage),
+                    duration: v2::Duration::Instant,
+                },
+            ] = instead
+            {
+                let (target_only, ef) = match subject {
+                    v2::SubjectRef::TargetObject {
+                        filter: f,
+                        count: v2::TargetCount::Exact(1),
+                        another: false,
+                    } => {
+                        let ef = filter::lower_object_filter(f, ctx)?;
+                        acc.register_target(
+                            BodyTarget::filtered_permanent(ef),
+                            v2::TargetCount::Exact(1),
+                        )?;
+                        sync_ctx_target_flags(acc, ctx);
+                        (true, ef)
+                    }
+                    v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
+                        (false, filter::lower_object_filter(f, ctx)?)
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:effect-next-time-replacement",
+                        ));
+                    }
+                };
+                let id = ctx.alloc_static_id();
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::one_shot_event_replacement(
+                            StaticContinuousAbility::EventReplacement {
+                                id,
+                                event: ReplaceableEvent::DestroyPermanent {
+                                    target_only,
+                                    filter: ef,
+                                },
+                                condition: None,
+                                action: StaticReplacementAction::RemoveAllMarkedDamage,
+                            },
+                        ),
+                        dur,
+                    ),
+                )));
+                return Ok(());
+            }
+            Err(LoweringError::Unsupported(
+                "v2:effect-next-time-replacement",
+            ))
+        }
+        v2::TriggerEvent::ZoneChange {
+            from: None,
+            exclude_from: None,
+            to: Some(v2::ZoneKind::Battlefield),
+            subject:
+                v2::SubjectRef::Group(flt) | v2::SubjectRef::Each(flt) | v2::SubjectRef::All(flt),
+        } => {
+            if let [
+                v2::Effect::MutateObject {
+                    subject:
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::Them
+                            | v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatPermanent,
+                        ),
+                    mutation:
+                        v2::ObjectMutation::BecomeCopy {
+                            source: copy_src,
+                            exceptions,
+                        },
+                    ..
+                },
+            ] = instead
+                && exceptions.is_empty()
+                && matches!(
+                    copy_src.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::SameTarget
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ChosenObject
+                    )
+                )
+            {
+                let ef = filter::lower_object_filter(flt, ctx)?;
+                let id = ctx.alloc_static_id();
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::one_shot_event_replacement(
+                            StaticContinuousAbility::EventReplacement {
+                                id,
+                                event: ReplaceableEvent::EnterBattlefield {
+                                    filter: ef,
+                                    opponents_only: false,
+                                },
+                                condition: None,
+                                action: StaticReplacementAction::ReplaceTokensWithCopyOf {
+                                    donor: Box::new(ObjectQuery::Targets),
+                                    optional: false,
+                                },
+                            },
+                        ),
+                        dur,
+                    ),
+                )));
+                return Ok(());
+            }
             Err(LoweringError::Unsupported(
                 "v2:effect-next-time-replacement",
             ))

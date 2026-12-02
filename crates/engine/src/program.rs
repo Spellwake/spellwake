@@ -23,22 +23,22 @@ pub struct MiracleCost {
     pub x_symbols: u8,
 }
 
-/// Printed madness alternative cost (CR 702.35): mana, optional X symbols, and optional life payment.
+/// Alternative casting cost offered when a card is discarded via madness (CR 702.35).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MadnessCost {
     pub mana: ManaCost,
     pub x_symbols: u8,
-    pub life: u16,
+    pub extra_costs: Vec<crate::activated::ExtraActivationCost>,
 }
 
 impl MadnessCost {
-    /// Fixed mana-only madness cost.
+    /// Construct a mana-only madness cost with no X symbols or extra costs.
     #[must_use]
-    pub const fn mana(mana: ManaCost) -> Self {
+    pub fn mana(mana: ManaCost) -> Self {
         Self {
             mana,
             x_symbols: 0,
-            life: 0,
+            extra_costs: Vec::new(),
         }
     }
 }
@@ -2164,13 +2164,30 @@ impl TemporaryRuleKind {
                 }
                 let ability_uses_target = match ability.as_ref() {
                     crate::characteristics::StaticContinuousAbility::EventReplacement {
-                        action:
+                        event,
+                        action,
+                        ..
+                    } => {
+                        let event_uses = matches!(
+                            event,
+                            crate::characteristics::ReplaceableEvent::DestroyPermanent {
+                                target_only: true,
+                                ..
+                            }
+                        );
+                        let action_uses = match action {
                             crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                                 body,
                                 ..
-                            },
-                        ..
-                    } => body.instructions.iter().any(Instruction::uses_mode_target),
+                            } => body.instructions.iter().any(Instruction::uses_mode_target),
+                            crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf {
+                                donor,
+                                ..
+                            } => donor.uses_target(),
+                            _ => false,
+                        };
+                        event_uses || action_uses
+                    }
                     crate::characteristics::StaticContinuousAbility::DamageRule {
                         rule:
                             crate::characteristics::StaticDamageRule::ModifyDamage {
@@ -2259,6 +2276,8 @@ pub enum CastTimingRestriction {
     DuringOpponentsStep(crate::turn::Step),
     /// Cast only if announced X is strictly greater than zero.
     XNonZero,
+    /// Cast only if announced X is at most this world-evaluable upper bound (e.g. Soul Immolation).
+    XAtMost(Box<ValueExpr>),
     /// Cast only after combat on your turn (postcombat main phase / end step).
     AfterCombat,
     Condition(Box<ResolutionCondition>),
@@ -2272,6 +2291,7 @@ impl CastTimingRestriction {
     ) -> Result<(), DefinitionError> {
         match self {
             Self::Condition(cond) => cond.validate_world(vocabulary),
+            Self::XAtMost(bound) => bound.validate_world_condition(vocabulary),
             Self::All(items) => {
                 if items.is_empty() {
                     return Err(DefinitionError::InvalidInstruction);
@@ -2465,6 +2485,8 @@ pub struct EntryCopySpecExt {
     pub extra_mana: Vec<ManaAbility>,
     /// Optional rider body executed when the permanent enters as a copy (with trigger_subject = copied object).
     pub on_copy_rider: Option<Box<ExecutableBody>>,
+    /// When true, the entry copy expires at the cleanup step of the turn it entered (e.g. Cursed Mirror).
+    pub until_end_of_turn: bool,
 }
 
 impl EntryCopySpecExt {
@@ -2494,6 +2516,7 @@ impl EntryCopySpecExt {
             enters_tapped: false,
             extra_mana: Vec::new(),
             on_copy_rider: None,
+            until_end_of_turn: false,
         }
     }
 
@@ -11055,7 +11078,7 @@ pub struct Program {
     pub entry_counter_abilities: Vec<EntryCounterAbility>,
     /// Mana price for plotting this card from hand (CR 702.170).
     pub plot: Option<ManaCost>,
-    /// Alternative mana cost offered by a discard replaced by madness.
+    /// Alternative cost offered by a discard replaced by madness (CR 702.35).
     pub madness: Option<MadnessCost>,
     pub miracle: Option<MiracleCost>,
     /// This exact face can be cast from its owner’s face-up exile.
@@ -12296,6 +12319,14 @@ impl Program {
         }
         for cost in &self.flashback_extra_costs {
             cost.validate(vocabulary)?;
+        }
+        if let Some(madness) = &self.madness {
+            if !madness.mana.valid() {
+                return Err(DefinitionError::CastingCost);
+            }
+            for cost in &madness.extra_costs {
+                cost.validate(vocabulary)?;
+            }
         }
         if self.entry_counter_abilities.iter().any(|ability| matches!(ability,EntryCounterAbility::ChargePerKicker(index) | EntryCounterAbility::KickedOpposingNonbasicLands(index)
             if !matches!(self.additional_cast_costs.get(*index),Some(AdditionalCastCost::KickerX(_) | AdditionalCastCost::Kicker(_) | AdditionalCastCost::KickerExtra { .. } | AdditionalCastCost::Multikicker(_) | AdditionalCastCost::MultikickerExtra { .. })))) {return Err(DefinitionError::InvalidInstruction);}

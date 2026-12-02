@@ -267,6 +267,9 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
             ResolvedPartSpec::GrantAnyColorMana
             | ResolvedPartSpec::GrantFixedColorMana(_)
             | ResolvedPartSpec::GrantMana(_) => {}
+            ResolvedPartSpec::InheritAbilitiesFrom { donor, .. } => {
+                rewrite_object_query(change, donor);
+            }
             ResolvedPartSpec::BlockingRestriction(
                 BlockingRestriction::OnlyBlockedBySubtype(value)
                 | BlockingRestriction::CannotBlockSubtype(value)
@@ -330,7 +333,10 @@ pub(super) fn rewrite_executable_body(value: &mut ExecutableBody, change: Creatu
     body(change, value);
 }
 
-fn rewrite_object_query(change: CreatureTypeTextChange, query: &mut crate::toolbox::ObjectQuery) {
+pub(crate) fn rewrite_object_query(
+    change: CreatureTypeTextChange,
+    query: &mut crate::toolbox::ObjectQuery,
+) {
     match query {
         crate::toolbox::ObjectQuery::ZoneScan { filter, slice, .. } => {
             filter.rewrite_creature_type(change.from, change.to);

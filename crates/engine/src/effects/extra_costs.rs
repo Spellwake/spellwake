@@ -1102,7 +1102,10 @@ impl EffectWindow {
                     })?;
                 }
             }
-            ExtraActivationCost::Waterbend(waterbend_mana) => {
+            ExtraActivationCost::Waterbend {
+                mana: waterbend_mana,
+                x_symbols,
+            } => {
                 let mut tapped_helpers = Vec::new();
                 let evaluated = self.evaluated_characteristics()?;
                 while *cursor < selected.len() {
@@ -1132,6 +1135,15 @@ impl EffectWindow {
                     })?;
                 }
                 let mut remaining_cost = waterbend_mana.clone();
+                if *x_symbols > 0 {
+                    let x = chosen_x.ok_or(EffectError::InvalidCastResource)?;
+                    if *x < 0.into() {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    remaining_cost.generic = remaining_cost
+                        .generic
+                        .plus(&x.times(&RulesInteger::from(i64::from(*x_symbols))));
+                }
                 remaining_cost.generic = remaining_cost
                     .generic
                     .minus(&RulesInteger::from_usize(tapped_helpers.len()))
@@ -1150,26 +1162,33 @@ impl EffectWindow {
                 }
             }
             ExtraActivationCost::Blight(count) => {
-                let id = *take_n(cursor, 1)?
-                    .first()
-                    .ok_or(EffectError::InvalidCastResource)?;
-                let evaluated = self.evaluated_characteristics()?;
-                if !evaluated.get(id).is_some_and(|v| {
-                    v.zone == ObjectZone::Battlefield
-                        && v.controller == Some(actor)
-                        && v.is_creature()
-                }) {
-                    return Err(EffectError::InvalidCastResource);
+                let amount = resolve_count(*count)?;
+                if amount > 0 {
+                    let id = *take_n(cursor, 1)?
+                        .first()
+                        .ok_or(EffectError::InvalidCastResource)?;
+                    let evaluated = self.evaluated_characteristics()?;
+                    if !evaluated.get(id).is_some_and(|v| {
+                        v.zone == ObjectZone::Battlefield
+                            && v.controller == Some(actor)
+                            && v.is_creature()
+                    }) {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    let u = u8::try_from(amount)
+                        .ok()
+                        .and_then(std::num::NonZeroU8::new)
+                        .ok_or(EffectError::InvalidCastResource)?;
+                    let _ = self.pay_counter_delta_at_cut(
+                        id,
+                        CounterKind::MinusOne,
+                        CounterCostDelta::Add(u),
+                        None,
+                        cause.clone(),
+                        turn,
+                        append,
+                    )?;
                 }
-                let _ = self.pay_counter_delta_at_cut(
-                    id,
-                    CounterKind::MinusOne,
-                    CounterCostDelta::Add(*count),
-                    None,
-                    cause.clone(),
-                    turn,
-                    append,
-                )?;
             }
             ExtraActivationCost::ProcessExiledCard => {
                 let id = *take_n(cursor, 1)?

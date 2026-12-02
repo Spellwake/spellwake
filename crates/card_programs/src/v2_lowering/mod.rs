@@ -6838,4 +6838,340 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_b_wave_b11_cards_lower_and_validate() {
+        let mut members: Vec<String> = [
+            "Ally",
+            "Berserker",
+            "Citizen",
+            "Cleric",
+            "Construct",
+            "Demon",
+            "Dinosaur",
+            "Doctor",
+            "Dragon",
+            "Eldrazi",
+            "Elemental",
+            "Elephant",
+            "Fish",
+            "Fractal",
+            "Giant",
+            "Goblin",
+            "Guest",
+            "Hero",
+            "Horror",
+            "Human",
+            "Mercenary",
+            "Mutant",
+            "Ogre",
+            "Ooze",
+            "Shaman",
+            "Shapeshifter",
+            "Spider",
+            "Spirit",
+            "Symbiote",
+            "Time Lord",
+            "Turtle",
+            "Vedalken",
+            "Wall",
+            "Warlock",
+            "Warrior",
+            "Wizard",
+            "Zombie",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        members.sort();
+        let vocab = CreatureTypeVocabulary::new("wave-b11-vocab".to_string(), [0u8; 32], members)
+            .expect("wave b11 vocab");
+        let cases = [
+            (
+                "Emrakul, the World Anew",
+                "Legendary Creature — Eldrazi",
+                Some("{12}"),
+                Some(("12", "12")),
+                "When you cast this spell, gain control of all creatures target player controls.\nFlying, protection from spells and from permanents that were cast this turn\nWhen Emrakul leaves the battlefield, sacrifice all creatures you control.\nMadness—Pay six {C}.",
+            ),
+            (
+                "Shadowgrange Archfiend",
+                "Creature — Demon",
+                Some("{6}{B}"),
+                Some(("8", "4")),
+                "When this creature enters, each opponent sacrifices a creature with the greatest power among creatures they control. You gain life equal to the greatest power among creatures sacrificed this way.\nMadness—{2}{B}, Pay 8 life.",
+            ),
+            (
+                "From Under the Floorboards",
+                "Sorcery",
+                Some("{3}{B}{B}"),
+                None,
+                "Madness {X}{B}{B}\nCreate three tapped 2/2 black Zombie creature tokens and you gain 3 life. If this spell's madness cost was paid, instead create X of those tokens and you gain X life.",
+            ),
+            (
+                "Welcome to the Fold",
+                "Sorcery",
+                Some("{2}{U}{U}"),
+                None,
+                "Madness {X}{U}{U}\nGain control of target creature if its toughness is 2 or less. If this spell's madness cost was paid, instead gain control of that creature if its toughness is X or less.",
+            ),
+            (
+                "Foggy Swamp Visions",
+                "Sorcery",
+                Some("{2}{B}"),
+                None,
+                "As an additional cost to cast this spell, waterbend {X}.\nExile X target creature cards from graveyards. For each creature card exiled this way, create a token that's a copy of it. At the beginning of your next end step, sacrifice those tokens.",
+            ),
+            (
+                "Katara, Water Tribe's Hope",
+                "Legendary Creature — Human Warrior Ally",
+                Some("{2}{W}{W}{U}"),
+                Some(("3", "3")),
+                "Vigilance\nWhen Katara enters, create a 1/1 white Ally creature token.\nWaterbend {X}: Creatures you control have base power and toughness X/X until end of turn. X can't be 0. Activate only during your turn.",
+            ),
+            (
+                "Waterbender's Restoration",
+                "Instant — Lesson",
+                Some("{1}{W}"),
+                None,
+                "As an additional cost to cast this spell, waterbend {X}.\nExile X target creatures you control. Return those cards to the battlefield under their owner's control at the beginning of the next end step.",
+            ),
+            (
+                "Crashing Wave",
+                "Sorcery",
+                Some("{U}{U}"),
+                None,
+                "As an additional cost to cast this spell, waterbend {X}.\nTap up to X target creatures, then distribute three stun counters among any number of tapped creatures your opponents control.",
+            ),
+            (
+                "Quintorius, Loremaster",
+                "Legendary Creature — Elephant Cleric",
+                Some("{3}{R}{W}"),
+                Some(("3", "5")),
+                "Vigilance\nAt the beginning of your end step, exile target noncreature, nonland card from your graveyard. Create a 3/2 red and white Spirit creature token.\n{1}{R}{W}, {T}, Sacrifice a Spirit: Choose target card exiled with Quintorius. You may cast that card this turn without paying its mana cost. If that spell would be put into a graveyard, put it on the bottom of its owner's library instead.",
+            ),
+            (
+                "Kylox's Voltstrider",
+                "Artifact — Vehicle",
+                Some("{1}{U}{R}"),
+                Some(("4", "4")),
+                "Collect evidence 6: This Vehicle becomes an artifact creature until end of turn.\nWhenever this Vehicle attacks, you may cast an instant or sorcery spell from among cards exiled with it. If that spell would be put into a graveyard, put it on the bottom of its owner's library instead.\nCrew 2",
+            ),
+            (
+                "Scheming Fence",
+                "Creature — Human Citizen",
+                Some("{W}{U}"),
+                Some(("2", "3")),
+                "As this creature enters, you may choose a nonland permanent.\nActivated abilities of the chosen permanent can't be activated.\nThis creature has all activated abilities of the chosen permanent except for loyalty abilities. You may spend mana as though it were mana of any color to activate those abilities.",
+            ),
+            (
+                "Koh, the Face Stealer",
+                "Legendary Creature — Shapeshifter Spirit",
+                Some("{4}{B}{B}"),
+                Some(("6", "6")),
+                "When Koh enters, exile up to one other target creature.\nWhenever another nontoken creature dies, you may exile it.\nPay 1 life: Choose a creature card exiled with Koh.\nKoh has all activated and triggered abilities of the last chosen card.",
+            ),
+            (
+                "Soul Immolation",
+                "Sorcery",
+                Some("{4}{R}"),
+                None,
+                "As an additional cost to cast this spell, blight X. X can't be greater than the greatest toughness among creatures you control.\nSoul Immolation deals X damage to each opponent and each creature they control.",
+            ),
+            (
+                "Plumb the Forbidden",
+                "Instant",
+                Some("{1}{B}"),
+                None,
+                "As an additional cost to cast this spell, you may sacrifice one or more creatures. When you do, copy this spell for each creature sacrificed this way.\nYou draw a card and lose 1 life.",
+            ),
+            (
+                "Kill-Suit Cultist",
+                "Creature — Goblin Berserker",
+                Some("{R}"),
+                Some(("1", "1")),
+                "This creature attacks each combat if able.\n{B}, Sacrifice this creature: The next time damage would be dealt to target creature this turn, destroy that creature instead.",
+            ),
+            (
+                "Soul Echo",
+                "Enchantment",
+                Some("{X}{W}{W}"),
+                None,
+                "This enchantment enters with X echo counters on it.\nYou don't lose the game for having 0 or less life.\nAt the beginning of your upkeep, sacrifice this enchantment if there are no echo counters on it. Otherwise, target opponent may choose that for each 1 damage that would be dealt to you until your next upkeep, you remove an echo counter from this enchantment instead.",
+            ),
+            (
+                "Gather Specimens",
+                "Instant",
+                Some("{3}{U}{U}{U}"),
+                None,
+                "If a creature would enter the battlefield under an opponent's control this turn, it enters under your control instead.",
+            ),
+            (
+                "Yidaro, Wandering Monster",
+                "Legendary Creature — Dinosaur Turtle",
+                Some("{5}{R}{R}"),
+                Some(("8", "8")),
+                "Trample, haste\nCycling {1}{R}\nWhen you cycle this card, shuffle it into your library from your graveyard. If you've cycled a card named Yidaro, Wandering Monster four or more times this game, put it onto the battlefield from your graveyard instead.",
+            ),
+            (
+                "The Fourteenth Doctor",
+                "Legendary Creature — Time Lord Doctor",
+                Some("{G}{W}{U}"),
+                Some(("3", "4")),
+                "When you cast this spell, reveal the top fourteen cards of your library. Put all Doctor cards revealed this way into your graveyard and the rest on the bottom of your library in a random order.\nYou may have The Fourteenth Doctor enter as a copy of a Doctor card in your graveyard that was put there from your library this turn. If you do, it gains haste until end of turn.",
+            ),
+            (
+                "Superior Spider-Man",
+                "Legendary Creature — Spider Human Hero",
+                Some("{2}{U}{B}"),
+                Some(("4", "4")),
+                "Mind Swap — You may have Superior Spider-Man enter as a copy of any creature card in a graveyard, except his name is Superior Spider-Man and he's a 4/4 Spider Human Hero in addition to his other types. When you do, exile that card.",
+            ),
+            (
+                "Wall of Stolen Identity",
+                "Creature — Shapeshifter Wall",
+                Some("{3}{U}"),
+                Some(("0", "0")),
+                "You may have this creature enter as a copy of any creature on the battlefield, except it's a Wall in addition to its other types and has defender. When you do, tap the copied creature and it doesn't untap during its controller's untap step for as long as you control this creature.",
+            ),
+            (
+                "Gemini Engine",
+                "Artifact Creature — Construct",
+                Some("{6}"),
+                Some(("3", "4")),
+                "Whenever this creature attacks, create a colorless Construct artifact creature token named Twin that's attacking. Its power is equal to this creature's power and its toughness is equal to this creature's toughness. Sacrifice the token at end of combat.",
+            ),
+            (
+                "Pyramids",
+                "Artifact",
+                Some("{6}"),
+                None,
+                "{2}: Choose one —\n• Destroy target Aura attached to a land.\n• The next time target land would be destroyed this turn, remove all damage marked on it instead.",
+            ),
+            (
+                "Mirrormind Crown",
+                "Artifact — Equipment",
+                Some("{4}"),
+                None,
+                "As long as this Equipment is attached to a creature, the first time you would create one or more tokens each turn, you may instead create that many tokens that are copies of equipped creature.\nEquip {2}",
+            ),
+            (
+                "Moonlit Meditation",
+                "Enchantment — Aura",
+                Some("{2}{U}"),
+                None,
+                "Enchant artifact or creature you control\nThe first time you would create one or more tokens each turn, you may instead create that many tokens that are copies of enchanted permanent.",
+            ),
+            (
+                "Esix, Fractal Bloom",
+                "Legendary Creature — Fractal",
+                Some("{4}{G}{U}"),
+                Some(("4", "4")),
+                "Flying\nThe first time you would create one or more tokens during each of your turns, you may instead choose a creature other than Esix and create that many tokens that are copies of that creature.",
+            ),
+            (
+                "Ring of Ma'rûf",
+                "Artifact",
+                Some("{5}"),
+                None,
+                "{5}, {T}, Exile this artifact: The next time you would draw a card this turn, instead put a card you own from outside the game into your hand.",
+            ),
+            (
+                "Abundance",
+                "Enchantment",
+                Some("{2}{G}{G}"),
+                None,
+                "If you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind. Put that card into your hand and put all other cards revealed this way on the bottom of your library in any order.",
+            ),
+            (
+                "Cursed Mirror",
+                "Artifact",
+                Some("{2}{R}"),
+                None,
+                "{T}: Add {R}.\nAs this artifact enters, you may have it become a copy of any creature on the battlefield until end of turn, except it has haste.",
+            ),
+            (
+                "Quicksilver Elemental",
+                "Creature — Elemental",
+                Some("{3}{U}{U}"),
+                Some(("3", "4")),
+                "{U}: This creature gains all activated abilities of target creature until end of turn.\nYou may spend blue mana as though it were mana of any color to pay the activation costs of this creature's abilities.",
+            ),
+            (
+                "Grell Philosopher",
+                "Creature — Horror Wizard",
+                Some("{3}{U}"),
+                Some(("3", "4")),
+                "Aberrant Tinkering — When this creature enters and at the beginning of your upkeep, each Horror you control gains all activated abilities of target artifact an opponent controls until end of turn. You may spend blue mana as though it were mana of any color to activate those abilities.",
+            ),
+            (
+                "Symbiote Spider-Man",
+                "Legendary Creature — Symbiote Spider Hero",
+                Some("{2}{U}"),
+                Some(("2", "4")),
+                "Whenever this creature deals combat damage to a player, look at that many cards from the top of your library. Put one of them into your hand and the rest into your graveyard.\nFind New Host — {2}{U/B}, Exile this card from your graveyard: Put a +1/+1 counter on target creature you control. It gains this card's other abilities. Activate only as a sorcery.",
+            ),
+            (
+                "Glimpse the Cosmos",
+                "Sorcery",
+                Some("{1}{U}"),
+                None,
+                "Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.\nAs long as you control a Giant, you may cast this card from your graveyard by paying {U} rather than paying its mana cost. If you cast this card this way and it would be put into your graveyard, exile it instead.",
+            ),
+            (
+                "Xander's Pact",
+                "Sorcery",
+                Some("{4}{B}{B}"),
+                None,
+                "Casualty 2\nEach opponent exiles the top card of their library. You may cast spells from among those cards this turn. If you cast a spell this way, pay life equal to that spell's mana value rather than pay its mana cost.",
+            ),
+            (
+                "Inside Information",
+                "Sorcery",
+                Some("{X}{B}{B}"),
+                None,
+                "Exile the top X cards of target opponent's library. You may play those cards this turn. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost.",
+            ),
+            (
+                "Mystic Reflection",
+                "Instant",
+                Some("{1}{U}"),
+                None,
+                "Choose target nonlegendary creature. The next time one or more creatures or planeswalkers enter this turn, they enter as copies of the chosen creature.\nForetell {U}",
+            ),
+            (
+                "Ogre Battlecaster",
+                "Creature — Ogre Shaman",
+                Some("{2}{R}"),
+                Some(("3", "3")),
+                "First strike\nWhenever this creature attacks, you may cast target instant or sorcery card from your graveyard by paying {R}{R} in addition to its other costs. If that spell would be put into a graveyard, exile it instead. When you cast that spell, this creature gets +X/+0 until end of turn, where X is that spell's mana value.",
+            ),
+            (
+                "Havengul Lich",
+                "Creature — Zombie Wizard",
+                Some("{3}{U}{B}"),
+                Some(("4", "4")),
+                "{1}: You may cast target creature card in a graveyard this turn. When you cast it this turn, this creature gains all activated abilities of that card until end of turn.",
+            ),
+        ];
+        let mut failures: Vec<String> = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let spec = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_inventory(&spec, None, &vocab, true) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave 11 (B11) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

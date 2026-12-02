@@ -654,6 +654,101 @@ pub(crate) fn lower_temporary_replacement(
                 )));
                 return Ok(());
             }
+            if let v2::TriggerEvent::ZoneChange {
+                from: None,
+                exclude_from: None,
+                to: Some(v2::ZoneKind::Battlefield),
+                subject: v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f),
+            } = event
+                && let [
+                    v2::Effect::ZoneOp {
+                        op: v2::ZoneOpKind::Move,
+                        subject: dest_subj,
+                        to:
+                            Some(v2::ZoneDest {
+                                zone: v2::ZoneKind::Battlefield,
+                                under_control: Some(v2::ZoneOwner::You),
+                                ..
+                            }),
+                        ..
+                    },
+                ] = instead.as_slice()
+                && is_replaced_event_anaphora(dest_subj)
+            {
+                let mut stripped = (**f).clone();
+                let opponents_only = matches!(
+                    stripped.controller,
+                    Some(
+                        spellwake_oracle_compiler::ast::ControllerRelation::Opponent
+                            | spellwake_oracle_compiler::ast::ControllerRelation::Opponents
+                    )
+                );
+                if opponents_only {
+                    stripped.controller = None;
+                }
+                let ef = lower_object_filter(&stripped, ctx)?;
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::temporary_static(
+                            StaticContinuousAbility::EventReplacement {
+                                id: ctx.alloc_static_id(),
+                                event: ReplaceableEvent::EnterBattlefield {
+                                    filter: ef,
+                                    opponents_only,
+                                },
+                                condition: None,
+                                action: StaticReplacementAction::EnterUnderRuleController,
+                            },
+                        ),
+                        duration,
+                    ),
+                )));
+                return Ok(());
+            }
+            if let v2::TriggerEvent::DealtDamage {
+                subject,
+                combat_only,
+            } = event
+                && let v2::SubjectRef::TargetObject { .. } = subject
+            {
+                let (bt, tc) = super::atoms::lower_subject_to_target(subject, ctx)?;
+                acc.register_target(bt, tc)?;
+                let prev_target = ctx.has_object_target;
+                let prev_in_trigger = ctx.in_trigger;
+                ctx.has_object_target = true;
+                ctx.in_trigger = false;
+                let body_res = lower_effect_body(instead, ctx);
+                ctx.has_object_target = prev_target;
+                ctx.in_trigger = prev_in_trigger;
+                let mut exec_body = body_res?;
+                normalize_inline_replacement_body(&mut exec_body);
+                if exec_body.target == BodyTarget::None
+                    && is_supported_inline_replacement_body(&exec_body)
+                {
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::temporary_rule(
+                            TemporaryRuleKind::PreventDamageShield {
+                                amount: None,
+                                source: None,
+                                source_chosen_color: false,
+                                source_chosen_type: false,
+                                source_chosen_object: false,
+                                source_is_target: false,
+                                recipient: StaticDamageRecipient::TargetAny,
+                                combat_only: *combat_only,
+                                one_shot: true,
+                                half_round_down: false,
+                                divided: false,
+                                followup: Some(Box::new(DamagePreventFollowup::InlineBody(
+                                    Box::new(exec_body),
+                                ))),
+                            },
+                            duration,
+                        ),
+                    )));
+                    return Ok(());
+                }
+            }
             Err(LoweringError::Unsupported(
                 "v2:temp-replacement-event-instead",
             ))
@@ -1030,6 +1125,49 @@ pub(crate) fn lower_temporary_replacement(
             )));
             Ok(())
         }
+        v2::Replacement::OneDamageRemoveCounterInstead {
+            target,
+            counter,
+            prevent: _,
+        } => {
+            let recipient = match target {
+                v2::SubjectRef::SelfObject => StaticDamageRecipient::SelfObject,
+                v2::SubjectRef::Player(v2::PlayerRef::You) => StaticDamageRecipient::Controller,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:temp-replacement-unsupported",
+                    ));
+                }
+            };
+            let ek = lower_counter_kind(counter)?;
+            if !ek.is_permanent() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-nonpermanent-counter",
+                ));
+            }
+            let ability = build_modify_damage_ability(
+                None,
+                None,
+                PlayerRelation::AnyParticipant,
+                recipient,
+                StaticDamageKind::Any,
+                StaticDamageOp::PreventAndFollowup {
+                    mode: DamagePreventMode::UpToSourceCounters(ek),
+                    followup: DamagePreventFollowup::RemoveCountersFromSource {
+                        kind: ek,
+                        per_prevented: true,
+                    },
+                },
+                ctx,
+            );
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static(ability),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
         v2::Replacement::PlaneswalkInstead(_)
         | v2::Replacement::AssembleContraptionMultiply { .. }
         | v2::Replacement::RollDiceWithRider { .. }
@@ -1038,7 +1176,6 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::LandEnterWithExcessSacrifice { .. }
         | v2::Replacement::DamageToPlaneswalkerLeavesOneLoyalty { .. }
         | v2::Replacement::DamageHealsPreviousDamage { .. }
-        | v2::Replacement::OneDamageRemoveCounterInstead { .. }
         | v2::Replacement::FirstExtraDrawEachTurnInstead { .. }
         | v2::Replacement::EntersOrTurnedFaceUpAsCopy { .. }
         | v2::Replacement::SpellResolvesToHandInstead { .. }
@@ -2205,6 +2342,42 @@ fn lower_as_enters(
                     program,
                     ctx,
                 )?;
+            }
+            v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body: opt_body,
+            } if matches!(
+                opt_body.as_slice(),
+                [v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::SelfObject,
+                    mutation: v2::ObjectMutation::BecomeCopy { .. },
+                    duration: v2::Duration::Permanent | v2::Duration::UntilEndOfTurn,
+                }]
+            ) =>
+            {
+                if let [
+                    v2::Effect::MutateObject {
+                        subject: v2::SubjectRef::SelfObject,
+                        mutation: v2::ObjectMutation::BecomeCopy { source, exceptions },
+                        duration,
+                    },
+                ] = opt_body.as_slice()
+                    && let v2::SubjectRef::Group(f)
+                    | v2::SubjectRef::Each(f)
+                    | v2::SubjectRef::All(f) = source.as_ref()
+                {
+                    lower_enter_as_copy(true, f, exceptions, &[], program, ctx)?;
+                    if *duration == v2::Duration::UntilEndOfTurn
+                        && let Some(EntryCopyRule::MatchingExt(spec)) = &mut program.entry_copy
+                    {
+                        spec.until_end_of_turn = true;
+                    }
+                    i += 1;
+                    continue;
+                }
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-as-enters-effect",
+                ));
             }
             v2::Effect::Optional {
                 actor: v2::PlayerRef::You,
@@ -3954,6 +4127,20 @@ fn lower_enter_as_copy(
                 }
             ) {
                 spec.enters_tapped = true;
+            } else if let v2::Effect::MutateObject {
+                subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                mutation: v2::ObjectMutation::GrantKeywords(_),
+                duration,
+            } = eff
+            {
+                remaining_rider.push(v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::SelfObject,
+                    mutation: match eff {
+                        v2::Effect::MutateObject { mutation, .. } => mutation.clone(),
+                        _ => unreachable!(),
+                    },
+                    duration: duration.clone(),
+                });
             } else {
                 remaining_rider.push(eff.clone());
             }
@@ -3969,7 +4156,7 @@ fn lower_enter_as_copy(
             let mut exec_body = body_res?;
             normalize_inline_replacement_body(&mut exec_body);
             if exec_body.target != BodyTarget::None
-                || !is_supported_inline_replacement_body(&exec_body)
+                || !is_supported_inline_replacement_body_with(&exec_body, true)
             {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-enter-as-copy-rider",
@@ -6133,12 +6320,20 @@ fn is_supported_inline_query_zone(zone: &spellwake_engine::toolbox::QueryZone) -
         | QueryZone::Library(p)
         | QueryZone::Graveyard(p)
         | QueryZone::Hand(p)
-        | QueryZone::ExileOwnedBy(p) => is_supported_inline_player_selector(p),
+        | QueryZone::ExileOwnedBy(p)
+        | QueryZone::OutsideTheGame(p) => is_supported_inline_player_selector(p),
         _ => false,
     }
 }
 
 fn is_supported_inline_object_query(query: &spellwake_engine::toolbox::ObjectQuery) -> bool {
+    is_supported_inline_object_query_with(query, false)
+}
+
+fn is_supported_inline_object_query_with(
+    query: &spellwake_engine::toolbox::ObjectQuery,
+    allow_trigger_subject: bool,
+) -> bool {
     use spellwake_engine::toolbox::{ObjectQuery, QuerySlice};
     match query {
         ObjectQuery::Empty
@@ -6148,12 +6343,14 @@ fn is_supported_inline_object_query(query: &spellwake_engine::toolbox::ObjectQue
         | ObjectQuery::Revealed
         | ObjectQuery::Bound(_)
         | ObjectQuery::BoundFiltered { .. } => true,
-        ObjectQuery::EffectSubject(subject) => matches!(
-            subject.as_ref(),
-            EffectSubject::AbilitySource
-                | EffectSubject::Matching(_)
-                | EffectSubject::TriggerSubject
-        ),
+        ObjectQuery::TriggerSubject => allow_trigger_subject,
+        ObjectQuery::EffectSubject(subject) => {
+            matches!(
+                subject.as_ref(),
+                EffectSubject::AbilitySource | EffectSubject::Matching(_)
+            ) || (allow_trigger_subject
+                && matches!(subject.as_ref(), EffectSubject::TriggerSubject))
+        }
         ObjectQuery::ZoneScan { zone, slice, .. } => {
             is_supported_inline_query_zone(zone)
                 && matches!(
@@ -6162,12 +6359,15 @@ fn is_supported_inline_object_query(query: &spellwake_engine::toolbox::ObjectQue
                 )
         }
         ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
-            is_supported_inline_object_query(source)
+            is_supported_inline_object_query_with(source, allow_trigger_subject)
         }
         ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
-            is_supported_inline_object_query(a) && is_supported_inline_object_query(b)
+            is_supported_inline_object_query_with(a, allow_trigger_subject)
+                && is_supported_inline_object_query_with(b, allow_trigger_subject)
         }
-        ObjectQuery::Union(qs) => qs.iter().all(is_supported_inline_object_query),
+        ObjectQuery::Union(qs) => qs
+            .iter()
+            .all(|q| is_supported_inline_object_query_with(q, allow_trigger_subject)),
         _ => false,
     }
 }
@@ -6298,6 +6498,13 @@ fn is_supported_inline_damage_recipients(
 }
 
 fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
+    is_supported_inline_replacement_body_with(body, false)
+}
+
+fn is_supported_inline_replacement_body_with(
+    body: &ExecutableBody,
+    allow_trigger_subject: bool,
+) -> bool {
     use spellwake_engine::{
         characteristics::StaticContinuousAbility as Sca,
         program::TemporaryRuleKind as Trk,
@@ -6306,6 +6513,9 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
             ContinuousPayload, CounterOp, DamageSourceQuery, ObjectMutation, PromptDomain,
             TapStateOp, ZoneController, ZoneDest,
         },
+    };
+    let query_ok = |q: &spellwake_engine::toolbox::ObjectQuery| {
+        is_supported_inline_object_query_with(q, allow_trigger_subject)
     };
     if body.target != BodyTarget::None || body.instructions.is_empty() {
         return false;
@@ -6322,7 +6532,7 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
         Instruction::RepeatLoop(spec) => {
             spec.continue_if.is_none()
                 && spec.optional_repeat_by.is_none()
-                && is_supported_inline_replacement_body(&spec.body)
+                && is_supported_inline_replacement_body_with(&spec.body, allow_trigger_subject)
         }
         Instruction::BindEnv { value, .. } => !matches!(
             value.as_ref(),
@@ -6331,20 +6541,20 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
                 | spellwake_engine::toolbox::ExecValue::Targets(_)
         ),
         Instruction::ForEach { query, body, .. } => {
-            is_supported_inline_object_query(query) && is_supported_inline_replacement_body(body)
+            query_ok(query) && is_supported_inline_replacement_body_with(body, allow_trigger_subject)
         }
         Instruction::ForEachPlayerQuery { selector, body, .. } => {
             is_supported_inline_player_selector(selector)
-                && is_supported_inline_replacement_body(body)
+                && is_supported_inline_replacement_body_with(body, allow_trigger_subject)
         }
         Instruction::PromptChoice(spec) => {
             is_supported_inline_player_selector(&spec.chooser)
                 && spec
                     .option_branches
                     .iter()
-                    .all(is_supported_inline_replacement_body)
+                    .all(|b| is_supported_inline_replacement_body_with(b, allow_trigger_subject))
                 && match &spec.domain {
-                    PromptDomain::Objects { query, .. } => is_supported_inline_object_query(query),
+                    PromptDomain::Objects { query, .. } => query_ok(query),
                     PromptDomain::Players { selector, .. } => {
                         is_supported_inline_player_selector(selector)
                     }
@@ -6360,13 +6570,13 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
         Instruction::DealDamage(spec) => {
             let source_ok = match &spec.source {
                 DamageSourceQuery::EntrySource => true,
-                DamageSourceQuery::Objects(q) => is_supported_inline_object_query(q),
+                DamageSourceQuery::Objects(q) => query_ok(q),
             };
             source_ok && is_supported_inline_damage_recipients(&spec.recipients)
         }
         Instruction::ZoneOp(spec) => {
             is_supported_inline_zone_selection(&spec.selection)
-                && is_supported_inline_object_query(&spec.source)
+                && query_ok(&spec.source)
                 && spec.bind_snapshots.is_none()
                 && spec
                     .shuffle_library
@@ -6388,10 +6598,7 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
                             ZoneController::Owner => true,
                             ZoneController::Player(p) => is_supported_inline_player_selector(p),
                         };
-                        ctrl_ok
-                            && attach_to
-                                .as_deref()
-                                .is_none_or(is_supported_inline_object_query)
+                        ctrl_ok && attach_to.as_deref().is_none_or(query_ok)
                     }
                     ZoneDest::LookOnly { viewer } => is_supported_inline_player_selector(viewer),
                     ZoneDest::Exile {
@@ -6414,7 +6621,7 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
         }
         Instruction::MutateObject(spec) => {
             is_supported_inline_zone_selection(&spec.selection)
-                && is_supported_inline_object_query(&spec.source)
+                && query_ok(&spec.source)
                 && matches!(
                     &spec.op,
                     ObjectMutation::Counters(
@@ -6460,10 +6667,7 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
                     spec.condition.is_none()
                         && spec.as_emblem.is_none()
                         && is_supported_inline_player_selector(player)
-                        && spec
-                            .selector
-                            .as_ref()
-                            .is_some_and(is_supported_inline_object_query)
+                        && spec.selector.as_ref().is_some_and(query_ok)
                 }
                 ContinuousPayload::ResolvedParts(parts_spec) => {
                     spec.condition.is_none()
@@ -6473,11 +6677,9 @@ fn is_supported_inline_replacement_body(body: &ExecutableBody) -> bool {
                             spec.duration,
                             spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn
                                 | spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration
+                                | spellwake_engine::characteristics::ResolvedDuration::WhileControllingAbilitySource
                         )
-                        && spec
-                            .selector
-                            .as_ref()
-                            .is_some_and(is_supported_inline_object_query)
+                        && spec.selector.as_ref().is_some_and(query_ok)
                         && !parts_spec.0.is_empty()
                         && parts_spec.0.iter().all(|part| {
                             matches!(
@@ -7823,6 +8025,100 @@ fn try_lower_event_replacement_static(
         body_slice
     };
 
+    // Abundance: "If you would draw a card, you may instead choose land or nonland and reveal
+    // cards from the top of your library until you reveal a card of the chosen kind..."
+    if matches!(
+        replaceable,
+        ReplaceableEvent::Draw {
+            player: AffectedPlayers::One(ResolvingPlayer::Controller)
+        }
+    ) && optional
+        && condition.is_none()
+        && matches!(
+            body_slice.first(),
+            Some(v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(f)),
+            }) if f.any_types == spellwake_oracle_compiler::ast::CardTypeMask::LAND
+                && f.forbidden_types == spellwake_oracle_compiler::ast::CardTypeMask::LAND
+        )
+    {
+        return Ok(Some(StaticContinuousAbility::DrawRule {
+            id: ctx.alloc_static_id(),
+            rule: spellwake_engine::characteristics::StaticDrawRule::ReplaceWithLandKind,
+        }));
+    }
+
+    // Mirrormind Crown, Moonlit Meditation, Esix, Fractal Bloom:
+    // "The first time you would create one or more tokens ..., you may instead [choose a creature
+    // and] create that many tokens that are copies of <attached host / chosen creature>."
+    if matches!(replaceable, ReplaceableEvent::CreateTokens { .. }) {
+        let donor_query: Option<spellwake_engine::toolbox::ObjectQuery> = match body_slice {
+            [
+                v2::Effect::CreateToken {
+                    controller: v2::PlayerRef::You | v2::PlayerRef::ThatPlayer,
+                    count:
+                        v2::ValueExpr::Const(1)
+                        | v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany),
+                    spec: v2::TokenSpec::CopyOf { source, exceptions },
+                    modifiers,
+                },
+            ] if exceptions.is_empty() && *modifiers == v2::EntryModifiers::default() => {
+                match source.as_ref() {
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::EquippedCreature
+                        | v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent,
+                    ) => Some(spellwake_engine::toolbox::ObjectQuery::zone(
+                        spellwake_engine::toolbox::QueryZone::Battlefield,
+                        ObjectFilter::any().attached_to_self(),
+                    )),
+                    _ => None,
+                }
+            }
+            [
+                v2::Effect::PromptChoice {
+                    chooser: v2::PlayerRef::You,
+                    kind:
+                        v2::ChoiceKind::ChooseObject(
+                            v2::SubjectRef::Group(f)
+                            | v2::SubjectRef::Each(f)
+                            | v2::SubjectRef::All(f),
+                        ),
+                },
+                v2::Effect::CreateToken {
+                    controller: v2::PlayerRef::You | v2::PlayerRef::ThatPlayer,
+                    count:
+                        v2::ValueExpr::Const(1)
+                        | v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany),
+                    spec: v2::TokenSpec::CopyOf { source, exceptions },
+                    modifiers,
+                },
+            ] if matches!(source.as_ref(), v2::SubjectRef::Anaphora(_))
+                && exceptions.is_empty()
+                && *modifiers == v2::EntryModifiers::default() =>
+            {
+                let ef = lower_object_filter(f, ctx)?;
+                Some(spellwake_engine::toolbox::ObjectQuery::zone(
+                    spellwake_engine::toolbox::QueryZone::Battlefield,
+                    ef,
+                ))
+            }
+            _ => None,
+        };
+        if let Some(donor) = donor_query {
+            return Ok(Some(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: replaceable,
+                condition: condition.map(Box::new),
+                action: StaticReplacementAction::ReplaceTokensWithCopyOf {
+                    donor: Box::new(donor),
+                    optional,
+                },
+            }));
+        }
+    }
+
     if matches!(replaceable, ReplaceableEvent::CreateTokens { .. })
         && !body_slice.is_empty()
         && body_slice.iter().all(|eff| {
@@ -8514,6 +8810,125 @@ fn lower_replacement_player_relation(player: v2::PlayerRef) -> LowerResult<Playe
     }
 }
 
+/// Fuse `[ZoneOp(Shuffle It from Graveyard to Library), ApplyReplacement(CycledEnoughTimesEnterBattlefield)]`
+/// (e.g. Yidaro, Wandering Monster) into a per-player StateTrack counter increment plus a branch
+/// that puts the cycled card onto the battlefield once `min_count` is reached, otherwise shuffles it.
+pub(crate) fn try_fuse_cycled_enough_times_enter_battlefield(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    _ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::ZoneOp {
+        actor: v2::PlayerRef::You,
+        op: v2::ZoneOpKind::Shuffle,
+        subject,
+        from,
+        to: Some(v2::ZoneDest {
+            zone: v2::ZoneKind::Library,
+            ..
+        }),
+        ..
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    if !is_replaced_event_anaphora(subject)
+        || !from.iter().any(|z| z.zone == v2::ZoneKind::Graveyard)
+    {
+        return Ok(None);
+    }
+    let Some(v2::Effect::ApplyReplacement {
+        replacement,
+        duration: v2::Duration::Instant,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    let v2::Replacement::CycledEnoughTimesEnterBattlefield { name, min_count } =
+        replacement.as_ref()
+    else {
+        return Ok(None);
+    };
+    use spellwake_engine::{
+        program::{Comparison, ResolutionCondition},
+        toolbox::{
+            ConditionExpr as EngineConditionExpr, LibraryOrderPos, ObjectQuery, PlayerSelector,
+            StateTrackKeySpec, StateTrackOp, StateTrackScope, ZoneController, ZoneDest, ZoneOpSpec,
+            ZoneSelection,
+        },
+    };
+    let key = StateTrackKeySpec {
+        scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+            ResolvingPlayer::Controller,
+        ))),
+        name: format!("v2:cycled_named:{name}"),
+    };
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(key.clone()),
+        op: StateTrackOp::AddInt(Box::new(EngineValueExpr::literal(1))),
+    });
+    let cond = EngineConditionExpr::Resolution(Box::new(ResolutionCondition {
+        left: EngineValueExpr::StateTrackInt(Box::new(key)),
+        comparison: Comparison::GreaterOrEqual,
+        right: EngineValueExpr::literal(i64::from(*min_count)),
+    }));
+    let branch_pc = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(cond),
+        destination: 0,
+    });
+    // Then branch: put onto the battlefield from graveyard.
+    acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec {
+        source: ObjectQuery::Source,
+        selection: ZoneSelection::All,
+        destination: ZoneDest::Battlefield {
+            controller: ZoneController::Player(Box::new(PlayerSelector::Resolving(
+                ResolvingPlayer::Controller,
+            ))),
+            tapped: false,
+            attacking: false,
+            face_down: None,
+            entering_counters: Vec::new(),
+            attach_to: None,
+            transformed: false,
+        },
+        bind_moved: None,
+        bind_snapshots: None,
+        bind_unchosen: None,
+        bind_succeeded: None,
+        tag_moved: None,
+        shuffle_library: None,
+        attacking_defender: None,
+    })));
+    let jump_pc = acc.instructions.len();
+    acc.push(Instruction::Jump { destination: 0 });
+    // Else branch: shuffle into library from graveyard.
+    let else_pc = acc.instructions.len();
+    if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[branch_pc] {
+        *destination = else_pc;
+    }
+    acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec {
+        source: ObjectQuery::Source,
+        selection: ZoneSelection::All,
+        destination: ZoneDest::Library {
+            position: LibraryOrderPos::ShuffleInto,
+        },
+        bind_moved: None,
+        bind_snapshots: None,
+        bind_unchosen: None,
+        bind_succeeded: None,
+        tag_moved: None,
+        shuffle_library: None,
+        attacking_defender: None,
+    })));
+    let end_pc = acc.instructions.len();
+    if let Instruction::Jump { destination } = &mut acc.instructions[jump_pc] {
+        *destination = end_pc;
+    }
+    Ok(Some(i + 2))
+}
+
 fn is_replaced_event_anaphora(subj: &v2::SubjectRef) -> bool {
     matches!(
         subj,
@@ -8527,6 +8942,7 @@ fn is_replaced_event_anaphora(subj: &v2::SubjectRef) -> bool {
                     | v2::AnaphoraRef::ThatToken
                     | v2::AnaphoraRef::ThatLand
                     | v2::AnaphoraRef::ThatObject
+                    | v2::AnaphoraRef::ThatSpell
                     | v2::AnaphoraRef::ThoseCreatures
                     | v2::AnaphoraRef::ThosePermanents
                     | v2::AnaphoraRef::ThoseCards

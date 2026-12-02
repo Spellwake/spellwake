@@ -982,8 +982,13 @@ impl EffectWindow {
                         crate::characteristics::StaticReplacementAction::ReplaceTokensWith {
                             ..
                         }
+                        | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf {
+                            ..
+                        }
                         | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
-                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest => {}
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
+                        | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
+                        | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             ..
                         } => {

@@ -2076,6 +2076,11 @@ impl StackWindow {
         next.revision = revision;
         Ok(next)
     }
+    pub(crate) fn mark_cast_with_madness(&mut self, id: StackEntryId) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
+            entry.cast_summary.cast_with_madness = true;
+        }
+    }
     /// Admit a castable spell copy (such as a prepared permanent's spell) directly onto the stack.
     pub(crate) fn admit_prepared_spell_copy(
         &self,
