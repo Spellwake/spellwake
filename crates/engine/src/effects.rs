@@ -3958,6 +3958,26 @@ impl EffectWindow {
             })
     }
 
+    fn graveyard_card_counts_as_named_for_resolving(
+        &self,
+        candidate: &crate::characteristics::ObjectCharacteristics,
+        exact: crate::program::ExactNameKey,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> bool {
+        let Some(entry) = self.window.resolving() else {
+            return false;
+        };
+        let StackKind::CardSpell(source) = entry.kind() else {
+            return false;
+        };
+        crate::characteristics::graveyard_card_counts_as_named(
+            candidate,
+            exact,
+            evaluated.get(*source),
+            &self.name_rules,
+        )
+    }
+
     /// Check active `CardPlayPermission` (non-exile) and `TemporaryRuleKind::ZoneCastPermission`
     /// grants for casting `object`. Returns `(zone_allowed, free, any_color, consumed_rule_idx)`.
     pub(super) fn temporary_zone_cast_grant(
@@ -10861,6 +10881,7 @@ impl EffectWindow {
         }
         if let Some(exact) = clause.exact_name
             && !exact.matches_with_rules(&p.current_names, &self.name_rules)
+            && !self.graveyard_card_counts_as_named_for_resolving(p, exact, evaluated)
         {
             return false;
         }

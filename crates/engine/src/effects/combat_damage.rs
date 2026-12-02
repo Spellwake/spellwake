@@ -59,6 +59,15 @@ fn validate_assignments(
                 }
             }
         }
+        if domain.single_recipient_only()
+            && selected
+                .iter()
+                .filter(|row| row.source == domain.source())
+                .count()
+                > 1
+        {
+            return Err(CombatError::IllegalDamageRecipient);
+        }
         if totals.get(&domain.source()) != Some(domain.power()) {
             return Err(CombatError::IncorrectDamageTotal);
         }
@@ -274,11 +283,130 @@ impl EffectWindow {
                     }
                 }
             }
+            let mut single_recipient_only = false;
+            let defender_seat = attacker.defender();
+            for rule_perm in evaluated.objects.values() {
+                if rule_perm.zone != ObjectZone::Battlefield {
+                    continue;
+                }
+                let Some(rule_ctrl) = rule_perm.controller else {
+                    continue;
+                };
+                for ab in rule_perm.active_battlefield_rules() {
+                    let crate::characteristics::StaticContinuousAbility::FlexibleCombatDamage {
+                        selector,
+                        target_filter,
+                        divided_among_defending_and_creatures,
+                        single_defending_creature,
+                        ..
+                    } = ab
+                    else {
+                        continue;
+                    };
+                    if !crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        rule_perm.object,
+                        rule_ctrl,
+                        selector,
+                        source.object(),
+                        &self.name_rules,
+                    ) {
+                        continue;
+                    }
+                    if *divided_among_defending_and_creatures {
+                        lethal.clear();
+                        if defender_present {
+                            let def_recipient = attacker.defending_planeswalker().map_or(
+                                DamageRecipient::Player(defender_seat),
+                                |id| {
+                                    if evaluated.get(id).is_some_and(|view| {
+                                        view.has_type(crate::program::CardType::Battle)
+                                    }) {
+                                        DamageRecipient::Battle(id)
+                                    } else {
+                                        DamageRecipient::Planeswalker(id)
+                                    }
+                                },
+                            );
+                            if !recipients.contains(&def_recipient) {
+                                recipients.push(def_recipient);
+                            }
+                        }
+                        for candidate in evaluated.objects.values() {
+                            if candidate.zone == ObjectZone::Battlefield
+                                && candidate.controller == Some(defender_seat)
+                                && candidate.is_creature()
+                                && self.object_passes_filter(
+                                    candidate.object,
+                                    {
+                                        let mut flt = **target_filter;
+                                        if let crate::program::ObjectFilter::Clause(ref mut c) = flt
+                                            && matches!(
+                                                c.controller,
+                                                crate::program::ControllerFilter::DefendingPlayer
+                                                    | crate::program::ControllerFilter::RelatedPlayer
+                                            )
+                                        {
+                                            c.controller = crate::program::ControllerFilter::Any;
+                                        }
+                                        flt
+                                    },
+                                    source.controller(),
+                                    Some(source.object()),
+                                    evaluated,
+                                )
+                            {
+                                let rec = DamageRecipient::Creature(candidate.object);
+                                if !recipients.contains(&rec) {
+                                    recipients.push(rec);
+                                }
+                            }
+                        }
+                    } else if *single_defending_creature
+                        && matches!(attacker.block_status(), BlockStatus::Unblocked)
+                    {
+                        for candidate in evaluated.objects.values() {
+                            if candidate.zone == ObjectZone::Battlefield
+                                && candidate.controller == Some(defender_seat)
+                                && candidate.is_creature()
+                                && self.object_passes_filter(
+                                    candidate.object,
+                                    {
+                                        let mut flt = **target_filter;
+                                        if let crate::program::ObjectFilter::Clause(ref mut c) = flt
+                                            && matches!(
+                                                c.controller,
+                                                crate::program::ControllerFilter::DefendingPlayer
+                                                    | crate::program::ControllerFilter::RelatedPlayer
+                                            )
+                                        {
+                                            c.controller = crate::program::ControllerFilter::Any;
+                                        }
+                                        flt
+                                    },
+                                    source.controller(),
+                                    Some(source.object()),
+                                    evaluated,
+                                )
+                            {
+                                let rec = DamageRecipient::Creature(candidate.object);
+                                if !recipients.contains(&rec) {
+                                    recipients.push(rec);
+                                }
+                            }
+                        }
+                        single_recipient_only = true;
+                    }
+                }
+            }
             if !recipients.is_empty() {
-                domains.push(
-                    DamageAssignmentDomain::new(source.object(), power, recipients)
-                        .with_trample_lethal(lethal),
-                );
+                let mut domain = DamageAssignmentDomain::new(source.object(), power, recipients)
+                    .with_trample_lethal(lethal);
+                if single_recipient_only {
+                    domain = domain.with_single_recipient_only();
+                }
+                domains.push(domain);
             }
         }
         for blocker in combat.blockers() {

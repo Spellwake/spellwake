@@ -3793,12 +3793,41 @@ pub(crate) fn lower_static_into_program(
             meta.rule_tags.push(tag);
             Ok(())
         }
-        v2::StaticAbility::DeckMaxCopiesNamed { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-deck-max-copies-named",
-        )),
-        v2::StaticAbility::EffectsCountAsNamed { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-effects-count-as-named",
-        )),
+        v2::StaticAbility::DeckMaxCopiesNamed { max, name } => {
+            if *max == 0 || name.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:static-deck-max-copies-named",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::DeckMaxCopies {
+                    id: ctx.alloc_static_id(),
+                    max: *max,
+                    name: name.clone(),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::EffectsCountAsNamed {
+            spell_name,
+            count_as,
+        } => {
+            if spell_name.is_empty() || count_as.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:static-effects-count-as-named",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::GraveyardCountAsNamed {
+                    id: ctx.alloc_static_id(),
+                    spell_name: spell_name.clone(),
+                    count_as: count_as.clone(),
+                },
+                None,
+            )
+        }
         v2::StaticAbility::LoyaltyAbilitiesCostAdditionalDelta(_) => Err(
             LoweringError::Unsupported("v2:stage4c:static-loyalty-abilities-cost-additional-delta"),
         ),
@@ -3831,9 +3860,26 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::LandsOfFirstChosenTypeAreSecond => Err(LoweringError::Unsupported(
             "v2:stage4c:static-lands-of-first-chosen-type-are-second",
         )),
-        v2::StaticAbility::AssignCombatDamageFlexible { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-assign-combat-damage-flexible",
-        )),
+        v2::StaticAbility::AssignCombatDamageFlexible {
+            subject,
+            target_filter,
+            divided_among_defending_and_creatures,
+            single_defending_creature,
+        } => {
+            let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            let tf = lower_object_filter(target_filter, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::FlexibleCombatDamage {
+                    id: ctx.alloc_static_id(),
+                    selector,
+                    target_filter: Box::new(tf),
+                    divided_among_defending_and_creatures: *divided_among_defending_and_creatures,
+                    single_defending_creature: *single_defending_creature,
+                },
+                None,
+            )
+        }
         v2::StaticAbility::AttackingDoesntTapCreatures { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:static-attacking-doesnt-tap-creatures",
         )),
@@ -5416,12 +5462,15 @@ fn temporary_static_allowed_in_context(
         | StaticContinuousAbility::CostSacrificeRestriction { .. }
         | StaticContinuousAbility::CastTargetRestriction { .. } => true,
         StaticContinuousAbility::ControlChangeProhibition { selector, .. }
-        | StaticContinuousAbility::CombatTargetRule { selector, .. } => {
+        | StaticContinuousAbility::CombatTargetRule { selector, .. }
+        | StaticContinuousAbility::FlexibleCombatDamage { selector, .. } => {
             selector_allowed_in_temp_static(selector, is_spell_body)
         }
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
-        | StaticContinuousAbility::Companion { .. } => false,
+        | StaticContinuousAbility::Companion { .. }
+        | StaticContinuousAbility::DeckMaxCopies { .. }
+        | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
     }
 }
 
@@ -5507,6 +5556,7 @@ pub(super) fn push_static_ability(
                 | StaticContinuousAbility::CastPermission {
                     permission: CastPermissionRule::GraveyardCreatureCast
                         | CastPermissionRule::GraveyardSelfConditional { .. }
+                        | CastPermissionRule::ExileSelfConditional { .. }
                         | CastPermissionRule::ColorlessHandSpellsHaveCascade { .. }
                         | CastPermissionRule::GrantSpellCascade { .. }
                         | CastPermissionRule::ControllerSpellsCannotBeCountered(_)
@@ -9004,6 +9054,7 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::AsBecomesAttachedChoice { .. }
         | StaticContinuousAbility::AdditionalVotes { .. }
         | StaticContinuousAbility::CombatTargetRule { .. }
+        | StaticContinuousAbility::FlexibleCombatDamage { .. }
         | StaticContinuousAbility::MustTargetFilter { .. }
         | StaticContinuousAbility::OpponentEffectProhibition { .. }
         | StaticContinuousAbility::CountersRemainOnZoneChange { .. }
@@ -9011,7 +9062,9 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::CastTargetRestriction { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
-        | StaticContinuousAbility::Companion { .. } => false,
+        | StaticContinuousAbility::Companion { .. }
+        | StaticContinuousAbility::DeckMaxCopies { .. }
+        | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
     }
 }
 
@@ -15663,15 +15716,27 @@ fn lower_play_from_zone_permission(
                 return Ok(());
             }
             v2::ZoneKind::Exile
-                if raw_cond.is_none()
-                    && matches!(
-                        zr.owner,
-                        v2::ZoneOwner::You
-                            | v2::ZoneOwner::Default
-                            | v2::ZoneOwner::Any
-                            | v2::ZoneOwner::All
-                    ) =>
+                if matches!(
+                    zr.owner,
+                    v2::ZoneOwner::You
+                        | v2::ZoneOwner::Default
+                        | v2::ZoneOwner::Any
+                        | v2::ZoneOwner::All
+                ) =>
             {
+                if let Some(c) = raw_cond {
+                    let rc = lower_resolution_condition(c, ctx)?;
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::CastPermission {
+                            id: ctx.alloc_static_id(),
+                            permission: CastPermissionRule::ExileSelfConditional {
+                                condition: Box::new(rc),
+                            },
+                        },
+                        None,
+                    );
+                }
                 program.cast_from_own_exile = true;
                 return Ok(());
             }

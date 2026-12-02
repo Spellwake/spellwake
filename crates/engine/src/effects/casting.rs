@@ -656,12 +656,47 @@ impl EffectWindow {
         let self_exile_permission = source.zone() == ObjectZone::Exile
             && source.owner() == actor
             && source.face_down().is_none()
-            && matches!(
+            && (matches!(
                 current
                     .get(spell)
                     .and_then(|card| card.printed_text.graveyard_self_cast.as_ref()),
                 Some(crate::program::GraveyardSelfCast::GraveyardOrExile)
-            );
+            ) || current.get(spell).is_some_and(|card| {
+                card.printed_text
+                    .continuous
+                    .iter()
+                    .chain(&card.printed_text.additional_battlefield_abilities)
+                    .any(|ab| {
+                        let crate::characteristics::StaticContinuousAbility::CastPermission {
+                            permission:
+                                crate::characteristics::CastPermissionRule::ExileSelfConditional {
+                                    condition,
+                                },
+                            ..
+                        } = ab
+                        else {
+                            return false;
+                        };
+                        let ctx = crate::characteristics::WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: turn.map(|t| t.position().step).or(self.current_step),
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &current.objects,
+                            source: spell,
+                            controller: actor,
+                            name_rules: &self.name_rules,
+                            trigger_subject: None,
+                            related_player: None,
+                            defending_player: None,
+                        };
+                        crate::characteristics::eval_world_condition(&ctx, condition)
+                    })
+            }));
         let static_exile_grant = if turn.is_some() {
             self.static_exile_cast_grant(spell, actor, &current)
         } else {

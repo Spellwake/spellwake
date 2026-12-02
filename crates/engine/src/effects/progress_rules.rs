@@ -5191,7 +5191,9 @@ fn substitute_chosen_x_in_static(
             _ => {}
         },
         StaticContinuousAbility::CastPermission {
-            permission: CastPermissionRule::GraveyardSelfConditional { condition },
+            permission:
+                CastPermissionRule::GraveyardSelfConditional { condition }
+                | CastPermissionRule::ExileSelfConditional { condition },
             ..
         } => {
             substitute_chosen_x_in_condition(condition, resolved_x);

@@ -295,7 +295,9 @@ fn static_uses_damage_pairs(ability: &crate::characteristics::StaticContinuousAb
             _ => false,
         },
         StaticContinuousAbility::CastPermission {
-            permission: CastPermissionRule::GraveyardSelfConditional { condition },
+            permission:
+                CastPermissionRule::GraveyardSelfConditional { condition }
+                | CastPermissionRule::ExileSelfConditional { condition },
             ..
         } => condition_uses_damage_pairs(condition),
         StaticContinuousAbility::Battlefield { parts, .. } => {
@@ -511,7 +513,9 @@ fn static_uses_damage_dealt_by(ability: &crate::characteristics::StaticContinuou
             _ => false,
         },
         StaticContinuousAbility::CastPermission {
-            permission: CastPermissionRule::GraveyardSelfConditional { condition },
+            permission:
+                CastPermissionRule::GraveyardSelfConditional { condition }
+                | CastPermissionRule::ExileSelfConditional { condition },
             ..
         } => condition_uses_damage_dealt_by(condition),
         StaticContinuousAbility::Battlefield { parts, .. } => {

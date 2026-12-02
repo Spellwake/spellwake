@@ -257,7 +257,10 @@ native!(StaticContinuousAbility, self, {
         | Self::OpponentEffectProhibition { .. }
         | Self::CountersRemainOnZoneChange { .. }
         | Self::CostSacrificeRestriction { .. }
-        | Self::CastTargetRestriction { .. } => false,
+        | Self::CastTargetRestriction { .. }
+        | Self::DeckMaxCopies { .. }
+        | Self::GraveyardCountAsNamed { .. }
+        | Self::FlexibleCombatDamage { .. } => false,
     };
     if rejected {
         return Err(ApplicabilityError);

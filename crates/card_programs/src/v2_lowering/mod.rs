@@ -9519,6 +9519,40 @@ When this creature enters, target instant or sorcery card in your graveyard gain
     }
 
     #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn lane_b_wave_b23_cards_lower_and_validate() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = [
+            "Lukka, Coppercoat Outcast",
+            "Monk Class",
+            "Nazgûl",
+            "Seven Dwarves",
+            "Diligent Farmhand",
+            "Pardic Firecat",
+            "Cunning Giant",
+            "Butcher Orgg",
+            "Xenosquirrels",
+            "Night Shift of the Living Dead",
+        ];
+        let mut failures = Vec::new();
+        for name in names {
+            let Some(card) = inventory.cards.iter().find(|c| c.name == name) else {
+                failures.push(format!("{name}: not found in catalogue"));
+                continue;
+            };
+            if let Err(err) = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true) {
+                failures.push(format!("{name}: {}", err.reason_code()));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B23 failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
     fn wave_c20_cards_compile_and_validate() {
         let vocab = CreatureTypeVocabulary::new(
             "wave-c20".to_string(),
