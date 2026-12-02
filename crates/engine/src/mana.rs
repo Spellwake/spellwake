@@ -1277,6 +1277,8 @@ pub enum ManaOutputModifier {
     DiscardHand,
     /// Pay this much life as part of the mana ability's cost (Horizon Canopy, Fiery Islet, Mana Confluence).
     PayLife(RulesInteger),
+    /// Activation does not tap the source permanent (pure mana filters like Urn of Godfire, Orochi Leafcaller).
+    SkipSourceTap,
     /// Activation requires controlling at least `minimum` battlefield permanents matching `selector`.
     RequirePermanents {
         selector: Box<PermanentSelector>,
@@ -1454,6 +1456,9 @@ impl ManaOutput {
     pub fn pay_life(self, amount: RulesInteger) -> Self {
         self.with_modifier(ManaOutputModifier::PayLife(amount))
     }
+    pub fn skip_source_tap(self) -> Self {
+        self.with_modifier(ManaOutputModifier::SkipSourceTap)
+    }
 
     /// Require controlling at least `minimum` battlefield permanents matching `selector`.
     #[must_use]
@@ -1499,8 +1504,10 @@ impl ManaOutput {
         match self {
             Self::CounterBased(CounterManaYield::RemoveChargeForColor) => true,
             Self::Modified { modifier, output } => {
-                matches!(modifier, ManaOutputModifier::TapControlledArtifact)
-                    || output.skips_source_tap()
+                matches!(
+                    modifier,
+                    ManaOutputModifier::TapControlledArtifact | ManaOutputModifier::SkipSourceTap
+                ) || output.skips_source_tap()
             }
             _ => false,
         }
@@ -1653,6 +1660,7 @@ impl ManaOutput {
                     }
                     ManaOutputModifier::DiscardHand => true,
                     ManaOutputModifier::PayLife(amount) => amount.is_positive(),
+                    ManaOutputModifier::SkipSourceTap => true,
                     ManaOutputModifier::RequirePermanents { selector, minimum } => {
                         minimum.is_positive()
                             && selector.validate(vocabulary).is_ok()

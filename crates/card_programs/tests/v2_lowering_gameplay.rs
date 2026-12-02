@@ -63,7 +63,10 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Lhurgoyf".to_string(),
         "Noble".to_string(),
         "Scout".to_string(),
+        "Artificer".to_string(),
+        "Avatar".to_string(),
         "Human".to_string(),
+        "Vedalken".to_string(),
         "Insect".to_string(),
         "Knight".to_string(),
         "Kobold".to_string(),
@@ -29852,6 +29855,315 @@ fn wave_c16_memory_vessel_exiles_seven_and_blocks_playing_from_hand() {
     assert!(
         cast_from_hand_res.is_err(),
         "Memory Vessel must prohibit casting spells from hand until controller's next turn"
+    );
+}
+
+// ============================================================================
+// Overnight QA Audit Regressions (Minister of Pain, Soul of Ravnica, Grand Architect, Urn of Godfire)
+// ============================================================================
+
+#[test]
+fn overnight_qa_minister_of_pain_exploit_fires_followup_trigger() {
+    let vocab = test_vocab();
+    let minister = try_compile_card(
+        &vocab,
+        "Minister of Pain",
+        "Creature — Human Shaman",
+        Some("{2}{B}"),
+        Some(("2", "3")),
+        "Exploit (When this creature enters, you may sacrifice a creature.)\nWhen this creature exploits a creature, creatures your opponents control get -1/-1 until end of turn.",
+    )
+    .expect("Minister of Pain must compile");
+    let bear = try_compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    )
+    .expect("Grizzly Bears");
+
+    let game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: minister,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+
+    let spell_id = object(&game, 1).id();
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Minister of Pain -> enters trigger goes on stack -> resolve exploit trigger
+    let game = resolve_top(&game);
+    let game = resolve_top(&game);
+    // Accept optional sacrifice
+    let dec = game
+        .pending_decision()
+        .expect("exploit optional prompt")
+        .id();
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::Reply {
+            decision: dec,
+            choice: DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        },
+    )
+    .into_state();
+    // Choose Grizzly Bears (CardId 2) to sacrifice
+    let bear_id = object(&game, 2).id();
+    let dec = game
+        .pending_decision()
+        .expect("choose creature to exploit")
+        .id();
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::Reply {
+            decision: dec,
+            choice: DecisionReply::SelectResolution(vec![bear_id]),
+        },
+    )
+    .into_state();
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Graveyard(ALICE));
+    assert!(
+        !game.execution().window().entries().is_empty(),
+        "CR 702.110b: exploiting a creature must put the follow-up trigger on the stack"
+    );
+    let game = resolve_top(&game);
+    let bob_bear = game
+        .execution()
+        .current_characteristics(object(&game, 3).id())
+        .expect("eval")
+        .expect("bob bear");
+    assert_eq!(
+        bob_bear
+            .power_toughness
+            .as_ref()
+            .map(|pt| (&pt.derived.power, &pt.derived.toughness)),
+        Some((&1.into(), &1.into())),
+        "Minister of Pain follow-up trigger must give opponent's creatures -1/-1 until end of turn"
+    );
+}
+
+#[test]
+fn overnight_qa_soul_of_ravnica_exile_from_graveyard_rejected_on_battlefield() {
+    let vocab = test_vocab();
+    let soul = try_compile_card(
+        &vocab,
+        "Soul of Ravnica",
+        "Creature — Avatar",
+        Some("{4}{U}{U}"),
+        Some(("6", "6")),
+        "Flying\n{5}{U}{U}: Draw a card for each color among permanents you control.\n{5}{U}{U}, Exile this card from your graveyard: Draw a card for each color among permanents you control.",
+    )
+    .expect("Soul of Ravnica must compile");
+
+    let game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: soul.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: soul.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 4),
+            (ALICE, ManaType::Colourless, 10),
+        ],
+    );
+
+    let gy_ability_id = soul.activated[1].id;
+    let bf_id = object(&game, 1).id();
+    let res = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: bf_id,
+            ability: gy_ability_id,
+            payment: pay_mana(&[(ManaType::Blue, 2), (ManaType::Colourless, 5)]),
+        },
+    });
+    assert!(
+        res.is_err(),
+        "CR 113.6m: graveyard-only exile ability must be rejected from the battlefield"
+    );
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    let gy_id = object(&game, 2).id();
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: gy_id,
+            ability: gy_ability_id,
+            payment: pay_mana(&[(ManaType::Blue, 2), (ManaType::Colourless, 5)]),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "Activating Soul of Ravnica's graveyard ability from graveyard must exile it"
+    );
+}
+
+#[test]
+fn overnight_qa_grand_architect_rejects_activation_without_tapping_blue_creature() {
+    let vocab = test_vocab();
+    let architect = try_compile_card(
+        &vocab,
+        "Grand Architect",
+        "Creature — Vedalken Artificer",
+        Some("{1}{U}{U}"),
+        Some(("1", "3")),
+        "Other blue creatures you control get +1/+1.\n{U}: Target artifact creature becomes blue until end of turn.\nTap an untapped blue creature you control: Add {C}{C}. Spend this mana only to cast artifact spells or activate abilities of artifacts.",
+    )
+    .expect("Grand Architect must compile");
+
+    let game = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: architect.clone(),
+        }],
+        &[],
+    );
+
+    let tap_ability_id = architect.activated[1].id;
+    let arch_id = object(&game, 1).id();
+    let res = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: arch_id,
+            ability: tap_ability_id,
+            payment: None,
+        },
+    });
+    assert!(
+        res.is_err(),
+        "CR 602.2b: Grand Architect must reject activation when no untapped blue creature is selected to tap"
+    );
+}
+
+#[test]
+fn overnight_qa_urn_of_godfire_pure_mana_filter_uses_mana_ability_without_tapping() {
+    let vocab = test_vocab();
+    let urn = try_compile_card(
+        &vocab,
+        "Urn of Godfire",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{2}: Add one mana of any color.\n{6}, {T}, Sacrifice this artifact: Destroy target creature or enchantment.",
+    )
+    .expect("Urn of Godfire must compile");
+    assert_eq!(
+        urn.mana.len(),
+        1,
+        "CR 605.1a: Urn of Godfire's {{2}}: Add one mana of any color must lower into program.mana"
+    );
+    assert_eq!(
+        urn.activated.len(),
+        1,
+        "Only Urn of Godfire's destroy ability should be in program.activated"
+    );
+
+    let game = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: urn,
+        }],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+
+    let urn_id = object(&game, 1).id();
+    let mana_ref = game
+        .execution()
+        .current_characteristics(urn_id)
+        .expect("eval")
+        .expect("view")
+        .mana_abilities()
+        .into_iter()
+        .next()
+        .expect("Urn exposes a CR 605.1a mana ability");
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateManaWithPayment {
+            source: urn_id,
+            ability: mana_ref,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]).expect("payment"),
+        },
+    )
+    .into_state();
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "CR 605.3b: Urn of Godfire mana ability must not use the stack"
+    );
+    let dec = game.pending_decision().expect("color choice prompt").id();
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::Reply {
+            decision: dec,
+            choice: DecisionReply::ManaColor(ManaType::Red),
+        },
+    )
+    .into_state();
+    assert_eq!(game.execution().mana(ALICE, ManaType::Red), 1.into());
+    assert_eq!(
+        object(&game, 1).tapped(),
+        Some(false),
+        "Pure mana filter without {{T}} must leave Urn of Godfire untapped"
     );
 }
 

@@ -278,6 +278,7 @@ pub enum Cost {
     },
     DiscardHand,
     ExileSelf,
+    ExileSelfFromGraveyard,
     Exile {
         count: ValueExpr,
         filter: ObjectFilter,

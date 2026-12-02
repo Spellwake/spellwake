@@ -1180,6 +1180,10 @@ pub(crate) fn lower_extra_cost_atom(
             from_graveyard: false,
             from_hand: false,
         }),
+        v2::Cost::ExileSelfFromGraveyard => Ok(ExtraActivationCost::ExileSource {
+            from_graveyard: true,
+            from_hand: false,
+        }),
         v2::Cost::ExertSelf => Ok(ExtraActivationCost::ExertSource),
         v2::Cost::UnattachSelf => Ok(ExtraActivationCost::Unattach { self_source: true }),
         v2::Cost::Forage => Ok(ExtraActivationCost::Forage),
@@ -2355,7 +2359,7 @@ pub(crate) fn combine_restrictions(
 /// Lower a list of `v2::Cost` atoms into `(ManaCost, SourceCost, Vec<HybridSymbol>, Vec<ExtraActivationCost>)`.
 pub(crate) fn lower_activation_cost_parts(
     cost: &[v2::Cost],
-    from_graveyard: bool,
+    mut from_graveyard: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(
     ManaCost,
@@ -2496,6 +2500,10 @@ pub(crate) fn lower_activation_cost_parts(
             }
             v2::Cost::ExileSelf if !exile_self => {
                 exile_self = true;
+            }
+            v2::Cost::ExileSelfFromGraveyard if !exile_self => {
+                exile_self = true;
+                from_graveyard = true;
             }
             other => {
                 non_mana.push(other);
@@ -3329,8 +3337,18 @@ fn try_lower_pure_mana_abilities(
         *tap = true;
     }
 
-    // Must have a recognized mana-ability activation cost (tap, sacrifice, tap-artifact, or charge-remove).
-    if !tap_self && sac_cost.is_none() && !tap_controlled_artifact && !remove_one_charge {
+    // Must have a recognized mana-ability activation cost (tap, sacrifice, tap-artifact, charge-remove, or pure mana filter).
+    let pure_mana_filter = !tap_self
+        && sac_cost.is_none()
+        && !tap_controlled_artifact
+        && !remove_one_charge
+        && paid_mana.is_some();
+    if !tap_self
+        && sac_cost.is_none()
+        && !tap_controlled_artifact
+        && !remove_one_charge
+        && !pure_mana_filter
+    {
         return Ok(None);
     }
     if remove_one_charge {
@@ -3406,6 +3424,9 @@ fn try_lower_pure_mana_abilities(
         }
         if let Some(ref life_cost) = pay_life {
             out = out.pay_life(life_cost.clone());
+        }
+        if pure_mana_filter {
+            out = out.skip_source_tap();
         }
         if let Some(rule) = mana_restriction.clone() {
             out = out.with_modifier(ManaOutputModifier::Restrict(rule));
