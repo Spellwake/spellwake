@@ -7330,15 +7330,11 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                         ..
                     }] if matches!(
                         subject.as_ref(),
-                        SubjectRef::Group(f)
-                            if !f.any_permanent
-                                && f.token.is_none()
-                                && f.controller == Some(ControllerRelation::You)
-                                && f.predicates.contains(&FilterPredicate::AffectedByPriorAction(PriorActionKind::CreatedThisWay))
+                        SubjectRef::Anaphora(AnaphoraRef::TheCopies)
                     )
                 )
         ),
-        "Tempt with Mayhem must retarget spell copies CreatedThisWay (not any_permanent!), got: {:#?}",
+        "Tempt with Mayhem must retarget AnaphoraRef::TheCopies, got: {:#?}",
         tempt_mayhem.faces[0].spell_effects
     );
 
