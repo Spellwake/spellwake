@@ -61317,3 +61317,509 @@ fn wave_a29_rashmi_eternities_crafter_lesser_mana_value_free_cast() {
         "Rashmi must offer to cast Shock (MV 1 < Divination MV 3) without paying its mana cost"
     );
 }
+
+#[test]
+fn wave_b28_face_of_divinity_attached_host_count_grants_keywords_only_with_another_aura() {
+    use spellwake_engine::characteristics::KeywordAbility;
+    let vocab = test_vocab();
+    let face_of_divinity = compile_card(
+        &vocab,
+        "Face of Divinity",
+        "Enchantment — Aura",
+        Some("{2}{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +2/+2.\nAs long as another Aura is attached to enchanted creature, it has first strike and lifelink.",
+    );
+    let second_aura = compile_card(
+        &vocab,
+        "Holy Strength",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +1/+2.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let disenchant = compile_card(
+        &vocab,
+        "Demystify",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Destroy target enchantment.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: face_of_divinity,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: second_aura,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: disenchant,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 4),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+
+    let bear_id = object(&g, 1).id();
+    let fod_id = object(&g, 2).id();
+    let aura2_id = object(&g, 3).id();
+    let disenchant_id = object(&g, 4).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: fod_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let bear_view = eval.get(bear_id).unwrap();
+    let pt = bear_view.power_toughness.as_ref().unwrap();
+    assert_eq!(pt.derived.power, 4.into());
+    assert_eq!(pt.derived.toughness, 4.into());
+    assert!(!bear_view.keywords.contains(&KeywordAbility::FirstStrike));
+    assert!(!bear_view.keywords.contains(&KeywordAbility::Lifelink));
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: aura2_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let bear_view = eval.get(bear_id).unwrap();
+    let pt = bear_view.power_toughness.as_ref().unwrap();
+    assert_eq!(pt.derived.power, 5.into());
+    assert_eq!(pt.derived.toughness, 6.into());
+    assert!(bear_view.keywords.contains(&KeywordAbility::FirstStrike));
+    assert!(bear_view.keywords.contains(&KeywordAbility::Lifelink));
+    let fod_bf_id = object(&g, 2).id();
+    let fod_view = eval.get(fod_bf_id).unwrap();
+    assert!(!fod_view.keywords.contains(&KeywordAbility::FirstStrike));
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: disenchant_id,
+            target: Some(TargetRef::Object(object(&g, 3).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let bear_view = eval.get(bear_id).unwrap();
+    assert_eq!(
+        bear_view.power_toughness.as_ref().unwrap().derived.power,
+        4.into()
+    );
+    assert!(!bear_view.keywords.contains(&KeywordAbility::FirstStrike));
+    assert!(!bear_view.keywords.contains(&KeywordAbility::Lifelink));
+}
+
+#[test]
+fn wave_b28_yshtola_rhul_first_end_step_flickers_and_adds_one_additional_end_step() {
+    let vocab = test_vocab();
+    let yshtola = compile_card(
+        &vocab,
+        "Y'shtola Rhul",
+        "Legendary Creature — Cat Druid",
+        Some("{4}{U}{U}"),
+        Some(("3", "5")),
+        "At the beginning of your end step, exile target creature you control, then return it to the battlefield under its owner's control. Then if it's the first end step of the turn, there is an additional end step after this step.",
+    );
+    let etb_creature = compile_card(
+        &vocab,
+        "Elvish Visionary",
+        "Creature — Elf Shaman",
+        Some("{1}{G}"),
+        Some(("1", "1")),
+        "When this creature enters, draw a card.",
+    );
+
+    let mut g = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: yshtola,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: etb_creature,
+            },
+        ],
+        &[],
+        6,
+        Step::PostcombatMain,
+    );
+
+    let start_hand = hand_count(&g, ALICE);
+    let elf_id = object(&g, 2).id();
+
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(g.turn().unwrap().position().step, Step::End);
+
+    if let Some(pending) = g.pending_decision() {
+        assert!(matches!(pending.frame(), RuleFrame::TriggerTarget(_)));
+        g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Object(elf_id)));
+    }
+    g = resolve_top(&g);
+    if !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+    assert_eq!(hand_count(&g, ALICE), start_hand + 1);
+
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(g.turn().unwrap().position().step, Step::End);
+    assert_eq!(g.turn().unwrap().position().number, 1);
+
+    let elf_id_2 = object(&g, 2).id();
+    if let Some(pending) = g.pending_decision() {
+        assert!(matches!(pending.frame(), RuleFrame::TriggerTarget(_)));
+        g = reply(
+            &g,
+            DecisionReply::TriggerTarget(TargetRef::Object(elf_id_2)),
+        );
+    }
+    g = resolve_top(&g);
+    if !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+    assert_eq!(hand_count(&g, ALICE), start_hand + 2);
+
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.turn().unwrap().position().number > 1 || g.turn().unwrap().position().step != Step::End,
+        "Second end step must NOT schedule a third end step (got turn={:?}, step={:?})",
+        g.turn().unwrap().position().number,
+        g.turn().unwrap().position().step,
+    );
+}
+
+#[test]
+fn wave_b28_rashmi_optional_cast_decline_puts_revealed_card_into_hand() {
+    let vocab = test_vocab();
+    let rashmi = compile_card(
+        &vocab,
+        "Rashmi, Eternities Crafter",
+        "Legendary Creature — Elf Druid",
+        Some("{2}{G}{U}"),
+        Some(("2", "3")),
+        "Whenever you cast your first spell each turn, reveal the top card of your library. You may cast it without paying its mana cost if it's a spell with lesser mana value. If you don't cast it, put it into your hand.",
+    );
+    let spell_3mv = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let spell_1mv = compile_card(
+        &vocab,
+        "Elvish Mystic",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: rashmi,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: spell_3mv,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: spell_1mv,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 2)],
+    );
+    let div_id = object(&g, 2).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: div_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert!(g.pending_decision().is_some());
+    // Decline optional free cast -> revealed card must still go into hand!
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![])),
+    );
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "Declined optional cast from Rashmi must go to hand"
+    );
+}
+
+#[test]
+fn wave_b28_dismantle_destroys_artifact_and_transfers_lki_counters_to_one_chosen_artifact() {
+    let vocab = test_vocab();
+    let dismantle = compile_card(
+        &vocab,
+        "Dismantle",
+        "Sorcery",
+        Some("{2}{R}"),
+        None,
+        "Destroy target artifact. If that artifact had counters on it, put that many +1/+1 counters or charge counters on an artifact you control.",
+    );
+    let target_with_counters = compile_card(
+        &vocab,
+        "Pentad Prism",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "This artifact enters with three charge counters on it.",
+    );
+    let plain_artifact = compile_card(
+        &vocab,
+        "Everflowing Chalice",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "",
+    );
+
+    {
+        let mut g = start_game(
+            vocab.clone(),
+            vec![
+                SeedCard {
+                    card: CardId(1),
+                    owner: ALICE,
+                    destination: ObjectDestination::Hand,
+                    program: target_with_counters,
+                },
+                SeedCard {
+                    card: CardId(2),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: plain_artifact.clone(),
+                },
+                SeedCard {
+                    card: CardId(3),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: plain_artifact.clone(),
+                },
+                SeedCard {
+                    card: CardId(4),
+                    owner: ALICE,
+                    destination: ObjectDestination::Hand,
+                    program: dismantle.clone(),
+                },
+            ],
+            &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 4)],
+        );
+        let prism_hand_id = object(&g, 1).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: prism_hand_id,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Colourless, 2)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state();
+        g = resolve_top(&g);
+
+        let prism_id = object(&g, 1).id();
+        let alice_art1 = object(&g, 2).id();
+        let alice_art2 = object(&g, 3).id();
+        let dismantle_id = object(&g, 4).id();
+
+        assert_eq!(
+            g.execution()
+                .counters_of_kind(prism_id, spellwake_engine::effects::CounterKind::Charge),
+            3.into()
+        );
+
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: dismantle_id,
+                target: Some(TargetRef::Object(prism_id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state();
+        g = pass(&g);
+        g = pass(&g);
+
+        assert!(g.pending_decision().is_some());
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+        );
+        assert!(g.pending_decision().is_some());
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![alice_art1])),
+        );
+
+        assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+        assert_eq!(
+            g.execution()
+                .counters_of_kind(alice_art1, spellwake_engine::effects::CounterKind::Charge),
+            3.into()
+        );
+        assert_eq!(
+            g.execution()
+                .counters_of_kind(alice_art2, spellwake_engine::effects::CounterKind::Charge),
+            0.into()
+        );
+    }
+
+    {
+        let mut g = start_game(
+            vocab,
+            vec![
+                SeedCard {
+                    card: CardId(1),
+                    owner: BOB,
+                    destination: ObjectDestination::Battlefield { controller: BOB },
+                    program: plain_artifact.clone(),
+                },
+                SeedCard {
+                    card: CardId(2),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: plain_artifact,
+                },
+                SeedCard {
+                    card: CardId(3),
+                    owner: ALICE,
+                    destination: ObjectDestination::Hand,
+                    program: dismantle,
+                },
+            ],
+            &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 2)],
+        );
+        let bob_art = object(&g, 1).id();
+        let alice_art = object(&g, 2).id();
+        let dismantle_id = object(&g, 3).id();
+
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: dismantle_id,
+                target: Some(TargetRef::Object(bob_art)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state();
+        g = resolve_top(&g);
+
+        assert!(g.pending_decision().is_none());
+        assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(BOB));
+        assert_eq!(
+            g.execution()
+                .counters_of_kind(alice_art, spellwake_engine::effects::CounterKind::Charge),
+            0.into()
+        );
+        assert_eq!(
+            g.execution()
+                .counters_of_kind(alice_art, spellwake_engine::effects::CounterKind::PlusOne),
+            0.into()
+        );
+    }
+}

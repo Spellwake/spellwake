@@ -2465,6 +2465,23 @@ impl EffectWindow {
                     else {
                         return Err(EffectError::InconsistentProgram);
                     };
+                    let on_battlefield = self
+                        .evaluated_characteristics()?
+                        .get(id)
+                        .is_some_and(|object| object.zone == ObjectZone::Battlefield);
+                    if !on_battlefield
+                        && let Some(snap) = cursor.and_then(|c| {
+                            c.results.last_destroyed_lki.iter().find(|s| s.object == id)
+                        })
+                    {
+                        return Ok(match kind {
+                            Some(k) => snap.counters.get(k).cloned().unwrap_or_else(|| 0.into()),
+                            None => snap
+                                .counters
+                                .values()
+                                .fold(RulesInteger::from(0), |acc, v| acc.plus(v)),
+                        });
+                    }
                     Ok(match kind {
                         Some(k) => self.counters_of_kind(id, *k),
                         None => self.characteristics.total_permanent_counters(id),
@@ -2655,6 +2672,50 @@ impl EffectWindow {
                                     .contains(&crate::program::EnchantmentSubtype::Curse)
                         })
                         .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
+                AttachedCountKind::MatchingOnHost {
+                    host,
+                    filter,
+                    exclude_source,
+                } => {
+                    let source_id = resolve_ability_source();
+                    let host_id = match host {
+                        ValueObjectRef::AbilitySource => source_id,
+                        ValueObjectRef::AttachedHost => {
+                            source_id.and_then(|sid| match self.attached_to(sid) {
+                                Some(TargetRef::Object(hid)) => Some(hid),
+                                _ => None,
+                            })
+                        }
+                        ValueObjectRef::TriggerSubject => cursor
+                            .and_then(|c| self.execution_bindings(c.entry))
+                            .and_then(|b| b.trigger.as_ref())
+                            .and_then(|t| t.causes.members().first())
+                            .and_then(|m| m.subject_object_id()),
+                        _ => None,
+                    };
+                    let Some(hid) = host_id else {
+                        return Ok(0.into());
+                    };
+                    let world = self.evaluated_characteristics()?;
+                    let mut count = 0usize;
+                    for (&oid, object) in &world.objects {
+                        if object.zone == ObjectZone::Battlefield
+                            && object.attached_to == Some(TargetRef::Object(hid))
+                            && (!*exclude_source || Some(oid) != source_id)
+                            && self.matches_object_filter(
+                                **filter,
+                                object,
+                                controller,
+                                source_id,
+                                &BTreeSet::new(),
+                                &world,
+                            )
+                        {
+                            count += 1;
+                        }
+                    }
                     Ok(RulesInteger::from_usize(count))
                 }
             },
@@ -6232,6 +6293,9 @@ impl EffectWindow {
                                 .is_some_and(|o| o.controller.unwrap_or(o.owner) == seat)
                         });
                     i64::from(tapped).into()
+                }
+                TurnEventMetric::StepCountThisTurn(step) => {
+                    i64::from(self.characteristics.step_count_this_turn(*step)).into()
                 }
                 TurnEventMetric::VotedRelativeToController { same_choice } => {
                     let latest_vote_turn = self

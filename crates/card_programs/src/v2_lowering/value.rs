@@ -2404,6 +2404,12 @@ fn lower_prior_action_count(
 ) -> LowerResult<EngineValueExpr> {
     match kind {
         v2::PriorActionKind::ThatMany => {
+            if ctx.had_counters_target {
+                return Ok(EngineValueExpr::CounterCount {
+                    subject: CounterSubjectRef::TargetObject,
+                    kind: None,
+                });
+            }
             if let Some(slot) = ctx.vote_loop_object_binding {
                 return Ok(EngineValueExpr::StateTrackInt(Box::new(
                     spellwake_engine::toolbox::StateTrackKeySpec {

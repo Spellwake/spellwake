@@ -1290,7 +1290,11 @@ pub(crate) fn lower_static_into_program(
             condition,
         } => {
             let prev_host_ant = ctx.attached_host_antecedent;
-            if subject_is_attached_host(subject) {
+            if subject_is_attached_host(subject)
+                || condition
+                    .as_ref()
+                    .is_some_and(condition_mentions_attached_host)
+            {
                 ctx.attached_host_antecedent = true;
             }
             let res = lower_grant_keywords_into_program(
@@ -24420,5 +24424,19 @@ fn merge_compound_same_selector_battlefield_statics(
         } else {
             program.additional_battlefield_abilities.push(ab);
         }
+    }
+}
+
+fn condition_mentions_attached_host(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::SubjectAttachedTo { target, .. } => {
+            target.flags.contains(v2::FilterFlags::ENCHANTED)
+                || target.flags.contains(v2::FilterFlags::EQUIPPED)
+        }
+        v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+            condition_mentions_attached_host(a) || condition_mentions_attached_host(b)
+        }
+        v2::ConditionExpr::Not(inner) => condition_mentions_attached_host(inner),
+        _ => false,
     }
 }

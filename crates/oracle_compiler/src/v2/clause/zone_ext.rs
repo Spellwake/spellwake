@@ -871,8 +871,20 @@ pub(super) fn try_parse_put_ext(
             && ts.eat_phrase(&["counters", "or"])
             && let Ok(k2) = try_parse(ts, parse_counter_kind)
             && ts.eat_phrase(&["counters", "on"])
-            && let Ok(subject) = try_parse(ts, parse_subject_ref)
+            && let is_indef_singular = matches!(ts.peek_word(), Some("a" | "an"))
+            && let Ok(raw_subject) = try_parse(ts, parse_subject_ref)
         {
+            let subject = match raw_subject {
+                SubjectRef::Group(flt) if is_indef_singular => SubjectRef::Counted {
+                    filter: flt,
+                    count: CountSpec {
+                        count: ValueExpr::Const(1),
+                        up_to: false,
+                        any_number: false,
+                    },
+                },
+                other => other,
+            };
             let cnt = ValueExpr::PriorActionCount(PriorActionKind::ThatMany);
             return Some(Ok((
                 vec![prompt_choice(

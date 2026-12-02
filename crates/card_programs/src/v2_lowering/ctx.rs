@@ -139,6 +139,8 @@ pub(crate) struct LowerCtx<'a> {
     /// True after an inline energy payment ran in the current body.
     #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
     pub last_energy_paid: bool,
+    /// True after lowering a `HadCountersOnIt` check on a target object, so `ThatMany` resolves to that target's counter count.
+    pub had_counters_target: bool,
     /// True after a damage-prevention instruction ran in the current body.
     #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
     pub last_prevented_damage: bool,
@@ -286,6 +288,7 @@ impl<'a> LowerCtx<'a> {
             last_tapped_cost: false,
             last_exiled_cost: false,
             last_energy_paid: false,
+            had_counters_target: false,
             last_prevented_damage: false,
             trigger_event_kind: None,
             entry_choice_labels: Vec::new(),
@@ -349,6 +352,7 @@ impl<'a> LowerCtx<'a> {
         self.last_tapped_cost = false;
         self.last_exiled_cost = false;
         self.last_energy_paid = false;
+        self.had_counters_target = false;
         self.last_prevented_damage = false;
         self.trigger_event_kind = None;
         self.color_loop_binding = None;

@@ -1827,7 +1827,7 @@ pub(crate) fn lower_effects_into(
                 body: otherwise_body,
             }) = effects.get(i + 1)
             {
-                lower_branch_condition(condition, then_body, otherwise_body, acc, ctx)?;
+                condition::lower_branch_or_else(condition, then_body, otherwise_body, acc, ctx)?;
                 i += 2;
                 continue;
             }
@@ -17975,7 +17975,7 @@ fn lower_for_each_player_collecting_moved(
     Ok(())
 }
 
-fn lower_branch_condition(
+pub(super) fn lower_branch_condition(
     cond: &v2::ConditionExpr,
     then_body: &[v2::Effect],
     else_body: &[v2::Effect],

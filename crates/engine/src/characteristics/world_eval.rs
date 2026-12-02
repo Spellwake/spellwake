@@ -4720,6 +4720,38 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .count(),
             ),
             AttachedCountKind::CursesOnRelatedPlayer => 0.into(),
+            AttachedCountKind::MatchingOnHost {
+                host,
+                filter,
+                exclude_source,
+            } => {
+                let host_id = match host {
+                    ValueObjectRef::AbilitySource => Some(ctx.source),
+                    ValueObjectRef::AttachedHost => ctx
+                        .objects
+                        .get(&ctx.source)
+                        .and_then(|o| o.attached_to)
+                        .and_then(|t| match t {
+                            TargetRef::Object(id) => Some(id),
+                            _ => None,
+                        }),
+                    _ => None,
+                };
+                match host_id {
+                    Some(hid) => RulesInteger::from_usize(
+                        ctx.objects
+                            .iter()
+                            .filter(|&(&oid, o)| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.attached_to == Some(TargetRef::Object(hid))
+                                    && (!*exclude_source || oid != ctx.source)
+                                    && matches_world_object_filter(ctx, **filter, o)
+                            })
+                            .count(),
+                    ),
+                    None => 0.into(),
+                }
+            }
         },
         ValueExpr::ObjectMatches { subject, filter } => match subject {
             MatchObjectRef::AbilitySource => i64::from(
@@ -9690,6 +9722,9 @@ fn eval_world_turn_event_query(
             }
             TurnEventMetric::VotedRelativeToController { .. }
             | TurnEventMetric::LastActionPairShares { .. } => 0.into(),
+            TurnEventMetric::StepCountThisTurn(step) => {
+                i64::from(ctx.state.step_count_this_turn(*step)).into()
+            }
         }
     };
     aggregate_turn_event_values(seats.into_iter().map(per_seat), query.aggregate)
