@@ -2015,8 +2015,9 @@ fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
                         min,
                         max,
                         allow_repeat,
+                        ref dynamic_count,
                         ..
-                    } if min >= 1
+                    } if (min >= 1 || dynamic_count.is_some())
                         && max >= min
                         && spec.option_branches.len() >= 2
                         && (allow_repeat || usize::from(max) <= spec.option_branches.len())
@@ -2045,10 +2046,17 @@ fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
         min,
         max,
         allow_repeat,
+        dynamic_count,
         ..
     } = spec.domain
     else {
         return;
+    };
+    let dynamic_max = match dynamic_count.as_deref() {
+        Some(spellwake_engine::program::DynamicModalCount::UpToExpr(expr)) => {
+            Some(Box::new(expr.clone()))
+        }
+        _ => None,
     };
     let mut options = Vec::with_capacity(spec.option_branches.len());
     for mut opt in spec.option_branches {
@@ -2073,6 +2081,8 @@ fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
         options,
         up_to_x: false,
         random: false,
+        dynamic_max,
+        optional: false,
     });
 }
 

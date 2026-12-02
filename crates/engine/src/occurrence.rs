@@ -1591,6 +1591,7 @@ pub struct TriggerModesChoice {
     pub maximum: u8,
     pub distinct_targets: bool,
     pub allow_repeat: bool,
+    pub optional: bool,
     pub modes: Vec<TriggerModeOption>,
 }
 

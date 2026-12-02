@@ -2800,6 +2800,11 @@ impl EffectWindow {
                                 rolls.iter().copied().fold(0u16, u16::saturating_add)
                             }
                             DieRollMode::KeepHighest => rolls.iter().copied().max().unwrap_or(0),
+                            DieRollMode::IgnoreLowest => {
+                                let sum = rolls.iter().copied().fold(0u16, u16::saturating_add);
+                                let lowest = rolls.iter().copied().min().unwrap_or(0);
+                                sum.saturating_sub(lowest)
+                            }
                             DieRollMode::ChooseOne => {
                                 if rolls.len() <= 1 {
                                     rolls.first().copied().unwrap_or(0)
@@ -2827,45 +2832,37 @@ impl EffectWindow {
                                 }
                             }
                         };
-                        let bonus_val = match bonus {
+                        let base_result = RulesInteger::from(i64::from(final_result));
+                        let final_result_int = match bonus {
                             Some(expr) => {
                                 let v = self.resolve_value_expr(entry.controller(), expr)?;
-                                if v.is_positive() {
-                                    u16::try_from(
-                                        v.to_usize().unwrap_or(0).min(usize::from(u16::MAX)),
-                                    )
-                                    .unwrap_or(u16::MAX)
-                                } else {
-                                    0
-                                }
+                                base_result.plus(&v)
                             }
-                            None => 0,
+                            None => base_result,
                         };
-                        let final_result = final_result.saturating_add(bonus_val);
                         self.state_tracks.set(
                             crate::toolbox::StateTrackKey::Player(
                                 roller,
                                 "last_roll_result".to_owned(),
                             ),
-                            crate::toolbox::StateTrackValue::Int(i64::from(final_result).into()),
+                            crate::toolbox::StateTrackValue::Int(final_result_int.clone()),
                         );
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.die_roll_ready = false;
                             cur.results.last_die_rolls.clear();
-                            cur.results.last_die_roll = Some(i64::from(final_result).into());
+                            cur.results.last_die_roll = Some(final_result_int.clone());
                             if let Some(other) = unchosen_result {
-                                cur.results.last_action_count =
-                                    Some(i64::from(final_result).into());
+                                cur.results.last_action_count = Some(final_result_int.clone());
                                 cur.env.bind(
                                     crate::toolbox::BindingId::UNCHOSEN_DIE_ROLL,
                                     crate::toolbox::ExecValue::Int(i64::from(other).into()),
                                 );
                             }
                         }
-                        if let Some(band) = bands
-                            .iter()
-                            .find(|b| final_result >= b.min && final_result <= b.max)
-                            && !band.body.instructions.is_empty()
+                        if let Some(band) = bands.iter().find(|b| {
+                            final_result_int >= RulesInteger::from(i64::from(b.min))
+                                && final_result_int <= RulesInteger::from(i64::from(b.max))
+                        }) && !band.body.instructions.is_empty()
                         {
                             self.splice_replacing_current(
                                 entry.id(),

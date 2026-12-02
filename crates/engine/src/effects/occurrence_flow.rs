@@ -1831,7 +1831,13 @@ impl EffectWindow {
                     matches!(
                         op,
                         Instruction::MutateObject(spec)
-                            if matches!(spec.op, crate::toolbox::ObjectMutation::Myriad)
+                            if matches!(
+                                spec.op,
+                                crate::toolbox::ObjectMutation::Myriad
+                                    | crate::toolbox::ObjectMutation::TokenAttach(
+                                        crate::toolbox::TokenAttachOp::CreateCopy(_)
+                                    )
+                            )
                     )
                 }))
                 || (body.instructions.iter().any(|op| {
@@ -1851,6 +1857,18 @@ impl EffectWindow {
         self.triggers.waiting().values().any(|waiting| refers_to(waiting.source.object.id(), &waiting.causes, &waiting.body))
             || self.payloads.values().any(|payload| matches!(payload, StackPayload::Instructions(p)
                 if p.bindings.trigger.as_ref().is_some_and(|b| refers_to(b.source.object.id(), &b.causes, &p.body))))
+            || self.window.entries().iter().chain(self.window.resolving()).chain(self.window.checking_targets())
+                .any(|entry| matches!(entry.kind(), StackKind::ActivatedAbility { source } if source.id() == object)
+                    && self.payloads.get(&entry.id()).and_then(StackPayload::instructions).is_some_and(|body| body.iter().any(|op| matches!(
+                        op,
+                        Instruction::MutateObject(spec)
+                            if matches!(
+                                spec.op,
+                                crate::toolbox::ObjectMutation::TokenAttach(
+                                    crate::toolbox::TokenAttachOp::CreateCopy(_)
+                                )
+                            )
+                    ))))
     }
 
     fn needs_departed_ability_source(&self, object: ObjectId) -> bool {

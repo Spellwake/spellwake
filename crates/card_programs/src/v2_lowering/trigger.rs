@@ -745,9 +745,42 @@ fn lower_triggered_body_inner(
             effective_effects
         };
 
-    if let Some((prefix_effs, choice_count, modes, suffix_effs)) =
-        extract_modal_choice(effective_effects)
+    let mut bound_dynamic_max: Option<Box<EngineValueExpr>> = None;
+    let mut modal_optional = false;
+    let modal_slice = if let Some(slice) = extract_modal_choice(effective_effects) {
+        Some(slice)
+    } else if let [
+        v2::Effect::BindVariable {
+            var: v2::VarName::X,
+            expr,
+            body,
+        },
+    ] = effective_effects
+        && let Some((p, v2::ChoiceCount::UpToX, modes, s)) = extract_modal_choice(body)
     {
+        let x_val = super::value::lower_value_expr(expr, ctx)?;
+        bound_dynamic_max = Some(Box::new(x_val));
+        Some((p, v2::ChoiceCount::UpToX, modes, s))
+    } else if let [
+        v2::Effect::Optional {
+            actor: v2::PlayerRef::You,
+            body,
+        },
+    ] = effective_effects
+        && let Some((
+            p,
+            count @ v2::ChoiceCount::EachModeDifferentPlayer { up_to: false, .. },
+            modes,
+            s,
+        )) = extract_modal_choice(body)
+    {
+        modal_optional = true;
+        Some((p, count, modes, s))
+    } else {
+        None
+    };
+
+    if let Some((prefix_effs, choice_count, modes, suffix_effs)) = modal_slice {
         if modes.len() < 2 {
             return Err(LoweringError::Unsupported("v2:trigger:modal-too-few"));
         }
@@ -761,16 +794,17 @@ fn lower_triggered_body_inner(
             modal_spec.dynamic_count.as_deref(),
             Some(DynamicModalCount::Random(n)) if *n == modal_spec.min && *n == modal_spec.max
         );
-        let triggered_up_to_x = matches!(
-            modal_spec.dynamic_count.as_deref(),
-            Some(DynamicModalCount::UpToExpr(EngineValueExpr::EventValue(
-                EventValueKind::ChosenX
-            )))
-        );
+        let triggered_up_to_x = bound_dynamic_max.is_some()
+            || matches!(
+                modal_spec.dynamic_count.as_deref(),
+                Some(DynamicModalCount::UpToExpr(EngineValueExpr::EventValue(
+                    EventValueKind::ChosenX
+                )))
+            );
         let triggered_distinct_players = matches!(
             modal_spec.dynamic_count.as_deref(),
             Some(DynamicModalCount::EachModeDifferentPlayer)
-        ) && modal_spec.min <= 1;
+        );
         let native_triggered_modes =
             triggered_random || triggered_up_to_x || triggered_distinct_players;
 
@@ -919,6 +953,8 @@ fn lower_triggered_body_inner(
             options,
             up_to_x: false,
             random: false,
+            dynamic_max: bound_dynamic_max,
+            optional: modal_optional,
         }));
     }
 

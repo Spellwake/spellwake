@@ -317,8 +317,10 @@ pub(super) fn compile(
             }
             triggers.push((condition, ExecutableBody::with_triggered_modes(spellwake_engine::program::TriggeredModes {
                 minimum, maximum, distinct_targets, allow_repeat: false, uniqueness: spellwake_engine::program::ModalUniqueness::None, prefix: None, suffix: None, options: modes,
-                            up_to_x: false,
+                up_to_x: false,
                 random: false,
+                dynamic_max: None,
+                optional: false,
             })));
         } else if let Some(effect) = line.strip_prefix("Magecraft — Whenever you cast or copy an instant or sorcery spell, ") {
             triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::SpellCast { caster: spellwake_engine::program::TriggerPlayerScope::Relation(spellwake_engine::program::PlayerRelation::Controller), filter: spellwake_engine::program::SpellFilter::instant_or_sorcery(), self_cast: false, include_copy: true, min_mana_value: None }), body(effect, &card.name, vocabulary)?));

@@ -13368,14 +13368,14 @@ fn lower_prompt_choice(
         v2::ChoiceKind::Modal { count, modes } => {
             let mode_count = u8::try_from(modes.len())
                 .map_err(|_| LoweringError::Unsupported("v2:modal-too-many-modes"))?;
-            let (min, max, allow_repeat) = match count {
-                v2::ChoiceCount::Exact(n) => (*n, *n, false),
-                v2::ChoiceCount::UpTo(n) => (0, *n, false),
-                v2::ChoiceCount::OneOrBoth => (1, 2.min(mode_count), false),
-                v2::ChoiceCount::OneOrMore => (1, mode_count, false),
-                v2::ChoiceCount::AnyNumber => (0, mode_count, false),
-                v2::ChoiceCount::Repeatable(n) => (*n, *n, true),
-                v2::ChoiceCount::RepeatableUpTo(n) => (0, *n, true),
+            let (min, max, allow_repeat, dynamic_count) = match count {
+                v2::ChoiceCount::Exact(n) => (*n, *n, false, None),
+                v2::ChoiceCount::UpTo(n) => (0, *n, false, None),
+                v2::ChoiceCount::OneOrBoth => (1, 2.min(mode_count), false, None),
+                v2::ChoiceCount::OneOrMore => (1, mode_count, false, None),
+                v2::ChoiceCount::AnyNumber => (0, mode_count, false, None),
+                v2::ChoiceCount::Repeatable(n) => (*n, *n, true, None),
+                v2::ChoiceCount::RepeatableUpTo(n) => (0, *n, true, None),
                 v2::ChoiceCount::VariableX => {
                     return Err(LoweringError::Unsupported("v2:modal-variable-x"));
                 }
@@ -13392,21 +13392,43 @@ fn lower_prompt_choice(
                     return Err(LoweringError::Unsupported("v2:modal-random-count"));
                 }
                 v2::ChoiceCount::UpToX => {
-                    return Err(LoweringError::Unsupported("v2:modal-up-to-x"));
+                    let x_expr = value::lower_value_expr(&v2::ValueExpr::Var(v2::VarName::X), ctx)?;
+                    (
+                        0,
+                        mode_count,
+                        false,
+                        Some(Box::new(
+                            spellwake_engine::program::DynamicModalCount::UpToExpr(x_expr),
+                        )),
+                    )
                 }
-                v2::ChoiceCount::UpToThatMany => {
-                    return Err(LoweringError::Unsupported("v2:modal-up-to-that-many"));
-                }
+                v2::ChoiceCount::UpToThatMany => (
+                    0,
+                    mode_count,
+                    false,
+                    Some(Box::new(
+                        spellwake_engine::program::DynamicModalCount::UpToExpr(
+                            EngineValueExpr::EventValue(EventValueKind::LastActionCount),
+                        ),
+                    )),
+                ),
                 v2::ChoiceCount::UniqueOneNotChosen => {
                     return Err(LoweringError::Unsupported("v2:modal-unique-one-not-chosen"));
                 }
                 v2::ChoiceCount::RepeatableUpToX => {
                     return Err(LoweringError::Unsupported("v2:modal-repeatable-up-to-x"));
                 }
-                v2::ChoiceCount::EachModeDifferentPlayer { .. } => {
-                    return Err(LoweringError::Unsupported(
-                        "v2:modal-each-mode-different-player",
-                    ));
+                v2::ChoiceCount::EachModeDifferentPlayer { min, max, up_to } => {
+                    let lo = if *up_to { 0 } else { *min };
+                    let hi = max.unwrap_or(mode_count).min(mode_count);
+                    (
+                        lo,
+                        hi,
+                        false,
+                        Some(Box::new(
+                            spellwake_engine::program::DynamicModalCount::EachModeDifferentPlayer,
+                        )),
+                    )
                 }
             };
             let bodies: Vec<Vec<v2::Effect>> = modes
@@ -13481,13 +13503,14 @@ fn lower_prompt_choice(
                         .collect()
                 })
                 .collect();
-            lower_option_branches(
+            lower_option_branches_with_dynamic(
                 chooser_sel,
                 &bodies,
                 ChoiceCategory::Modal,
                 min,
                 max,
                 allow_repeat,
+                dynamic_count,
                 acc,
                 ctx,
             )
@@ -14381,6 +14404,31 @@ fn lower_option_branches(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    lower_option_branches_with_dynamic(
+        chooser,
+        branches,
+        category,
+        min,
+        max,
+        allow_repeat,
+        None,
+        acc,
+        ctx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_option_branches_with_dynamic(
+    chooser: PlayerSelector,
+    branches: &[Vec<v2::Effect>],
+    category: ChoiceCategory,
+    min: u8,
+    max: u8,
+    allow_repeat: bool,
+    dynamic_count: Option<Box<spellwake_engine::program::DynamicModalCount>>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
     if branches.len() < 2 || branches.len() > usize::from(u8::MAX) {
         return Err(LoweringError::Unsupported("v2:choice-branch-count"));
     }
@@ -14708,7 +14756,7 @@ fn lower_option_branches(
             allow_repeat,
             secret: false,
             exclude_used_on_source: false,
-            dynamic_count: None,
+            dynamic_count,
         },
         category,
         bind_to,
@@ -23248,12 +23296,12 @@ fn try_fuse_temp_cast_permission_riders(
     {
         let redundant_formula = match (kw.kind, next_st.as_ref()) {
             (
-                v2::KeywordKind::Flashback,
+                v2::KeywordKind::Flashback | v2::KeywordKind::Encore | v2::KeywordKind::Embalm,
                 v2::StaticAbility::KeywordCostFormula {
-                    keyword: v2::KeywordKind::Flashback,
+                    keyword,
                     extra_cost: None,
                 },
-            ) => true,
+            ) if *keyword == kw.kind => true,
             (v2::KeywordKind::Foretell, v2::StaticAbility::Compound(parts))
                 if matches!(
                     parts.as_slice(),
