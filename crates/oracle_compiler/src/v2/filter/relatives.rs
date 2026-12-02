@@ -2020,24 +2020,34 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
                     .union(crate::ast::ColorMask::RED)
                     .union(crate::ast::ColorMask::GREEN)
             };
-            if ts.eat_word("mana")
-                && ts.eat_any_word(&["symbols", "symbol"])
-                && ts.eat_any_phrase(&[
+            if ts.eat_word("mana") && ts.eat_any_word(&["symbols", "symbol"]) {
+                if ts.eat_phrase(&["in", "its", "mana", "cost"]) {
+                    push_stat_bound(
+                        flt,
+                        StatKind::ManaValue,
+                        CompareOp::Ge,
+                        ValueExpr::Add(
+                            Box::new(ValueExpr::Const(n)),
+                            Box::new(ValueExpr::Devotion(color_mask)),
+                        ),
+                    );
+                    return Ok(true);
+                }
+                if ts.eat_any_phrase(&[
                     &["among", "their", "mana", "costs"],
-                    &["in", "its", "mana", "cost"],
                     &["in", "their", "mana", "costs"],
-                ])
-            {
-                push_stat_bound(
-                    flt,
-                    StatKind::ManaValue,
-                    CompareOp::Ge,
-                    ValueExpr::Add(
-                        Box::new(ValueExpr::Devotion(color_mask)),
-                        Box::new(ValueExpr::Const(n)),
-                    ),
-                );
-                return Ok(true);
+                ]) {
+                    push_stat_bound(
+                        flt,
+                        StatKind::ManaValue,
+                        CompareOp::Ge,
+                        ValueExpr::Add(
+                            Box::new(ValueExpr::Devotion(color_mask)),
+                            Box::new(ValueExpr::Const(n)),
+                        ),
+                    );
+                    return Ok(true);
+                }
             }
         }
         ts.restore(mcp);

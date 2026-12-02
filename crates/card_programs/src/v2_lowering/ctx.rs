@@ -62,6 +62,7 @@ pub(crate) struct LowerCtx<'a> {
     pub trigger_is_stack_entry: bool,
     pub trigger_life_paid_to_activate: bool,
     pub trigger_damage_event: Option<EventValueKind>,
+    pub trigger_spell_color_mana_symbols: Option<spellwake_engine::characteristics::Color>,
     pub has_object_target: bool,
     pub last_player_target: Option<ResolvingPlayer>,
     pub in_loop_player: bool,
@@ -221,6 +222,7 @@ impl<'a> LowerCtx<'a> {
             trigger_is_stack_entry: false,
             trigger_life_paid_to_activate: false,
             trigger_damage_event: None,
+            trigger_spell_color_mana_symbols: None,
             has_object_target: false,
             last_player_target: None,
             in_loop_player: false,
@@ -299,6 +301,7 @@ impl<'a> LowerCtx<'a> {
         self.has_spell_target = false;
         self.last_player_target = None;
         self.trigger_damage_event = None;
+        self.trigger_spell_color_mana_symbols = None;
         self.self_antecedent = false;
         self.last_antecedent_is_source = false;
         self.attached_host_antecedent = false;
@@ -1311,6 +1314,9 @@ fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: Bind
                     spellwake_engine::toolbox::ControlOp::Gain {
                         controller: player, ..
                     },
+                )
+                | spellwake_engine::toolbox::ObjectMutation::Combat(
+                    spellwake_engine::toolbox::ObjectCombatOp::ChangeAttackDefender(player),
                 ) => {
                     c |= rewrite_player_selector_legacy_target(player, bind_to);
                 }
@@ -2001,6 +2007,9 @@ fn collect_ins_bindings(ins: &Instruction, out: &mut BTreeSet<BindingId>) {
                     spellwake_engine::toolbox::ControlOp::Gain {
                         controller: player, ..
                     },
+                )
+                | spellwake_engine::toolbox::ObjectMutation::Combat(
+                    spellwake_engine::toolbox::ObjectCombatOp::ChangeAttackDefender(player),
                 ) => collect_player_sel_bindings(player, out),
                 spellwake_engine::toolbox::ObjectMutation::Control(
                     spellwake_engine::toolbox::ControlOp::Exchange { other },

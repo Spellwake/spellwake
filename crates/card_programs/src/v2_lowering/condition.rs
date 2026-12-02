@@ -2398,6 +2398,7 @@ pub(crate) fn lower_condition_expr(
                         | v2::AnaphoraRef::ThatPermanent
                         | v2::AnaphoraRef::ThatCreature
                         | v2::AnaphoraRef::ThatObject
+                        | v2::AnaphoraRef::ThoseCards
                 )
             )
             && let Some(flag) = resolve_shares_other_flag(other, *kind, ctx, true) =>

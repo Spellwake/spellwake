@@ -724,6 +724,8 @@ pub enum ControllerFilter {
     EnchantedPlayer,
     /// Controlled by this exact player.
     Player(SeatId),
+    /// Controlled by an opponent of the related player (or of a concrete seat once bound).
+    OpponentOf(Option<SeatId>),
 }
 
 /// Dynamic anchor for Copy-preserving stat comparisons on [`PowerFilter`], [`ToughnessFilter`],
@@ -1519,6 +1521,8 @@ pub enum FilterStatKind {
     ObjectControllerLandCount,
     /// Number of distinct creatures of `CreatureTypeId` that dealt combat damage to the candidate object's controller this turn (e.g. Admiral Beckett Brass).
     ObjectControllerCombatDamageSourcesOfSubtype(CreatureTypeId),
+    /// Constant integer left-hand side (for example, `1 <= CandidateColorManaSymbols(Blue)`).
+    Const(u8),
 }
 
 /// Compositional, `Copy`-preserving right-hand-side value for [`DynamicStatBound`].
@@ -2398,14 +2402,18 @@ impl ObjectClause {
         self
     }
 
-    /// Bind `ControllerFilter::RelatedPlayer` to a concrete player seat.
+    /// Bind `ControllerFilter::RelatedPlayer` and `OpponentOf(None)` to a concrete player seat.
     #[must_use]
     pub const fn bind_related_player(mut self, seat: SeatId) -> Self {
         if matches!(self.controller, ControllerFilter::RelatedPlayer) {
             self.controller = ControllerFilter::Player(seat);
+        } else if matches!(self.controller, ControllerFilter::OpponentOf(None)) {
+            self.controller = ControllerFilter::OpponentOf(Some(seat));
         }
         if matches!(self.owner, ControllerFilter::RelatedPlayer) {
             self.owner = ControllerFilter::Player(seat);
+        } else if matches!(self.owner, ControllerFilter::OpponentOf(None)) {
+            self.owner = ControllerFilter::OpponentOf(Some(seat));
         }
         self
     }
@@ -3641,8 +3649,13 @@ impl ObjectFilter {
     #[must_use]
     pub const fn has_related_player(self) -> bool {
         const fn has_rp(c: ObjectClause) -> bool {
-            matches!(c.controller, ControllerFilter::RelatedPlayer)
-                || matches!(c.owner, ControllerFilter::RelatedPlayer)
+            matches!(
+                c.controller,
+                ControllerFilter::RelatedPlayer | ControllerFilter::OpponentOf(None)
+            ) || matches!(
+                c.owner,
+                ControllerFilter::RelatedPlayer | ControllerFilter::OpponentOf(None)
+            )
         }
         any_const_clause!(self, has_rp)
     }
@@ -3928,8 +3941,13 @@ impl ObjectFilter {
     #[must_use]
     pub const fn has_concrete_player(self) -> bool {
         const fn has_cp(c: ObjectClause) -> bool {
-            matches!(c.controller, ControllerFilter::Player(_))
-                || matches!(c.owner, ControllerFilter::Player(_))
+            matches!(
+                c.controller,
+                ControllerFilter::Player(_) | ControllerFilter::OpponentOf(Some(_))
+            ) || matches!(
+                c.owner,
+                ControllerFilter::Player(_) | ControllerFilter::OpponentOf(Some(_))
+            )
         }
         any_const_clause!(self, has_cp)
     }
@@ -4353,6 +4371,10 @@ impl ObjectFilter {
                         if object.object.controller() == Some(seat)
                 ),
                 ControllerFilter::Player(seat) => object.object.controller() == Some(seat),
+                ControllerFilter::OpponentOf(Some(seat)) => {
+                    object.object.controller().is_some_and(|cand| cand != seat)
+                }
+                ControllerFilter::OpponentOf(None) => false,
             };
             if !controller_ok {
                 return false;
@@ -4377,6 +4399,8 @@ impl ObjectFilter {
                         if object.object.owner() == seat
                 ),
                 ControllerFilter::Player(seat) => object.object.owner() == seat,
+                ControllerFilter::OpponentOf(Some(seat)) => object.object.owner() != seat,
+                ControllerFilter::OpponentOf(None) => false,
             };
             if !owner_ok {
                 return false;

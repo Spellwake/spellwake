@@ -2402,6 +2402,11 @@ fn lower_prior_action_count(
                             name: "last_activated_ability_life_paid".to_owned(),
                         },
                     )))
+                } else if let Some(color) = ctx.trigger_spell_color_mana_symbols {
+                    Ok(EngineValueExpr::ObjectStat {
+                        subject: spellwake_engine::program::ValueObjectRef::TriggerSubject,
+                        stat: spellwake_engine::program::ObjectStatKind::ManaSymbolsOfColor(color),
+                    })
                 } else if let Some(ev) = ctx.trigger_damage_event {
                     Ok(EngineValueExpr::EventValue(ev))
                 } else if ctx.last_energy_paid {

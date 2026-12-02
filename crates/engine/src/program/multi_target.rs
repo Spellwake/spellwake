@@ -1000,6 +1000,9 @@ fn collect_object_mutation_bindings(
         ObjectMutation::Control(ControlOp::Gain { controller, .. }) => {
             collect_player_selector_bindings(controller, out);
         }
+        ObjectMutation::Combat(crate::toolbox::ObjectCombatOp::ChangeAttackDefender(defender)) => {
+            collect_player_selector_bindings(defender, out);
+        }
         ObjectMutation::Control(ControlOp::Exchange { other }) => {
             collect_object_query_bindings(other, out);
         }

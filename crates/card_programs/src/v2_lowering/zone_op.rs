@@ -3086,6 +3086,102 @@ fn build_source_and_selection(
                     .iter()
                     .any(|z| z.zone == v2::ZoneKind::OutsideTheGame));
 
+        if let v2::SubjectRef::Counted {
+            filter: f_raw,
+            count,
+        } = subject
+            && count.up_to
+            && !count.any_number
+            && value::lower_value_const(&count.count) == Some(1)
+            && f_raw.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::SharesPropertyWith {
+                        property: v2::SharedProperty::CardType,
+                        reference,
+                        negated: true,
+                    } if matches!(reference.as_ref(), v2::SubjectRef::Each(_))
+                )
+            })
+        {
+            let mut f_base = f_raw.as_ref().clone();
+            f_base.predicates.retain(|p| {
+                !matches!(
+                    p,
+                    v2::FilterPredicate::SharesPropertyWith {
+                        property: v2::SharedProperty::CardType,
+                        reference,
+                        negated: true,
+                    } if matches!(reference.as_ref(), v2::SubjectRef::Each(_))
+                )
+            });
+            let src_zone = if !f_base.zones.is_empty() {
+                if f_base.zones.len() != 1 {
+                    return Err(LoweringError::Unsupported("v2:zone-op-multi-zone"));
+                }
+                atoms::lower_zone_ref(f_base.zones[0], acc, ctx)?
+            } else if from.len() == 1 {
+                atoms::lower_zone_ref(from[0], acc, ctx)?
+            } else {
+                return Err(LoweringError::Unsupported("v2:zone-op-multi-zone"));
+            };
+            f_base.zones.clear();
+            effect::register_filter_player_targets(&f_base, acc, ctx)?;
+            let base_ef = atoms::lower_object_filter_resolving_attached_target(&f_base, acc, ctx)?;
+            let chooser = atoms::lower_player_ref(actor, acc, ctx)?;
+            let exile_slot = ctx.alloc_binding()?;
+            let card_type_masks = [
+                spellwake_engine::program::CardTypeMask::ARTIFACT,
+                spellwake_engine::program::CardTypeMask::BATTLE,
+                spellwake_engine::program::CardTypeMask::CREATURE,
+                spellwake_engine::program::CardTypeMask::ENCHANTMENT,
+                spellwake_engine::program::CardTypeMask::INSTANT,
+                spellwake_engine::program::CardTypeMask::KINDRED,
+                spellwake_engine::program::CardTypeMask::LAND,
+                spellwake_engine::program::CardTypeMask::PLANESWALKER,
+                spellwake_engine::program::CardTypeMask::SORCERY,
+            ];
+            for (idx, mask) in card_type_masks.into_iter().enumerate() {
+                let type_filter = EngineObjectFilter::any_types(mask);
+                let base_q = if base_ef == EngineObjectFilter::any() {
+                    ObjectQuery::zone(src_zone.clone(), type_filter)
+                } else {
+                    ObjectQuery::filtered(ObjectQuery::zone(src_zone.clone(), base_ef), type_filter)
+                };
+                let query = if idx == 0 {
+                    base_q
+                } else {
+                    ObjectQuery::difference(base_q, ObjectQuery::Bound(exile_slot))
+                };
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: chooser.clone(),
+                    domain: PromptDomain::Objects {
+                        query,
+                        min: Box::new(EngineValueExpr::literal(0)),
+                        max: Box::new(EngineValueExpr::literal(1)),
+                        constraint: None,
+                        max_total_power: None,
+                        min_total_power: None,
+                        hidden: false,
+                        append_bindings: idx > 0,
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to: exile_slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: true,
+                    option_branches: Vec::new(),
+                })));
+            }
+            return Ok(BuiltZoneSource {
+                source: ObjectQuery::Bound(exile_slot),
+                selection: ZoneSelection::All,
+                prior_source_binding: None,
+                is_one_of_them: false,
+                max_total_power: None,
+            });
+        }
+
         if chosen_player.is_some()
             || from_prior
             || not_chosen_prior
