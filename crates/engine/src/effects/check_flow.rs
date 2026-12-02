@@ -346,6 +346,7 @@ impl EffectWindow {
                                 trigger_subject: None,
                                 related_player: Some(active),
                                 defending_player: None,
+                                mana: Some(&self.mana),
                             };
                             let val = crate::characteristics::eval_world_value_expr(&ctx, value);
                             let limit = val.to_usize().unwrap_or(0);

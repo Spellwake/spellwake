@@ -4594,7 +4594,7 @@ fn lower_spell_effects_v2(
             return Ok((
                 first,
                 Some(SpellModes {
-                    minimum: 1,
+                    minimum: 0,
                     maximum: budget,
                     conditional_maximum: None,
                     allow_repeat: true,

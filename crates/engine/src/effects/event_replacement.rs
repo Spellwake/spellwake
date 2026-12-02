@@ -1122,6 +1122,7 @@ impl EffectWindow {
             trigger_subject: None,
             related_player,
             defending_player: None,
+            mana: Some(&self.mana),
         };
         crate::characteristics::eval_world_condition_expr(&ctx, condition)
     }
@@ -1508,6 +1509,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: Some(creator),
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         crate::characteristics::eval_world_value_expr(&ctx, add)
                             .max(0.into())
@@ -1733,6 +1735,7 @@ impl EffectWindow {
                             trigger_subject: target_object,
                             related_player: Some(affected_player),
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         crate::characteristics::eval_world_value_expr(&ctx, add)
                     };

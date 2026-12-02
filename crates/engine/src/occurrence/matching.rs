@@ -444,6 +444,7 @@ fn check_intervening_if_with_ctx(
                     .map(crate::combat::AttackingCreature::defender)
             })
         }),
+        mana: None,
     };
     let overlay = crate::characteristics::TriggerEvalOverlay {
         previous_turn_casts: after.previous_turn_casts,
@@ -6546,6 +6547,7 @@ fn matches_cast_spell_filter(
                 trigger_subject: Some(cast.spell().object.id()),
                 related_player: Some(cast.controller()),
                 defending_player: None,
+                mana: None,
             };
             after
                 .window
@@ -6592,6 +6594,7 @@ fn matches_cast_spell_filter(
                 trigger_subject: Some(cast.spell().object.id()),
                 related_player: Some(cast.controller()),
                 defending_player: None,
+                mana: None,
             };
             after
                 .window
@@ -6663,6 +6666,7 @@ fn matches_cast_spell_filter(
                 trigger_subject: Some(cast.spell().object.id()),
                 related_player: Some(cast.controller()),
                 defending_player: None,
+                mana: None,
             };
             after
                 .window

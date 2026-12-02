@@ -2107,6 +2107,36 @@ impl EffectWindow {
                 }
             }
         }
+        if let Some(Instruction::MutatePlayer(spec)) = self
+            .stack_body(entry)
+            .and_then(|body| body.instructions.get(instruction))
+            .cloned()
+            && let crate::toolbox::PlayerMutation::KeywordAction(
+                crate::toolbox::PlayerKeywordAction::Amass { amount, .. },
+            ) = &spec.op
+            && let Some(first_army) = objects.first().map(GameObject::id)
+        {
+            let controller = self
+                .window
+                .resolving()
+                .ok_or(EffectError::WrongResolutionFrame)?
+                .controller();
+            let resolved_amt = self
+                .resolve_value_expr(controller, amount)?
+                .to_usize()
+                .map_or(0u16, |n| u16::try_from(n).unwrap_or(u16::MAX));
+            if resolved_amt > 0 {
+                self.place_plus_one_counter_amount(
+                    vec![first_army],
+                    i64::from(resolved_amt).into(),
+                    crate::occurrence::EventCause::Instruction { entry, instruction },
+                    append,
+                )?;
+            }
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.results.last_amassed_army = Some(first_army);
+            }
+        }
         self.resolution_cursor_mut()
             .ok_or(EffectError::WrongResolutionFrame)?
             .last_created_tokens = objects.iter().map(GameObject::id).collect();

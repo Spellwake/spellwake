@@ -711,6 +711,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         crate::characteristics::eval_world_value_expr(&ctx, expr).max(0.into())
                     } else {
@@ -1838,6 +1839,7 @@ impl EffectWindow {
                         name_rules: &next.name_rules,
                         related_player: None,
                         defending_player: None,
+                        mana: Some(&self.mana),
                     };
                     let qty = crate::characteristics::eval_world_value_expr(&ctx, &amount);
                     let mut produced = BTreeMap::new();
@@ -1882,6 +1884,7 @@ impl EffectWindow {
                         name_rules: &next.name_rules,
                         related_player: None,
                         defending_player: None,
+                        mana: Some(&self.mana),
                     };
                     let qualifies =
                         crate::characteristics::eval_world_condition_expr(&ctx, &condition);

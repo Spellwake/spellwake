@@ -86,6 +86,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Mercenary".to_string(),
         "Monk".to_string(),
         "Orc".to_string(),
+        "Archer".to_string(),
+        "Rabbit".to_string(),
         "Peasant".to_string(),
         "Pirate".to_string(),
         "Rat".to_string(),
@@ -58960,4 +58962,388 @@ fn wave_a28_antagonism_per_player_opponents_dealt_damage() {
         20.into(),
         "Because Bob's opponent (Alice) was dealt damage this turn, Antagonism must NOT damage Bob"
     );
+}
+
+// =============================================================================
+// QA Batches 0047-0107 — Wave 1 Systemic Rules Engine & Lowering Fixes
+// =============================================================================
+
+#[test]
+fn qa_manual_b47_amass_creates_black_army_token_and_grows_orcish_bowmasters() {
+    let vocab = test_vocab();
+    let bowmasters = compile_card(
+        &vocab,
+        "Orcish Bowmasters",
+        "Creature \u{2014} Orc Archer",
+        Some("{1}{B}"),
+        Some(("1", "1")),
+        "Flash\nWhen this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, this creature deals 1 damage to any target. Then amass Orcs 1.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bowmasters.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bowmasters,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4)],
+        2,
+    );
+
+    // 1. Cast first Orcish Bowmasters while controlling 0 Armies.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // ETB trigger prompts for any target -> target Bob's Grizzly Bears (card 3).
+    game = reply(
+        &game,
+        DecisionReply::TriggerTarget(TargetRef::Object(object(&game, 3).id())),
+    );
+    game = resolve_top(&game);
+
+    // Verify 0/0 black Orc Army token was created AND received 1 +1/+1 counter (1/1)!
+    let eval = game.execution().evaluated_characteristics().unwrap();
+    let army_id = vocab.resolve_label("Army").unwrap();
+    let orc_id = vocab.resolve_label("Orc").unwrap();
+    let armies: Vec<_> = eval
+        .objects
+        .values()
+        .filter(|o| {
+            o.zone == ObjectZone::Battlefield
+                && o.controller == Some(ALICE)
+                && o.current_creature_subtypes.contains(&army_id)
+        })
+        .collect();
+    assert_eq!(
+        armies.len(),
+        1,
+        "Amass Orcs 1 with 0 Armies must create exactly 1 Orc Army token"
+    );
+    assert!(
+        armies[0].current_creature_subtypes.contains(&orc_id),
+        "Amassed Army token must have Orc subtype"
+    );
+    assert!(
+        armies[0]
+            .current_colors
+            .contains(&spellwake_engine::characteristics::Color::Black),
+        "Amassed Army token must be black"
+    );
+    let army_pt = armies[0].power_toughness.as_ref().unwrap();
+    assert_eq!(army_pt.derived.power, 1.into());
+    assert_eq!(army_pt.derived.toughness, 1.into());
+
+    // 2. Cast second Orcish Bowmasters while already controlling that Orc Army -> grows to 2/2!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = reply(&game, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    game = resolve_top(&game);
+
+    let eval2 = game.execution().evaluated_characteristics().unwrap();
+    let armies2: Vec<_> = eval2
+        .objects
+        .values()
+        .filter(|o| {
+            o.zone == ObjectZone::Battlefield
+                && o.controller == Some(ALICE)
+                && o.current_creature_subtypes.contains(&army_id)
+        })
+        .collect();
+    assert_eq!(
+        armies2.len(),
+        1,
+        "Second Amass must grow existing Army rather than creating a second token"
+    );
+    let army_pt2 = armies2[0].power_toughness.as_ref().unwrap();
+    assert_eq!(army_pt2.derived.power, 2.into());
+    assert_eq!(army_pt2.derived.toughness, 2.into());
+}
+
+#[test]
+fn qa_manual_b47_omnath_locus_of_mana_scales_pt_with_unspent_green_mana() {
+    let vocab = test_vocab();
+    let omnath = compile_card(
+        &vocab,
+        "Omnath, Locus of Mana",
+        "Legendary Creature \u{2014} Elemental",
+        Some("{2}{G}"),
+        Some(("1", "1")),
+        "You don't lose unspent green mana as steps and phases end.\nOmnath, Locus of Mana gets +1/+1 for each unspent green mana you have.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: omnath,
+        }],
+        &[(ALICE, ManaType::Green, 4), (ALICE, ManaType::Red, 3)],
+        2,
+    );
+    let eval = game.execution().evaluated_characteristics().unwrap();
+    let omnath_view = eval.get(object(&game, 1).id()).unwrap();
+    let pt = omnath_view.power_toughness.as_ref().unwrap();
+    assert_eq!(
+        pt.derived.power,
+        5.into(),
+        "Omnath (base 1/1) with 4 unspent green mana (and 3 red) must be 5/5"
+    );
+    assert_eq!(pt.derived.toughness, 5.into());
+}
+
+#[test]
+fn qa_manual_b47_raggadragga_buffs_only_creatures_with_mana_abilities() {
+    let vocab = test_vocab();
+    let raggadragga = compile_card(
+        &vocab,
+        "Raggadragga, Goreguts Boss",
+        "Legendary Creature \u{2014} Human Boar",
+        Some("{2}{R}{G}"),
+        Some(("4", "4")),
+        "Each creature you control with a mana ability gets +2/+2.\nWhenever a creature you control with a mana ability attacks, untap it.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let elf = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature \u{2014} Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "{T}: Add {G}.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: raggadragga,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: elf,
+            },
+        ],
+        &[],
+        2,
+    );
+    let eval = game.execution().evaluated_characteristics().unwrap();
+    let rag_pt = eval
+        .get(object(&game, 1).id())
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    let bear_pt = eval
+        .get(object(&game, 2).id())
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    let elf_pt = eval
+        .get(object(&game, 3).id())
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap();
+
+    assert_eq!(
+        rag_pt.derived.power,
+        4.into(),
+        "Raggadragga has no mana ability and must stay 4/4"
+    );
+    assert_eq!(
+        bear_pt.derived.power,
+        2.into(),
+        "Vanilla Grizzly Bears has no mana ability and must stay 2/2"
+    );
+    assert_eq!(
+        elf_pt.derived.power,
+        3.into(),
+        "Llanowar Elves has a mana ability and must get +2/+2 to 3/3"
+    );
+    assert_eq!(elf_pt.derived.toughness, 3.into());
+}
+
+#[test]
+fn qa_manual_b47_pawprint_modal_allows_zero_modes_season_of_the_burrow() {
+    let vocab = test_vocab();
+    let season = compile_card(
+        &vocab,
+        "Season of the Burrow",
+        "Sorcery",
+        Some("{3}{W}{W}"),
+        None,
+        "Choose up to five {P} worth of modes. You may choose the same mode more than once.\n{P} \u{2014} Create a 1/1 white Rabbit creature token.\n{P}{P} \u{2014} Exile target nonland permanent. Its controller draws a card.\n{P}{P}{P} \u{2014} Return target permanent card with mana value 3 or less from your graveyard to the battlefield with an indestructible counter on it.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: season,
+        }],
+        &[(ALICE, ManaType::White, 5)],
+        2,
+    );
+
+    // CR 601.2b / 700.2: "Choose up to five {P} worth of modes" permits choosing 0 modes.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 5)]),
+                modes: vec![],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Season of the Burrow with 0 chosen modes must cast and resolve cleanly"
+    );
+}
+
+#[test]
+fn qa_manual_b47_akki_war_paint_conditional_aura_buffs_enchanted_creature() {
+    let vocab = test_vocab();
+    let paint = compile_card(
+        &vocab,
+        "Akki War Paint",
+        "Enchantment \u{2014} Aura",
+        Some("{R}"),
+        None,
+        "Enchant artifact or creature\nAs long as enchanted permanent is a creature, it gets +2/+1.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: paint,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        2,
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Object(object(&game, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let eval = game.execution().evaluated_characteristics().unwrap();
+    let bear_pt = eval
+        .get(object(&game, 2).id())
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        bear_pt.derived.power,
+        4.into(),
+        "Akki War Paint must grant +2/+1 to the enchanted creature (2/2 -> 4/3)"
+    );
+    assert_eq!(bear_pt.derived.toughness, 3.into());
 }

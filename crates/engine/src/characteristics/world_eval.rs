@@ -39,6 +39,7 @@ pub(crate) struct WorldEvalCtx<'a> {
     pub trigger_subject: Option<ObjectId>,
     pub related_player: Option<SeatId>,
     pub defending_player: Option<SeatId>,
+    pub mana: Option<&'a BTreeMap<(SeatId, crate::mana::ManaType), RulesInteger>>,
 }
 
 /// CR 700.8: compute maximum bipartite matching of controlled creatures onto the four party roles
@@ -5211,6 +5212,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     seat,
                     ctx.objects.get(&ctx.source).map(|o| &o.current_names),
                     *stat,
+                    ctx.mana,
                 )
             }
             PlayerStatExpr::ControllerIsAttacking => i64::from(
@@ -6814,6 +6816,9 @@ pub(crate) fn matches_selector_extra_flags(
     if flags.contains(ObjectFilterFlags::WITH_MINUS_ONE_COUNTER) && !p.has_minus_one_counter {
         return false;
     }
+    if flags.contains(ObjectFilterFlags::HAS_MANA_ABILITY) && !object_has_mana_ability(p) {
+        return false;
+    }
     let is_equipped = battlefield
         .iter()
         .filter_map(|aid| objects.get(aid))
@@ -8208,6 +8213,7 @@ fn eval_world_query_aggregate_op(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn eval_tracked_player_stat(
     state: &crate::characteristics::CharacteristicState,
     cards: &GameObjects,
@@ -8216,6 +8222,7 @@ pub(crate) fn eval_tracked_player_stat(
     seat: crate::priority::SeatId,
     source_names: Option<&spellwake_contracts::names::ObjectNames>,
     stat: crate::program::TrackedPlayerStat,
+    live_mana: Option<&BTreeMap<(SeatId, crate::mana::ManaType), RulesInteger>>,
 ) -> RulesInteger {
     use crate::mana::ManaType;
     use crate::program::TrackedPlayerStat;
@@ -8245,6 +8252,27 @@ pub(crate) fn eval_tracked_player_stat(
         )
         .into(),
         TrackedPlayerStat::UnspentMana(color) => {
+            if let Some(live_mana) = live_mana {
+                return match color {
+                    None => live_mana
+                        .iter()
+                        .filter(|((s, _), _)| *s == seat)
+                        .fold(RulesInteger::from(0), |acc, (_, amt)| acc.plus(amt)),
+                    Some(c) => {
+                        let mt = match c {
+                            crate::characteristics::Color::White => ManaType::White,
+                            crate::characteristics::Color::Blue => ManaType::Blue,
+                            crate::characteristics::Color::Black => ManaType::Black,
+                            crate::characteristics::Color::Red => ManaType::Red,
+                            crate::characteristics::Color::Green => ManaType::Green,
+                        };
+                        live_mana
+                            .get(&(seat, mt))
+                            .cloned()
+                            .unwrap_or_else(|| 0.into())
+                    }
+                };
+            }
             let Some(pool) = state.unspent_mana_by_seat.get(&seat) else {
                 return 0.into();
             };

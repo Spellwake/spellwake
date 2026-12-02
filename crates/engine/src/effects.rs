@@ -6570,6 +6570,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: Some(actor),
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         crate::characteristics::eval_world_condition(&ctx, cond)
                     })
@@ -6627,6 +6628,7 @@ impl EffectWindow {
                         trigger_subject: None,
                         related_player: Some(actor),
                         defending_player: None,
+                        mana: Some(&self.mana),
                     };
                     crate::characteristics::eval_world_condition(&ctx, cond)
                 })

@@ -1232,6 +1232,7 @@ impl EffectWindow {
                                 trigger_subject: None,
                                 related_player: None,
                                 defending_player: None,
+                                mana: Some(&self.mana),
                             };
                             let cond_ok = condition.as_deref().is_none_or(|cond| {
                                 self.eval_static_source_condition_at(
@@ -2765,6 +2766,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         if !crate::characteristics::eval_world_condition(&ctx, cond) {
                             continue;

@@ -2503,6 +2503,7 @@ fn static_source_condition_met(
         trigger_subject: None,
         related_player: None,
         defending_player: defending_player_for_source(world.combat, objects, source),
+        mana: Some(world.mana),
     };
     super::eval_world_condition_expr(&ctx, condition)
 }
@@ -2830,6 +2831,7 @@ fn numeric(
                 trigger_subject: None,
                 related_player: None,
                 defending_player: defending_player_for_source(world.combat, objects, source),
+                mana: Some(world.mana),
             };
             super::eval_world_value_expr(&ctx, expr)
         }
@@ -2921,6 +2923,7 @@ fn eval_recipient_metric(
                 trigger_subject: Some(recipient),
                 related_player: None,
                 defending_player: defending_player_for_source(world.combat, objects, source),
+                mana: Some(world.mana),
             };
             RulesInteger::from_usize(
                 battlefield
@@ -4303,6 +4306,7 @@ fn generate(
                                     objects,
                                     source,
                                 ),
+                                mana: Some(world.mana),
                             };
                             let linked_ids: BTreeSet<ObjectId> = if *zone == StaticZone::LinkedExile
                             {

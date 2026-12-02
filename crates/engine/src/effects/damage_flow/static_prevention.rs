@@ -961,6 +961,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         if !crate::characteristics::eval_world_value_expr(&ctx, expr).is_positive()
                         {
@@ -1257,6 +1258,7 @@ impl EffectWindow {
                                 trigger_subject: None,
                                 related_player: None,
                                 defending_player: None,
+                                mana: Some(&self.mana),
                             };
                             if !crate::characteristics::eval_world_value_expr(&ctx, expr)
                                 .is_positive()
@@ -2117,6 +2119,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         let val = crate::characteristics::eval_world_value_expr(&ctx, &expr);
                         let delta = if val.is_positive() {
@@ -2247,6 +2250,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         let cap = crate::characteristics::eval_world_value_expr(&ctx, &expr)
                             .max(0.into());
@@ -2764,6 +2768,7 @@ impl EffectWindow {
                                 trigger_subject: None,
                                 related_player: None,
                                 defending_player: None,
+                                mana: Some(&self.mana),
                             };
                             let val = crate::characteristics::eval_world_value_expr(&ctx, &expr);
                             if val.is_positive() {
@@ -2893,6 +2898,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         let cap = crate::characteristics::eval_world_value_expr(&ctx, &expr)
                             .max(0.into());

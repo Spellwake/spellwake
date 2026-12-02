@@ -796,6 +796,7 @@ impl EffectWindow {
             trigger_subject: None,
             related_player: None,
             defending_player: None,
+            mana: Some(&self.mana),
         };
         Ok(crate::characteristics::eval_world_value_expr(&ctx, expr))
     }
@@ -2803,6 +2804,7 @@ impl EffectWindow {
                             seat,
                             evaluated_names.as_ref(),
                             *stat,
+                            Some(&self.mana),
                         ),
                     )
                 }
