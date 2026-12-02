@@ -557,7 +557,7 @@ pub(crate) fn lower_value_expr(
             if ctx.last_moved_binding.is_none()
                 && ctx.in_loop_object.is_none()
                 && ctx.last_zone_put.is_none()
-                && !ctx.in_trigger
+                && !ctx.has_exiled_cost_card
                 && !ctx.is_spell_body
                 && ctx.link_exiles_to_source
                 && matches!(
@@ -839,9 +839,38 @@ pub(crate) fn lower_value_expr(
             Err(LoweringError::Unsupported("v2:value:visited-attractions"))
         }
         v2::ValueExpr::DifferenceBetween(a, b) => {
-            // Identical plural operands represent two distinct objects or players from the same
-            // group (e.g. "those creatures' powers") and must stay fail-closed.
             if a == b {
+                if let v2::ValueExpr::ObjectStat { subject, stat } = a.as_ref()
+                    && let Some(binding) = ctx.last_moved_binding
+                    && matches!(
+                        subject.as_ref(),
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::Them
+                                | v2::AnaphoraRef::ThatCreature
+                                | v2::AnaphoraRef::ThatPermanent
+                                | v2::AnaphoraRef::ThatObject
+                                | v2::AnaphoraRef::ThoseCreatures
+                                | v2::AnaphoraRef::ThosePermanents
+                                | v2::AnaphoraRef::ThoseCards
+                                | v2::AnaphoraRef::ChosenObject
+                                | v2::AnaphoraRef::It
+                        )
+                    )
+                {
+                    let stat_kind = lower_stat_kind(*stat);
+                    return Ok(EngineValueExpr::Sub(
+                        Box::new(EngineValueExpr::BoundStat {
+                            binding,
+                            stat: stat_kind,
+                            op: StatAggregate::Max,
+                        }),
+                        Box::new(EngineValueExpr::BoundStat {
+                            binding,
+                            stat: stat_kind,
+                            op: StatAggregate::Min,
+                        }),
+                    ));
+                }
                 return Err(LoweringError::Unsupported("v2:value:difference-between"));
             }
             let va = lower_value_expr(a, ctx)?;
@@ -4072,6 +4101,36 @@ fn lower_player_stat_expr(
     stat: ast::PlayerStatKind,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
+    if stat == ast::PlayerStatKind::LifeTotal {
+        match player {
+            v2::PlayerRef::OpponentWithMostLife => {
+                return Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentMaxLife));
+            }
+            v2::PlayerRef::LowestLifePlayer => {
+                let you = EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife);
+                let opp = EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentMinLife);
+                return Ok(EngineValueExpr::conditional(
+                    you.clone(),
+                    Comparison::LessOrEqual,
+                    opp.clone(),
+                    you,
+                    opp,
+                ));
+            }
+            v2::PlayerRef::HighestLifePlayer => {
+                let you = EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife);
+                let opp = EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentMaxLife);
+                return Ok(EngineValueExpr::conditional(
+                    you.clone(),
+                    Comparison::GreaterOrEqual,
+                    opp.clone(),
+                    you,
+                    opp,
+                ));
+            }
+            _ => {}
+        }
+    }
     let rp = if ctx.attached_host_antecedent
         && !ctx.has_object_target
         && matches!(

@@ -1124,6 +1124,9 @@ fn subject_sole_object_antecedent(subject: &v2::SubjectRef) -> CondAntecedent {
 
 fn value_sole_object_antecedent(expr: &v2::ValueExpr) -> CondAntecedent {
     match expr {
+        v2::ValueExpr::Count(f) if f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) => {
+            CondAntecedent::SelfObject
+        }
         v2::ValueExpr::CounterCount { subject, .. }
         | v2::ValueExpr::ColorCount(subject)
         | v2::ValueExpr::ObjectStat { subject, .. }
@@ -1275,6 +1278,14 @@ fn cond_sole_object_antecedent(cond: &v2::ConditionExpr) -> CondAntecedent {
     match cond {
         v2::ConditionExpr::Compare { lhs, rhs, .. } => {
             value_sole_object_antecedent(lhs).join(value_sole_object_antecedent(rhs))
+        }
+        v2::ConditionExpr::Flag(v2::ConditionFlag::CardsExiledWithSelf) => {
+            CondAntecedent::SelfObject
+        }
+        v2::ConditionExpr::ZoneHasCount { filter, .. }
+            if filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) =>
+        {
+            CondAntecedent::SelfObject
         }
         v2::ConditionExpr::DealtDamageByAnyOf { target, source, .. } => {
             if source.flags.contains(v2::FilterFlags::EQUIPPED)

@@ -26912,5 +26912,257 @@ fn wave_c12_loxodon_peacekeeper_lowest_life_auto_resolves_and_transfers_control(
     );
 }
 
+#[test]
+fn lane_a_wave_a10_repay_in_kind_sets_all_life_to_lowest() {
+    let vocab = test_vocab();
+    let lava_spike = compile_card(
+        &vocab,
+        "Lava Spike",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Target player loses 3 life.",
+    );
+    let repay_in_kind = compile_card(
+        &vocab,
+        "Repay in Kind",
+        "Sorcery",
+        Some("{5}{B}{B}"),
+        None,
+        "Each player's life total becomes the lowest life total among all players.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lava_spike,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: repay_in_kind,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Black, 7)],
+        20,
+    );
+
+    let spike_id = object(&game, 1).id();
+    let repay_id = object(&game, 2).id();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spike_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert_eq!(life(&game, ALICE), 20.into());
+    assert_eq!(life(&game, BOB), 17.into());
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: repay_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 7)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        17.into(),
+        "Alice life must drop to lowest (17)"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        17.into(),
+        "Bob life must remain at lowest (17)"
+    );
+}
+
+#[test]
+fn lane_a_wave_a10_hulkling_greater_toughness_triggers_counter() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    for extra in ["Shapeshifter", "Hero", "Turtle"] {
+        if !members.iter().any(|m| m == extra) {
+            members.push(extra.to_string());
+        }
+    }
+    members.sort();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let hulkling = compile_card(
+        &vocab,
+        "Hulkling, Burgeoning Bruiser",
+        "Legendary Creature — Shapeshifter Hero",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Vigilance\nWhenever another creature you control enters, if it has greater power or toughness than Hulkling, put a +1/+1 counter on Hulkling.",
+    );
+    let turtle = compile_card(
+        &vocab,
+        "Armored Turtle",
+        "Creature — Turtle",
+        Some("{G}"),
+        Some(("1", "4")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hulkling,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: turtle,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+        20,
+    );
+
+    let hulkling_id = object(&game, 1).id();
+    let turtle_id = object(&game, 2).id();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: turtle_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve creature spell, then resolve Hulkling's ETB trigger.
+    let game = resolve_top(&game);
+    let game = resolve_top(&game);
+    let chars = game
+        .execution()
+        .current_characteristics(hulkling_id)
+        .expect("chars")
+        .expect("Hulkling on battlefield");
+    let pt = chars.power_toughness.expect("Hulkling P/T");
+    assert_eq!(pt.derived.power, 3.into());
+    assert_eq!(pt.derived.toughness, 3.into());
+}
+
+#[test]
+fn lane_a_wave_a10_wick_sacrifice_snail_deals_power_and_draws() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    for extra in ["Rat", "Warlock", "Snail"] {
+        if !members.iter().any(|m| m == extra) {
+            members.push(extra.to_string());
+        }
+    }
+    members.sort();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let wick = compile_card(
+        &vocab,
+        "Wick, the Whorled Mind",
+        "Legendary Creature — Rat Warlock",
+        Some("{3}{B}"),
+        Some(("2", "4")),
+        "Whenever Wick or another Rat you control enters, create a 1/1 black Snail creature token if you don't control a Snail. Otherwise, put a +1/+1 counter on a Snail you control.\n{U}{B}{R}, Sacrifice a Snail: Wick deals damage equal to the sacrificed creature's power to each opponent. Then draw cards equal to the sacrificed creature's power.",
+    );
+    let giant_snail = compile_card(
+        &vocab,
+        "Giant Snail",
+        "Creature — Snail",
+        Some("{2}{B}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wick,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giant_snail,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+        ],
+        20,
+    );
+
+    let wick_id = object(&game, 1).id();
+    let snail_id = object(&game, 2).id();
+    let initial_hand = hand_count(&game, ALICE);
+    let ability_id = first_activated_id(&game, 1);
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: wick_id,
+            ability: ability_id,
+            granting_effect: None,
+            target: None,
+            objects: vec![snail_id],
+            payment: pay_mana(&[
+                (ManaType::Blue, 1),
+                (ManaType::Black, 1),
+                (ManaType::Red, 1),
+            ]),
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        17.into(),
+        "Wick must deal 3 damage equal to the sacrificed Snail's power"
+    );
+    assert_eq!(
+        hand_count(&game, ALICE),
+        initial_hand + 3,
+        "Wick must draw 3 cards equal to the sacrificed Snail's power"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

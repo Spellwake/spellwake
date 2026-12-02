@@ -2047,6 +2047,19 @@ pub(crate) fn register_value_expr_player_targets(
                 acc.register_target(bt, tc)?;
                 sync_ctx_target_flags(acc, ctx);
                 Ok(())
+            } else if let v2::SubjectRef::TargetPlayer {
+                opponent_only,
+                count,
+            } = subject.as_ref()
+            {
+                let bt = if *opponent_only {
+                    BodyTarget::SINGLE_OPPONENT
+                } else {
+                    BodyTarget::SINGLE_PLAYER
+                };
+                acc.register_target(bt, *count)?;
+                ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                Ok(())
             } else {
                 register_subject_filter_player_targets(subject, acc, ctx)
             }
@@ -11919,7 +11932,7 @@ fn lower_prompt_choice(
                     };
                     register_filter_player_targets(&f_clean, acc, ctx)?;
                     let ef = filter::lower_object_filter(&f_clean, ctx)?;
-                    let q = if has_among_prior {
+                    let q = if has_among_prior && f_clean.zones.is_empty() {
                         if let Some(src_slot) = ctx.last_moved_binding {
                             ObjectQuery::BoundFiltered {
                                 binding: src_slot,
@@ -12009,6 +12022,7 @@ fn lower_prompt_choice(
             }
             let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            sync_ctx_target_flags(acc, ctx);
             let mut labels = Vec::with_capacity(keywords.len());
             let mut option_branches = Vec::with_capacity(keywords.len());
             use spellwake_engine::characteristics::KeywordAbility;
@@ -12886,6 +12900,9 @@ pub(super) fn resolve_prior_objects_fallback(
     if ctx.in_trigger && ctx.trigger_has_object_subject {
         return Some(ObjectQuery::TriggerSubject);
     }
+    if ctx.link_exiles_to_source {
+        return Some(ObjectQuery::LinkedExile { group: None });
+    }
     None
 }
 
@@ -13176,7 +13193,9 @@ fn find_first_direct_target(effects: &[v2::Effect]) -> Option<&v2::SubjectRef> {
                 }
             }
             v2::Effect::PromptChoice {
-                kind: v2::ChoiceKind::ChooseObject(subj),
+                kind:
+                    v2::ChoiceKind::ChooseObject(subj)
+                    | v2::ChoiceKind::ChooseKeywordAndGrant { subject: subj, .. },
                 ..
             } => Some(subj),
             v2::Effect::ScopedDuration { body, .. }
@@ -14865,6 +14884,54 @@ fn lower_branch_condition(
         return Err(LoweringError::Unsupported("v2:branch-both-empty"));
     }
 
+    // Delayed trigger checking whether any tagged exiled cards remain in exile (e.g. Glimpse
+    // the Impossible, Mnemonic Betrayal). Probe via a no-move tagged query + `bind_succeeded`.
+    if else_body.is_empty()
+        && let v2::ConditionExpr::SubjectCheck {
+            subject,
+            kind: v2::SubjectConditionKind::RemainsExiled,
+        } = cond
+        && matches!(
+            subject.as_ref(),
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::Them
+                    | v2::AnaphoraRef::ThoseCards
+                    | v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::It
+            )
+        )
+        && let Some((tag_key, tag_zone)) = ctx.delayed_tag_key.clone()
+    {
+        let ok_slot = ctx.alloc_binding()?;
+        let mut probe = ZoneOpSpec::move_all(
+            ObjectQuery::Tagged {
+                key: tag_key,
+                value: Some(TagValue::Unit),
+                zone: tag_zone,
+                filter: None,
+            },
+            EngineZoneDest::None,
+        );
+        probe.bind_succeeded = Some(ok_slot);
+        acc.push(Instruction::ZoneOp(Box::new(probe)));
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::BoundBool(ok_slot)),
+            destination: 0,
+        });
+        ctx.inside_control_flow_depth += 1;
+        let res = lower_effects_into(then_body, acc, ctx);
+        ctx.inside_control_flow_depth -= 1;
+        res?;
+        let after = acc.instructions.len();
+        if let Some(Instruction::BranchCondition { destination, .. }) =
+            acc.instructions.get_mut(branch_idx)
+        {
+            *destination = after;
+        }
+        return Ok(());
+    }
+
     // Hoisted per-creature keyword check wrapping a group mutation (e.g. Akroma, Vision of Ixidor:
     // "each other creature you control gets +1/+1 if it has flying, +1/+1 if it has first strike...").
     if else_body.is_empty()
@@ -15539,7 +15606,25 @@ fn lower_unless(
             if let Some((pay_player, pay_cost)) = extract_player_pays_cost_condition(cond_expr) {
                 return lower_unless(body, Some(pay_player), Some(&pay_cost), None, acc, ctx);
             }
-            let lowered = condition::lower_condition_expr(cond_expr, ctx)?;
+            let body_refs_self = body.iter().any(|e| {
+                matches!(
+                    e,
+                    v2::Effect::ZoneOp {
+                        subject: v2::SubjectRef::SelfObject,
+                        ..
+                    } | v2::Effect::MutateObject {
+                        subject: v2::SubjectRef::SelfObject,
+                        ..
+                    }
+                )
+            });
+            let prev_self = ctx.self_antecedent;
+            if body_refs_self {
+                ctx.self_antecedent = true;
+            }
+            let lowered_res = condition::lower_condition_expr(cond_expr, ctx);
+            ctx.self_antecedent = prev_self;
+            let lowered = lowered_res?;
             let branch_idx = acc.instructions.len();
             acc.push(Instruction::BranchCondition {
                 condition: Box::new(EngineConditionExpr::Not(Box::new(lowered))),
@@ -17840,6 +17925,33 @@ fn lower_bind_variable(
 ) -> LowerResult<()> {
     match var {
         v2::VarName::X => {
+            // Plural anaphoric color count (e.g. General Tazri: "Ally creatures you control get
+            // +X/+X until end of turn, where X is the number of colors among those creatures.").
+            if let v2::ValueExpr::ColorCount(color_subj) = expr
+                && matches!(
+                    color_subj.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ThoseCreatures
+                            | v2::AnaphoraRef::ThosePermanents
+                            | v2::AnaphoraRef::Them
+                    )
+                )
+                && let Some(group_flt) =
+                    body.iter().find_map(|eff| match eff {
+                        v2::Effect::MutateObject {
+                            subject:
+                                v2::SubjectRef::Group(f)
+                                | v2::SubjectRef::Each(f)
+                                | v2::SubjectRef::All(f),
+                            ..
+                        } => Some(f.clone()),
+                        _ => None,
+                    })
+            {
+                let rewritten_expr =
+                    v2::ValueExpr::ColorCount(Box::new(v2::SubjectRef::Group(group_flt)));
+                return lower_bind_variable(var, &rewritten_expr, body, acc, ctx);
+            }
             // Self-Destruct: `BindVariable(X = ObjectStat(It, Power/Toughness), [DealDamage(TargetObject, Compound([t1, It]), X)])`
             // or `[DealDamage(TargetObject, t1, X), DealDamage(It, It, X)]`.
             if !acc.target_set

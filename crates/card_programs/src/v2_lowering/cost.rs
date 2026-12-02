@@ -2760,6 +2760,7 @@ fn try_lower_pure_mana_abilities(
 
     // Extract AddMana + optional spend rule + optional life-gain/damage-self side effect.
     let mut mana_spec: Option<&v2::ManaSpec> = None;
+    let mut chosen_color_filter: Option<&v2::ObjectFilter> = None;
     let mut mana_restriction: Option<ManaOutputRestriction> = None;
     let mut spend_effect: Option<spellwake_engine::mana::ManaSpendEffect> = None;
     let mut side_effect: Option<ManaSideEffect> = None;
@@ -2832,6 +2833,15 @@ fn try_lower_pure_mana_abilities(
                     return Ok(None);
                 };
                 mana_restriction = Some(parsed);
+            }
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseColorOfFilter(flt),
+            } => {
+                if chosen_color_filter.is_some() {
+                    return Ok(None);
+                }
+                chosen_color_filter = Some(flt);
             }
             v2::Effect::PromptChoice {
                 chooser: v2::PlayerRef::You,
@@ -2999,6 +3009,21 @@ fn try_lower_pure_mana_abilities(
         vec![ManaOutput::CounterBased(
             CounterManaYield::RemoveChargeForColor,
         )]
+    } else if let Some(flt) = chosen_color_filter {
+        if !matches!(
+            spec,
+            v2::ManaSpec::ChosenColor(v2::ValueExpr::Const(1))
+                | v2::ManaSpec::ThatColor(v2::ValueExpr::Const(1))
+        ) {
+            return Ok(None);
+        }
+        let subj = v2::SubjectRef::Each(Box::new(flt.clone()));
+        let Ok(sel) = super::filter::lower_zoned_permanent_selector(&subj, ctx) else {
+            return Ok(None);
+        };
+        vec![ManaOutput::SpecialColor(SpecialColorYield::ColorsAmong(
+            Box::new(sel),
+        ))]
     } else {
         let Some(outs) = try_lower_mana_spec_outputs(spec, ctx)? else {
             return Ok(None);

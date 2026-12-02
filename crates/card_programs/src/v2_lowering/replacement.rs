@@ -342,7 +342,12 @@ pub(crate) fn lower_temporary_replacement(
                 [v2::Effect::Optional { body, .. }] => (true, body.as_slice()),
                 slice => (false, slice),
             };
-            let mut exec_body = lower_effect_body(body_slice, ctx)?;
+            let prev_last_player = ctx
+                .last_player_target
+                .replace(ResolvingPlayer::UniqueRelatedPlayer);
+            let body_res = lower_effect_body(body_slice, ctx);
+            ctx.last_player_target = prev_last_player;
+            let mut exec_body = body_res?;
             normalize_inline_replacement_body(&mut exec_body);
             if exec_body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
@@ -5272,7 +5277,12 @@ fn lower_player_replacement_static(
                 [v2::Effect::Optional { body, .. }] => (true, body.as_slice()),
                 slice => (false, slice),
             };
-            let mut exec_body = lower_effect_body(body_slice, ctx)?;
+            let prev_last_player = ctx
+                .last_player_target
+                .replace(ResolvingPlayer::UniqueRelatedPlayer);
+            let body_res = lower_effect_body(body_slice, ctx);
+            ctx.last_player_target = prev_last_player;
+            let mut exec_body = body_res?;
             normalize_inline_replacement_body(&mut exec_body);
             if exec_body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
@@ -5329,7 +5339,12 @@ fn lower_player_replacement_static(
         }
         v2::PlayerReplacementKind::LoseGameInstead(instead) => {
             let affected = lower_world_affected_players(player, ctx)?;
-            let mut exec_body = lower_effect_body(instead, ctx)?;
+            let prev_last_player = ctx
+                .last_player_target
+                .replace(ResolvingPlayer::UniqueRelatedPlayer);
+            let body_res = lower_effect_body(instead, ctx);
+            ctx.last_player_target = prev_last_player;
+            let mut exec_body = body_res?;
             normalize_inline_replacement_body(&mut exec_body);
             if exec_body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
@@ -7875,6 +7890,9 @@ fn try_lower_event_replacement_static(
 
     let prev_self = ctx.self_antecedent;
     let prev_in_trigger = ctx.in_trigger;
+    let prev_last_player = ctx
+        .last_player_target
+        .replace(ResolvingPlayer::UniqueRelatedPlayer);
     if matches!(replaceable, ReplaceableEvent::Untap { .. }) {
         ctx.self_antecedent = true;
     }
@@ -7884,6 +7902,7 @@ fn try_lower_event_replacement_static(
     let body_res = lower_effect_body(body_slice, ctx);
     ctx.self_antecedent = prev_self;
     ctx.in_trigger = prev_in_trigger;
+    ctx.last_player_target = prev_last_player;
     let mut exec_body = body_res?;
     normalize_inline_replacement_body(&mut exec_body);
     if exec_body.target != BodyTarget::None {

@@ -501,7 +501,10 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
     {
         return true;
     }
-    let effects_read = |effects: &[v2::Effect]| {
+    fn effects_read(
+        effects: &[v2::Effect],
+        value_reads_exiled: &dyn Fn(&v2::ValueExpr) -> bool,
+    ) -> bool {
         effects.iter().any(|eff| match eff {
             v2::Effect::MutatePlayer {
                 mutation:
@@ -511,16 +514,48 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                     }),
                 ..
             } => true,
-            v2::Effect::ZoneOp { subject, .. } => match subject {
-                v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheExiledCard) => true,
-                v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
-                    f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-                }
+            v2::Effect::ZoneOp { subject, count, .. } => {
+                let subj_reads = match subject {
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject,
+                    ) => true,
+                    v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
+                        f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                    }
+                    _ => false,
+                };
+                subj_reads || count.as_ref().is_some_and(|c| value_reads_exiled(&c.count))
+            }
+            v2::Effect::BindVariable { expr, body, .. } => {
+                value_reads_exiled(expr) || effects_read(body, value_reads_exiled)
+            }
+            v2::Effect::MutateObject { mutation, .. } => match mutation {
+                v2::ObjectMutation::PutCounters { count, .. }
+                | v2::ObjectMutation::RemoveCounters {
+                    count: Some(count), ..
+                } => value_reads_exiled(count),
+                v2::ObjectMutation::ModifyPT { scale: Some(s), .. } => value_reads_exiled(s),
                 _ => false,
             },
+            v2::Effect::AdjustLife { amount, .. } | v2::Effect::DealDamage { amount, .. } => {
+                value_reads_exiled(amount)
+            }
+            v2::Effect::CreateToken { count, .. } => value_reads_exiled(count),
+            v2::Effect::Optional { body, .. }
+            | v2::Effect::ForEach { body, .. }
+            | v2::Effect::ScopedDuration { body, .. }
+            | v2::Effect::Unless { body, .. } => effects_read(body, value_reads_exiled),
+            v2::Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            } => {
+                effects_read(then_body, value_reads_exiled)
+                    || effects_read(else_body, value_reads_exiled)
+            }
             _ => false,
         })
-    };
+    }
     let value_reads_exiled = |expr: &v2::ValueExpr| -> bool {
         fn filter_reads_exiled(filter: &v2::ObjectFilter) -> bool {
             filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
@@ -593,10 +628,22 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
         .iter()
         .any(|st| static_reads_exiled(st, &value_reads_exiled))
         || face.abilities.iter().any(|ab| match ab {
+            v2::Ability::Triggered { trigger, body, .. } => {
+                effects_read(body, &value_reads_exiled)
+                    || trigger.intervening_if.as_ref().is_some_and(|c| match c {
+                        v2::ConditionExpr::Flag(v2::ConditionFlag::CardsExiledWithSelf) => true,
+                        v2::ConditionExpr::ZoneHasCount { filter, .. } => {
+                            filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                        }
+                        v2::ConditionExpr::Compare { lhs, rhs, .. } => {
+                            value_reads_exiled(lhs) || value_reads_exiled(rhs)
+                        }
+                        _ => false,
+                    })
+            }
             v2::Ability::Activated { body, .. }
-            | v2::Ability::Triggered { body, .. }
             | v2::Ability::Loyalty { body, .. }
-            | v2::Ability::SagaChapter { body, .. } => effects_read(body),
+            | v2::Ability::SagaChapter { body, .. } => effects_read(body, &value_reads_exiled),
             _ => false,
         })
 }

@@ -5791,7 +5791,17 @@ At the beginning of your upkeep, you may attach a Curse attached to you to one o
             Option<(&'a str, &'a str)>,
             &'a str,
         );
-        let vocab = crate::keyword_creatures::tests::current_catalogue().1;
+        let mut members: Vec<String> = test_vocab().members().to_vec();
+        for extra in [
+            "Gnome", "Soldier", "Pegasus", "Human", "Warlock", "Ogre", "Devil", "Warrior", "Archon",
+        ] {
+            if !members.iter().any(|m| m == extra) {
+                members.push(extra.to_string());
+            }
+        }
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab");
         let cases: &[CardCase<'_>] = &[
             (
                 "Barracks of the Thousand",
@@ -6262,6 +6272,309 @@ At the beginning of your end step, if two or more permanents you don't control h
         assert!(
             failures.is_empty(),
             "Lane C Wave 12 (C12) failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
+    fn lane_a_wave_a10_cards_lower_and_validate() {
+        type CardCase<'a> = (
+            &'a str,
+            &'a str,
+            Option<&'a str>,
+            Option<(&'a str, &'a str)>,
+            &'a str,
+        );
+        let mut members: Vec<String> = test_vocab().members().to_vec();
+        for extra in [
+            "Djinn",
+            "Cleric",
+            "Spirit",
+            "Astartes",
+            "Dreadnought",
+            "Vampire",
+            "Kor",
+            "Illusion",
+            "Human",
+            "Wizard",
+            "Avatar",
+            "Rat",
+            "Warlock",
+            "Snail",
+            "Bird",
+            "Soldier",
+            "Hero",
+            "Ogre",
+            "Warrior",
+            "Dragon",
+            "Phyrexian",
+            "Beast",
+            "Squirrel",
+            "Samurai",
+            "Wolf",
+            "Halfling",
+            "Horror",
+            "Goblin",
+            "Orc",
+            "Noble",
+            "Shapesifter",
+            "Shapeshifter",
+            "Rebel",
+            "Ally",
+            "Eldrazi",
+            "Spawn",
+        ] {
+            if !members.iter().any(|m| m == extra) {
+                members.push(extra.to_string());
+            }
+        }
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab");
+        let cases: &[CardCase<'_>] = &[
+            (
+                "Severance Priest",
+                "Creature — Djinn Cleric",
+                Some("{W}{B}{G}"),
+                Some(("3", "3")),
+                "Deathtouch\nWhen this creature enters, target opponent reveals their hand. You may choose a nonland card from it. If you do, exile that card.\nWhen this creature leaves the battlefield, the exiled card's owner creates an X/X white Spirit creature token, where X is the mana value of the exiled card.",
+            ),
+            (
+                "The Aesir Escape Valhalla",
+                "Enchantment — Saga",
+                Some("{2}{G}"),
+                None,
+                "(As this Saga enters and after your draw step, add a lore counter.)\nI — Exile a permanent card from your graveyard. You gain life equal to its mana value.\nII — Put a number of +1/+1 counters on target creature you control equal to the mana value of the exiled card.\nIII — Return this Saga and the exiled card to their owner's hand.",
+            ),
+            (
+                "Redemptor Dreadnought",
+                "Artifact Creature — Astartes Dreadnought",
+                Some("{5}"),
+                Some(("4", "4")),
+                "Fallen Warrior — As an additional cost to cast this spell, you may exile a creature card from your graveyard.\nTrample\nPlasma Incinerator — Whenever this creature attacks, if a card is exiled with it, it gets +X/+X until end of turn, where X is the power of the exiled card.",
+            ),
+            (
+                "Bishop of Binding",
+                "Creature — Vampire Cleric",
+                Some("{3}{W}"),
+                Some(("1", "1")),
+                "When this creature enters, exile target creature an opponent controls until this creature leaves the battlefield.\nWhenever this creature attacks, target Vampire gets +X/+X until end of turn, where X is the power of the exiled card.",
+            ),
+            (
+                "Skyclave Apparition",
+                "Creature — Kor Spirit",
+                Some("{1}{W}{W}"),
+                Some(("2", "2")),
+                "When this creature enters, exile up to one target nonland, nontoken permanent you don't control with mana value 4 or less.\nWhen this creature leaves the battlefield, the exiled card's owner creates an X/X blue Illusion creature token, where X is the mana value of the exiled card.",
+            ),
+            (
+                "Elite Arcanist",
+                "Creature — Human Wizard",
+                Some("{3}{U}"),
+                Some(("1", "1")),
+                "When this creature enters, you may exile an instant card from your hand.\n{X}, {T}: Copy the exiled card. You may cast the copy without paying its mana cost. X is the mana value of the exiled card.",
+            ),
+            (
+                "Breathstealer's Crypt",
+                "Enchantment",
+                Some("{2}{U}{B}"),
+                None,
+                "If a player would draw a card, instead they draw a card and reveal it. If it's a creature card, that player discards it unless they pay 3 life.",
+            ),
+            (
+                "Chains of Mephistopheles",
+                "Enchantment",
+                Some("{1}{B}"),
+                None,
+                "If a player would draw a card except the first one they draw in each of their draw steps, that player discards a card instead. If the player discards a card this way, they draw a card. If the player doesn't discard a card this way, they mill a card.",
+            ),
+            (
+                "Shadow of Mortality",
+                "Creature — Avatar",
+                Some("{13}{B}{B}"),
+                Some(("7", "7")),
+                "If your life total is less than your starting life total, this spell costs {X} less to cast, where X is the difference.",
+            ),
+            (
+                "Wick, the Whorled Mind",
+                "Legendary Creature — Rat Warlock",
+                Some("{3}{B}"),
+                Some(("2", "4")),
+                "Whenever Wick or another Rat you control enters, create a 1/1 black Snail creature token if you don't control a Snail. Otherwise, put a +1/+1 counter on a Snail you control.\n{U}{B}{R}, Sacrifice a Snail: Wick deals damage equal to the sacrificed creature's power to each opponent. Then draw cards equal to the sacrificed creature's power.",
+            ),
+            (
+                "Hulkling, Burgeoning Bruiser",
+                "Legendary Creature — Shapeshifter Hero",
+                Some("{1}{G}"),
+                Some(("2", "2")),
+                "Vigilance\nWhenever another creature you control enters, if it has greater power or toughness than Hulkling, put a +1/+1 counter on Hulkling.",
+            ),
+            (
+                "Evolving Adaptive",
+                "Creature — Phyrexian Warrior",
+                Some("{G}"),
+                Some(("0", "0")),
+                "This creature enters with an oil counter on it.\nThis creature gets +1/+1 for each oil counter on it.\nWhenever another creature you control enters, if that creature has greater power or toughness than this creature, put an oil counter on this creature.",
+            ),
+            (
+                "Bride's Gown",
+                "Artifact — Equipment",
+                Some("{1}{W}"),
+                None,
+                "Equipped creature gets +2/+0. It gets an additional +0/+2 and has first strike as long as an Equipment named Groom's Finery is attached to a creature you control.\nEquip {2}",
+            ),
+            (
+                "Groom's Finery",
+                "Artifact — Equipment",
+                Some("{1}{B}"),
+                None,
+                "Equipped creature gets +2/+0. It gets an additional +0/+2 and has deathtouch as long as an Equipment named Bride's Gown is attached to a creature you control.\nEquip {2}",
+            ),
+            (
+                "Stolen Uniform",
+                "Instant",
+                Some("{U}"),
+                None,
+                "Choose target creature you control and target Equipment. Gain control of that Equipment until end of turn. Attach it to the chosen creature. When you lose control of that Equipment this turn, if it's attached to a creature you control, unattach it.",
+            ),
+            (
+                "Sting, the Glinting Dagger",
+                "Legendary Artifact — Equipment",
+                Some("{2}"),
+                None,
+                "Equipped creature gets +1/+1 and has haste.\nAt the beginning of each combat, untap equipped creature.\nEquipped creature has first strike as long as it's blocking or blocked by a Goblin or Orc.\nEquip {2}",
+            ),
+            (
+                "Éowyn, Lady of Rohan",
+                "Legendary Creature — Human Noble",
+                Some("{2}{W}"),
+                Some(("2", "4")),
+                "At the beginning of combat on your turn, target creature gains your choice of first strike or vigilance until end of turn. If that creature is equipped, it gains first strike and vigilance until end of turn instead.\nEquip abilities you activate cost {1} less to activate.",
+            ),
+            (
+                "Instill Furor",
+                "Enchantment — Aura",
+                Some("{1}{R}"),
+                None,
+                "Enchant creature\nEnchanted creature has \"At the beginning of your end step, sacrifice this creature unless it attacked this turn.\"",
+            ),
+            (
+                "Dog Umbra",
+                "Enchantment — Aura",
+                Some("{1}{W}"),
+                None,
+                "Flash\nEnchant creature\nAs long as another player controls enchanted creature, it can't attack or block. Otherwise, this Aura has umbra armor.",
+            ),
+            (
+                "Spry and Mighty",
+                "Sorcery",
+                Some("{3}{G}"),
+                None,
+                "Choose exactly two creatures you control. You draw X cards and the chosen creatures get +X/+X and gain trample until end of turn, where X is the difference between the chosen creatures' powers.",
+            ),
+            (
+                "General Tazri",
+                "Legendary Creature — Human Ally",
+                Some("{4}{W}"),
+                Some(("3", "4")),
+                "When General Tazri enters, you may search your library for an Ally creature card, reveal it, put it into your hand, then shuffle.\n{W}{U}{B}{R}{G}: Ally creatures you control get +X/+X until end of turn, where X is the number of colors among those creatures.",
+            ),
+            (
+                "Glimpse the Impossible",
+                "Sorcery",
+                Some("{2}{R}"),
+                None,
+                "Exile the top three cards of your library. You may play those cards this turn. At the beginning of the next end step, if any of those cards remain exiled, put them into your graveyard, then create a 0/1 colorless Eldrazi Spawn creature token for each card put into your graveyard this way. Those tokens have \"Sacrifice this token: Add {C}.\"",
+            ),
+            (
+                "Mnemonic Betrayal",
+                "Sorcery",
+                Some("{1}{U}{B}"),
+                None,
+                "Exile all opponents' graveyards. You may cast spells from among those cards this turn, and mana of any type can be spent to cast them. At the beginning of the next end step, if any of those cards remain exiled, return them to their owners' graveyards.\nExile Mnemonic Betrayal.",
+            ),
+            (
+                "Valakut Exploration",
+                "Enchantment",
+                Some("{2}{R}"),
+                None,
+                "Landfall — Whenever a land you control enters, exile the top card of your library. You may play that card for as long as it remains exiled.\nAt the beginning of your end step, if there are cards exiled with this enchantment, put them into their owner's graveyard, then this enchantment deals that much damage to each opponent.",
+            ),
+            (
+                "Colfenor's Urn",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "Whenever a creature with toughness 4 or greater is put into your graveyard from the battlefield, you may exile it.\nAt the beginning of the end step, if three or more cards have been exiled with this artifact, sacrifice it. If you do, return those cards to the battlefield under their owner's control.",
+            ),
+            (
+                "Repay in Kind",
+                "Sorcery",
+                Some("{5}{B}{B}"),
+                None,
+                "Each player's life total becomes the lowest life total among all players.",
+            ),
+            (
+                "Roiling Horror",
+                "Creature — Horror",
+                Some("{3}{B}{B}"),
+                Some(("*", "*")),
+                "Roiling Horror's power and toughness are each equal to your life total minus the life total of an opponent with the most life.\nSuspend X—{X}{B}{B}{B}. X can't be 0.",
+            ),
+            (
+                "Alaborn Zealot",
+                "Creature — Human Soldier",
+                Some("{W}"),
+                Some(("1", "1")),
+                "When this creature blocks a creature, destroy both creatures.",
+            ),
+            (
+                "Dead-Iron Sledge",
+                "Artifact — Equipment",
+                Some("{1}"),
+                None,
+                "Whenever equipped creature blocks or becomes blocked by a creature, destroy both creatures.\nEquip {2}",
+            ),
+            (
+                "Laccolith Rig",
+                "Enchantment — Aura",
+                Some("{R}"),
+                None,
+                "Enchant creature\nWhenever enchanted creature becomes blocked, you may have it deal damage equal to its power to target creature. If you do, the first creature assigns no combat damage this turn.",
+            ),
+            (
+                "Meteor Crater",
+                "Land",
+                None,
+                None,
+                "{T}: Choose a color of a permanent you control. Add one mana of that color.",
+            ),
+            (
+                "Corrupted Grafstone",
+                "Artifact",
+                Some("{2}"),
+                None,
+                "This artifact enters tapped.\n{T}: Choose a color of a card in your graveyard. Add one mana of that color.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A10 failures:\n{}",
             failures.join("\n")
         );
     }
