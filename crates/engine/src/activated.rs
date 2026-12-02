@@ -585,14 +585,7 @@ impl SourceCost {
                         | DiscardCostMode::MatchingTargetSpellManaValue
                         | DiscardCostMode::Filtered { .. },
                 }
-                | Self::TapPermanents {
-                    tap_source: true,
-                    ..
-                }
-                | Self::TapPermanents {
-                    filter: TapCostFilter::Artifact | TapCostFilter::Creature,
-                    ..
-                }
+                | Self::TapPermanents { .. } if !self.uses_contributors_origin()
         )
     }
 

@@ -101,6 +101,7 @@ fn check_mana_semantic_effects(
     let mut expected_damage = false;
     let mut expected_life_gain = false;
     let mut expected_pay_life = false;
+    let mut pays_mana = false;
     while let ManaOutput::Modified { modifier, output } = cursor {
         match modifier {
             ManaOutputModifier::SideEffect(ManaSideEffect::DamageController(_)) => {
@@ -111,6 +112,9 @@ fn check_mana_semantic_effects(
             }
             ManaOutputModifier::PayLife(_) => {
                 expected_pay_life = true;
+            }
+            ManaOutputModifier::PayMana(_) => {
+                pays_mana = true;
             }
             _ => {}
         }
@@ -150,16 +154,24 @@ fn check_mana_semantic_effects(
         }
         if let ManaOutput::Fixed(bundle) = cursor
             && !bundle.is_empty()
-            && total_mana(after, ALICE) <= total_mana(before, ALICE)
         {
-            issues.push((
-                "semantic:fixed-mana-not-added",
-                format!(
-                    "before={:?} after={:?}",
-                    total_mana(before, ALICE),
-                    total_mana(after, ALICE)
-                ),
-            ));
+            let mana_added = if pays_mana {
+                bundle.keys().any(|&mt| {
+                    after.execution().mana(ALICE, mt) > before.execution().mana(ALICE, mt)
+                })
+            } else {
+                total_mana(after, ALICE) > total_mana(before, ALICE)
+            };
+            if !mana_added {
+                issues.push((
+                    "semantic:fixed-mana-not-added",
+                    format!(
+                        "before={:?} after={:?}",
+                        total_mana(before, ALICE),
+                        total_mana(after, ALICE)
+                    ),
+                ));
+            }
         }
     }
 }

@@ -564,7 +564,14 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
     // `Exile ~` / `Exile the top [N] card(s) of <zone>` / `Exile <N> <filter> [from <zone>]` (including gerund `exiling ...` after `by`)
     if ts.eat_word("exile") || ts.eat_word("exiling") {
         if ts.eat_tilde() || ts.eat_word("it") {
-            let _ = ts.eat_word("from") && try_parse(ts, parse_zone_ref).is_ok();
+            let from_zone = if ts.eat_word("from") {
+                try_parse(ts, parse_zone_ref).ok()
+            } else {
+                None
+            };
+            if from_zone.is_some_and(|z| z.zone == crate::v2::ir::ZoneKind::Graveyard) {
+                return Ok(Cost::ExileSelfFromGraveyard);
+            }
             return Ok(Cost::ExileSelf);
         }
         if ts.eat_phrase(&["the", "top"]) {

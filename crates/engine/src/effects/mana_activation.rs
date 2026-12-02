@@ -127,6 +127,7 @@ impl EffectWindow {
         let mut tap_controlled_artifact = false;
         let mut discard_hand = false;
         let mut pay_life: Option<RulesInteger> = None;
+        let mut skip_source_tap = false;
         let mut restriction: Option<ManaOutputRestriction> = None;
         let mut side_effect: Option<ManaSideEffect> = None;
         let mut activation_conditions: Vec<crate::activated::ActivationRestriction> = Vec::new();
@@ -168,6 +169,10 @@ impl EffectWindow {
                         Some(prev) => prev.plus(&amount),
                         None => amount,
                     });
+                    cursor = *output;
+                }
+                ManaOutputModifier::SkipSourceTap => {
+                    skip_source_tap = true;
                     cursor = *output;
                 }
                 ManaOutputModifier::Restrict(rule) => {
@@ -244,7 +249,8 @@ impl EffectWindow {
                 }
             }
         }
-        let mana_taps_source = !matches!(sacrifice, Some(ManaSacrificeCost::Source { tap: false }));
+        let mana_taps_source = !skip_source_tap
+            && !matches!(sacrifice, Some(ManaSacrificeCost::Source { tap: false }));
         if mana_taps_source
             && (self.temporary_rules.iter().any(|active| {
                 !active.consumed
@@ -820,34 +826,58 @@ impl EffectWindow {
                 Vec::new()
             }
         };
-        let window = match &parent {
-            ManaParent::Priority => {
-                self.window
-                    .record_tap_action(self.window.revision(), actor, paid_object.id())?
+        let window = if skip_source_tap {
+            match &parent {
+                ManaParent::Priority => self
+                    .window
+                    .record_mana_action(self.window.revision(), actor)?,
+                ManaParent::CombatPayment(_) => {
+                    self.window
+                        .record_declaration_taps(self.window.revision(), actor, &[])?
+                        .0
+                }
+                ManaParent::Casting(entry) | ManaParent::Recovery(_, entry) => self
+                    .window
+                    .record_resolution_mana_action(self.window.revision(), *entry)?,
+                ManaParent::Payment(work) => self
+                    .window
+                    .record_resolution_mana_action(self.window.revision(), work.cursor.entry)?,
             }
-            ManaParent::CombatPayment(_) => {
-                self.window
-                    .record_declaration_taps(self.window.revision(), actor, &[paid_object.id()])?
-                    .0
+        } else {
+            match &parent {
+                ManaParent::Priority => self.window.record_tap_action(
+                    self.window.revision(),
+                    actor,
+                    paid_object.id(),
+                )?,
+                ManaParent::CombatPayment(_) => {
+                    self.window
+                        .record_declaration_taps(
+                            self.window.revision(),
+                            actor,
+                            &[paid_object.id()],
+                        )?
+                        .0
+                }
+                ManaParent::Casting(entry) => self.window.record_resolution_tap(
+                    self.window.revision(),
+                    *entry,
+                    actor,
+                    paid_object.id(),
+                )?,
+                ManaParent::Recovery(_, entry) => self.window.record_resolution_tap(
+                    self.window.revision(),
+                    *entry,
+                    actor,
+                    paid_object.id(),
+                )?,
+                ManaParent::Payment(work) => self.window.record_resolution_tap(
+                    self.window.revision(),
+                    work.cursor.entry,
+                    actor,
+                    paid_object.id(),
+                )?,
             }
-            ManaParent::Casting(entry) => self.window.record_resolution_tap(
-                self.window.revision(),
-                *entry,
-                actor,
-                paid_object.id(),
-            )?,
-            ManaParent::Recovery(_, entry) => self.window.record_resolution_tap(
-                self.window.revision(),
-                *entry,
-                actor,
-                paid_object.id(),
-            )?,
-            ManaParent::Payment(work) => self.window.record_resolution_tap(
-                self.window.revision(),
-                work.cursor.entry,
-                actor,
-                paid_object.id(),
-            )?,
         };
         let mut next = self.clone();
         next.revision = revision;

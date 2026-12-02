@@ -1125,8 +1125,30 @@ impl EffectWindow {
                             self.resolution_cursor(),
                             source_id,
                         )?;
+                        let exploited =
+                            key.name == "exploited" && !resolved_keys.is_empty() && v.is_positive();
                         for k in resolved_keys {
                             self.state_tracks.set(k, StateTrackValue::Int(v.clone()));
+                        }
+                        if exploited {
+                            let snap = self.rules_snapshot(None)?;
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &snap,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                                        player: controller,
+                                        action: crate::program::PlayerTriggerAction::Sacrificed(
+                                            crate::program::ObjectFilter::any(),
+                                        ),
+                                    }])
+                                },
+                            )?;
                         }
                     }
                     StateTrackOp::AddInt(expr) => {
