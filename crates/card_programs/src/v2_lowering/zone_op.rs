@@ -978,6 +978,9 @@ fn lower_exile(
         link_group: None,
     };
     emit_zone_op_with_prior(built, destination, None, acc, ctx)?;
+    if ctx.last_moved_binding.is_some() {
+        ctx.last_exiled_pool_binding = ctx.last_moved_binding;
+    }
     if let Some((kind, amount)) = lowered_counters {
         let moved_slot = ctx
             .last_moved_binding
@@ -3086,6 +3089,7 @@ fn lower_exile_until_reveal(
     acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
 
     ctx.last_moved_binding = Some(matched_slot);
+    ctx.last_scanned_binding = Some(scanned_slot);
     ctx.last_unchosen_binding = Some(rest_slot);
     ctx.last_succeeded_binding = Some(matched_ok);
     Ok(())
@@ -3338,6 +3342,37 @@ fn build_source_and_selection(
             &f2,
             ctx.last_moved_binding.is_some() && from.is_empty(),
         );
+        if prior_action_bound
+            && let Some(cp) = chosen_player
+            && !ctx.chosen_target_slots.is_empty()
+        {
+            let matched = ctx
+                .chosen_target_slots
+                .iter()
+                .rev()
+                .find(|(slot_chooser, _)| {
+                    *slot_chooser == cp
+                        || matches!(
+                            (slot_chooser, cp),
+                            (
+                                v2::PlayerRef::ThatPlayer,
+                                v2::PlayerRef::AnyOpponent
+                                    | v2::PlayerRef::TargetOpponent
+                                    | v2::PlayerRef::EachOpponent
+                            )
+                        )
+                })
+                .map(|(_, slot)| *slot);
+            if let Some(slot_id) = matched {
+                return Ok(BuiltZoneSource {
+                    source: ObjectQuery::Bound(slot_id),
+                    selection: ZoneSelection::All,
+                    prior_source_binding: None,
+                    is_one_of_them: false,
+                    max_total_power: None,
+                });
+            }
+        }
         let (f4, not_chosen_prior) = strip_not_chosen_this_way(&f3);
         let (mut f_clean, is_random) = strip_at_random(&f4);
         let from_prior = among_prior || prior_action_bound;

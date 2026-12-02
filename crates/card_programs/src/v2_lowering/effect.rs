@@ -923,6 +923,53 @@ pub(crate) fn lower_effects_into(
             return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
         }
 
+        // 3a2a1b. Fuse `[PromptChoice(You, ChooseObject(TargetObject)), PromptChoice(ThatPlayer, ChooseObject(TargetObject))]`
+        //         (Mogg Assassin): build a 2-slot MultiTarget where slot 1's chooser is `TargetChooser::ControllerOfSlot(0)`.
+        if !acc.target_set
+            && let v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseObject(subj1 @ v2::SubjectRef::TargetObject { .. }),
+            } = &effects[i]
+            && let Some(v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::ThatPlayer,
+                kind:
+                    v2::ChoiceKind::ChooseObject(
+                        subj2 @ v2::SubjectRef::TargetObject {
+                            another: another2, ..
+                        },
+                    ),
+            }) = effects.get(i + 1)
+        {
+            let (bt1, tc1) = atoms::lower_subject_to_target(subj1, ctx)?;
+            let (bt2, tc2) = atoms::lower_subject_to_target(subj2, ctx)?;
+            if let (Some(sk1), Some(sk2)) = (
+                SingleTargetKind::from_body_target(&bt1),
+                SingleTargetKind::from_body_target(&bt2),
+            ) {
+                let (min1, max1) = atoms::lower_target_count_bounds(tc1)?;
+                let (min2, max2) = atoms::lower_target_count_bounds(tc2)?;
+                let slot1_id = ctx.alloc_binding()?;
+                let slot2_id = ctx.alloc_binding()?;
+                let s1 = TargetSlotSpec::new(sk1, min1, max1, slot1_id);
+                let mut s2 = TargetSlotSpec::new(sk2, min2, max2, slot2_id).with_chooser(
+                    spellwake_engine::program::TargetChooser::ControllerOfSlot(0),
+                );
+                if *another2 {
+                    s2 = s2.with_relation(TargetSlotRelation::DistinctFromSlot(0));
+                }
+                acc.register_multi_slot(s1)?;
+                acc.register_multi_slot(s2)?;
+                ctx.chosen_target_slots.clear();
+                ctx.chosen_target_slots.push((v2::PlayerRef::You, slot1_id));
+                ctx.chosen_target_slots
+                    .push((v2::PlayerRef::ThatPlayer, slot2_id));
+                ctx.has_object_target = true;
+                ctx.last_moved_binding = Some(slot2_id);
+                i += 2;
+                continue;
+            }
+        }
+
         // 3a2a1c. Fuse `[PromptChoice(ChooseObject(TargetObject)), ZoneOp(Move, Each(matching_type))]`
         //         (e.g. The Eagles Are Coming!) where "Return each chosen creature" refers to the targeted objects.
         if let v2::Effect::PromptChoice {
@@ -13599,6 +13646,58 @@ fn lower_prompt_choice(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    // Multi-chooser target slot: "You choose target creature an opponent controls, and that
+    // opponent chooses target creature" (Mogg Assassin). Promote the prior object target to
+    // MultiTarget slot 0 and add slot 1 with `TargetChooser::ControllerOfSlot(prev_idx)`.
+    if chooser == v2::PlayerRef::ThatPlayer
+        && !ctx.in_loop_player
+        && acc.target_set
+        && let v2::ChoiceKind::ChooseObject(v2::SubjectRef::TargetObject {
+            filter,
+            count,
+            another,
+        }) = kind
+    {
+        let prev_slot_info = if let BodyTarget::MultiTarget(ref spec) = acc.target {
+            spec.slots.last().and_then(|s| {
+                u8::try_from(spec.slots.len() - 1)
+                    .ok()
+                    .map(|idx| (idx, s.bind_to))
+            })
+        } else {
+            promote_acc_to_multi_target(acc, ctx)?
+        };
+        if let Some((prev_idx, prev_bind)) = prev_slot_info {
+            let (bt, tc) = atoms::lower_subject_to_target(
+                &v2::SubjectRef::TargetObject {
+                    filter: filter.clone(),
+                    count: *count,
+                    another: *another,
+                },
+                ctx,
+            )?;
+            if let Some(sk) = SingleTargetKind::from_body_target(&bt) {
+                let (min, max) = atoms::lower_target_count_bounds(tc)?;
+                let slot_id = ctx.alloc_binding()?;
+                let mut slot = TargetSlotSpec::new(sk, min, max, slot_id).with_chooser(
+                    spellwake_engine::program::TargetChooser::ControllerOfSlot(prev_idx),
+                );
+                if *another {
+                    slot = slot.with_relation(TargetSlotRelation::DistinctFromSlot(prev_idx));
+                }
+                acc.register_multi_slot(slot)?;
+                if ctx.chosen_target_slots.is_empty() {
+                    ctx.chosen_target_slots
+                        .push((v2::PlayerRef::You, prev_bind));
+                }
+                ctx.chosen_target_slots
+                    .push((v2::PlayerRef::ThatPlayer, slot_id));
+                ctx.has_object_target = true;
+                ctx.last_moved_binding = Some(slot_id);
+                return Ok(());
+            }
+        }
+    }
     if chooser == v2::PlayerRef::AnyOpponent {
         emit_choose_any_opponent(acc, ctx)?;
         return lower_prompt_choice(v2::PlayerRef::ChosenPlayer, kind, acc, ctx);
@@ -20269,8 +20368,8 @@ fn lower_for_each(
         v2::ForEachDomain::EachPlayerWhoDoes(_) => {
             Err(LoweringError::Unsupported("v2:for-each-player-who-does"))
         }
-        v2::ForEachDomain::GraveyardWith(_) => {
-            Err(LoweringError::Unsupported("v2:for-each-graveyard-with"))
+        v2::ForEachDomain::GraveyardWith(gy_filter) => {
+            lower_for_each_graveyard_with(gy_filter, body, acc, ctx)
         }
         v2::ForEachDomain::ColorAmong(f) => lower_for_each_color_among(f, body, acc, ctx),
         v2::ForEachDomain::CardType => lower_for_each_card_type(body, acc, ctx),
@@ -20310,6 +20409,35 @@ fn lower_for_each(
             let mut rewritten_body = body.to_vec();
             for eff in &mut rewritten_body {
                 rewrite_loop_effect(eff, group_ref);
+            }
+            // If the body targets an object per qualifying player (e.g. Geth's Summons:
+            // "For each opponent who has three or more poison counters as you cast this spell,
+            // put up to one target creature card from that player's graveyard onto the battlefield"),
+            // lift into a conditional `per_player` TargetSlotSpec evaluated at cast/trigger time (CR 601.2c).
+            {
+                let mut target_sub_acc = BodyAcc::new();
+                let prev_loop = ctx.in_loop_player;
+                let prev_moved = ctx.last_moved_binding;
+                ctx.in_loop_player = true;
+                let lower_res = lower_effects_into(&rewritten_body, &mut target_sub_acc, ctx);
+                let cond_res = if lower_res.is_ok() && target_sub_acc.target_set {
+                    Some(condition::lower_condition_expr(&rewritten_cond, ctx))
+                } else {
+                    None
+                };
+                ctx.in_loop_player = prev_loop;
+                if let Some(Ok(engine_cond)) = cond_res
+                    && try_lift_per_player_target_loop_with_condition(
+                        affected,
+                        Some(engine_cond),
+                        acc,
+                        &mut target_sub_acc,
+                        ctx,
+                    )?
+                {
+                    return Ok(());
+                }
+                ctx.last_moved_binding = prev_moved;
             }
             let guarded = v2::Effect::BranchCondition {
                 condition: rewritten_cond,
@@ -20515,12 +20643,8 @@ fn lower_for_each(
         v2::ForEachDomain::CounterPutThisTurn { .. } => Err(LoweringError::Unsupported(
             "v2:for-each-counter-put-this-turn",
         )),
-        v2::ForEachDomain::NonlandCardType => {
-            Err(LoweringError::Unsupported("v2:for-each-nonland-card-type"))
-        }
-        v2::ForEachDomain::CardTypeAmong(_) => {
-            Err(LoweringError::Unsupported("v2:for-each-card-type-among"))
-        }
+        v2::ForEachDomain::NonlandCardType => lower_for_each_nonland_card_type(body, acc, ctx),
+        v2::ForEachDomain::CardTypeAmong(f) => lower_for_each_card_type_among(f, body, acc, ctx),
         v2::ForEachDomain::AdditionalManaPaid(_) => Err(LoweringError::Unsupported(
             "v2:for-each-additional-mana-paid",
         )),
@@ -21422,6 +21546,12 @@ fn lower_bind_variable(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if let v2::ValueExpr::ColorCount(subj) = expr
+        && let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) =
+            subj.as_ref()
+    {
+        ctx.last_color_source_filter = Some((**f).clone());
+    }
     match var {
         v2::VarName::X => {
             // Study Hall: `BindVariable(X, CommanderCastCount(You), [AddManaSpendRider { rider: [Scry(X)] }])`.
@@ -22221,6 +22351,212 @@ fn lower_delayed_trigger(
             let engine_step = atoms::lower_step_target(*step);
             let (own_step_only, step_owner, skip_current_turn) =
                 lower_delayed_step_owner(*owner, effective_body, acc, ctx)?;
+            // Mixed player-or-planeswalker delayed damage with optional payment (Quenchable Fire):
+            // capture the player-or-planeswalker's controller in a player state track, tag the
+            // planeswalker if a planeswalker was targeted, and mark a second player state track
+            // iff a player was targeted so the delayed trigger hits the exact original target.
+            let pop_target_slot: Option<Option<BindingId>> = match &acc.target {
+                BodyTarget::AnyTarget(
+                    spellwake_engine::program::AnyTargetKind::PlayerOrPlaneswalker,
+                ) => Some(None),
+                BodyTarget::MultiTarget(spec)
+                    if spec.slots.len() == 1
+                        && matches!(
+                            spec.slots[0].kind,
+                            SingleTargetKind::PermanentOrPlayer { .. }
+                                | SingleTargetKind::AnyTarget(_)
+                        ) =>
+                {
+                    Some(Some(spec.slots[0].bind_to))
+                }
+                _ => None,
+            };
+            if let Some(bound_slot_opt) = pop_target_slot
+                && step_owner.is_none()
+                && let [
+                    v2::Effect::Unless {
+                        payer: Some(v2::PlayerRef::ThatPlayer),
+                        cost: Some(unless_cost),
+                        condition: None,
+                        body: unless_body,
+                    },
+                ] = effective_body
+                && let [
+                    v2::Effect::DealDamage {
+                        source:
+                            v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                        target: v2::SubjectRef::Compound(dmg_parts),
+                        amount: dmg_amount,
+                        divided_by: None,
+                    },
+                ] = unless_body.as_slice()
+                && dmg_parts.len() == 2
+                && dmg_parts
+                    .iter()
+                    .any(|p| matches!(p, v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)))
+                && matches!(unless_cost, v2::Cost::Mana(_))
+            {
+                let (opts, extra_generic) =
+                    zone_op::lower_unless_mana_cost_options(unless_cost, ctx)?;
+                let fixed_cost = opts.into_iter().next().unwrap_or_else(ManaCost::free);
+                let engine_amount = value::lower_value_expr(dmg_amount, ctx)?;
+                let payer_slot = ctx.alloc_binding()?;
+                let dmg_player_slot = ctx.alloc_binding()?;
+                let pw_tag_slot = ctx.alloc_binding()?;
+                let payer_label = format!("v2:delayed-pop-payer:{}", payer_slot.0);
+                let dmg_player_label = format!("v2:delayed-pop-player:{}", dmg_player_slot.0);
+                let pw_tag = TagKey::Label(format!("v2:delayed-pop-pw:{}", pw_tag_slot.0));
+
+                let (target_obj_query, target_payer_sel, is_player_cond) =
+                    if let Some(slot_id) = bound_slot_opt {
+                        (
+                            ObjectQuery::Bound(slot_id),
+                            PlayerSelector::Bound(slot_id),
+                            EngineConditionExpr::Compare {
+                                left: Box::new(EngineValueExpr::QueryCount(Box::new(
+                                    ObjectQuery::Bound(slot_id),
+                                ))),
+                                op: Comparison::Equal,
+                                right: Box::new(EngineValueExpr::literal(0)),
+                            },
+                        )
+                    } else {
+                        (
+                            ObjectQuery::Targets,
+                            PlayerSelector::Resolving(ResolvingPlayer::TargetController),
+                            EngineConditionExpr::TargetIsPlayer,
+                        )
+                    };
+
+                // 1. Tag the targeted planeswalker (no-op if a player was targeted).
+                acc.push(Instruction::SetObjectTag {
+                    query: Box::new(target_obj_query),
+                    key: pw_tag.clone(),
+                    value: Some(TagValue::Unit),
+                });
+                // 2. Mark the targeted player (or planeswalker's controller) as the payer.
+                acc.push(Instruction::UpdateStateTrack {
+                    key: Box::new(StateTrackKeySpec {
+                        scope: StateTrackScope::Player(Box::new(target_payer_sel.clone())),
+                        name: payer_label.clone(),
+                    }),
+                    op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+                });
+                // 3. Mark `dmg_player_label` iff the original target was a player.
+                let skip_mark_player = acc.instructions.len() + 2;
+                acc.push(Instruction::BranchCondition {
+                    condition: Box::new(is_player_cond),
+                    destination: skip_mark_player,
+                });
+                acc.push(Instruction::UpdateStateTrack {
+                    key: Box::new(StateTrackKeySpec {
+                        scope: StateTrackScope::Player(Box::new(target_payer_sel)),
+                        name: dmg_player_label.clone(),
+                    }),
+                    op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+                });
+
+                // Build delayed trigger body iterating over EachPlayer for the marked payer.
+                let loop_payer_key = StateTrackKeySpec {
+                    scope: StateTrackScope::Player(Box::new(PlayerSelector::Bound(
+                        BindingId::LOOP_PLAYER,
+                    ))),
+                    name: payer_label,
+                };
+                let loop_dmg_player_key = StateTrackKeySpec {
+                    scope: StateTrackScope::Player(Box::new(PlayerSelector::Bound(
+                        BindingId::LOOP_PLAYER,
+                    ))),
+                    name: dmg_player_label,
+                };
+                let pw_query = ObjectQuery::Tagged {
+                    key: pw_tag.clone(),
+                    value: Some(TagValue::Unit),
+                    zone: Some(QueryZone::Battlefield),
+                    filter: None,
+                };
+                let mut inner_ins = Vec::new();
+                // 0: skip if this player is not the marked payer
+                inner_ins.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::Compare {
+                        left: Box::new(EngineValueExpr::StateTrackInt(Box::new(
+                            loop_payer_key.clone(),
+                        ))),
+                        op: Comparison::GreaterOrEqual,
+                        right: Box::new(EngineValueExpr::literal(1)),
+                    }),
+                    destination: 8,
+                });
+                // 1: clear payer mark
+                inner_ins.push(Instruction::UpdateStateTrack {
+                    key: Box::new(loop_payer_key),
+                    op: StateTrackOp::Clear,
+                });
+                // 2: offer payment; if paid, jump to cleanup (6), else deal damage (3)
+                let prompt = PromptChoiceSpec::offer_dynamic_mana_payment(
+                    ResolvingPlayer::LoopPlayer,
+                    fixed_cost,
+                    extra_generic,
+                    6,
+                    3,
+                );
+                inner_ins.push(Instruction::PromptChoice(Box::new(prompt)));
+                // 3: deal damage to tagged planeswalker (no-op if target was a player)
+                inner_ins.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+                    DamageSourceQuery::EntrySource,
+                    DamageTargetQuery::Objects(pw_query),
+                    DamageAmountSpec::Expr(engine_amount.clone()),
+                ))));
+                // 4: if target was a player, deal damage to LOOP_PLAYER
+                inner_ins.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::Compare {
+                        left: Box::new(EngineValueExpr::StateTrackInt(Box::new(
+                            loop_dmg_player_key.clone(),
+                        ))),
+                        op: Comparison::GreaterOrEqual,
+                        right: Box::new(EngineValueExpr::literal(1)),
+                    }),
+                    destination: 6,
+                });
+                // 5: deal damage to player
+                inner_ins.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+                    DamageSourceQuery::EntrySource,
+                    DamageTargetQuery::Players(PlayerSelector::Bound(BindingId::LOOP_PLAYER)),
+                    DamageAmountSpec::Expr(engine_amount),
+                ))));
+                // 6: cleanup dmg_player mark
+                inner_ins.push(Instruction::UpdateStateTrack {
+                    key: Box::new(loop_dmg_player_key),
+                    op: StateTrackOp::Clear,
+                });
+                // 7: cleanup planeswalker tag
+                inner_ins.push(Instruction::SetObjectTag {
+                    query: Box::new(ObjectQuery::Tagged {
+                        key: pw_tag.clone(),
+                        value: Some(TagValue::Unit),
+                        zone: None,
+                        filter: None,
+                    }),
+                    key: pw_tag,
+                    value: None,
+                });
+                let sub_body = ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::ForEachPlayerQuery {
+                        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+                        bind_player: BindingId::LOOP_PLAYER,
+                        body: Box::new(ExecutableBody::new(BodyTarget::None, inner_ins)),
+                    }],
+                );
+                acc.push(Instruction::ScheduleDelayedStepTrigger {
+                    step: engine_step,
+                    own_step_only,
+                    step_owner,
+                    skip_current_turn,
+                    body: Box::new(sub_body),
+                });
+                return Ok(());
+            }
             let tagged_antecedent = if body_uses_object_anaphora(effective_body) {
                 outer_antecedent_query_for_delayed(acc, ctx)
             } else {
@@ -30538,6 +30874,16 @@ fn try_lift_per_player_target_loop(
     sub_acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<bool> {
+    try_lift_per_player_target_loop_with_condition(affected, None, acc, sub_acc, ctx)
+}
+
+fn try_lift_per_player_target_loop_with_condition(
+    affected: AffectedPlayers,
+    per_player_cond: Option<EngineConditionExpr>,
+    acc: &mut BodyAcc,
+    sub_acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
     if !sub_acc.target_set {
         return Ok(false);
     }
@@ -30563,6 +30909,13 @@ fn try_lift_per_player_target_loop(
     let (min, max) = extract_acc_target_bounds(sub_acc);
     let slot_id = ctx.alloc_binding()?;
     let is_player_slot = matches!(kind, SingleTargetKind::Player { .. });
+    let make_slot = || {
+        let mut slot = TargetSlotSpec::new(kind, min, max, slot_id).with_per_player(affected);
+        if let Some(ref cond) = per_player_cond {
+            slot = slot.with_per_player_condition(cond.clone());
+        }
+        slot
+    };
     if sub_acc.instructions.is_empty() {
         let saved_acc = acc.clone();
         if acc.target_set
@@ -30572,12 +30925,7 @@ fn try_lift_per_player_target_loop(
             *acc = saved_acc;
             return Ok(false);
         }
-        if acc
-            .register_multi_slot(
-                TargetSlotSpec::new(kind, min, max, slot_id).with_per_player(affected),
-            )
-            .is_err()
-        {
+        if acc.register_multi_slot(make_slot()).is_err() {
             *acc = saved_acc;
             return Ok(false);
         }
@@ -30603,10 +30951,7 @@ fn try_lift_per_player_target_loop(
         *acc = saved_acc;
         return Ok(false);
     }
-    if acc
-        .register_multi_slot(TargetSlotSpec::new(kind, min, max, slot_id).with_per_player(affected))
-        .is_err()
-    {
+    if acc.register_multi_slot(make_slot()).is_err() {
         *acc = saved_acc;
         return Ok(false);
     }
@@ -30616,6 +30961,80 @@ fn try_lift_per_player_target_loop(
         ctx.last_moved_binding = Some(slot_id);
     }
     Ok(true)
+}
+
+fn lower_for_each_graveyard_with(
+    gy_filter: &v2::ObjectFilter,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let mut cleaned = gy_filter.clone();
+    cleaned
+        .predicates
+        .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+    let gy_ef = filter::lower_object_filter(&cleaned, ctx)?;
+    let engine_cond = EngineConditionExpr::Compare {
+        left: Box::new(EngineValueExpr::QueryCount(Box::new(ObjectQuery::zone(
+            QueryZone::Graveyard(Box::new(PlayerSelector::Resolving(
+                ResolvingPlayer::LoopPlayer,
+            ))),
+            gy_ef,
+        )))),
+        op: Comparison::GreaterOrEqual,
+        right: Box::new(EngineValueExpr::literal(1)),
+    };
+    let mut rewritten_body = body.to_vec();
+    for eff in &mut rewritten_body {
+        rewrite_loop_effect(eff, v2::PlayerRef::EachPlayer);
+    }
+    let mut sub_acc = BodyAcc::new();
+    let prev_loop = ctx.in_loop_player;
+    ctx.in_loop_player = true;
+    let res = lower_effects_into(&rewritten_body, &mut sub_acc, ctx);
+    ctx.in_loop_player = prev_loop;
+    res?;
+    if sub_acc.target_set {
+        if try_lift_per_player_target_loop_with_condition(
+            AffectedPlayers::EachPlayer,
+            Some(engine_cond),
+            acc,
+            &mut sub_acc,
+            ctx,
+        )? {
+            // If the lifted instructions ended with a ZoneOp that bound its moved objects,
+            // preserve that moved binding (e.g. Mysterious Stranger's "exiled this way").
+            if let Some(Instruction::ZoneOp(spec)) = acc.instructions.last_mut() {
+                if spec.bind_moved.is_none() {
+                    let moved_slot = ctx.alloc_binding()?;
+                    spec.bind_moved = Some(moved_slot);
+                    ctx.last_moved_binding = Some(moved_slot);
+                } else {
+                    ctx.last_moved_binding = spec.bind_moved;
+                }
+            }
+            return Ok(());
+        }
+        return Err(LoweringError::Unsupported("v2:for-each-graveyard-with"));
+    }
+    let mut sub_body = sub_acc.into_body()?;
+    let skip_dest = sub_body.instructions.len() + 1;
+    for ins in &mut sub_body.instructions {
+        ins.shift_jumps(1, 0);
+    }
+    sub_body.instructions.insert(
+        0,
+        Instruction::BranchCondition {
+            condition: Box::new(engine_cond),
+            destination: skip_dest,
+        },
+    );
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(sub_body),
+    });
+    Ok(())
 }
 
 fn extract_acc_target_bounds(acc: &BodyAcc) -> (TargetBound, TargetBound) {
@@ -31945,6 +32364,157 @@ fn lower_for_each_color_among(
             }
             return Ok(());
         }
+        // "For each of those colors, you may exile a card of that color from among the revealed cards"
+        // (Sanar, Innovative First-Year): gate each WUBRG color on `ctx.last_color_source_filter`,
+        // prompt for up to 1 unchosen card of that color from the revealed pool, tag chosen cards,
+        // and return any unchosen revealed cards to library when `ExileUntilReveal` scanned them.
+        if let Some(color_src_flt) = ctx.last_color_source_filter.clone()
+            && let Some(pool_slot) = ctx.last_scanned_binding.or(ctx.last_moved_binding)
+            && let [
+                v2::Effect::Optional {
+                    actor: v2::PlayerRef::You,
+                    body: opt_body,
+                },
+            ] = body
+            && let [
+                v2::Effect::ZoneOp {
+                    actor: v2::PlayerRef::You,
+                    op: v2::ZoneOpKind::Exile { counters: None, .. },
+                    subject: v2::SubjectRef::Group(pick_flt),
+                    except: None,
+                    ..
+                },
+            ] = opt_body.as_slice()
+            && pick_flt.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::OfThatColor | v2::FilterPredicate::OfChosenColor
+                )
+            })
+            && pick_flt
+                .predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards))
+        {
+            let tag_slot = ctx.alloc_binding()?;
+            let chosen_tag = TagKey::Label(format!("v2:color_among:{}", tag_slot.0));
+            let tagged_query = ObjectQuery::Tagged {
+                key: chosen_tag.clone(),
+                value: Some(TagValue::Unit),
+                zone: None,
+                filter: None,
+            };
+            acc.push(Instruction::SetObjectTag {
+                query: Box::new(tagged_query.clone()),
+                key: chosen_tag.clone(),
+                value: None,
+            });
+            for color in ALL_FIVE_COLORS {
+                let mut src_cf = color_src_flt.clone();
+                src_cf.any_colors = color;
+                let src_ef = filter::lower_object_filter(&src_cf, ctx)?;
+                let mut pick_cf = (**pick_flt).clone();
+                pick_cf
+                    .predicates
+                    .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+                substitute_of_that_color_in_filter(&mut pick_cf, color);
+                let pick_ef = filter::lower_object_filter(&pick_cf, ctx)?;
+
+                let branch_idx = acc.instructions.len();
+                acc.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::Compare {
+                        left: Box::new(EngineValueExpr::QueryCount(Box::new(ObjectQuery::zone(
+                            QueryZone::Battlefield,
+                            src_ef,
+                        )))),
+                        op: Comparison::GreaterOrEqual,
+                        right: Box::new(EngineValueExpr::literal(1)),
+                    }),
+                    destination: 0,
+                });
+                let color_slot = ctx.alloc_binding()?;
+                let avail_query = ObjectQuery::difference(
+                    ObjectQuery::BoundFiltered {
+                        binding: pool_slot,
+                        filter: Box::new(pick_ef),
+                    },
+                    tagged_query.clone(),
+                );
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    domain: PromptDomain::Objects {
+                        query: avail_query,
+                        min: Box::new(EngineValueExpr::literal(0)),
+                        max: Box::new(EngineValueExpr::literal(1)),
+                        constraint: None,
+                        max_total_power: None,
+                        min_total_power: None,
+                        hidden: false,
+                        append_bindings: false,
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to: color_slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: true,
+                    option_branches: Vec::new(),
+                })));
+                acc.push(Instruction::SetObjectTag {
+                    query: Box::new(ObjectQuery::Bound(color_slot)),
+                    key: chosen_tag.clone(),
+                    value: Some(TagValue::Unit),
+                });
+                let after_color = acc.instructions.len();
+                if let Some(Instruction::BranchCondition { destination, .. }) =
+                    acc.instructions.get_mut(branch_idx)
+                {
+                    *destination = after_color;
+                }
+            }
+            let chosen_slot = ctx.alloc_binding()?;
+            if let Some(scanned_slot) = ctx.last_scanned_binding {
+                let mut collect_chosen =
+                    ZoneOpSpec::move_all(tagged_query.clone(), EngineZoneDest::None);
+                collect_chosen.bind_moved = Some(chosen_slot);
+                acc.push(Instruction::ZoneOp(Box::new(collect_chosen)));
+                acc.push(Instruction::SetObjectTag {
+                    query: Box::new(tagged_query),
+                    key: chosen_tag,
+                    value: None,
+                });
+                let rest_query = ObjectQuery::difference(
+                    ObjectQuery::Bound(scanned_slot),
+                    ObjectQuery::Bound(chosen_slot),
+                );
+                acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                    rest_query,
+                    EngineZoneDest::Library {
+                        position: LibraryOrderPos::Bottom,
+                    },
+                ))));
+            } else {
+                let mut exile_chosen = ZoneOpSpec::move_all(
+                    tagged_query.clone(),
+                    EngineZoneDest::Exile {
+                        face_down: false,
+                        viewer: None,
+                        link_to_source: ctx.link_exiles_to_source,
+                        delayed_return: None,
+                        link_group: None,
+                    },
+                );
+                exile_chosen.bind_moved = Some(chosen_slot);
+                acc.push(Instruction::ZoneOp(Box::new(exile_chosen)));
+                acc.push(Instruction::SetObjectTag {
+                    query: Box::new(tagged_query),
+                    key: chosen_tag,
+                    value: None,
+                });
+            }
+            ctx.last_moved_binding = Some(chosen_slot);
+            ctx.last_exiled_pool_binding = Some(chosen_slot);
+            return Ok(());
+        }
     }
     if let [
         v2::Effect::MutatePlayer {
@@ -32657,17 +33227,22 @@ fn try_expand_same_is_true_for(
 }
 
 fn apply_card_type_to_filter(f: &mut v2::ObjectFilter, card_type: ast::CardTypeMask) {
-    if f.any_card || f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()) {
+    if f.any_card
+        || f.any_permanent
+        || f.any_spell
+        || (f.all_types.is_empty() && f.any_types.is_empty())
+    {
         f.all_types = f.all_types.union(card_type);
         f.any_card = false;
     }
     f.predicates.retain(|p| {
         !matches!(
             p,
-            v2::FilterPredicate::SharesPropertyWith {
-                property: v2::SharedProperty::CardType,
-                ..
-            }
+            v2::FilterPredicate::OfChosenCreatureType
+                | v2::FilterPredicate::SharesPropertyWith {
+                    property: v2::SharedProperty::CardType,
+                    ..
+                }
         )
     });
     for p in &mut f.predicates {
@@ -32705,6 +33280,12 @@ fn apply_card_type_to_effect(eff: &mut v2::Effect, card_type: ast::CardTypeMask)
                 apply_card_type_to_subject(ex, card_type);
             }
         }
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::GrantPlayPermission { subject, .. },
+            ..
+        } => {
+            apply_card_type_to_subject(subject, card_type);
+        }
         v2::Effect::Optional { body, .. }
         | v2::Effect::IfPrevious { body, .. }
         | v2::Effect::ScopedDuration { body, .. } => {
@@ -32718,6 +33299,156 @@ fn apply_card_type_to_effect(eff: &mut v2::Effect, card_type: ast::CardTypeMask)
         } => apply_card_type_to_subject(subj, card_type),
         _ => {}
     }
+}
+
+fn lower_for_each_nonland_card_type(
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if body.is_empty() {
+        return Err(LoweringError::Unsupported("v2:for-each-empty-body"));
+    }
+    const NONLAND_CARD_TYPES: [ast::CardTypeMask; 8] = [
+        ast::CardTypeMask::ARTIFACT,
+        ast::CardTypeMask::BATTLE,
+        ast::CardTypeMask::CREATURE,
+        ast::CardTypeMask::ENCHANTMENT,
+        ast::CardTypeMask::INSTANT,
+        ast::CardTypeMask::KINDRED,
+        ast::CardTypeMask::PLANESWALKER,
+        ast::CardTypeMask::SORCERY,
+    ];
+    let pool_slot = ctx.last_exiled_pool_binding.or(ctx.last_moved_binding);
+    let mut moved_slots: Vec<BindingId> = Vec::new();
+    for ct in NONLAND_CARD_TYPES {
+        ctx.last_moved_binding = pool_slot;
+        let mut unrolled: Vec<v2::Effect> = body.to_vec();
+        for eff in &mut unrolled {
+            apply_card_type_to_effect(eff, ct);
+        }
+        let before_len = acc.instructions.len();
+        lower_effects_into(&unrolled, acc, ctx)?;
+        // CR 300.1 / Aminatou's Augury: each nonland card type grants at most one cast from the pool.
+        for ins in &mut acc.instructions[before_len..] {
+            if let Instruction::ApplyContinuous(spec) = ins
+                && matches!(
+                    spec.payload,
+                    spellwake_engine::toolbox::ContinuousPayload::PlayPermission { .. }
+                )
+            {
+                spec.one_shot = true;
+            }
+        }
+        if let Some(m) = ctx.last_moved_binding
+            && Some(m) != pool_slot
+        {
+            moved_slots.push(m);
+        }
+    }
+    if let Some(src_pool) = pool_slot
+        && !moved_slots.is_empty()
+    {
+        let all_moved_slot = ctx.alloc_binding()?;
+        let union_q = ObjectQuery::Union(moved_slots.into_iter().map(ObjectQuery::Bound).collect());
+        let mut collect_spec = ZoneOpSpec::move_all(union_q, EngineZoneDest::None);
+        collect_spec.bind_moved = Some(all_moved_slot);
+        acc.push(Instruction::ZoneOp(Box::new(collect_spec)));
+
+        let rest_slot = ctx.alloc_binding()?;
+        let mut rest_spec = ZoneOpSpec::move_all(
+            ObjectQuery::difference(
+                ObjectQuery::Bound(src_pool),
+                ObjectQuery::Bound(all_moved_slot),
+            ),
+            EngineZoneDest::None,
+        );
+        rest_spec.bind_moved = Some(rest_slot);
+        acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
+
+        ctx.last_moved_binding = Some(all_moved_slot);
+        ctx.last_unchosen_binding = Some(rest_slot);
+    }
+    Ok(())
+}
+
+fn lower_for_each_card_type_among(
+    source_filter: &v2::ObjectFilter,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if body.is_empty() {
+        return Err(LoweringError::Unsupported("v2:for-each-empty-body"));
+    }
+    const ALL_CARD_TYPES: [ast::CardTypeMask; 9] = [
+        ast::CardTypeMask::ARTIFACT,
+        ast::CardTypeMask::BATTLE,
+        ast::CardTypeMask::CREATURE,
+        ast::CardTypeMask::ENCHANTMENT,
+        ast::CardTypeMask::INSTANT,
+        ast::CardTypeMask::KINDRED,
+        ast::CardTypeMask::LAND,
+        ast::CardTypeMask::PLANESWALKER,
+        ast::CardTypeMask::SORCERY,
+    ];
+    let cast_by_player = source_filter.predicates.iter().find_map(|p| match p {
+        v2::FilterPredicate::CastByPlayerThisTurn(player) => Some(*player),
+        _ => None,
+    });
+    let pool_slot = ctx.last_moved_binding;
+    let mut ran_any = false;
+    for ct in ALL_CARD_TYPES {
+        if (source_filter.forbidden_types.0 & ct.0) != 0 {
+            continue;
+        }
+        if !source_filter.any_types.is_empty() && (source_filter.any_types.0 & ct.0) == 0 {
+            continue;
+        }
+        let guard_cond = if let Some(caster) = cast_by_player {
+            let mut ct_flt = source_filter.clone();
+            ct_flt
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::CastByPlayerThisTurn(_)));
+            ct_flt.all_types = ct_flt.all_types.union(ct);
+            v2::ConditionExpr::PlayerTurnEvent {
+                player: caster,
+                event: v2::TurnEventKind::SpellCast,
+                filter: Some(Box::new(ct_flt)),
+                min_count: 1,
+            }
+        } else {
+            let mut ct_flt = source_filter.clone();
+            ct_flt.all_types = ct_flt.all_types.union(ct);
+            v2::ConditionExpr::Compare {
+                lhs: Box::new(v2::ValueExpr::Count(Box::new(ct_flt))),
+                op: ast::CompareOp::Ge,
+                rhs: Box::new(v2::ValueExpr::Const(1)),
+            }
+        };
+        ctx.last_moved_binding = pool_slot;
+        let mut unrolled: Vec<v2::Effect> = body.to_vec();
+        for eff in &mut unrolled {
+            apply_card_type_to_effect(eff, ct);
+        }
+        let guarded = v2::Effect::BranchCondition {
+            condition: guard_cond,
+            then_body: unrolled,
+            else_body: Vec::new(),
+        };
+        lower_step_with_target_dispatch(&guarded, acc, ctx)?;
+        ran_any = true;
+    }
+    if !ran_any {
+        return Err(LoweringError::Unsupported("v2:for-each-card-type-among"));
+    }
+    if let Some(src_pool) = pool_slot {
+        // CR 400.7: cards moved out of `src_pool` received new ObjectIds, so `src_pool`
+        // now resolves to the exact unchosen cards remaining in their original zone.
+        ctx.last_moved_binding = Some(src_pool);
+        ctx.last_unchosen_binding = Some(src_pool);
+    }
+    Ok(())
 }
 
 fn lower_for_each_card_type(

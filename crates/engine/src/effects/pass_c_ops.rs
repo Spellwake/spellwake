@@ -2493,6 +2493,7 @@ impl EffectWindow {
                                     any_color: false,
                                     free: true,
                                     cast_only: true,
+                                    one_shot_group: None,
                                 });
                                 self.free_exiled_cards.insert((card_id, controller));
                             }

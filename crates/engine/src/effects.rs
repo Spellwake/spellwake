@@ -1205,6 +1205,7 @@ struct CardPlayPermission {
     any_color: bool,
     free: bool,
     cast_only: bool,
+    one_shot_group: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1497,6 +1498,7 @@ pub struct EffectWindow {
     pending_proliferates: Option<u8>,
     adventured: BTreeSet<(ObjectId, SeatId)>,
     card_play_permissions: Vec<CardPlayPermission>,
+    next_play_permission_group: u64,
     temporary_any_color_exile_cast: BTreeSet<(ObjectId, SeatId)>,
     any_type_exile_cast: BTreeSet<(ObjectId, SeatId)>,
     exile_play_until_next: BTreeMap<ObjectId, (ObjectId, SeatId)>,
@@ -2202,6 +2204,53 @@ struct ResolutionCursor {
     instruction: usize,
     values: ResolutionValues,
 }
+
+impl ResolutionCursor {
+    pub(in crate::effects) fn for_loop_player(seat: SeatId) -> Self {
+        let mut env = crate::toolbox::ExecEnv::new();
+        env.bind(
+            crate::toolbox::BindingId::LOOP_PLAYER,
+            crate::toolbox::ExecValue::Players(vec![seat]),
+        );
+        let results = ResolutionResults {
+            loop_player: Some(seat),
+            ..Default::default()
+        };
+        Self {
+            env,
+            pending_prompt_frame: None,
+            pending_prompt_reply: None,
+            chosen_opponent: None,
+            chosen_damage_recipient: None,
+            chosen_damage_source: None,
+            damage_offer_opponents: None,
+            vowed_creatures: BTreeSet::new(),
+            meld_pair: None,
+            manifest_remaining: None,
+            random_selection: None,
+            results,
+            revealed_piles: None,
+            chosen_effect_color: None,
+            chosen_option_index: None,
+            chosen_distinct_colors: Vec::new(),
+            chosen_mana_split: None,
+            tempting_token_offer: None,
+            destroyed_permanents: None,
+            chosen_loyalty_removals: None,
+            discarded_nonland_mana_value: None,
+            last_created_tokens: Vec::new(),
+            chosen_token_equipment: None,
+            found_spells: Vec::new(),
+            largest_discard: None,
+            impulse: ImpulseState::default(),
+            exiled_target: None,
+            remembered_permanent: None,
+            entry: StackEntryId::entry_replacement_creator(),
+            instruction: 0,
+            values: BTreeMap::new(),
+        }
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ActivationCostWork {
     batch: ZoneReplacementBatch,
@@ -2708,6 +2757,7 @@ impl EffectWindow {
             pending_proliferates: None,
             adventured:BTreeSet::new(),
             card_play_permissions: Vec::new(),
+            next_play_permission_group: 1,
             temporary_any_color_exile_cast:BTreeSet::new(),
             any_type_exile_cast:BTreeSet::new(),
             exile_play_until_next:BTreeMap::new(),
@@ -3926,6 +3976,12 @@ impl EffectWindow {
                 .cards()
                 .get(object)
                 .is_some_and(|card| card.zone() == ObjectZone::Graveyard(player))
+    }
+
+    pub(in crate::effects) fn alloc_play_permission_group(&mut self) -> u64 {
+        let id = self.next_play_permission_group;
+        self.next_play_permission_group = self.next_play_permission_group.saturating_add(1);
+        id
     }
 
     pub(in crate::effects) fn grant_card_play_permission(&mut self, grant: CardPlayPermission) {

@@ -683,6 +683,7 @@ impl EffectWindow {
                                 any_color,
                                 free,
                                 cast_only,
+                                one_shot_group: None,
                             });
                         }
                     }
