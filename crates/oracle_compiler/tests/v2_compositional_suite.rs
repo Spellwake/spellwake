@@ -4083,7 +4083,7 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
         }]
     ));
 
-    // 11. Kaya, Intangible Slayer -> CopyException::SetBasePTAndTypes + AddKeywords(Flying)
+    // 11. Kaya, Intangible Slayer -> CopyException::SetColorWithKeep(White) + SetBasePTAndTypes + AddKeywords(Flying)
     let kaya = compile_v2_strict(
         "Kaya, Intangible Slayer",
         "Legendary Planeswalker - Kaya",
@@ -4104,6 +4104,10 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
                         }] if matches!(
                             exceptions.as_slice(),
                             [
+                                CopyException::SetColorWithKeep {
+                                    colors,
+                                    keep_existing: false,
+                                },
                                 CopyException::SetBasePTAndTypes {
                                     power: Some(1),
                                     toughness: Some(1),
@@ -4111,7 +4115,7 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
                                     ..
                                 },
                                 CopyException::AddKeywords(_),
-                            ]
+                            ] if *colors == ColorMask::WHITE
                         )
                     )
             )
