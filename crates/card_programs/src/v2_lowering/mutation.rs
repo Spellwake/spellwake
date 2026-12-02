@@ -3740,9 +3740,45 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::ChooseOneOfTwoPiles { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-choose-one-of-two-piles",
         )),
-        v2::PlayerMutation::TurnChosenPileFaceUp => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-turn-chosen-pile-face-up",
-        )),
+        v2::PlayerMutation::TurnChosenPileFaceUp => {
+            let Some((pile_a, pile_b)) = ctx.bindings.last_explicit_piles else {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-turn-chosen-pile-face-up",
+                ));
+            };
+            let chooser = atoms::lower_player_ref(player, acc, ctx)?;
+            let choice_slot = ctx.alloc_binding()?;
+            let make_turn_up_branch = |pile: BindingId| -> ExecutableBody {
+                ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        ObjectQuery::Bound(pile),
+                        EngineObjectMutation::Orientation(
+                            spellwake_engine::toolbox::OrientationOp::TurnFaceUp,
+                        ),
+                    )))],
+                )
+            };
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser,
+                domain: PromptDomain::Options {
+                    labels: vec!["Pile 1".to_string(), "Pile 2".to_string()],
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                    secret: false,
+                    exclude_used_on_source: false,
+                    dynamic_count: None,
+                },
+                category: ChoiceCategory::PileSplit,
+                bind_to: choice_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: vec![make_turn_up_branch(pile_a), make_turn_up_branch(pile_b)],
+            })));
+            Ok(())
+        }
         v2::PlayerMutation::ChooseOpponentControlsPermanentRotate(_) => {
             Err(LoweringError::Unsupported(
                 "v2:stage4c:player-mutation-choose-opponent-controls-permanent-rotate",
@@ -10550,7 +10586,7 @@ pub(crate) fn try_lower_mana_spend_rider(
         });
     }
 
-    let kind = try_lower_mana_spend_rider_kind(rider, ctx)?;
+    let kind = try_lower_mana_spend_rider_kind(spell_filter, rider, ctx)?;
     let mut spell_clauses = lower_mana_rider_spell_clauses(spell_filter, ctx)?;
     spell_clauses.sort();
     spell_clauses.dedup();
@@ -10563,6 +10599,7 @@ pub(crate) fn try_lower_mana_spend_rider(
 }
 
 fn try_lower_mana_spend_rider_kind(
+    spell_filter: &v2::ObjectFilter,
     rider: &[v2::Effect],
     ctx: &LowerCtx<'_>,
 ) -> Option<ManaSpendRiderKind> {
@@ -10703,8 +10740,9 @@ fn try_lower_mana_spend_rider_kind(
             Some(ManaSpendRiderKind::CastCopySpell)
         }
 
-        single if is_exile_spell_on_resolve(single) => {
-            Some(ManaSpendRiderKind::ExileOnResolveLinked)
+        single if is_exile_spell_on_resolve(spell_filter, single).is_some() => {
+            let optional = is_exile_spell_on_resolve(spell_filter, single)?;
+            Some(ManaSpendRiderKind::ExileOnResolveLinked { optional })
         }
 
         _ => None,
@@ -10739,9 +10777,30 @@ fn is_optional_copy_retarget(effects: &[v2::Effect]) -> bool {
     )
 }
 
-fn is_exile_spell_on_resolve(effects: &[v2::Effect]) -> bool {
-    matches!(
-        effects,
+fn is_exile_spell_on_resolve(
+    spell_filter: &v2::ObjectFilter,
+    effects: &[v2::Effect],
+) -> Option<bool> {
+    let (optional, inner) = match effects {
+        [
+            v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body,
+            },
+        ] => {
+            // Optional "exile that spell instead of putting it into its owner's graveyard as it
+            // resolves" only applies to nonpermanent (instant/sorcery) spells.
+            let instant_or_sorcery = ast::CardTypeMask::INSTANT.union(ast::CardTypeMask::SORCERY);
+            let types = spell_filter.any_types.union(spell_filter.all_types);
+            if types.is_empty() || (types.0 & !instant_or_sorcery.0) != 0 {
+                return None;
+            }
+            (true, body.as_slice())
+        }
+        other => (false, other),
+    };
+    let matched = matches!(
+        inner,
         [v2::Effect::ZoneOp {
             actor: v2::PlayerRef::You,
             op: v2::ZoneOpKind::Exile {
@@ -10751,7 +10810,8 @@ fn is_exile_spell_on_resolve(effects: &[v2::Effect]) -> bool {
             subject,
             ..
         }] if is_mana_rider_spell_subject(subject)
-    )
+    );
+    matched.then_some(optional)
 }
 
 fn lower_mana_rider_spell_clauses(

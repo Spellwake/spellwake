@@ -234,6 +234,7 @@ pub(super) fn compile(
                                 tag_moved: None,
                                 shuffle_library: None,
                                 attacking_defender: None,
+                                blocking_attacker: None,
                             },
                         ),
                         Instruction::BranchCondition {

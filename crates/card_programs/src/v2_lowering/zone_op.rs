@@ -1723,6 +1723,75 @@ fn lower_search_library(
             actor, reveal, shuffle, exact, subject, from, to, modifiers, count, acc, ctx,
         );
     }
+    // Pile-scoped search (e.g. Phyrexian Portal: "Exile one of those piles. Search the other pile
+    // for a card, put it into your hand, then shuffle the rest of that pile into your library.")
+    if from.is_empty()
+        && to.is_none()
+        && !reveal
+        && !shuffle
+        && !is_multi_player_ref(actor)
+        && let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) = subject
+        && f.predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::InChosenPile))
+        && let Some((chosen, other)) = ctx.bindings.last_chosen_pile
+    {
+        let pile_slot = if ctx.last_moved_binding == Some(chosen) {
+            chosen
+        } else {
+            other
+        };
+        let chooser = atoms::lower_player_ref(actor, acc, ctx)?;
+        let mut stripped = (**f).clone();
+        stripped
+            .predicates
+            .retain(|p| !matches!(p, v2::FilterPredicate::InChosenPile));
+        let base = ObjectQuery::Bound(pile_slot);
+        let source_query = if stripped.is_empty() || is_any_card_only_filter(&stripped) {
+            base
+        } else {
+            let ef = filter::lower_object_filter(&stripped, ctx)?;
+            ObjectQuery::Filtered {
+                source: Box::new(base),
+                filter: Box::new(ef),
+            }
+        };
+        let (min_expr, max_expr) = match count {
+            None => (EngineValueExpr::literal(1), EngineValueExpr::literal(1)),
+            Some(cs) if cs.any_number => {
+                (EngineValueExpr::literal(0), EngineValueExpr::literal(99))
+            }
+            Some(cs) => {
+                let max_v = value::lower_value_expr(&cs.count, ctx)?;
+                let min_v = if cs.up_to {
+                    EngineValueExpr::literal(0)
+                } else {
+                    max_v.clone()
+                };
+                (min_v, max_v)
+            }
+        };
+        let found_slot = ctx.alloc_binding()?;
+        let rest_slot = ctx.alloc_binding()?;
+        let mut spec = ZoneOpSpec::simple(
+            source_query,
+            ZoneSelection::Prompt {
+                chooser,
+                min: Box::new(min_expr),
+                max: Box::new(max_expr),
+                constraint: None,
+                category: ChoiceCategory::Generic,
+                hidden: false,
+            },
+            EngineZoneDest::None,
+        );
+        spec.bind_moved = Some(found_slot);
+        spec.bind_unchosen = Some(rest_slot);
+        acc.push(Instruction::ZoneOp(Box::new(spec)));
+        ctx.last_moved_binding = Some(found_slot);
+        ctx.last_unchosen_binding = Some(rest_slot);
+        return Ok(());
+    }
     // Multi-zone bind-only search (e.g. Doomsday: "Search your library and graveyard for five
     // cards and exile the rest. Put the chosen cards on top of your library in any order.")
     if to.is_none()
@@ -1949,6 +2018,14 @@ pub(crate) fn lower_split_search_library(
         return Err(LoweringError::Unsupported("v2:search-library-with-except"));
     }
     let source = lower_search_source(actor, from, acc, ctx)?;
+    if let SearchSource::MultiZone {
+        owner:
+            owner @ (ResolvingPlayer::BoundObjectOwner(_) | ResolvingPlayer::BoundObjectController(_)),
+        ..
+    } = source
+    {
+        ctx.last_player_target = Some(owner);
+    }
     let (matcher, subj_count, pair_constraint) = lower_search_matcher(subject, acc, ctx)?;
     let eff_count = count.or(subj_count);
     if is_multi_player_ref(actor) {
@@ -2182,18 +2259,7 @@ fn lower_look_top(
         if from.len() > 1 || zone_ref.zone != v2::ZoneKind::Library {
             return Err(LoweringError::Unsupported("v2:look-top-non-library-zone"));
         }
-        if zone_ref.owner == v2::ZoneOwner::You
-            && matches!(
-                actor,
-                v2::PlayerRef::TargetOpponent
-                    | v2::PlayerRef::TargetPlayer
-                    | v2::PlayerRef::ThatPlayer
-            )
-        {
-            QueryZone::Library(Box::new(viewer.clone()))
-        } else {
-            atoms::lower_zone_ref(*zone_ref, acc, ctx)?
-        }
+        atoms::lower_zone_ref(*zone_ref, acc, ctx)?
     } else {
         QueryZone::Library(Box::new(viewer.clone()))
     };
@@ -3400,7 +3466,10 @@ fn build_source_and_selection(
             && !is_random
             && f_clean.any_card
             && !f_clean.zones.is_empty()
-            && f_clean.zones.iter().all(|z| z.zone == v2::ZoneKind::Hand);
+            && f_clean
+                .zones
+                .iter()
+                .all(|z| matches!(z.zone, v2::ZoneKind::Hand | v2::ZoneKind::Graveyard));
 
         if let v2::SubjectRef::Counted {
             filter: f_raw,
@@ -5131,7 +5200,25 @@ fn lower_search_source(
         }
         v2::ZoneOwner::DefendingPlayer => ResolvingPlayer::DefendingPlayer,
         v2::ZoneOwner::ItsOwner if ctx.has_object_target => ResolvingPlayer::TargetOwner,
+        v2::ZoneOwner::ItsOwner => {
+            if let Some(binding) = ctx.last_moved_binding {
+                ResolvingPlayer::BoundObjectOwner(binding)
+            } else {
+                return Err(LoweringError::Unsupported(
+                    "v2:search-multi-zone-unsupported",
+                ));
+            }
+        }
         v2::ZoneOwner::ItsController if ctx.has_object_target => ResolvingPlayer::TargetController,
+        v2::ZoneOwner::ItsController => {
+            if let Some(binding) = ctx.last_moved_binding {
+                ResolvingPlayer::BoundObjectController(binding)
+            } else {
+                return Err(LoweringError::Unsupported(
+                    "v2:search-multi-zone-unsupported",
+                ));
+            }
+        }
         _ => {
             return Err(LoweringError::Unsupported(
                 "v2:search-multi-zone-unsupported",
@@ -5284,6 +5371,33 @@ fn try_same_name_search_matcher(
         {
             same_name_refs.push(reference.as_ref());
         }
+    }
+    let has_prior_name_choice = acc.instructions.iter().any(|i| {
+        matches!(
+            i,
+            Instruction::PromptChoice(p) if matches!(p.domain, PromptDomain::CardName { .. })
+        )
+    });
+    if same_name_refs.is_empty()
+        && !has_prior_name_choice
+        && ctx.last_moved_binding.is_some()
+        && f.predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::OfChosenName))
+    {
+        let mut rest = f.clone();
+        rest.predicates
+            .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenName));
+        let extra = if rest.is_empty() || is_any_card_only_filter(&rest) {
+            None
+        } else {
+            effect::register_filter_player_targets(&rest, acc, ctx)?;
+            Some(Box::new(filter::lower_object_filter(&rest, ctx)?))
+        };
+        return Ok(Some(SearchCardMatcher::SameNameAs {
+            reference: MoveSubjectRef::LastMoved,
+            extra,
+        }));
     }
     if same_name_refs.len() != 1 {
         return Ok(None);

@@ -799,7 +799,9 @@ impl Projection<'_, '_> {
                         ManaSpendEffect::CastGainLife { .. } => PlayerManaSpendEffect::CastGainLife,
                         ManaSpendEffect::CastScry { .. } => PlayerManaSpendEffect::CastScry,
                         ManaSpendEffect::CastCopySpell(_) => PlayerManaSpendEffect::CastCopySpell,
-                        ManaSpendEffect::ExileOnResolveLinked(_) => PlayerManaSpendEffect::ExileOnResolveLinked,
+                        ManaSpendEffect::ExileOnResolveLinked { .. } => {
+                            PlayerManaSpendEffect::ExileOnResolveLinked
+                        }
                     };
                     Ok(PlayerManaLot { id, effect, color: mana(lot.mana_type), amount: quantity(&lot.remaining)? })
                 }).collect::<Result<_,NativeProjectionError>>()?,
@@ -2711,7 +2713,9 @@ fn project_mana_spend_rider(
         }
         ManaSpendRiderKind::CastScry { amount } => PlayerManaSpendRiderKind::CastScry { amount },
         ManaSpendRiderKind::CastCopySpell => PlayerManaSpendRiderKind::CastCopySpell,
-        ManaSpendRiderKind::ExileOnResolveLinked => PlayerManaSpendRiderKind::ExileOnResolveLinked,
+        ManaSpendRiderKind::ExileOnResolveLinked { .. } => {
+            PlayerManaSpendRiderKind::ExileOnResolveLinked
+        }
     };
     Ok(PlayerManaSpendRider {
         spell_clauses,

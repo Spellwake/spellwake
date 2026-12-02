@@ -3707,6 +3707,19 @@ fn lower_count_expr(
     {
         return Ok(arrivals);
     }
+    if filter.zones.len() == 1
+        && filter.zones[0].zone == v2::ZoneKind::Hand
+        && filter.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+            )
+        })
+    {
+        return Ok(EngineValueExpr::BoundInt(
+            spellwake_engine::toolbox::BindingId::LAST_SEARCH_MOVED_FROM_HAND,
+        ));
+    }
     let (mut stripped_prior, prior_match) = split_prior_set_predicate(filter);
     if let Some(prior) = prior_match
         && stripped_prior.zones.is_empty()
@@ -4962,6 +4975,19 @@ fn lower_distinct_card_types_among(
         }
     }
 
+    if filter.zones.len() == 1
+        && filter.zones[0].zone == v2::ZoneKind::Hand
+        && filter.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+            )
+        })
+    {
+        return Ok(EngineValueExpr::BoundInt(
+            spellwake_engine::toolbox::BindingId::LAST_SEARCH_MOVED_FROM_HAND,
+        ));
+    }
     let (mut stripped_prior, prior_match) = split_prior_set_predicate(filter);
     if let Some(prior) = prior_match
         && stripped_prior.zones.is_empty()

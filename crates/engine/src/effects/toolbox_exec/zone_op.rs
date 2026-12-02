@@ -1457,6 +1457,13 @@ impl EffectWindow {
                     None => Vec::new(),
                 };
                 let attach_host = attach_hosts.first().copied();
+                let blocking_target: Option<ObjectId> = match spec.blocking_attacker.as_ref() {
+                    Some(q) => self
+                        .eval_object_query_at(controller, Some(entry), q, self.resolution_cursor())?
+                        .into_iter()
+                        .next(),
+                    None => None,
+                };
                 let mut evaluated_counters: Vec<(CounterKind, RulesInteger)> = Vec::new();
                 for (ck, expr) in entering_counters {
                     let amt = self.resolve_value_expr_with_source(
@@ -1755,6 +1762,9 @@ impl EffectWindow {
                             if let Some((target, seat)) = chosen {
                                 let _ = self.put_attacking_at(new_id, seat, target);
                             }
+                        }
+                        if let Some(attacker_id) = blocking_target {
+                            let _ = self.put_blocking(new_id, attacker_id);
                         }
                     }
                     moved_pre_ids = movements.iter().map(|m| m.before.id()).collect();

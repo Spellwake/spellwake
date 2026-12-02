@@ -1887,6 +1887,23 @@ impl EffectWindow {
             Instruction::SearchLibrary { filter } if filter.is_haste_and_return()
         );
         let mut found = None;
+        let moved_from_hand_count = moves
+            .iter()
+            .filter(|(id, _)| {
+                self.window
+                    .cards()
+                    .get(*id)
+                    .is_some_and(|card| matches!(card.zone(), ObjectZone::Hand(_)))
+            })
+            .count();
+        if let Some(cursor) = self.resolution_cursor_mut() {
+            cursor.env.bind(
+                crate::toolbox::BindingId::LAST_SEARCH_MOVED_FROM_HAND,
+                crate::toolbox::ExecValue::Int(
+                    i64::try_from(moved_from_hand_count).unwrap_or(0).into(),
+                ),
+            );
+        }
         let mut moved_ids: Vec<ObjectId> = Vec::new();
         if !moves.is_empty() {
             let before = self.rules_snapshot(None)?;
@@ -1969,14 +1986,12 @@ impl EffectWindow {
                         .filter(|m| m.after.zone() == ObjectZone::Exile)
                         .map(|m| m.after.id()),
                 );
-            } else if entry_reason == ZoneReason::ExiledByEffect {
-                let source = self
+            } else if entry_reason == ZoneReason::ExiledByEffect
+                && let Some(source) = self
                     .execution_bindings(bound.entry())
                     .and_then(|b| b.trigger.as_ref())
-                    .ok_or(EffectError::InconsistentProgram)?
-                    .source
-                    .object
-                    .id();
+                    .map(|t| t.source.object.id())
+            {
                 for movement in &movements {
                     if movement.after.zone() == ObjectZone::Exile {
                         self.linked_search_results

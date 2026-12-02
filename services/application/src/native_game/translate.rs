@@ -693,7 +693,9 @@ fn translate_mana_spend_rider(
             ManaSpendRiderKind::CastScry { amount: *amount }
         }
         PlayerManaSpendRiderKind::CastCopySpell => ManaSpendRiderKind::CastCopySpell,
-        PlayerManaSpendRiderKind::ExileOnResolveLinked => ManaSpendRiderKind::ExileOnResolveLinked,
+        PlayerManaSpendRiderKind::ExileOnResolveLinked => {
+            ManaSpendRiderKind::ExileOnResolveLinked { optional: false }
+        }
     };
     let mut out = ManaSpendRider {
         spell_clauses,

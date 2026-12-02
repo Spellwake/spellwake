@@ -642,6 +642,11 @@ pub enum ResolvingPlayer {
     SourceOwner,
     /// The current controller of the resolving ability's source permanent (e.g. Xantcha).
     SourceController,
+    /// The owner of the first object (or LKI snapshot) stored in an [`crate::toolbox::ExecEnv`] slot.
+    BoundObjectOwner(crate::toolbox::BindingId),
+    /// The controller (or owner fallback) of the first object (or LKI snapshot) stored in an
+    /// [`crate::toolbox::ExecEnv`] slot.
+    BoundObjectController(crate::toolbox::BindingId),
 }
 impl ResolvingPlayer {
     pub(super) fn validate(
@@ -831,7 +836,9 @@ impl ResolvingPlayer {
             | Self::DefendingPlayer
             | Self::ChosenPlayer
             | Self::LoopPlayer
-            | Self::RandomOpponent => Ok(None),
+            | Self::RandomOpponent
+            | Self::BoundObjectOwner(_)
+            | Self::BoundObjectController(_) => Ok(None),
             Self::EnchantedPlayer
             | Self::AttachedHostController
             | Self::SourceChosenPlayer
