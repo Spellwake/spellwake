@@ -662,6 +662,8 @@ pub enum MatchObjectRef {
     LastMovedToBattlefield,
     /// Current top card of `player`'s library.
     LibraryTop(ResolvingPlayer),
+    /// Current top card of `player`'s graveyard.
+    GraveyardTop(ResolvingPlayer),
 }
 
 /// Runtime event, stack, or resolution binding read by [`ValueExpr::EventValue`].
@@ -1653,7 +1655,9 @@ impl ValueExpr {
             Self::ObjectMatches { subject, filter } => {
                 let subj_ok = match subject {
                     MatchObjectRef::AbilitySource | MatchObjectRef::AttachedHost => true,
-                    MatchObjectRef::LibraryTop(p) => world_player(*p),
+                    MatchObjectRef::LibraryTop(p) | MatchObjectRef::GraveyardTop(p) => {
+                        world_player(*p)
+                    }
                     _ => false,
                 };
                 subj_ok && world_filter(filter)
@@ -1979,7 +1983,9 @@ impl ValueExpr {
                     | MatchObjectRef::AttachedHost
                     | MatchObjectRef::TriggerSubject
                     | MatchObjectRef::DyingCreature => true,
-                    MatchObjectRef::LibraryTop(p) => trig_player(*p),
+                    MatchObjectRef::LibraryTop(p) | MatchObjectRef::GraveyardTop(p) => {
+                        trig_player(*p)
+                    }
                     _ => false,
                 };
                 subj_ok && world_filter(filter)
@@ -2017,7 +2023,9 @@ impl ValueExpr {
                     | MatchObjectRef::AttachedHost
                     | MatchObjectRef::TriggerSubject
                     | MatchObjectRef::DyingCreature => true,
-                    MatchObjectRef::LibraryTop(p) => trig_player(*p),
+                    MatchObjectRef::LibraryTop(p) | MatchObjectRef::GraveyardTop(p) => {
+                        trig_player(*p)
+                    }
                     _ => false,
                 },
                 _ => false,
@@ -2430,7 +2438,7 @@ impl ValueExpr {
                 ..
             }
             | Self::ObjectMatches {
-                subject: MatchObjectRef::LibraryTop(r),
+                subject: MatchObjectRef::LibraryTop(r) | MatchObjectRef::GraveyardTop(r),
                 ..
             } => matches!(
                 r,
@@ -2791,7 +2799,7 @@ impl ValueExpr {
                 ..
             }
             | Self::ObjectMatches {
-                subject: MatchObjectRef::LibraryTop(r),
+                subject: MatchObjectRef::LibraryTop(r) | MatchObjectRef::GraveyardTop(r),
                 ..
             } => role_family(*r),
             Self::ObjectStat {
@@ -4031,7 +4039,8 @@ impl ValueExpr {
                     | MatchObjectRef::LastMovedToExile
                     | MatchObjectRef::LastMovedToHand
                     | MatchObjectRef::LastMovedToBattlefield
-                    | MatchObjectRef::LibraryTop(_) => {
+                    | MatchObjectRef::LibraryTop(_)
+                    | MatchObjectRef::GraveyardTop(_) => {
                         if vocab_ok {
                             Ok(())
                         } else {

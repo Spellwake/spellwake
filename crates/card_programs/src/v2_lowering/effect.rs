@@ -16745,6 +16745,45 @@ fn lower_branch_condition(
             condition: Box::new(lowered_cond),
             destination: 0,
         });
+        if ctx.last_moved_binding.is_none()
+            && let v2::ConditionExpr::TopCardMatches { zone, .. } = cond
+            && matches!(zone.zone, v2::ZoneKind::Graveyard | v2::ZoneKind::Library)
+        {
+            let owner_sel = match zone.owner {
+                v2::ZoneOwner::Default | v2::ZoneOwner::You => {
+                    Some(PlayerSelector::Resolving(ResolvingPlayer::Controller))
+                }
+                v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
+                    Some(PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer))
+                }
+                v2::ZoneOwner::DefendingPlayer => {
+                    Some(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer))
+                }
+                v2::ZoneOwner::EnchantedPlayer => {
+                    Some(PlayerSelector::Resolving(ResolvingPlayer::EnchantedPlayer))
+                }
+                _ => None,
+            };
+            if let Some(player_sel) = owner_sel {
+                let qz = if zone.zone == v2::ZoneKind::Graveyard {
+                    QueryZone::Graveyard(Box::new(player_sel))
+                } else {
+                    QueryZone::Library(Box::new(player_sel))
+                };
+                let top_slot = ctx.alloc_binding()?;
+                let mut bind_top = ZoneOpSpec::move_all(
+                    ObjectQuery::ZoneScan {
+                        zone: qz,
+                        filter: Box::new(EngineObjectFilter::any()),
+                        slice: QuerySlice::Top(Box::new(EngineValueExpr::literal(1))),
+                    },
+                    EngineZoneDest::None,
+                );
+                bind_top.bind_moved = Some(top_slot);
+                acc.push(Instruction::ZoneOp(Box::new(bind_top)));
+                ctx.last_moved_binding = Some(top_slot);
+            }
+        }
         lower_effects_into(effective_then, acc, ctx)?;
         let then_moved = ctx.last_moved_binding;
         let then_unchosen = ctx.last_unchosen_binding;
@@ -20316,6 +20355,7 @@ fn lower_delayed_trigger(
                 }
                 let prev_loop = ctx.in_loop_player;
                 ctx.in_loop_player = true;
+                ctx.in_trigger = false;
                 ctx.last_player_target = None;
                 let inner_res = lower_effect_body(&rewritten, ctx);
                 ctx.in_loop_player = prev_loop;
@@ -23619,23 +23659,23 @@ fn effects_mention_its_controller(effects: &[v2::Effect]) -> bool {
 
 fn effects_mention_player_pred(
     effects: &[v2::Effect],
-    is_ctrl: &impl Fn(v2::PlayerRef) -> bool,
+    pred: &impl Fn(v2::PlayerRef) -> bool,
 ) -> bool {
     effects.iter().any(|eff| match eff {
         v2::Effect::ZoneOp {
             actor, subject, to, ..
         } => {
-            is_ctrl(*actor)
-                || subject_mentions_player_pred(subject, is_ctrl)
+            pred(*actor)
+                || subject_mentions_player_pred(subject, pred)
                 || to.as_ref().is_some_and(|dest| {
                     dest.under_control.is_some_and(|zo| match zo {
-                        v2::ZoneOwner::ThatPlayer => is_ctrl(v2::PlayerRef::ThatPlayer),
-                        v2::ZoneOwner::ItsController => is_ctrl(v2::PlayerRef::ItsController),
+                        v2::ZoneOwner::ThatPlayer => pred(v2::PlayerRef::ThatPlayer),
+                        v2::ZoneOwner::ItsController => pred(v2::PlayerRef::ItsController),
                         _ => false,
                     })
                 })
         }
-        v2::Effect::DealDamage { target, .. } => subject_mentions_player_pred(target, is_ctrl),
+        v2::Effect::DealDamage { target, .. } => subject_mentions_player_pred(target, pred),
         v2::Effect::AdjustLife { player, .. }
         | v2::Effect::MutatePlayer { player, .. }
         | v2::Effect::CreateToken {
@@ -23644,24 +23684,27 @@ fn effects_mention_player_pred(
         | v2::Effect::CopyObject { actor: player, .. }
         | v2::Effect::PromptChoice {
             chooser: player, ..
-        } => is_ctrl(*player),
+        } => pred(*player),
         v2::Effect::Optional { actor, body } => {
-            is_ctrl(*actor) || effects_mention_its_controller(body)
+            pred(*actor) || effects_mention_player_pred(body, pred)
         }
         v2::Effect::Unless { body, payer, .. } => {
-            payer.is_some_and(is_ctrl) || effects_mention_its_controller(body)
+            payer.is_some_and(pred) || effects_mention_player_pred(body, pred)
         }
         v2::Effect::UnlessEffect { body, unless } => {
-            effects_mention_its_controller(body) || effects_mention_its_controller(unless)
+            effects_mention_player_pred(body, pred) || effects_mention_player_pred(unless, pred)
         }
         v2::Effect::ScopedDuration { body, .. }
         | v2::Effect::BindVariable { body, .. }
-        | v2::Effect::IfPrevious { body, .. } => effects_mention_its_controller(body),
+        | v2::Effect::IfPrevious { body, .. } => effects_mention_player_pred(body, pred),
         v2::Effect::BranchCondition {
             then_body,
             else_body,
             ..
-        } => effects_mention_its_controller(then_body) || effects_mention_its_controller(else_body),
+        } => {
+            effects_mention_player_pred(then_body, pred)
+                || effects_mention_player_pred(else_body, pred)
+        }
         _ => false,
     })
 }

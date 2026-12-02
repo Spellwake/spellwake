@@ -2062,13 +2062,37 @@ impl EffectWindow {
                 return Err(EffectError::InconsistentProgram);
             }
             let waiting = waiting.pop().ok_or(EffectError::InconsistentProgram)?;
+            let triggering_cause = self.triggers.take_triggering_cause(placement.instance);
             if let Some(reason) = removed {
                 append
                     .records
                     .push(RulesRecord::TriggerRemoved { placement, reason });
             } else {
-                self.install_waiting_payload(placement.entry, waiting, selected)?;
+                let placed_entry = placement.entry;
+                let ability_source = waiting.source.object.id();
+                let ability_controller = waiting.controller;
+                self.install_waiting_payload(placed_entry, waiting, selected)?;
                 append.records.push(RulesRecord::TriggerPlaced(placement));
+                if let Some((cause, causing_permanent)) = triggering_cause {
+                    let before = self.rules_snapshot(None)?;
+                    self.emit_from(
+                        EventCause::TriggerTargetsBound {
+                            entry: placed_entry,
+                        },
+                        &before,
+                        None,
+                        append,
+                        |_, _, _| {
+                            Ok(vec![RulesOccurrence::TriggeredAbilityPlaced {
+                                entry: placed_entry,
+                                ability_source,
+                                ability_controller,
+                                cause,
+                                causing_permanent,
+                            }])
+                        },
+                    )?;
+                }
             }
         }
         let CheckPhase::Placement(cursor) = &mut self.check_process_mut()?.phase else {

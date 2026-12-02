@@ -32886,3 +32886,242 @@ fn wave_b16_kami_colored_activation_cost_reduction_and_prisoners_dilemma() {
         "Bob choosing silence must take 4 damage from Prisoner's Dilemma"
     );
 }
+
+#[test]
+fn wave_a17_strict_proctor_counters_etb_triggered_ability_unless_paid() {
+    let vocab = test_vocab();
+    let proctor = compile_card(
+        &vocab,
+        "Strict Proctor",
+        "Creature \u{2014} Spirit Cleric",
+        Some("{1}{W}"),
+        Some(("1", "3")),
+        "Flying\nWhenever a permanent entering causes a triggered ability to trigger, counter that ability unless its controller pays {2}.",
+    );
+    let etb_healer = compile_card(
+        &vocab,
+        "Soul Mender Beast",
+        "Creature \u{2014} Beast",
+        Some("{G}"),
+        Some(("2", "2")),
+        "When this creature enters, you gain 3 life.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: proctor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: etb_healer,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+        6,
+    );
+
+    let alice_life_before = life(&game, ALICE);
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        game.execution().window().entries().len(),
+        2,
+        "expected both the ETB trigger and Strict Proctor's trigger on the stack"
+    );
+
+    let mut safety = 0usize;
+    while safety < 20 && !game.execution().window().entries().is_empty() {
+        safety += 1;
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame() {
+                RuleFrame::ResolutionPayment(_) => {
+                    game = reply(
+                        &game,
+                        DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline),
+                    );
+                }
+                other => panic!("unexpected decision during Strict Proctor resolution: {other:?}"),
+            }
+            continue;
+        }
+        let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
+            game.execution().window().phase()
+        else {
+            break;
+        };
+        game = advance(&game, holder, GameCommand::Pass).into_state();
+    }
+
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "expected stack to empty after Strict Proctor countered the ETB trigger"
+    );
+    assert_eq!(
+        life(&game, ALICE),
+        alice_life_before,
+        "Strict Proctor should counter the ETB life-gain trigger when {{2}} is not paid"
+    );
+}
+
+#[test]
+fn wave_a17_guiding_spirit_graveyard_top_creature_to_library() {
+    let vocab = test_vocab();
+    let spirit = compile_card(
+        &vocab,
+        "Guiding Spirit",
+        "Creature \u{2014} Angel Spirit",
+        Some("{1}{W}{U}"),
+        Some(("1", "2")),
+        "Flying\n{T}: If the top card of target player's graveyard is a creature card, put that card on top of that player's library.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Graveyard Bear",
+        "Creature \u{2014} Beast",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: spirit.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: spirit,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+        ],
+        &[],
+        4,
+    );
+
+    let top_gy_before = game
+        .execution()
+        .window()
+        .cards()
+        .graveyard(BOB)
+        .first()
+        .copied()
+        .expect("Bob graveyard should be non-empty");
+    assert_eq!(
+        top_gy_before,
+        object(&game, 4).id(),
+        "Graveyard Bear should be on top of Bob's graveyard"
+    );
+
+    for _ in 0..200 {
+        if game
+            .turn()
+            .is_some_and(|t| t.position().number >= 3 && t.position().step == Step::PrecombatMain)
+            && matches!(
+                game.execution().window().phase(),
+                WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == ALICE
+            )
+        {
+            break;
+        }
+        let WindowPhase::Priority(PriorityPhase::Ready { holder }) =
+            game.execution().window().phase()
+        else {
+            break;
+        };
+        game = advance(&game, holder, GameCommand::Pass).into_state();
+    }
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&game, 1).id(),
+            ability: first_activated_id(&game, 1),
+            target: TargetRef::Player(BOB),
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Library(BOB),
+        "Guiding Spirit should move the top creature card of Bob's graveyard to Bob's library"
+    );
+    assert_eq!(
+        game.execution()
+            .window()
+            .cards()
+            .library(BOB)
+            .first()
+            .copied(),
+        Some(object(&game, 4).id()),
+        "Graveyard Bear should be on top of Bob's library"
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&game, 2).id(),
+            ability: first_activated_id(&game, 2),
+            target: TargetRef::Player(BOB),
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Guiding Spirit must leave a noncreature top graveyard card in the graveyard"
+    );
+}

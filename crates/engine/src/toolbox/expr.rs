@@ -99,15 +99,17 @@ pub enum ConditionExpr {
     AnyOpponentLostLifeAtLeast(u8),
     /// True when the resolving spell or ability's chosen target is a player.
     TargetIsPlayer,
-    /// True when at least `min_count` distinct damage sources matching `source_filter` dealt
-    /// damage (combat-only when `combat_only`) this turn to the specified recipient(s).
-    /// When both `recipient_player` and `recipient_object` are `None`, any recipient qualifies.
+    /// True when at least `min_count` distinct damage sources matching `source_filter` each dealt
+    /// at least `min_damage` damage (combat-only when `combat_only`) this turn to the specified
+    /// recipient(s). When both `recipient_player` and `recipient_object` are `None`, any recipient
+    /// qualifies.
     TurnDamageSources {
         source_filter: Box<ObjectFilter>,
         recipient_player: Option<Box<PlayerSelector>>,
         recipient_object: Option<Box<ObjectQuery>>,
         combat_only: bool,
         min_count: u16,
+        min_damage: u16,
     },
 }
 

@@ -16726,7 +16726,9 @@ fn lower_temp_next_spell_modifier(
     let ef = lower_object_filter(&stripped, ctx)?;
     let caster_rp_opt = match filter.controller {
         Some(ControllerRelation::You) => Some(ResolvingPlayer::Controller),
-        Some(ControllerRelation::ThatPlayer) => Some(ResolvingPlayer::UniqueRelatedPlayer),
+        Some(ControllerRelation::ThatPlayer) => {
+            Some(lower_resolving_player(v2::PlayerRef::ThatPlayer, acc, ctx)?)
+        }
         None => None,
         Some(_) => {
             return Err(LoweringError::Unsupported(

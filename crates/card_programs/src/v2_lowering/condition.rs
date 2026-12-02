@@ -2055,6 +2055,7 @@ pub(crate) fn lower_condition_expr(
                 recipient_object: None,
                 combat_only: false,
                 min_count: *min_count,
+                min_damage: 1,
             })
         }
         v2::ConditionExpr::DealtDamageByFilterCountThisTurn { filter, min_count } => {
@@ -2069,6 +2070,7 @@ pub(crate) fn lower_condition_expr(
                 recipient_object: None,
                 combat_only: false,
                 min_count: *min_count,
+                min_damage: 1,
             })
         }
         v2::ConditionExpr::DealtDamageByAnyOf {
@@ -2160,6 +2162,24 @@ pub(crate) fn lower_condition_expr(
                 recipient_object,
                 combat_only: *combat_only,
                 min_count: 1,
+                min_damage: 1,
+            })
+        }
+        v2::ConditionExpr::SubjectCheck {
+            subject,
+            kind: v2::SubjectConditionKind::DamageDealtThisTurn { min_damage },
+        } if matches!(subject.as_ref(), v2::SubjectRef::Group(_)) => {
+            let v2::SubjectRef::Group(flt) = subject.as_ref() else {
+                unreachable!()
+            };
+            let sf = lower_object_filter(flt.as_ref(), ctx)?;
+            Ok(EngineConditionExpr::TurnDamageSources {
+                source_filter: Box::new(sf),
+                recipient_player: None,
+                recipient_object: None,
+                combat_only: false,
+                min_count: 1,
+                min_damage: *min_damage,
             })
         }
         v2::ConditionExpr::SubjectMatches { subject, filter }
@@ -3049,7 +3069,7 @@ pub(crate) fn lower_resolution_condition(
             ))
         }
         v2::ConditionExpr::TopCardMatches { zone, filter } => {
-            if zone.zone != v2::ZoneKind::Library {
+            if !matches!(zone.zone, v2::ZoneKind::Library | v2::ZoneKind::Graveyard) {
                 return Err(LoweringError::Unsupported("v2:cond:top-card-non-library"));
             }
             let rp = match zone.owner {
@@ -3086,9 +3106,13 @@ pub(crate) fn lower_resolution_condition(
             let mut cleaned = filter.as_ref().clone();
             cleaned.zones.clear();
             let obj_filter = lower_object_filter(&cleaned, ctx)?;
+            let top_ref = if zone.zone == v2::ZoneKind::Graveyard {
+                MatchObjectRef::GraveyardTop(rp)
+            } else {
+                MatchObjectRef::LibraryTop(rp)
+            };
             Ok(rc_ge_one(EngineValueExpr::object_matches(
-                MatchObjectRef::LibraryTop(rp),
-                obj_filter,
+                top_ref, obj_filter,
             )))
         }
         v2::ConditionExpr::LibraryHasAtMost { count } => Ok(ResolutionCondition {

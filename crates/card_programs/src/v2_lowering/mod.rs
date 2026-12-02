@@ -9213,4 +9213,134 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a17_cards_lower_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-a17-inline".to_string(),
+            [0u8; 32],
+            [
+                "Angel", "Cleric", "Dragon", "Fish", "Golem", "Horror", "Soldier", "Spirit",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        )
+        .expect("inline vocab");
+
+        let cases = [
+            (
+                "Endless Whispers",
+                "Enchantment",
+                Some("{2}{B}{B}"),
+                None,
+                "Each creature has \"When this creature dies, choose target opponent. That player puts this card from its owner's graveyard onto the battlefield under their control at the beginning of the next end step.\"",
+            ),
+            (
+                "Archmage Ascension",
+                "Enchantment",
+                Some("{2}{U}"),
+                None,
+                "At the beginning of each end step, if you drew two or more cards this turn, you may put a quest counter on this enchantment.\nAs long as this enchantment has six or more quest counters on it, if you would draw a card, you may instead search your library for a card, put that card into your hand, then shuffle.",
+            ),
+            (
+                "Bigger on the Inside",
+                "Enchantment \u{2014} Aura",
+                Some("{3}{R}{G}"),
+                None,
+                "Enchant artifact or land\nEnchanted permanent has \"{T}: Target player adds two mana of any one color. The next spell they cast this turn has cascade.\"",
+            ),
+            (
+                "Strict Proctor",
+                "Creature \u{2014} Spirit Cleric",
+                Some("{1}{W}"),
+                Some(("1", "3")),
+                "Flying\nWhenever a permanent entering causes a triggered ability to trigger, counter that ability unless its controller pays {2}.",
+            ),
+            (
+                "Aboleth Spawn",
+                "Creature \u{2014} Fish Horror",
+                Some("{2}{U}"),
+                Some(("2", "3")),
+                "Flash\nWard {2}\nProbing Telepathy \u{2014} Whenever a creature entering under an opponent's control causes a triggered ability of that creature to trigger, you may copy that ability. You may choose new targets for the copy.",
+            ),
+            (
+                "Firebender Ascension",
+                "Enchantment",
+                Some("{1}{R}"),
+                None,
+                "When this enchantment enters, create a 2/2 red Soldier creature token with firebending 1.\nWhenever a creature you control attacking causes a triggered ability of that creature to trigger, put a quest counter on this enchantment. Then if it has four or more quest counters on it, you may copy that ability. You may choose new targets for the copy.",
+            ),
+            (
+                "Guiding Spirit",
+                "Creature \u{2014} Angel Spirit",
+                Some("{1}{W}{U}"),
+                Some(("1", "2")),
+                "Flying\n{T}: If the top card of target player's graveyard is a creature card, put that card on top of that player's library.",
+            ),
+            (
+                "Dragon Cultist",
+                "Legendary Enchantment \u{2014} Background",
+                Some("{4}{R}"),
+                None,
+                "Commander creatures you own have \"At the beginning of your end step, if a source you controlled dealt 5 or more damage this turn, create a 4/4 red Dragon creature token with flying.\"",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        let jade_seedstones = InventoryCard {
+            name: "Jade Seedstones // Jadeheart Attendant".to_string(),
+            layout: "transform".to_string(),
+            faces: vec![
+                CatalogFace {
+                    name: "Jade Seedstones".to_string(),
+                    type_line: Some("Artifact".to_string()),
+                    mana_cost: Some("{3}{G}".to_string()),
+                    oracle_text: Some("When this artifact enters, distribute three +1/+1 counters among one, two, or three target creatures you control.\nCraft with creature {5}{G}{G} ({5}{G}{G}, Exile this artifact, Exile a creature you control or a creature card from your graveyard: Return this card transformed under its owner's control. Craft only as a sorcery.)".to_string()),
+                    power: None,
+                    toughness: None,
+                },
+                CatalogFace {
+                    name: "Jadeheart Attendant".to_string(),
+                    type_line: Some("Artifact Creature \u{2014} Golem".to_string()),
+                    mana_cost: None,
+                    oracle_text: Some("When this creature enters, you gain life equal to the mana value of the exiled card used to craft it.".to_string()),
+                    power: Some("7".to_string()),
+                    toughness: Some("7".to_string()),
+                },
+            ],
+            ..test_card("Jade Seedstones", "Artifact", Some("{3}{G}"), None, "")
+        };
+        match compile_v2_with_inventory(&jade_seedstones, None, &vocab, false) {
+            Ok(prog) => {
+                if let Err(err) = prog.validate(&vocab) {
+                    failures.push(format!("Jade Seedstones: validate err = {err:?}"));
+                }
+            }
+            Err(err) => {
+                failures.push(format!(
+                    "Jade Seedstones: lower err = {}",
+                    err.reason_code()
+                ));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A17 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

@@ -2077,6 +2077,7 @@ impl EffectWindow {
                 recipient_object,
                 combat_only,
                 min_count,
+                min_damage,
             } => {
                 let evaluated = self.evaluated_characteristics()?;
                 let allowed_players: Option<BTreeSet<SeatId>> = match recipient_player.as_deref() {
@@ -2105,6 +2106,7 @@ impl EffectWindow {
                     allowed_players.as_ref(),
                     allowed_objects.as_ref(),
                     *combat_only,
+                    *min_damage,
                 );
                 Ok(count >= usize::from(*min_count))
             }

@@ -554,6 +554,22 @@ pub(crate) fn lower_value_expr(
                     stat: stat_kind,
                 });
             }
+            if matches!(subject.as_ref(), v2::SubjectRef::ExiledCardsUsedToCraft)
+                || matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Group(f)
+                        if f.predicates
+                            .iter()
+                            .any(|p| matches!(p, v2::FilterPredicate::UsedToCraft))
+                )
+            {
+                return Ok(EngineValueExpr::ZoneAggregate {
+                    zone: ValueZone::LinkedExile,
+                    filter: Box::new(EngineObjectFilter::any()),
+                    stat: stat_kind,
+                    op: StatAggregate::Sum,
+                });
+            }
             if ctx.last_moved_binding.is_none()
                 && ctx.in_loop_object.is_none()
                 && ctx.last_zone_put.is_none()
