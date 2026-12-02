@@ -2444,6 +2444,13 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 4c-2. Fuse `[ZoneOp(EachOpponent, Discard), ForEach(OpponentWhoDidntDiscard { count, filter }, followup)]`
+        //       into a per-opponent loop counting opponents who discarded fewer than `count` matching cards.
+        if let Some(next_i) = try_fuse_for_each_opponent_who_didnt_discard(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 4d. Fuse `[ZoneOp/Optional(EachPlayer | EachOpponent), ForEach(EachPlayerWhoDoes(same), followup)]`
         //     preserving APNAP order via StateTrack counters (Tempting Offer / per-player followups).
         if let Some(next_i) = try_fuse_for_each_player_who_does(effects, i, acc, ctx)? {
@@ -20671,12 +20678,10 @@ fn lower_for_each(
         v2::ForEachDomain::BasicLandTypeAmong(_) => Err(LoweringError::Unsupported(
             "v2:for-each-basic-land-type-among",
         )),
-        v2::ForEachDomain::PermanentType => Err(LoweringError::Unsupported(
-            "v2:stage4c:for-each-permanent-type",
-        )),
-        v2::ForEachDomain::DifferentPowerAmong(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:for-each-different-power-among",
-        )),
+        v2::ForEachDomain::PermanentType => lower_for_each_permanent_type(body, acc, ctx),
+        v2::ForEachDomain::DifferentPowerAmong(domain_filter) => {
+            lower_for_each_different_power_among(domain_filter, body, acc, ctx)
+        }
         v2::ForEachDomain::ExcessOverYourFilter { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:for-each-excess-over-your-filter",
         )),
@@ -33473,9 +33478,6 @@ fn lower_for_each_card_type(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    if body.is_empty() {
-        return Err(LoweringError::Unsupported("v2:for-each-empty-body"));
-    }
     const CARD_TYPES: [ast::CardTypeMask; 8] = [
         ast::CardTypeMask::ARTIFACT,
         ast::CardTypeMask::BATTLE,
@@ -33486,9 +33488,38 @@ fn lower_for_each_card_type(
         ast::CardTypeMask::PLANESWALKER,
         ast::CardTypeMask::SORCERY,
     ];
+    lower_for_each_card_type_slice(&CARD_TYPES, body, acc, ctx)
+}
+
+fn lower_for_each_permanent_type(
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    // CR 110.4a: The permanent types are artifact, battle, creature, enchantment, land, and planeswalker.
+    const PERMANENT_TYPES: [ast::CardTypeMask; 6] = [
+        ast::CardTypeMask::ARTIFACT,
+        ast::CardTypeMask::BATTLE,
+        ast::CardTypeMask::CREATURE,
+        ast::CardTypeMask::ENCHANTMENT,
+        ast::CardTypeMask::LAND,
+        ast::CardTypeMask::PLANESWALKER,
+    ];
+    lower_for_each_card_type_slice(&PERMANENT_TYPES, body, acc, ctx)
+}
+
+fn lower_for_each_card_type_slice(
+    card_types: &[ast::CardTypeMask],
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if body.is_empty() {
+        return Err(LoweringError::Unsupported("v2:for-each-empty-body"));
+    }
     let pool_slot = ctx.last_moved_binding;
     let mut moved_slots: Vec<BindingId> = Vec::new();
-    for ct in CARD_TYPES {
+    for &ct in card_types {
         ctx.last_moved_binding = pool_slot;
         let mut unrolled: Vec<v2::Effect> = body.to_vec();
         for eff in &mut unrolled {
@@ -33501,30 +33532,252 @@ fn lower_for_each_card_type(
             moved_slots.push(m);
         }
     }
-    if let Some(src_pool) = pool_slot
-        && !moved_slots.is_empty()
-    {
+    if !moved_slots.is_empty() {
         let all_moved_slot = ctx.alloc_binding()?;
         let union_q = ObjectQuery::Union(moved_slots.into_iter().map(ObjectQuery::Bound).collect());
         let mut collect_spec = ZoneOpSpec::move_all(union_q, EngineZoneDest::None);
         collect_spec.bind_moved = Some(all_moved_slot);
         acc.push(Instruction::ZoneOp(Box::new(collect_spec)));
-
-        let rest_slot = ctx.alloc_binding()?;
-        let mut rest_spec = ZoneOpSpec::move_all(
-            ObjectQuery::difference(
-                ObjectQuery::Bound(src_pool),
-                ObjectQuery::Bound(all_moved_slot),
-            ),
-            EngineZoneDest::None,
-        );
-        rest_spec.bind_moved = Some(rest_slot);
-        acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
-
         ctx.last_moved_binding = Some(all_moved_slot);
-        ctx.last_unchosen_binding = Some(rest_slot);
+
+        if let Some(src_pool) = pool_slot {
+            let rest_slot = ctx.alloc_binding()?;
+            let mut rest_spec = ZoneOpSpec::move_all(
+                ObjectQuery::difference(
+                    ObjectQuery::Bound(src_pool),
+                    ObjectQuery::Bound(all_moved_slot),
+                ),
+                EngineZoneDest::None,
+            );
+            rest_spec.bind_moved = Some(rest_slot);
+            acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
+            ctx.last_unchosen_binding = Some(rest_slot);
+        }
     }
     Ok(())
+}
+
+fn lower_for_each_different_power_among(
+    domain_filter: &v2::ObjectFilter,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let [
+        v2::Effect::PromptChoice {
+            chooser,
+            kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(choice_filter)),
+        },
+    ] = body
+    else {
+        return Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-different-power-among",
+        ));
+    };
+    if !choice_filter
+        .predicates
+        .contains(&v2::FilterPredicate::PowerOfChosenQuality)
+    {
+        return Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-different-power-among",
+        ));
+    }
+    let mut choice_clean = choice_filter.clone();
+    choice_clean
+        .predicates
+        .retain(|p| !matches!(p, v2::FilterPredicate::PowerOfChosenQuality));
+    if choice_clean.zones.is_empty() && !domain_filter.zones.is_empty() {
+        choice_clean.zones = domain_filter.zones.clone();
+    }
+    let resolve_zone = |zones: &[v2::ZoneRef],
+                        acc: &mut BodyAcc,
+                        ctx: &mut LowerCtx<'_>|
+     -> LowerResult<QueryZone> {
+        if zones.is_empty() {
+            Ok(QueryZone::Battlefield)
+        } else if zones.len() == 1 {
+            atoms::lower_zone_ref(zones[0], acc, ctx)
+        } else {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:for-each-different-power-among",
+            ))
+        }
+    };
+    let domain_zone = resolve_zone(&domain_filter.zones, acc, ctx)?;
+    let choice_zone = resolve_zone(&choice_clean.zones, acc, ctx)?;
+    let domain_ef = filter::lower_object_filter(domain_filter, ctx)?;
+    let choice_ef = filter::lower_object_filter(&choice_clean, ctx)?;
+    if domain_zone != choice_zone || domain_ef != choice_ef {
+        return Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-different-power-among",
+        ));
+    }
+    let chooser_sel = atoms::lower_player_ref(*chooser, acc, ctx)?;
+    let chosen_slot = ctx.alloc_binding()?;
+    let unchosen_slot = ctx.alloc_binding()?;
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser: chooser_sel,
+        domain: PromptDomain::Objects {
+            query: ObjectQuery::zone(domain_zone, domain_ef),
+            min: Box::new(EngineValueExpr::literal(i64::from(u16::MAX))),
+            max: Box::new(EngineValueExpr::literal(i64::from(u16::MAX))),
+            constraint: Some(SelectionConstraint::DistinctPowers),
+            max_total_power: None,
+            min_total_power: None,
+            hidden: false,
+            append_bindings: false,
+        },
+        category: ChoiceCategory::Generic,
+        bind_to: chosen_slot,
+        bind_unchosen: Some(unchosen_slot),
+        tag_partition: None,
+        auto_resolve_trivial: true,
+        option_branches: Vec::new(),
+    })));
+    ctx.last_moved_binding = Some(chosen_slot);
+    ctx.last_unchosen_binding = Some(unchosen_slot);
+    Ok(())
+}
+
+fn try_fuse_for_each_opponent_who_didnt_discard(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if ctx.in_loop_player {
+        return Ok(None);
+    }
+    let Some(v2::Effect::ForEach {
+        over: v2::ForEachDomain::OpponentWhoDidntDiscard { count, filter },
+        body: followup_body,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    let v2::Effect::ZoneOp {
+        actor: v2::PlayerRef::EachOpponent,
+        op: v2::ZoneOpKind::Discard { .. },
+        ..
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    if followup_body.is_empty() {
+        return Ok(None);
+    }
+    let req_filter = filter::lower_object_filter(filter, ctx)?;
+    let req_count = i64::from(*count);
+    let mut rewritten_first = effects[i].clone();
+    rewrite_loop_effect(&mut rewritten_first, v2::PlayerRef::EachOpponent);
+
+    let track_slot = ctx.alloc_binding()?;
+    let count_key = StateTrackKeySpec {
+        scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+            ResolvingPlayer::Controller,
+        ))),
+        name: format!("v2:didnt_discard:{}", track_slot.0),
+    };
+
+    let prev_loop = ctx.in_loop_player;
+    let prev_moved = ctx.last_moved_binding;
+    let prev_unchosen = ctx.last_unchosen_binding;
+    ctx.in_loop_player = true;
+    ctx.last_moved_binding = None;
+
+    let loop_body_res = (|| -> LowerResult<ExecutableBody> {
+        let mut sub_acc = BodyAcc::new();
+        lower_effects_into(std::slice::from_ref(&rewritten_first), &mut sub_acc, ctx)?;
+        if sub_acc.target_set {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:for-each-opponent-who-didnt-discard",
+            ));
+        }
+        let moved_slot = if let Some(slot) = ctx.last_moved_binding {
+            slot
+        } else {
+            let slot = ctx.alloc_binding()?;
+            let mut bound = false;
+            for ins in &mut sub_acc.instructions {
+                if let Instruction::ZoneOp(spec) = ins {
+                    spec.bind_moved = Some(slot);
+                    bound = true;
+                    break;
+                }
+            }
+            if !bound {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:for-each-opponent-who-didnt-discard",
+                ));
+            }
+            slot
+        };
+        for ins in &mut sub_acc.instructions {
+            ins.shift_jumps(1, 0);
+        }
+        sub_acc.instructions.insert(
+            0,
+            Instruction::BindEnv {
+                binding: moved_slot,
+                value: Box::new(ExecValue::Objects(Vec::new())),
+            },
+        );
+        let cond = EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::BoundCount {
+                binding: moved_slot,
+                filter: Some(Box::new(req_filter)),
+            }),
+            op: Comparison::Less,
+            right: Box::new(EngineValueExpr::literal(req_count)),
+        };
+        let branch_idx = sub_acc.instructions.len();
+        sub_acc.push(Instruction::BranchCondition {
+            condition: Box::new(cond),
+            destination: 0,
+        });
+        sub_acc.push(Instruction::UpdateStateTrack {
+            key: Box::new(count_key.clone()),
+            op: StateTrackOp::AddInt(Box::new(EngineValueExpr::literal(1))),
+        });
+        let after_inc = sub_acc.instructions.len();
+        if let Some(Instruction::BranchCondition { destination, .. }) =
+            sub_acc.instructions.get_mut(branch_idx)
+        {
+            *destination = after_inc;
+        }
+        sub_acc.into_body()
+    })();
+
+    ctx.in_loop_player = prev_loop;
+    ctx.last_moved_binding = prev_moved;
+    ctx.last_unchosen_binding = prev_unchosen;
+
+    let loop_body = loop_body_res?;
+    let repeat_body = lower_effect_body(followup_body, ctx)?;
+    if repeat_body.target != BodyTarget::None {
+        return Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-opponent-who-didnt-discard",
+        ));
+    }
+
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(count_key.clone()),
+        op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+    });
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachOpponent)),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(loop_body),
+    });
+    acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+        EngineValueExpr::StateTrackInt(Box::new(count_key.clone())),
+        repeat_body,
+    ))));
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(count_key),
+        op: StateTrackOp::Clear,
+    });
+    Ok(Some(i + 2))
 }
 
 fn remap_binding_in_object_query(q: &mut ObjectQuery, from: BindingId, to: BindingId) {
