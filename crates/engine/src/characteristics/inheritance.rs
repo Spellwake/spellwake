@@ -26,6 +26,15 @@ impl ActivationOriginPath {
             origin,
         }
     }
+
+    /// Return the static granting permanent (e.g. an Equipment or Aura) that granted this
+    /// activated ability, if any.
+    pub(crate) fn granting_object(&self) -> Option<ObjectId> {
+        match self.origin {
+            Some(EffectInstanceKey::Static { source, .. }) => Some(source),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

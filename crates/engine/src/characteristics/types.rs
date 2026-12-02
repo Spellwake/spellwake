@@ -717,6 +717,46 @@ pub struct AbilityChange {
     pub grants_goaded: bool,
     /// Grants an attachment kind (e.g. `AttachmentKind::Aura(restriction)` for "becomes an Aura with enchant ...").
     pub granted_attachment: Option<crate::attachment::AttachmentKind>,
+    /// Grants a dynamically resolved basic landwalk keyword (Traveler's Cloak, Giant Slug, Illusionary Presence, Excavator).
+    pub grant_chosen_landwalk: Option<ChosenLandwalkSource>,
+}
+
+/// Source for a dynamically resolved basic landwalk keyword in [`AbilityChange::grant_chosen_landwalk`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChosenLandwalkSource {
+    /// Basic land type chosen via `EntryTap::ChooseBasicLandType` as the source entered (Traveler's Cloak).
+    SourceEntryBasicLandType,
+    /// Basic land type chosen via `PromptChoice(BasicLandType)` earlier in resolution (Giant Slug, Illusionary Presence).
+    ResolutionChosenBasicLandType,
+    /// Basic land subtypes of the permanent sacrificed to pay this ability's cost (Excavator).
+    SacrificedLandTypes,
+}
+
+impl ChosenLandwalkSource {
+    /// Map a [`crate::land::BasicLandType`] to its corresponding basic landwalk keyword.
+    #[must_use]
+    pub const fn keyword_for_basic(lt: crate::land::BasicLandType) -> KeywordAbility {
+        match lt {
+            crate::land::BasicLandType::Plains => KeywordAbility::Plainswalk,
+            crate::land::BasicLandType::Island => KeywordAbility::Islandwalk,
+            crate::land::BasicLandType::Swamp => KeywordAbility::Swampwalk,
+            crate::land::BasicLandType::Mountain => KeywordAbility::Mountainwalk,
+            crate::land::BasicLandType::Forest => KeywordAbility::Forestwalk,
+        }
+    }
+
+    /// Map a [`crate::land::LandType`] to its corresponding basic landwalk keyword, if basic.
+    #[must_use]
+    pub const fn keyword_for_land(lt: crate::land::LandType) -> Option<KeywordAbility> {
+        match lt {
+            crate::land::LandType::Plains => Some(KeywordAbility::Plainswalk),
+            crate::land::LandType::Island => Some(KeywordAbility::Islandwalk),
+            crate::land::LandType::Swamp => Some(KeywordAbility::Swampwalk),
+            crate::land::LandType::Mountain => Some(KeywordAbility::Mountainwalk),
+            crate::land::LandType::Forest => Some(KeywordAbility::Forestwalk),
+            _ => None,
+        }
+    }
 }
 impl AbilityChange {
     pub(super) fn validate_grants(&self) -> Result<(), CharacteristicDefinitionError> {
@@ -2546,6 +2586,16 @@ impl ResolvedPartsSpec {
                             resolved
                                 .granted_keywords
                                 .insert(KeywordAbility::HexproofFrom(HexproofQuality::Color(c)));
+                        }
+                        if resolved.grant_chosen_landwalk
+                            == Some(ChosenLandwalkSource::ResolutionChosenBasicLandType)
+                        {
+                            if let Some(lt) = chosen_basic_land_type {
+                                resolved
+                                    .granted_keywords
+                                    .insert(ChosenLandwalkSource::keyword_for_basic(lt));
+                            }
+                            resolved.grant_chosen_landwalk = None;
                         }
                         ResolvedPart::Abilities(resolved)
                     }

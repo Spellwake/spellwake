@@ -6273,7 +6273,9 @@ fn matches_cast_spell_filter(
             .map_or(cast.mana_value().is_positive(), |count| {
                 cast.mana_value() > count
             }),
-        SpellSpecialFilter::CopyableInstruction | SpellSpecialFilter::AuraOrEquipment => false,
+        SpellSpecialFilter::CopyableInstruction
+        | SpellSpecialFilter::AuraOrEquipment
+        | SpellSpecialFilter::SharesColorWithMostRecentSpell => false,
     }
 }
 

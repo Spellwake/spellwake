@@ -789,6 +789,7 @@ impl Projection<'_, '_> {
                         ManaSpendEffect::RetainUntilEndOfCombat => PlayerManaSpendEffect::RetainUntilEndOfCombat,
                         ManaSpendEffect::CommanderEntryCounters => PlayerManaSpendEffect::CommanderEntryCounters,
                         ManaSpendEffect::SharedCommanderTypeScry => PlayerManaSpendEffect::SharedCommanderTypeScry,
+                        ManaSpendEffect::CommanderCastCountScry => PlayerManaSpendEffect::CommanderCastCountScry,
                         ManaSpendEffect::CantBeCountered(_) => PlayerManaSpendEffect::CantBeCountered,
                         ManaSpendEffect::GrantKeyword { .. } => PlayerManaSpendEffect::GrantKeyword,
                         ManaSpendEffect::GrantRiot(_) => PlayerManaSpendEffect::GrantRiot,
@@ -2685,6 +2686,9 @@ fn project_mana_spend_rider(
         }
         ManaSpendRiderKind::SharedCommanderTypeScry => {
             PlayerManaSpendRiderKind::SharedCommanderTypeScry
+        }
+        ManaSpendRiderKind::CommanderCastCountScry => {
+            PlayerManaSpendRiderKind::CommanderCastCountScry
         }
         ManaSpendRiderKind::CantBeCountered => PlayerManaSpendRiderKind::CantBeCountered,
         ManaSpendRiderKind::GrantKeyword {

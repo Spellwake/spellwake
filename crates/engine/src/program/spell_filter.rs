@@ -205,6 +205,8 @@ pub enum SpellSpecialFilter {
     CopyableInstruction,
     /// Aura or Equipment spell.
     AuraOrEquipment,
+    /// Shares a color with the spell most recently cast this turn (Mana Maze).
+    SharesColorWithMostRecentSpell,
 }
 
 /// Composable predicate over spells on the stack and completed casts,

@@ -1758,6 +1758,15 @@ impl EffectWindow {
                                 crate::toolbox::TagValue::Flag(true),
                                 crate::toolbox::TagValue::Text,
                             );
+                        if *kind == crate::toolbox::StickerKind::Name
+                            && let crate::toolbox::TagValue::Text(ref name) = sticker_val
+                        {
+                            self.characteristics
+                                .name_stickers
+                                .entry(id)
+                                .or_default()
+                                .push(name.clone());
+                        }
                         self.object_tags.set(
                             id,
                             crate::toolbox::TagKey::Label(format!("sticker:{kind_str}")),

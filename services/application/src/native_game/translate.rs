@@ -650,6 +650,12 @@ fn translate_mana_spend_rider(
             }
             ManaSpendRiderKind::SharedCommanderTypeScry
         }
+        PlayerManaSpendRiderKind::CommanderCastCountScry => {
+            if !spell_clauses.is_empty() {
+                return Err(NativeBridgeError::InvalidIntent);
+            }
+            ManaSpendRiderKind::CommanderCastCountScry
+        }
         PlayerManaSpendRiderKind::CantBeCountered => ManaSpendRiderKind::CantBeCountered,
         PlayerManaSpendRiderKind::GrantKeyword {
             keyword,

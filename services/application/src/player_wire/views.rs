@@ -33,6 +33,7 @@ fn nullable_rules<'de, D: serde::Deserializer<'de>>(
 pub enum PlayerManaSpendEffect {
     CommanderEntryCounters,
     SharedCommanderTypeScry,
+    CommanderCastCountScry,
     RetainUntilCleanup,
     RetainUntilEndOfCombat,
     CantBeCountered,

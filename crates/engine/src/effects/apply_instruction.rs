@@ -423,11 +423,39 @@ impl EffectWindow {
             matches!(
                 p,
                 crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom { .. }
+            ) || matches!(
+                p,
+                crate::characteristics::ResolvedPartSpec::Abilities(change)
+                    if change.grant_chosen_landwalk
+                        == Some(crate::characteristics::ChosenLandwalkSource::SacrificedLandTypes)
             )
         }) {
             let evaluated = self.evaluated_characteristics()?;
             let mut out = Vec::with_capacity(parts.0.len());
             for part in &parts.0 {
+                if let crate::characteristics::ResolvedPartSpec::Abilities(change) = part
+                    && change.grant_chosen_landwalk
+                        == Some(crate::characteristics::ChosenLandwalkSource::SacrificedLandTypes)
+                {
+                    let mut resolved = change.clone();
+                    if let Some(crate::effects::StackPayload::Instructions(payload)) =
+                        self.payloads.get(&entry.id())
+                        && let Some(lki) = payload.sacrificed_lki.as_deref()
+                    {
+                        for &lt in &lki.current_land_subtypes {
+                            if let Some(kw) =
+                                crate::characteristics::ChosenLandwalkSource::keyword_for_land(lt)
+                            {
+                                resolved.granted_keywords.insert(kw);
+                            }
+                        }
+                    }
+                    resolved.grant_chosen_landwalk = None;
+                    out.push(crate::characteristics::ResolvedPartSpec::Abilities(
+                        resolved,
+                    ));
+                    continue;
+                }
                 if let crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom {
                     donor,
                     scope,

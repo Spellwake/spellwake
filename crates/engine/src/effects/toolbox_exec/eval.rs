@@ -1652,6 +1652,24 @@ impl EffectWindow {
                 .filter(|id| self.window.cards().get(*id).is_some())
                 .into_iter()
                 .collect(),
+            ObjectQuery::GrantingSource => {
+                let granting = entry
+                    .or_else(|| self.window.resolving())
+                    .map(StackEntry::id)
+                    .and_then(|eid| self.payloads.get(&eid))
+                    .and_then(|payload| match payload {
+                        crate::effects::StackPayload::Instructions(p) => {
+                            p.activated_ability.as_ref()
+                        }
+                        _ => None,
+                    })
+                    .and_then(crate::characteristics::ActivationOriginPath::granting_object)
+                    .or(source_id);
+                granting
+                    .filter(|id| self.window.cards().get(*id).is_some())
+                    .into_iter()
+                    .collect()
+            }
             ObjectQuery::TriggerSubject => entry
                 .or_else(|| self.window.resolving())
                 .map(StackEntry::id)

@@ -80,6 +80,7 @@ pub(crate) struct GrantedAbilities {
     >,
     pub mana: Vec<ManaAbility>,
     pub zone_replacements: Vec<spellwake_engine::program::ZoneReplacementAbility>,
+    pub graveyard_self_cast: Option<spellwake_engine::program::GraveyardSelfCast>,
 }
 
 /// Lower a nested `CompiledFaceV2` (such as abilities granted to a creature, token, copy, or
@@ -89,7 +90,7 @@ pub(crate) fn lower_granted_face(
     face: &CompiledFaceV2,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<GrantedAbilities> {
-    let (granted, _) = lower_granted_face_inner(face, ctx, false)?;
+    let (granted, _) = lower_granted_face_inner(face, ctx, false, false)?;
     Ok(granted)
 }
 
@@ -106,22 +107,12 @@ fn granted_extra_cost_is_safe(
     ab: &ActivatedAbility,
 ) -> bool {
     match cost {
-        spellwake_engine::activated::ExtraActivationCost::PaySnowMana(_) => true,
-        spellwake_engine::activated::ExtraActivationCost::Unattach { self_source: true } => {
-            // Keep granted Equipment abilities that move `Source` to another zone (e.g. Razor
-            // Boomerang returning itself to hand) fail-closed because `ObjectQuery::Source` in
-            // a granted body refers to the equipped creature, not the granting Equipment.
-            !ab.body.instructions.iter().any(|ins| {
-                matches!(
-                    ins,
-                    spellwake_engine::program::Instruction::ZoneOp(spec)
-                        if matches!(
-                            spec.source,
-                            spellwake_engine::toolbox::ObjectQuery::Source
-                        )
-                )
-            })
-        }
+        spellwake_engine::activated::ExtraActivationCost::PaySnowMana(_)
+        | spellwake_engine::activated::ExtraActivationCost::Unattach { self_source: true } => true,
+        // When the granted ability already taps the equipped creature (`{T}` via `ab.cost.tap`),
+        // an additional `TapSource` extra cost unambiguously taps the granting Equipment
+        // (e.g. Fishing Pole: "{1}, {T}, Tap Fishing Pole: ...").
+        spellwake_engine::activated::ExtraActivationCost::TapSource => ab.source_cost.taps_source(),
         _ => false,
     }
 }
@@ -133,13 +124,14 @@ pub(crate) fn lower_granted_face_with_restrictions(
     face: &CompiledFaceV2,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(GrantedAbilities, Vec<GrantedActivatedEntry>)> {
-    lower_granted_face_inner(face, ctx, true)
+    lower_granted_face_inner(face, ctx, true, false)
 }
 
 fn lower_granted_face_inner(
     face: &CompiledFaceV2,
     ctx: &mut LowerCtx<'_>,
     allow_activation_restrictions: bool,
+    allow_graveyard_self_cast: bool,
 ) -> LowerResult<(GrantedAbilities, Vec<GrantedActivatedEntry>)> {
     if !face.is_ok() {
         return Err(LoweringError::ParseIncomplete);
@@ -297,7 +289,7 @@ fn lower_granted_face_inner(
         || scratch.assist
         || scratch.cipher
         || scratch.can_be_commander
-        || scratch.graveyard_self_cast.is_some()
+        || (!allow_graveyard_self_cast && scratch.graveyard_self_cast.is_some())
         || scratch.printed_toxic.is_some()
     {
         return Err(LoweringError::Unsupported(
@@ -347,6 +339,50 @@ fn lower_granted_face_inner(
             .remove(&ab_id)
             .unwrap_or_default();
         if restriction.is_some() || !extra_costs.is_empty() || !hybrid_symbols.is_empty() {
+            // In Equipment-granted abilities that unattach or tap the granting Equipment
+            // (e.g. Razor Boomerang, Fishing Pole), self-object references in zone moves /
+            // counter mutations target the granting Equipment (`GrantingSource`), while
+            // `{T}` and damage source remain the equipped creature (`Source`).
+            let has_unattach_self = extra_costs.iter().any(|c| {
+                matches!(
+                    c,
+                    spellwake_engine::activated::ExtraActivationCost::Unattach {
+                        self_source: true
+                    }
+                )
+            });
+            let has_tap_granting_source = ab.source_cost.taps_source()
+                && extra_costs.iter().any(|c| {
+                    matches!(
+                        c,
+                        spellwake_engine::activated::ExtraActivationCost::TapSource
+                    )
+                });
+            if has_unattach_self || has_tap_granting_source {
+                for ins in &mut ab.body.instructions {
+                    match ins {
+                        spellwake_engine::program::Instruction::ZoneOp(spec)
+                            if has_unattach_self
+                                && matches!(
+                                    spec.source,
+                                    spellwake_engine::toolbox::ObjectQuery::Source
+                                ) =>
+                        {
+                            spec.source = spellwake_engine::toolbox::ObjectQuery::GrantingSource;
+                        }
+                        spellwake_engine::program::Instruction::MutateObject(spec)
+                            if has_tap_granting_source
+                                && matches!(
+                                    spec.source,
+                                    spellwake_engine::toolbox::ObjectQuery::Source
+                                ) =>
+                        {
+                            spec.source = spellwake_engine::toolbox::ObjectQuery::GrantingSource;
+                        }
+                        _ => {}
+                    }
+                }
+            }
             activated_restricted.push(GrantedActivatedEntry {
                 ability: ab,
                 restriction,
@@ -381,6 +417,7 @@ fn lower_granted_face_inner(
             static_conditions: scratch.static_conditions,
             mana: scratch.mana,
             zone_replacements: scratch.zone_replacements,
+            graveyard_self_cast: scratch.graveyard_self_cast,
         },
         activated_restricted,
     ))
@@ -3265,7 +3302,7 @@ fn lower_face_v2_inner(
                     }
                     v2::StickerPayload::Face(subface) => {
                         let (mut granted, activated_restricted) =
-                            lower_granted_face_with_restrictions(subface, &mut ctx)?;
+                            lower_granted_face_inner(subface, &mut ctx, true, true)?;
                         if !granted.static_conditions.is_empty() {
                             return Err(LoweringError::Unsupported(
                                 "v2:granted:auxiliary-program-state",
@@ -3305,6 +3342,7 @@ fn lower_face_v2_inner(
                             activated: granted.activated,
                             triggered: granted.triggered,
                             continuous: granted.statics,
+                            graveyard_self_cast: granted.graveyard_self_cast,
                         });
                     }
                 }

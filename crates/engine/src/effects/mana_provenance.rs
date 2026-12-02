@@ -585,6 +585,27 @@ impl EffectWindow {
                         units: count,
                     });
                 }
+                ManaSpendEffect::CommanderCastCountScry if is_commander => {
+                    events.push(RulesOccurrence::ManaSpendTriggered {
+                        source,
+                        player: payer,
+                        body: Box::new(ExecutableBody::new(
+                            crate::program::BodyTarget::None,
+                            vec![crate::program::Instruction::MutatePlayer(Box::new(
+                                crate::toolbox::MutatePlayerSpec::scry(
+                                    crate::program::ResolvingPlayer::Controller,
+                                    crate::program::ValueExpr::PlayerStat(
+                                        crate::program::PlayerStatExpr::CommanderCastCount(
+                                            crate::program::ResolvingPlayer::Controller,
+                                        ),
+                                    ),
+                                ),
+                            ))],
+                        )),
+                        stack_subject: None,
+                        units: 1.into(),
+                    });
+                }
                 ManaSpendEffect::CantBeCountered(_) if filter_matches => {
                     self.window.mark_protected_by_spent_mana(entry)?;
                 }
