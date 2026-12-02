@@ -3406,6 +3406,16 @@ fn build_source_and_selection(
                             .predicates
                             .retain(|p| !is_distinct_mana_values_pred(p));
                     }
+                    Some(SelectionConstraint::DistinctCardTypes) => {
+                        f_clean
+                            .predicates
+                            .retain(|p| !is_distinct_card_types_pred(p));
+                    }
+                    Some(SelectionConstraint::MinDistinctCardTypes(_)) => {
+                        f_clean
+                            .stat_bounds
+                            .retain(|b| !is_min_distinct_card_types_bound(b));
+                    }
                     _ => {}
                 }
                 if let Some((cmp_op, bound_val)) =
@@ -3527,7 +3537,21 @@ fn build_source_and_selection(
                         chooser,
                     }
                 } else {
-                    let (min, max) = lower_count_bounds(cs, acc, ctx)?;
+                    let (mut min, mut max) = lower_count_bounds(cs, acc, ctx)?;
+                    if matches!(constraint, Some(SelectionConstraint::DistinctCardTypes))
+                        && cs.up_to
+                        && !cs.any_number
+                        && cs.count == v2::ValueExpr::Const(1)
+                    {
+                        min = EngineValueExpr::literal(0);
+                        max = EngineValueExpr::literal(9);
+                    } else if matches!(
+                        constraint,
+                        Some(SelectionConstraint::MinDistinctCardTypes(_))
+                    ) && cs.any_number
+                    {
+                        min = EngineValueExpr::literal(1);
+                    }
                     ZoneSelection::Prompt {
                         chooser,
                         min: Box::new(min),
@@ -4330,6 +4354,53 @@ fn is_distinct_mana_values_pred(p: &v2::FilterPredicate) -> bool {
     )
 }
 
+fn is_distinct_card_types_pred(pred: &v2::FilterPredicate) -> bool {
+    matches!(
+        pred,
+        v2::FilterPredicate::SharesPropertyWith {
+            property: v2::SharedProperty::CardType,
+            reference,
+            negated: true,
+        } if matches!(
+            reference.as_ref(),
+            v2::SubjectRef::Each(inner)
+                if inner.all_types.is_empty()
+                    && inner.any_types.is_empty()
+                    && inner.forbidden_types.is_empty()
+                    && inner.subtypes.is_empty()
+                    && inner.predicates.is_empty()
+                    && inner.flags.is_empty()
+        )
+    )
+}
+
+fn is_min_distinct_card_types_bound(b: &v2::StatBound) -> bool {
+    b.stat == ast::StatKind::ManaValue
+        && b.op == ast::CompareOp::Ge
+        && matches!(
+            b.value.as_ref(),
+            v2::ValueExpr::Add(lhs, rhs)
+                if matches!(lhs.as_ref(), v2::ValueExpr::DistinctCardTypesAmong(_))
+                    && matches!(rhs.as_ref(), v2::ValueExpr::Const(n) if *n > 0 && u8::try_from(*n).is_ok())
+        )
+}
+
+fn extract_min_distinct_card_types(bounds: &[v2::StatBound]) -> Option<u8> {
+    bounds.iter().find_map(|b| {
+        if b.stat == ast::StatKind::ManaValue
+            && b.op == ast::CompareOp::Ge
+            && let v2::ValueExpr::Add(lhs, rhs) = b.value.as_ref()
+            && matches!(lhs.as_ref(), v2::ValueExpr::DistinctCardTypesAmong(_))
+            && let v2::ValueExpr::Const(n) = rhs.as_ref()
+            && *n > 0
+        {
+            u8::try_from(*n).ok()
+        } else {
+            None
+        }
+    })
+}
+
 fn selection_constraint_from_filter(f: &v2::ObjectFilter) -> Option<SelectionConstraint> {
     if f.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
         Some(SelectionConstraint::DistinctNames)
@@ -4337,8 +4408,11 @@ fn selection_constraint_from_filter(f: &v2::ObjectFilter) -> Option<SelectionCon
         Some(SelectionConstraint::DistinctPowers)
     } else if f.predicates.iter().any(is_distinct_mana_values_pred) {
         Some(SelectionConstraint::DistinctManaValues)
+    } else if f.predicates.iter().any(is_distinct_card_types_pred) {
+        Some(SelectionConstraint::DistinctCardTypes)
     } else {
-        None
+        extract_min_distinct_card_types(&f.stat_bounds)
+            .map(SelectionConstraint::MinDistinctCardTypes)
     }
 }
 

@@ -481,6 +481,7 @@ impl EffectWindow {
             matches!(
                 p,
                 crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom { .. }
+                    | crate::characteristics::ResolvedPartSpec::CannotAttackResolvingPlayer(_)
             ) || matches!(
                 p,
                 crate::characteristics::ResolvedPartSpec::Abilities(change)
@@ -512,6 +513,20 @@ impl EffectWindow {
                     out.push(crate::characteristics::ResolvedPartSpec::Abilities(
                         resolved,
                     ));
+                    continue;
+                }
+                if let crate::characteristics::ResolvedPartSpec::CannotAttackResolvingPlayer(rp) =
+                    part
+                {
+                    if let Ok(seat) = self.resolving_player_identity_at(*rp, cursor) {
+                        out.push(
+                            crate::characteristics::ResolvedPartSpec::BlockingRestriction(
+                                crate::characteristics::BlockingRestriction::CannotAttackPlayer(
+                                    seat,
+                                ),
+                            ),
+                        );
+                    }
                     continue;
                 }
                 if let crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom {

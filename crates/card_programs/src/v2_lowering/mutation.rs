@@ -5096,7 +5096,36 @@ fn lower_apply_rule_mutation(
                     BlockingRestriction::CannotAttackSourceController,
                 )]
             } else {
-                return Err(LoweringError::Unsupported("v2:rule-cant-attack-target"));
+                let targets_that_player_or_pw = ctx.in_loop_player
+                    && match target.as_ref() {
+                        v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer) => true,
+                        v2::SubjectRef::Compound(parts) => {
+                            parts.iter().any(|p| {
+                                matches!(p, v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer))
+                            }) && parts.iter().all(|p| match p {
+                                v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer) => true,
+                                v2::SubjectRef::Group(f)
+                                | v2::SubjectRef::Each(f)
+                                | v2::SubjectRef::All(f) => {
+                                    (f.any_types.0 & ast::CardTypeMask::PLANESWALKER.0) != 0
+                                        || (f.all_types.0 & ast::CardTypeMask::PLANESWALKER.0) != 0
+                                        || f.any_permanent
+                                }
+                                _ => false,
+                            })
+                        }
+                        _ => false,
+                    };
+                if targets_that_player_or_pw {
+                    let rp = if ctx.in_loop_player {
+                        ResolvingPlayer::LoopPlayer
+                    } else {
+                        ResolvingPlayer::UniqueRelatedPlayer
+                    };
+                    vec![ResolvedPartSpec::CannotAttackResolvingPlayer(rp)]
+                } else {
+                    return Err(LoweringError::Unsupported("v2:rule-cant-attack-target"));
+                }
             }
         }
         v2::RuleRestrictionKind::CantAttackUnless(unless_cond)
@@ -11643,4 +11672,375 @@ pub(super) fn apply_new_subtype_cant_be_restriction(
     Err(LoweringError::Unsupported(
         "v2:stage4c:effect-restriction-note",
     ))
+}
+
+fn is_cant_be_regenerated_for_prior_destroy(eff: &v2::Effect, allow_destroyed_group: bool) -> bool {
+    let v2::Effect::MutateObject {
+        subject: mut_subj,
+        mutation: v2::ObjectMutation::CantBeRegenerated,
+        duration,
+    } = eff
+    else {
+        return false;
+    };
+    if !matches!(
+        duration,
+        v2::Duration::Instant | v2::Duration::UntilEndOfTurn
+    ) {
+        return false;
+    }
+    let matches_anaphora = matches!(
+        mut_subj,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+                | v2::AnaphoraRef::Them
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThoseCreatures
+                | v2::AnaphoraRef::ThosePermanents
+                | v2::AnaphoraRef::SameTarget
+        ) | v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+    );
+    if matches_anaphora {
+        return true;
+    }
+    allow_destroyed_group
+        && matches!(
+            mut_subj,
+            v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)
+                if f.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::AffectedByPriorAction(
+                            v2::PriorActionKind::DestroyedThisWay
+                        )
+                    )
+                })
+        )
+}
+
+pub(super) fn try_fuse_destroy_no_regen(
+    effects: &[v2::Effect],
+    i: usize,
+) -> Option<(Vec<v2::Effect>, usize)> {
+    if let v2::Effect::Unless {
+        body,
+        payer,
+        cost,
+        condition,
+    } = &effects[i]
+        && body.len() == 1
+        && let v2::Effect::ZoneOp {
+            actor,
+            op: v2::ZoneOpKind::Destroy {
+                can_regenerate: true,
+            },
+            subject,
+            from,
+            to,
+            modifiers,
+            except,
+            count,
+        } = &body[0]
+        && effects
+            .get(i + 1)
+            .is_some_and(|e| is_cant_be_regenerated_for_prior_destroy(e, true))
+    {
+        let fused_destroy = v2::Effect::ZoneOp {
+            actor: *actor,
+            op: v2::ZoneOpKind::Destroy {
+                can_regenerate: false,
+            },
+            subject: subject.clone(),
+            from: from.clone(),
+            to: to.clone(),
+            modifiers: modifiers.clone(),
+            except: except.clone(),
+            count: count.clone(),
+        };
+        return Some((
+            vec![v2::Effect::Unless {
+                body: vec![fused_destroy],
+                payer: *payer,
+                cost: cost.clone(),
+                condition: condition.clone(),
+            }],
+            i + 2,
+        ));
+    }
+    let v2::Effect::ZoneOp {
+        actor,
+        op: v2::ZoneOpKind::Destroy {
+            can_regenerate: true,
+        },
+        subject,
+        from,
+        to,
+        modifiers,
+        except,
+        count,
+    } = &effects[i]
+    else {
+        return None;
+    };
+    let fused_destroy = v2::Effect::ZoneOp {
+        actor: *actor,
+        op: v2::ZoneOpKind::Destroy {
+            can_regenerate: false,
+        },
+        subject: subject.clone(),
+        from: from.clone(),
+        to: to.clone(),
+        modifiers: modifiers.clone(),
+        except: except.clone(),
+        count: count.clone(),
+    };
+    if effects
+        .get(i + 1)
+        .is_some_and(|e| is_cant_be_regenerated_for_prior_destroy(e, true))
+    {
+        return Some((vec![fused_destroy], i + 2));
+    }
+    // Also handle one intervening effect (e.g. Kirtar's Wrath Threshold arm:
+    // "destroy all creatures, then create two 1/1 white Spirit creature tokens with flying.
+    // Creatures destroyed this way can't be regenerated.").
+    if let Some(mid) = effects.get(i + 1)
+        && !matches!(
+            mid,
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Destroy { .. },
+                ..
+            }
+        )
+        && effects
+            .get(i + 2)
+            .is_some_and(|e| is_cant_be_regenerated_for_prior_destroy(e, true))
+    {
+        return Some((vec![fused_destroy, mid.clone()], i + 3));
+    }
+    None
+}
+
+/// Lower `[PromptChoice(ChooseObject(Compound([TargetPlayer(1), TargetObject(filter, AnyNumber)]))), ChangeAttackTargetTo(ThoseCreatures, ThatPlayer)]`
+/// (e.g. Portal Manipulator) into a 2-slot MultiTarget + `ChangeAttackDefender`.
+pub(super) fn try_lower_choose_player_and_redirect_attackers(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(v2::Effect::PromptChoice {
+        chooser: v2::PlayerRef::You,
+        kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Compound(parts)),
+    }) = effects.get(i)
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::SubjectRef::TargetPlayer {
+            opponent_only,
+            count: v2::TargetCount::Exact(1),
+        },
+        v2::SubjectRef::TargetObject {
+            filter: obj_flt,
+            count: v2::TargetCount::AnyNumber,
+            another: false,
+        },
+    ] = parts.as_slice()
+    else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::ChangeAttackTargetTo {
+        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThoseCreatures | v2::AnaphoraRef::Them),
+        target: v2::PlayerRef::ThatPlayer,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    let player_slot = ctx.alloc_binding()?;
+    let player_kind = spellwake_engine::program::SingleTargetKind::Player {
+        opponents_only: *opponent_only,
+    };
+    acc.register_multi_slot(spellwake_engine::program::TargetSlotSpec::single(
+        player_kind,
+        player_slot,
+    ))?;
+    let prev_player_tgt = ctx.last_player_target;
+    ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+    let obj_ef = filter::lower_object_filter(obj_flt, ctx)?;
+    ctx.last_player_target = prev_player_tgt;
+    let obj_slot = ctx.alloc_binding()?;
+    acc.register_multi_slot(spellwake_engine::program::TargetSlotSpec::new(
+        spellwake_engine::program::SingleTargetKind::Object {
+            zone: spellwake_engine::program::TargetZone::Battlefield,
+            filter: obj_ef,
+        },
+        spellwake_engine::program::TargetBound::Fixed(0),
+        spellwake_engine::program::TargetBound::AnyNumber,
+        obj_slot,
+    ))?;
+    acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+        ObjectQuery::Bound(obj_slot),
+        EngineObjectMutation::Combat(
+            spellwake_engine::toolbox::ObjectCombatOp::ChangeAttackDefender(PlayerSelector::Bound(
+                player_slot,
+            )),
+        ),
+    ))));
+    Ok(Some(i + 2))
+}
+
+/// Lower `[PromptChoice(EachOpponent|EachPlayer, ChooseObject(permanent of each permanent type)), ZoneOp(Sacrifice, TheRest)]`
+/// (e.g. Liliana, Dreadhorde General -9) into a per-player loop choosing 1 permanent of each of
+/// the 6 permanent types and sacrificing the difference.
+pub(super) fn try_lower_choose_each_permanent_type_and_sacrifice_rest(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    const PERMANENT_TYPES: [spellwake_engine::program::CardType; 6] = [
+        spellwake_engine::program::CardType::Artifact,
+        spellwake_engine::program::CardType::Battle,
+        spellwake_engine::program::CardType::Creature,
+        spellwake_engine::program::CardType::Enchantment,
+        spellwake_engine::program::CardType::Land,
+        spellwake_engine::program::CardType::Planeswalker,
+    ];
+    let Some(v2::Effect::PromptChoice {
+        chooser,
+        kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(flt)),
+    }) = effects.get(i)
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        chooser,
+        v2::PlayerRef::EachOpponent | v2::PlayerRef::EachPlayer
+    ) || !flt.any_permanent
+        || !flt.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::SharesPropertyWith {
+                    property: v2::SharedProperty::PermanentType,
+                    reference,
+                    negated: true,
+                } if matches!(reference.as_ref(), v2::SubjectRef::Each(inner) if inner.predicates.is_empty())
+            )
+        })
+    {
+        return Ok(None);
+    }
+    let Some(v2::Effect::ZoneOp {
+        op: v2::ZoneOpKind::Sacrifice,
+        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest),
+        ..
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    let chooser_sel = atoms::lower_player_ref(*chooser, acc, ctx)?;
+    let loop_player = PlayerSelector::Bound(spellwake_engine::toolbox::BindingId::LOOP_PLAYER);
+    let mut sub_instrs = Vec::with_capacity(7);
+    let mut chosen_slots = Vec::with_capacity(6);
+    for ty in PERMANENT_TYPES {
+        let slot = ctx.alloc_binding()?;
+        let ef = EngineObjectFilter::any().map_clauses(|mut c| {
+            c.required_types = c.required_types.with(ty);
+            c
+        });
+        sub_instrs.push(Instruction::PromptChoice(Box::new(
+            spellwake_engine::toolbox::PromptChoiceSpec {
+                chooser: loop_player.clone(),
+                domain: spellwake_engine::toolbox::PromptDomain::Objects {
+                    query: ObjectQuery::zone(
+                        spellwake_engine::toolbox::QueryZone::BattlefieldControlledBy(Box::new(
+                            loop_player.clone(),
+                        )),
+                        ef,
+                    ),
+                    min: Box::new(EngineValueExpr::literal(1)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    max_total_power: None,
+                    min_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            },
+        )));
+        chosen_slots.push(ObjectQuery::Bound(slot));
+    }
+    let to_sac = ObjectQuery::difference(
+        ObjectQuery::zone(
+            spellwake_engine::toolbox::QueryZone::BattlefieldControlledBy(Box::new(loop_player)),
+            EngineObjectFilter::any(),
+        ),
+        ObjectQuery::Union(chosen_slots),
+    );
+    sub_instrs.push(Instruction::ZoneOp(Box::new(
+        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+            to_sac,
+            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice,
+            },
+        ),
+    )));
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(chooser_sel),
+        bind_player: spellwake_engine::toolbox::BindingId::LOOP_PLAYER,
+        body: Box::new(spellwake_engine::program::ExecutableBody::new(
+            spellwake_engine::program::BodyTarget::None,
+            sub_instrs,
+        )),
+    });
+    Ok(Some(i + 2))
+}
+
+/// Lower `BranchCondition { condition: DieRollExtremeResult { player: AnyOpponent, highest, tied_ok: false }, then_body, else_body: [] }`
+/// (e.g. Chaos Dragon) into a `ForEachPlayerQuery` over `PlayerSelector::StatExtremum(EachPlayer, LastDieRoll, highest)`.
+pub(super) fn try_lower_die_roll_extreme_branch(
+    cond: &v2::ConditionExpr,
+    then_body: &[v2::Effect],
+    else_body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    if !else_body.is_empty() {
+        return Ok(false);
+    }
+    let v2::ConditionExpr::DieRollExtremeResult {
+        player: v2::PlayerRef::AnyOpponent,
+        highest,
+        tied_ok: false,
+    } = cond
+    else {
+        return Ok(false);
+    };
+    let prev_loop = ctx.in_loop_player;
+    ctx.in_loop_player = true;
+    let sub_res = effect::lower_effect_body(then_body, ctx);
+    ctx.in_loop_player = prev_loop;
+    let sub_body = sub_res?;
+    if sub_body.target != spellwake_engine::program::BodyTarget::None {
+        return Ok(false);
+    }
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::StatExtremum {
+            base: Box::new(PlayerSelector::Group(
+                spellwake_engine::program::AffectedPlayers::EachPlayer,
+            )),
+            stat: spellwake_engine::toolbox::PlayerExtremumStat::LastDieRoll,
+            highest: *highest,
+        }),
+        bind_player: spellwake_engine::toolbox::BindingId::LOOP_PLAYER,
+        body: Box::new(sub_body),
+    });
+    Ok(true)
 }

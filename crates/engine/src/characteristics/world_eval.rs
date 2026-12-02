@@ -1351,8 +1351,14 @@ fn matches_world_clause_with_loop(
                 })
             }),
         CombatFilter::BlockingTrigger => ctx.trigger_subject.is_some_and(|trig| {
-            ctx.combat
-                .is_some_and(|c| c.blocker(id).is_some_and(|b| b.attackers().contains(&trig)))
+            ctx.combat.is_some_and(|c| {
+                c.blocker(id).is_some_and(|b| {
+                    b.attackers().contains(&trig)
+                        || c.blocker(trig).is_some_and(|tb| {
+                            b.attackers().iter().any(|a| tb.attackers().contains(a))
+                        })
+                })
+            })
         }),
         CombatFilter::BlockedByTrigger => ctx.trigger_subject.is_some_and(|trig| {
             ctx.combat
@@ -3669,7 +3675,8 @@ fn matches_world_clause_with_loop(
             | RelationReference::Bound(_)
             | RelationReference::AnotherInLastMoved
             | RelationReference::AnotherInBound(_)
-            | RelationReference::SpellCastThisTurn => {}
+            | RelationReference::SpellCastThisTurn
+            | RelationReference::ConvokedSource => {}
         }
         let matched = eval_relation_predicate(
             p,
@@ -7699,6 +7706,7 @@ fn eval_world_player_selector(
             let metric = |seat: SeatId| -> Option<RulesInteger> {
                 match stat {
                     PlayerExtremumStat::LifeTotal => ctx.life.and_then(|l| l.get(seat)).cloned(),
+                    PlayerExtremumStat::LastDieRoll => None,
                     PlayerExtremumStat::CardsInHand => Some(RulesInteger::from_usize(
                         ctx.cards
                             .iter()
@@ -8731,6 +8739,7 @@ pub(crate) fn objects_share_property(
                     .iter()
                     .any(|r| r.blocker != reference.object && r.attacker == cand.object)
         }),
+        SharedObjectProperty::ExactColorSet => cand.current_colors == reference.current_colors,
     }
 }
 
@@ -8920,7 +8929,8 @@ pub(crate) fn matches_selector_extra_filter(
                 | RelationReference::AnotherInLastMoved
                 | RelationReference::AnotherInBound(_)
                 | RelationReference::SpellCastThisTurn
-                | RelationReference::ExiledWithSource => {}
+                | RelationReference::ExiledWithSource
+                | RelationReference::ConvokedSource => {}
             }
             if !eval_relation_predicate(p, &refs, rel_pred, name_rules, controller, combat, None) {
                 return false;

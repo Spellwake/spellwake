@@ -176,6 +176,13 @@ impl EffectWindow {
                 }
                 true
             }
+            SelectionConstraint::MinDistinctCardTypes(min_types) => {
+                let mut all_types = BTreeSet::new();
+                for obj in &objects {
+                    all_types.extend(obj.current_types.iter().copied());
+                }
+                all_types.len() >= usize::from(min_types)
+            }
         })
     }
 
@@ -821,6 +828,13 @@ impl EffectWindow {
                 if !is_secret {
                     option_indices = mapped_indices.clone();
                 }
+                if let Some(src) = source_id
+                    && let Some(&first) = mapped_indices.first()
+                {
+                    self.characteristics
+                        .entry_player_option_choices
+                        .insert((src, chooser), first);
+                }
                 if let Some(cur) = self.resolution_cursor_mut()
                     && let Some(&first) = mapped_indices.first()
                 {
@@ -837,10 +851,17 @@ impl EffectWindow {
             }
             PromptChoiceReply::Color(color) => {
                 chosen_count = 1;
+                let mask = mana_to_color_mask(color);
+                self.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Player(
+                        chooser,
+                        "last_chosen_color_mask".to_owned(),
+                    ),
+                    crate::toolbox::StateTrackValue::Int(i64::from(mask.bits()).into()),
+                );
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.chosen_effect_color = Some(color);
-                    cur.env
-                        .bind(spec.bind_to, ExecValue::Colors(mana_to_color_mask(color)));
+                    cur.env.bind(spec.bind_to, ExecValue::Colors(mask));
                 }
             }
             PromptChoiceReply::CardType(ty) => {

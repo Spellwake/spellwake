@@ -468,6 +468,8 @@ pub enum CastPermissionAltCost {
     Free,
     PayLifeEqualToManaValue,
     Mana(crate::mana::ManaCost),
+    /// Cast from this zone using Sneak (pay mana + return an unblocked attacker during declare blockers).
+    Sneak(crate::mana::ManaCost),
 }
 
 /// Generalized cast/play permission specification for [`CastPermissionRule::ZoneCastExt`].

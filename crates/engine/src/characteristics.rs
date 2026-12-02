@@ -509,6 +509,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) entry_color_choices: BTreeMap<ObjectId, Color>,
     pub(crate) entry_color_masks: BTreeMap<ObjectId, crate::program::ColorMask>,
     pub(crate) entry_option_choices: BTreeMap<ObjectId, u8>,
+    pub(crate) entry_player_option_choices: BTreeMap<(ObjectId, SeatId), u8>,
     pub(crate) entry_player_choices: BTreeMap<ObjectId, SeatId>,
     pub(crate) name_stickers: BTreeMap<ObjectId, Vec<String>>,
     pub(crate) indestructible_counters: BTreeMap<ObjectId, RulesInteger>,
@@ -785,6 +786,7 @@ impl Default for CharacteristicState {
             entry_color_choices: BTreeMap::new(),
             entry_color_masks: BTreeMap::new(),
             entry_option_choices: BTreeMap::new(),
+            entry_player_option_choices: BTreeMap::new(),
             entry_player_choices: BTreeMap::new(),
             name_stickers: BTreeMap::new(),
             indestructible_counters: BTreeMap::new(),
@@ -2133,6 +2135,8 @@ impl CharacteristicState {
             .retain(|source, _| live.contains(source));
         self.entry_option_choices
             .retain(|source, _| live.contains(source));
+        self.entry_player_option_choices
+            .retain(|(source, _), _| live.contains(source));
         self.entry_player_choices
             .retain(|source, _| live.contains(source));
         self.indestructible_counters

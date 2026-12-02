@@ -323,6 +323,7 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
             | ResolvedPartSpec::Control(_)
             | ResolvedPartSpec::Color(_)
             | ResolvedPartSpec::ChosenColor { .. }
+            | ResolvedPartSpec::CannotAttackResolvingPlayer(_)
             | ResolvedPartSpec::ChosenBasicLandType { .. }
             | ResolvedPartSpec::WordTextChange(_)
             | ResolvedPartSpec::ProtectionFromEachOpponent

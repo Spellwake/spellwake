@@ -2088,6 +2088,16 @@ pub(super) fn select_affected(
                         objects,
                         battlefield,
                     ))
+                && selector
+                    .controller_chose_entry_option
+                    .is_none_or(|expected| {
+                        state.is_some_and(|st| {
+                            object.controller.is_some_and(|seat| {
+                                st.entry_player_option_choices.get(&(source, seat)).copied()
+                                    == Some(expected)
+                            })
+                        })
+                    })
                 && (!selector.forbids_enchanted
                     || !battlefield
                         .iter()

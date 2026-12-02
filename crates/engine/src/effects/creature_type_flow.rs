@@ -6233,6 +6233,9 @@ impl EffectWindow {
                                     SharedObjectProperty::Color => {
                                         !a.current_colors.is_disjoint(&b.current_colors)
                                     }
+                                    SharedObjectProperty::ExactColorSet => {
+                                        a.current_colors == b.current_colors
+                                    }
                                     SharedObjectProperty::CardType => {
                                         !a.current_types.is_disjoint(&b.current_types)
                                     }

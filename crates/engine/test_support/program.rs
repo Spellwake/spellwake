@@ -8968,6 +8968,9 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 ResolvedPartSpec::InheritAbilitiesFrom { donor, scope } => {
                     json!({"tag":"InheritAbilitiesFrom","donor":format!("{donor:?}"),"scope":format!("{scope:?}")})
                 }
+                ResolvedPartSpec::CannotAttackResolvingPlayer(player) => {
+                    json!({"tag":"CannotAttackResolvingPlayer","player":format!("{player:?}")})
+                }
             })
             .collect::<Vec<_>>()
     )

@@ -2553,6 +2553,26 @@ pub(crate) fn lower_resolution_condition(
         v2::ConditionExpr::SubjectState { subject, state } => {
             lower_subject_state_condition(subject, *state, ctx)
         }
+        v2::ConditionExpr::SubjectMatches { subject, filter }
+            if filter.combat == Some(ast::CombatState::Attacking)
+                && matches!(
+                    filter.predicates.as_slice(),
+                    [v2::FilterPredicate::AttackingTarget(inner)]
+                        if matches!(
+                            inner.as_ref(),
+                            v2::SubjectRef::Group(inner_f)
+                                if inner_f.combat == Some(ast::CombatState::Blocking)
+                                    && inner_f.predicates.is_empty()
+                        )
+                ) =>
+        {
+            let mut normalized = filter.as_ref().clone();
+            normalized.combat = Some(ast::CombatState::AttackingOrBlocking);
+            normalized.predicates.clear();
+            let obj_filter = lower_object_filter(&normalized, ctx)?;
+            let mref = lower_match_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(mref, obj_filter)))
+        }
         v2::ConditionExpr::SubjectMatches { subject, filter } => {
             if let Some((property, reference, negated, remaining)) =
                 split_shares_stat_predicate(filter)
@@ -4186,6 +4206,27 @@ pub(crate) fn lower_resolution_condition(
             comparison: lower_compare_op(*op),
             right: EngineValueExpr::literal(i64::from(*count)),
         }),
+        v2::ConditionExpr::PutCountersOnObjectsThisWay {
+            player: v2::PlayerRef::You,
+            kind: Some(_),
+            filter,
+            op,
+            count,
+        } if let Some(slot) = ctx.last_moved_binding => {
+            let ef = if filter.is_empty() {
+                None
+            } else {
+                Some(Box::new(lower_object_filter(filter, ctx)?))
+            };
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::BoundCount {
+                    binding: slot,
+                    filter: ef,
+                },
+                comparison: lower_compare_op(*op),
+                right: EngineValueExpr::literal(i64::from(*count)),
+            })
+        }
         v2::ConditionExpr::PutCountersOnObjectsThisWay { .. } => {
             Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5"))
         }
@@ -4377,8 +4418,48 @@ pub(crate) fn lower_resolution_condition(
                 },
             ))))
         }
+        v2::ConditionExpr::EitherColorOtherIsnt => {
+            // True when either of the two targeted creatures is a color the other isn't
+            // (or fewer than two targets are still legal). Used in `Unless` (Dead Ringers),
+            // which negates the condition so both targets are destroyed iff both are legal
+            // and share the exact same color set.
+            let exact_same_colors = EngineObjectFilter::any().with_relation_predicate(
+                spellwake_engine::program::ObjectRelationPredicate {
+                    property: spellwake_engine::program::SharedObjectProperty::ExactColorSet,
+                    reference: spellwake_engine::program::RelationReference::Target,
+                    negated: false,
+                    match_all: true,
+                },
+            );
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::QueryCount(Box::new(
+                    spellwake_engine::toolbox::ObjectQuery::filtered(
+                        spellwake_engine::toolbox::ObjectQuery::Targets,
+                        exact_same_colors,
+                    ),
+                )),
+                comparison: Comparison::Less,
+                right: EngineValueExpr::literal(2),
+            })
+        }
+        v2::ConditionExpr::PlayerPaysCost {
+            player: v2::PlayerRef::You,
+            cost,
+            scale: None,
+        } if matches!(cost.as_ref(), v2::Cost::Sacrifice { count, .. } if super::value::lower_value_const(count).is_some_and(|n| n > 0)) =>
+        {
+            let v2::Cost::Sacrifice { count, filter } = cost.as_ref() else {
+                unreachable!()
+            };
+            let n = super::value::lower_value_const(count).expect("guarded above");
+            let ef = lower_object_filter(filter, ctx)?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::LastActionMatchingCount(Box::new(ef)),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(i64::from(n)),
+            })
+        }
         v2::ConditionExpr::PlayerPaysCost { .. }
-        | v2::ConditionExpr::EitherColorOtherIsnt
         | v2::ConditionExpr::DeckNoCardExceedsDuplicateManaSymbol(_)
         | v2::ConditionExpr::DieRollExtremeResult { .. }
         | v2::ConditionExpr::DealtDamageByFilterCountThisTurn { .. }
@@ -4725,6 +4806,36 @@ pub(crate) fn lower_resolution_condition(
                 EngineValueExpr::LastActionMatchingCount(Box::new(ef))
             };
             Ok(rc_ge_one(count_expr))
+        }
+        v2::ConditionExpr::BlockingComposition {
+            target,
+            required,
+            forbidden,
+        } if matches!(
+            target.as_ref(),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::It)
+        ) =>
+        {
+            let req_ef = lower_object_filter(required, ctx)?
+                .combat(spellwake_engine::program::CombatFilter::BlockingTrigger);
+            let forb_ef = lower_object_filter(forbidden, ctx)?
+                .combat(spellwake_engine::program::CombatFilter::BlockingTrigger);
+            Ok(rc_and(
+                rc_ge_one(EngineValueExpr::Count {
+                    zone: ValueZone::Battlefield,
+                    filter: Box::new(req_ef),
+                    controller_scope: None,
+                }),
+                ResolutionCondition {
+                    left: EngineValueExpr::Count {
+                        zone: ValueZone::Battlefield,
+                        filter: Box::new(forb_ef),
+                        controller_scope: None,
+                    },
+                    comparison: Comparison::Equal,
+                    right: EngineValueExpr::literal(0),
+                },
+            ))
         }
         v2::ConditionExpr::CycledCardNamedThisGame { .. }
         | v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn { .. }
@@ -8937,4 +9048,87 @@ fn lower_static_via_world_eval(
         ));
     }
     Ok(EngineConditionExpr::from_resolution(rc))
+}
+
+/// Lower `Unless { body: [ZoneOp(Exile, Each(flt))], condition: Or(SubjectMatches(It, Colorless), SubjectIsOnlyControllerChosenColor(It)) }`
+/// (e.g. Selective Obliteration) into a single simultaneous `MoveZone` filtered by
+/// `ObjectColorFilter::ControllerChosenColor { only_that_color: true, exclude_colorless: true, negated: true }`.
+pub(super) fn try_lower_unless_controller_chosen_color(
+    body: &[v2::Effect],
+    cond: &v2::ConditionExpr,
+    acc: &mut super::ctx::BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let [
+        v2::Effect::ZoneOp {
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down,
+                    counters: None,
+                },
+            subject: v2::SubjectRef::Each(flt) | v2::SubjectRef::All(flt),
+            from,
+            to: None,
+            except: None,
+            count: None,
+            ..
+        },
+    ] = body
+    else {
+        return Ok(false);
+    };
+    if !from.is_empty() {
+        return Ok(false);
+    }
+    let is_colorless_it = |c: &v2::ConditionExpr| {
+        matches!(
+            c,
+            v2::ConditionExpr::SubjectMatches { subject, filter }
+                if matches!(subject.as_ref(), v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+                    && filter.color_arity == Some(ast::ColorArity::Colorless)
+                    && filter.predicates.is_empty()
+        )
+    };
+    let is_only_chosen_it = |c: &v2::ConditionExpr| {
+        matches!(
+            c,
+            v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(subj)
+                if matches!(subj.as_ref(), v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+        )
+    };
+    let exclude_colorless = match cond {
+        v2::ConditionExpr::Or(a, b)
+            if (is_colorless_it(a) && is_only_chosen_it(b))
+                || (is_only_chosen_it(a) && is_colorless_it(b)) =>
+        {
+            true
+        }
+        other if is_only_chosen_it(other) => false,
+        _ => return Ok(false),
+    };
+    let mut ef = lower_object_filter(flt, ctx)?;
+    ef = ef.map_clauses(|mut c| {
+        c.color = spellwake_engine::program::ObjectColorFilter::ControllerChosenColor {
+            only_that_color: true,
+            exclude_colorless,
+            negated: true,
+        };
+        c
+    });
+    let dest = spellwake_engine::toolbox::ZoneDest::Exile {
+        face_down: *face_down,
+        viewer: (*face_down).then_some(spellwake_engine::toolbox::PlayerSelector::Resolving(
+            ResolvingPlayer::Controller,
+        )),
+        link_to_source: ctx.link_exiles_to_source,
+        delayed_return: None,
+        link_group: None,
+    };
+    acc.push(spellwake_engine::program::Instruction::ZoneOp(Box::new(
+        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+            ObjectQuery::zone(spellwake_engine::toolbox::QueryZone::Battlefield, ef),
+            dest,
+        ),
+    )));
+    Ok(true)
 }

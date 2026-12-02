@@ -272,6 +272,12 @@ pub enum ObjectColorFilter {
         count: u8,
         negated: bool,
     },
+    /// Compare object's colors against the color last chosen by its controller (e.g. Selective Obliteration).
+    ControllerChosenColor {
+        only_that_color: bool,
+        exclude_colorless: bool,
+        negated: bool,
+    },
 }
 
 impl ObjectColorFilter {
@@ -327,6 +333,7 @@ impl ObjectColorFilter {
                 let eq = colors.len() == usize::from(count);
                 if negated { !eq } else { eq }
             }
+            Self::ControllerChosenColor { .. } => true,
         }
     }
 }
@@ -1616,6 +1623,8 @@ pub enum SharedObjectProperty {
     PutOntoBattlefieldWith,
     /// Candidate attacking creature became blocked by only the reference creature this combat.
     SoleBlockerThisCombat,
+    /// Candidate has the exact same set of colors as the reference object (neither is a color the other isn't).
+    ExactColorSet,
 }
 
 /// Reference object(s) against which [`ObjectRelationPredicate`] compares a candidate.
@@ -1647,6 +1656,8 @@ pub enum RelationReference {
     SpellCastThisTurn,
     /// Any card currently exiled with the ability source (e.g. Cemetery Illuminator).
     ExiledWithSource,
+    /// Creatures that were tapped to pay the convoke cost of the resolving spell (e.g. Everything Comes to Dust).
+    ConvokedSource,
 }
 
 /// Compositional relational predicate on an [`ObjectClause`], generalizing property-sharing

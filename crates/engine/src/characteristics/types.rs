@@ -1217,6 +1217,8 @@ pub enum ResolvedPartSpec {
     ChosenBasicLandType {
         add: bool,
     },
+    /// Prevent affected creature(s) from attacking the resolved player or planeswalkers they control.
+    CannotAttackResolvingPlayer(crate::program::ResolvingPlayer),
     GrantTrigger(Box<TriggeredAbility>),
     GrantActivated(Box<crate::activated::ActivatedAbility>),
     GrantActivatedRestricted {
@@ -1291,6 +1293,7 @@ impl ResolvedPartSpec {
             | Self::GrantMana(_)
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
+            | Self::CannotAttackResolvingPlayer(_)
             | Self::CombatDeclarationTax(_)
             | Self::GrantStatic(_)
             | Self::GrantZoneReplacement(_)
@@ -1481,6 +1484,8 @@ pub struct PermanentSelector {
     pub requires_enchanted: bool,
     /// Require at least one Aura controlled by the ability source's controller to be attached to this recipient.
     pub enchanted_by_controller_aura: bool,
+    /// Require the recipient's controller to have chosen this entry option index on the source permanent (e.g. Archangel of Strife).
+    pub controller_chose_entry_option: Option<u8>,
     /// Forbid any Aura from being attached to this recipient.
     pub forbids_enchanted: bool,
     /// Forbid any Equipment from being attached to this recipient.
@@ -1608,6 +1613,7 @@ impl Default for PermanentSelector {
             equipped_by_at_least: 0,
             requires_enchanted: false,
             enchanted_by_controller_aura: false,
+            controller_chose_entry_option: None,
             forbids_enchanted: false,
             forbids_equipped: false,
             no_abilities: false,
@@ -2758,6 +2764,11 @@ impl ResolvedPartsSpec {
                     ) => ResolvedPart::BlockingRestriction(
                         BlockingRestriction::CannotAttackPlayer(resolving_controller),
                     ),
+                    ResolvedPartSpec::CannotAttackResolvingPlayer(_) => {
+                        ResolvedPart::BlockingRestriction(BlockingRestriction::CannotAttackPlayer(
+                            resolving_controller,
+                        ))
+                    }
                     ResolvedPartSpec::BlockingRestriction(value) => {
                         ResolvedPart::BlockingRestriction(value.clone())
                     }

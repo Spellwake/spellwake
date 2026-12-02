@@ -334,6 +334,9 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                     );
             }
             match &spec.payload {
+                crate::toolbox::ContinuousPayload::BecomeCopy { donor, .. } => {
+                    is_supported_inline_object_query(donor)
+                }
                 crate::toolbox::ContinuousPayload::TemporaryRule(rule) => {
                     matches!(
                         rule.as_ref(),
@@ -2326,7 +2329,15 @@ impl EffectWindow {
         match sel {
             crate::toolbox::PlayerSelector::Resolving(role)
             | crate::toolbox::PlayerSelector::Group(AffectedPlayers::One(role)) => {
-                Ok(vec![self.resolve_replacement_player(*role, rep)?])
+                if *role == crate::program::ResolvingPlayer::LoopPlayer {
+                    Ok(inline_env
+                        .player_bindings
+                        .get(&crate::toolbox::BindingId::LOOP_PLAYER)
+                        .cloned()
+                        .unwrap_or_default())
+                } else {
+                    Ok(vec![self.resolve_replacement_player(*role, rep)?])
+                }
             }
             crate::toolbox::PlayerSelector::Fixed(seat) => Ok(vec![*seat]),
             crate::toolbox::PlayerSelector::Bound(binding) => Ok(inline_env
@@ -2971,6 +2982,16 @@ impl EffectWindow {
                             0
                         })
                         .min(labels.len().max(spec.option_branches.len()));
+                        if let Some(src) = rep.source
+                            && count > 0
+                            && let Ok(choosers) =
+                                self.resolve_inline_players_env(&spec.chooser, rep, inline_env)
+                            && let Some(&chooser) = choosers.first()
+                        {
+                            self.characteristics
+                                .entry_player_option_choices
+                                .insert((src, chooser), 0);
+                        }
                         for idx in 0..count {
                             if let Some(branch) = spec.option_branches.get(idx) {
                                 self.run_inline_replacement_instructions(
@@ -3904,6 +3925,28 @@ impl EffectWindow {
                                         self.free_exiled_cards.insert(permission);
                                     }
                                 }
+                            }
+                        }
+                        crate::toolbox::ContinuousPayload::BecomeCopy { donor, .. } => {
+                            let donors = self.eval_inline_object_query(
+                                donor,
+                                rep,
+                                event_amount,
+                                inline_env,
+                            )?;
+                            if let Some(src) = rep.source
+                                && let Some(&donor_id) = donors.first()
+                                && let Some(donor_prog) = self.copiable_program(donor_id).cloned()
+                            {
+                                self.prospective_entry_copies.insert(
+                                    src,
+                                    entry_copy::EntryCopyResult {
+                                        definition: Arc::new(donor_prog),
+                                        extra_counters: 0,
+                                        on_copy_rider: None,
+                                        until_end_of_turn: false,
+                                    },
+                                );
                             }
                         }
                         crate::toolbox::ContinuousPayload::ResolvedParts(parts_spec) => {
