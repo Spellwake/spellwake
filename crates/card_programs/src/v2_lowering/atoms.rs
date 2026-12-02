@@ -5362,7 +5362,11 @@ pub(crate) fn lower_subject_to_query(
             "v2:subject:player-other-than-controller",
         )),
         v2::SubjectRef::LastChosenCard => {
-            Err(LoweringError::Unsupported("v2:subject:last-chosen-card"))
+            if let Some(binding) = ctx.last_moved_binding {
+                Ok(ObjectQuery::Bound(binding))
+            } else {
+                Err(LoweringError::Unsupported("v2:subject:last-chosen-card"))
+            }
         }
         v2::SubjectRef::ExiledCardsUsedToCraft => Err(LoweringError::Unsupported(
             "v2:subject:exiled-cards-used-to-craft",

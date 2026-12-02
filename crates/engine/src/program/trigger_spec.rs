@@ -53,6 +53,8 @@ pub enum TriggerFromZone {
     NotGraveyardOrExile,
     /// Origin zone is any zone other than the battlefield.
     NotBattlefield,
+    /// Origin zone is any zone other than a hand.
+    NotHand,
 }
 
 /// Cast-origin requirement on an entering permanent trigger.
@@ -89,6 +91,8 @@ pub enum DiesTriggerMode {
     HauntedCreature,
     /// Card matching `subject` is put into the command zone from anywhere (Myth Unbound).
     CommandZoneFromAnywhere,
+    /// Permanent matching `subject` is destroyed (put into a graveyard from the battlefield by destruction).
+    Destroyed,
 }
 
 /// Player scope for step and spell-cast triggers.

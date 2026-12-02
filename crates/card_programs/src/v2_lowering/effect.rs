@@ -10663,9 +10663,19 @@ fn lower_one_effect(
         v2::Effect::ActivateLoyaltyMoreTimesThisTurn { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:effect-activate-loyalty-more-times-this-turn",
         )),
-        v2::Effect::RepeatProcessExceptCantChoose { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:effect-repeat-process-except-cant-choose",
-        )),
+        v2::Effect::RepeatProcessExceptCantChoose { .. } => {
+            if let Some(slot) = current_repeat_continue_slot() {
+                acc.push(Instruction::BindEnv {
+                    binding: slot,
+                    value: Box::new(ExecValue::Bool(true)),
+                });
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:stage4c:effect-repeat-process-except-cant-choose",
+                ))
+            }
+        }
         v2::Effect::BeforePriorFight(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:effect-before-prior-fight",
         )),
@@ -25487,6 +25497,134 @@ fn try_lower_repeat_process_segment(
 
             // Bare top-level unconditional `RepeatProcess` has no stop condition: fail closed.
             return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+        }
+
+        // 2d2. Repeat-excluding-already-chosen loop (`Forgotten Lore`, `Shrouded Lore`):
+        //      `[PromptChoice(chooser, ChooseObject(Group(zone_flt))), ..optional pay..,
+        //        IfPrevious(true, [RepeatProcessExceptCantChoose { .. }])]`.
+        if k > start
+            && let v2::Effect::PromptChoice {
+                chooser,
+                kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(choose_flt)),
+            } = &effects[start]
+            && choose_flt.zones.len() == 1
+            && let v2::Effect::IfPrevious {
+                succeeded: true,
+                body: repeat_body,
+            } = eff
+            && repeat_body
+                .iter()
+                .any(|e| matches!(e, v2::Effect::RepeatProcessExceptCantChoose { .. }))
+        {
+            let chooser_sel = lower_player_selector(*chooser, acc, ctx)?;
+            let zone_ref = &choose_flt.zones[0];
+            let owner_sel = match zone_ref.owner {
+                v2::ZoneOwner::You | v2::ZoneOwner::Default => {
+                    PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                }
+                v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
+                    PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer)
+                }
+                v2::ZoneOwner::Any => lower_player_selector(v2::PlayerRef::EachPlayer, acc, ctx)?,
+                v2::ZoneOwner::Opponent => {
+                    lower_player_selector(v2::PlayerRef::EachOpponent, acc, ctx)?
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:effect-repeat-process-except-cant-choose",
+                    ));
+                }
+            };
+            let query_zone = match zone_ref.zone {
+                v2::ZoneKind::Graveyard => QueryZone::Graveyard(Box::new(owner_sel)),
+                v2::ZoneKind::Hand => QueryZone::Hand(Box::new(owner_sel)),
+                v2::ZoneKind::Library => QueryZone::Library(Box::new(owner_sel)),
+                v2::ZoneKind::Exile => QueryZone::Exile,
+                v2::ZoneKind::Battlefield => QueryZone::Battlefield,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:effect-repeat-process-except-cant-choose",
+                    ));
+                }
+            };
+            let mut stripped = choose_flt.clone();
+            stripped.zones.clear();
+            let engine_flt = filter::lower_object_filter(&stripped, ctx)?;
+            let seen_slot = ctx.alloc_binding()?;
+            let last_slot = ctx.alloc_binding()?;
+            let keep_going = ctx.alloc_binding()?;
+
+            let mut init_seen =
+                ZoneOpSpec::simple(ObjectQuery::Empty, ZoneSelection::All, EngineZoneDest::None);
+            init_seen.bind_moved = Some(seen_slot);
+            acc.push(Instruction::ZoneOp(Box::new(init_seen)));
+
+            let mut init_last =
+                ZoneOpSpec::simple(ObjectQuery::Empty, ZoneSelection::All, EngineZoneDest::None);
+            init_last.bind_moved = Some(last_slot);
+            acc.push(Instruction::ZoneOp(Box::new(init_last)));
+
+            let candidates = ObjectQuery::difference(
+                ObjectQuery::zone(query_zone, engine_flt),
+                ObjectQuery::Bound(seen_slot),
+            );
+            let mut sub_acc = BodyAcc::new();
+            let inherit_outer_player_target =
+                acc.target_set && matches!(acc.target, BodyTarget::Player { .. });
+            if inherit_outer_player_target {
+                sub_acc.target = acc.target.clone();
+                sub_acc.target_set = true;
+            }
+            let mut choose_spec = ZoneOpSpec::simple(
+                candidates.clone(),
+                ZoneSelection::Prompt {
+                    chooser: chooser_sel,
+                    min: Box::new(EngineValueExpr::literal(1)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    category: ChoiceCategory::Generic,
+                    hidden: false,
+                },
+                EngineZoneDest::None,
+            );
+            choose_spec.bind_moved = Some(last_slot);
+            sub_acc.push(Instruction::ZoneOp(Box::new(choose_spec)));
+
+            let mut union_seen = ZoneOpSpec::simple(
+                ObjectQuery::Union(vec![
+                    ObjectQuery::Bound(seen_slot),
+                    ObjectQuery::Bound(last_slot),
+                ]),
+                ZoneSelection::All,
+                EngineZoneDest::None,
+            );
+            union_seen.bind_moved = Some(seen_slot);
+            sub_acc.push(Instruction::ZoneOp(Box::new(union_seen)));
+
+            {
+                let _guard = RepeatContinueGuard::enter(keep_going);
+                lower_effects_into(&effects[start + 1..=k], &mut sub_acc, ctx)?;
+            }
+            if inherit_outer_player_target {
+                sub_acc.target = BodyTarget::None;
+                sub_acc.target_set = false;
+            }
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                body: sub_body,
+                count: None,
+                continue_if: Some(EngineConditionExpr::And(vec![
+                    EngineConditionExpr::BoundBool(keep_going),
+                    EngineConditionExpr::NonEmpty(Box::new(candidates)),
+                ])),
+                check_before_first: false,
+                optional_repeat_by: None,
+                reset_continue_slot: Some(keep_going),
+                max_iterations: 256,
+                completed_iterations: 0,
+            })));
+            ctx.last_moved_binding = Some(last_slot);
+            return Ok(Some(k + 1));
         }
 
         // 2e. Nested conditional repeat ("If <cond>, ... and repeat this process",

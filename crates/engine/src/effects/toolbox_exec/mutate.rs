@@ -1908,6 +1908,66 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::Combat(ObjectCombatOp::PutAttackingTarget {
+                defender_player,
+                defender_object,
+            }) => {
+                let res_cursor = self.resolution_cursor();
+                let mut target_pair: Option<(SeatId, Option<ObjectId>)> = None;
+                if let Some(do_q) = defender_object
+                    && let Some(obj_id) = self
+                        .eval_object_query_at(controller, Some(entry), do_q, res_cursor)?
+                        .into_iter()
+                        .next()
+                    && let Some(obj) = self.window.cards().get(obj_id)
+                    && obj.zone() == ObjectZone::Battlefield
+                    && let Some(ctrl) = obj.controller()
+                {
+                    target_pair = Some((ctrl, Some(obj_id)));
+                }
+                if target_pair.is_none()
+                    && let Some(dp) = defender_player
+                    && let Some(seat) = self
+                        .eval_player_selector_at(controller, Some(entry), dp, res_cursor)?
+                        .into_iter()
+                        .next()
+                {
+                    target_pair = Some((seat, None));
+                }
+                if let Some((defender_seat, defender_walker)) = target_pair
+                    && self.combat.is_some()
+                {
+                    let eval = self.evaluated_characteristics()?;
+                    let mut eligible: Vec<crate::combat::Combatant> = Vec::new();
+                    for &id in &selected {
+                        let Some(obj) = self.window.cards().get(id) else {
+                            continue;
+                        };
+                        if obj.zone() != ObjectZone::Battlefield
+                            || obj.controller() == Some(defender_seat)
+                        {
+                            continue;
+                        }
+                        if eval.get(id).is_some_and(|e| e.is_creature())
+                            && let Some(combatant) = crate::combat::Combatant::from_object(obj)
+                        {
+                            eligible.push(combatant);
+                        }
+                    }
+                    if let Some(combat) = &mut self.combat {
+                        for combatant in eligible {
+                            let id = combatant.object();
+                            combat.enter_attacking_target(
+                                combatant,
+                                defender_seat,
+                                defender_walker,
+                            );
+                            mutated.push(id);
+                            succeeded = true;
+                        }
+                    }
+                }
+            }
             ObjectMutation::Combat(ObjectCombatOp::RemoveFromCombat) => {
                 if !selected.is_empty() {
                     let affected: BTreeSet<ObjectId> = selected.iter().copied().collect();

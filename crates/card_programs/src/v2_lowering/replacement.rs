@@ -8021,6 +8021,12 @@ fn lower_replacement_effect_subject(
             | v2::AnaphoraRef::ThatPermanent
             | v2::AnaphoraRef::ThatObject,
         ) => Ok(EffectSubject::TargetObject),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::Them
+            | v2::AnaphoraRef::ThoseCards
+            | v2::AnaphoraRef::ThosePermanents
+            | v2::AnaphoraRef::ThoseCreatures,
+        ) => Ok(EffectSubject::LastMoved),
         v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
             Ok(EffectSubject::Matching(lower_object_filter(f, ctx)?))
         }
