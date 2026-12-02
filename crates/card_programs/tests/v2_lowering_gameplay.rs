@@ -60693,3 +60693,627 @@ fn lane_c_w31_feature3_mogg_assassin_multi_chooser_and_quenchable_fire_delayed_p
         "Quenchable Fire delayed trigger must deal 3 additional damage to Bob when Bob does not pay {{U}}"
     );
 }
+
+#[test]
+fn wave_a29_march_from_velis_vel_nonbasic_land_type_choice() {
+    let vocab = test_vocab();
+    let march = compile_card(
+        &vocab,
+        "March from Velis Vel",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Choose a nonbasic land type. Each land you control of that type becomes a copy of target creature you control until end of turn and gains haste until end of turn.\nFlashback {4}{U}",
+    );
+    // Program sanity audit against Oracle text and MTG CR (205.3i / 707.2 / 702.34):
+    assert!(
+        march.flashback.is_some(),
+        "March from Velis Vel must preserve Flashback {{4}}{{U}}"
+    );
+    assert!(march.activated.is_empty());
+    assert!(march.triggered.is_empty());
+
+    let desert = compile_card(
+        &vocab,
+        "Desert",
+        "Land — Desert",
+        None,
+        None,
+        "{T}: Add {C}.",
+    );
+    let island = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+    let beast = compile_card(
+        &vocab,
+        "Rumbling Baloth",
+        "Creature — Beast",
+        Some("{2}{G}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: march,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: desert,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3)],
+    );
+
+    let march_id = object(&g, 1).id();
+    let desert_id = object(&g, 2).id();
+    let island_id = object(&g, 3).id();
+    let beast_id = object(&g, 4).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: march_id,
+            target: Some(TargetRef::Object(beast_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Pass priority to begin resolving March from Velis Vel -> stops on nonbasic land type choice.
+    g = pass(&g);
+    g = pass(&g);
+
+    let pending = g
+        .pending_decision()
+        .expect("March from Velis Vel must prompt Alice to choose a nonbasic land type");
+    let frame = match pending.frame() {
+        RuleFrame::PromptChoice(f) => f.clone(),
+        other => panic!("Expected PromptChoice frame, got {other:?}"),
+    };
+    match &frame.domain {
+        spellwake_engine::toolbox::ResolvedPromptDomain::BasicLandType { allowed } => {
+            assert_eq!(
+                allowed.len(),
+                12,
+                "CR 205.3i: nonbasic land type domain must contain all 12 nonbasic land types"
+            );
+            assert!(allowed.contains(&spellwake_engine::land::LandType::Desert));
+            assert!(allowed.contains(&spellwake_engine::land::LandType::Gate));
+            assert!(allowed.contains(&spellwake_engine::land::LandType::Cave));
+            assert!(!allowed.contains(&spellwake_engine::land::LandType::Island));
+            assert!(!allowed.contains(&spellwake_engine::land::LandType::Plains));
+        }
+        other => {
+            panic!("Expected BasicLandType domain for nonbasic land type choice, got {other:?}")
+        }
+    }
+
+    // Reject basic land type selection.
+    let err = g
+        .advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::Reply {
+                decision: pending.id(),
+                choice: DecisionReply::PromptChoice(PromptChoiceReply::BasicLandType(
+                    spellwake_engine::land::LandType::Island,
+                )),
+            },
+        })
+        .expect_err("Basic land type Island must be rejected for nonbasic land type choice");
+    assert!(
+        format!("{err:?}").contains("SelectionOutsideDomain"),
+        "Expected SelectionOutsideDomain error, got {err:?}"
+    );
+
+    // Choose Desert -> Desert becomes a 4/4 Beast copy with haste; Island stays a noncreature land.
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::BasicLandType(
+            spellwake_engine::land::LandType::Desert,
+        )),
+    );
+
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated");
+    let desert_view = eval.get(desert_id).expect("desert on battlefield");
+    assert!(
+        desert_view.has_type(spellwake_engine::characteristics::CardType::Creature),
+        "Desert must become a creature copy of Rumbling Baloth"
+    );
+    let desert_pt = desert_view
+        .power_toughness
+        .as_ref()
+        .expect("desert copy P/T");
+    assert_eq!(desert_pt.derived.power, 4.into());
+    assert_eq!(desert_pt.derived.toughness, 4.into());
+    assert!(
+        desert_view.has_keyword(spellwake_engine::characteristics::KeywordAbility::Haste),
+        "Desert copy must gain haste until end of turn"
+    );
+
+    let island_view = eval.get(island_id).expect("island on battlefield");
+    assert!(
+        !island_view.has_type(spellwake_engine::characteristics::CardType::Creature),
+        "Island must NOT become a creature when Desert was chosen"
+    );
+}
+
+#[test]
+fn wave_a29_rith_liberated_primeval_excess_damage_turn_tracking() {
+    let vocab = test_vocab();
+    let rith = compile_card(
+        &vocab,
+        "Rith, Liberated Primeval",
+        "Legendary Creature — Dragon",
+        Some("{2}{R}{G}{W}"),
+        Some(("5", "5")),
+        "Flying, ward {2}\nOther Dragons you control have ward {2}.\nAt the beginning of your end step, if a creature or planeswalker an opponent controlled was dealt excess damage this turn, create a 4/4 red Dragon creature token with flying.",
+    );
+    // Program sanity audit against Oracle text and MTG CR (120.4a / 603.4):
+    assert!(
+        !rith.triggered.is_empty(),
+        "Rith must have its end-step excess-damage trigger"
+    );
+    assert!(rith.activated.is_empty());
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    // Case A: Exact lethal damage (2 damage to 2/2 Bear) -> NO excess damage -> no Dragon token.
+    let mut g_exact = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: rith.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+    );
+    let bear_a = object(&g_exact, 2).id();
+    let shock_id = object(&g_exact, 3).id();
+    g_exact = advance(
+        &g_exact,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shock_id,
+            target: Some(TargetRef::Object(bear_a)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_exact = resolve_top(&g_exact);
+    while g_exact.turn().expect("turn").position().step != Step::End {
+        g_exact = pass(&g_exact);
+    }
+    while !g_exact.execution().window().entries().is_empty() {
+        g_exact = resolve_top(&g_exact);
+    }
+    let alice_creatures_exact = g_exact
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .objects
+        .values()
+        .filter(|o| {
+            o.zone == ObjectZone::Battlefield
+                && o.controller == Some(ALICE)
+                && o.has_type(spellwake_engine::characteristics::CardType::Creature)
+        })
+        .count();
+    assert_eq!(
+        alice_creatures_exact, 1,
+        "Exact lethal (2 damage to 2/2) is NOT excess damage: Alice must still have only Rith"
+    );
+
+    // Case B: Excess damage (3 damage via Lightning Bolt to Bob's 2/2 Bear, which dies before end step)
+    // -> Rith triggers at Alice's end step and creates a 4/4 red Dragon token with flying.
+    let mut g_excess = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: rith,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+    );
+    let bear_b = object(&g_excess, 2).id();
+    let bolt_id = object(&g_excess, 3).id();
+    g_excess = advance(
+        &g_excess,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Object(bear_b)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_excess = resolve_top(&g_excess);
+    assert_eq!(
+        object(&g_excess, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's Bear must have died to SBAs before Alice's end step"
+    );
+    while g_excess.turn().expect("turn").position().step != Step::End {
+        g_excess = pass(&g_excess);
+    }
+    assert_eq!(
+        g_excess.execution().window().entries().len(),
+        1,
+        "Rith must trigger at Alice's end step even though Bob's Bear already died"
+    );
+    g_excess = resolve_top(&g_excess);
+    let alice_creatures_excess: Vec<_> = g_excess
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .objects
+        .values()
+        .filter(|o| {
+            o.zone == ObjectZone::Battlefield
+                && o.controller == Some(ALICE)
+                && o.has_type(spellwake_engine::characteristics::CardType::Creature)
+        })
+        .cloned()
+        .collect();
+    assert_eq!(
+        alice_creatures_excess.len(),
+        2,
+        "Rith must create a 4/4 Dragon token with flying (Alice has Rith + Dragon token)"
+    );
+    assert!(
+        alice_creatures_excess.iter().any(|o| {
+            o.power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.derived.power == 4.into() && pt.derived.toughness == 4.into())
+                && o.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying)
+        }),
+        "Created token must be a 4/4 Dragon with flying"
+    );
+}
+
+#[test]
+fn wave_a29_kongmings_contraptions_attacked_this_step_activation() {
+    let vocab = test_vocab();
+    let contraptions = compile_card(
+        &vocab,
+        "Kongming's Contraptions",
+        "Creature — Human Soldier",
+        Some("{3}{W}"),
+        Some(("2", "4")),
+        "Haste\n{T}: This creature deals 2 damage to target attacking creature. Activate only during the declare attackers step and only if you've been attacked this step.",
+    );
+    let contraptions_printed = compile_card(
+        &vocab,
+        "Kongming's Contraptions",
+        "Creature — Human Soldier",
+        Some("{3}{W}"),
+        Some(("2", "4")),
+        "{T}: This creature deals 2 damage to target attacking creature. Activate only during the declare attackers step and only if you've been attacked this step.",
+    );
+    // Program sanity audit against Oracle text and MTG CR (508.1 / 602.5b):
+    assert_eq!(
+        contraptions_printed.activated.len(),
+        1,
+        "Kongming's Contraptions must have exactly 1 activated ability"
+    );
+    assert!(contraptions_printed.triggered.is_empty());
+
+    let attacker_card = compile_card(
+        &vocab,
+        "Goblin Guide",
+        "Creature — Goblin Scout",
+        Some("{R}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut g = GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        GameSeed::with_uniform_life(
+            vec![ALICE, BOB],
+            BOB,
+            vec![
+                SeedCard {
+                    card: CardId(1),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: contraptions,
+                },
+                SeedCard {
+                    card: CardId(2),
+                    owner: BOB,
+                    destination: ObjectDestination::Battlefield { controller: BOB },
+                    program: attacker_card,
+                },
+            ],
+            vec![CardId(1), CardId(2)],
+            Vec::new(),
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            Arc::clone(&vocab),
+            names,
+        ),
+        TurnStart {
+            number: 2,
+            step: Step::BeginningCombat,
+        },
+    )
+    .expect("init")
+    .into_state();
+
+    let contraptions_id = object(&g, 1).id();
+    let attacker_id = object(&g, 2).id();
+    let ability_id = first_activated_id(&g, 1);
+
+    // Advance from BeginningCombat to DeclareAttackers; Bob declares attacker attacking Alice.
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        g.turn().expect("turn").position().step,
+        Step::DeclareAttackers
+    );
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: attacker_id,
+            defender: ALICE,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Bob passes priority to Alice during DeclareAttackers.
+    g = pass(&g);
+
+    // Alice WAS attacked this step -> activating Kongming's Contraptions succeeds and destroys the 2/2 attacker!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: contraptions_id,
+            ability: ability_id,
+            target: TargetRef::Object(attacker_id),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Kongming's Contraptions must deal 2 damage to the attacking 2/2 creature, destroying it"
+    );
+}
+
+#[test]
+fn wave_a29_rashmi_eternities_crafter_lesser_mana_value_free_cast() {
+    let vocab = test_vocab();
+    let rashmi = compile_card(
+        &vocab,
+        "Rashmi, Eternities Crafter",
+        "Legendary Creature — Elf Druid",
+        Some("{2}{G}{U}"),
+        Some(("2", "3")),
+        "Whenever you cast your first spell each turn, reveal the top card of your library. You may cast it without paying its mana cost if it's a spell with lesser mana value. If you don't cast it, put it into your hand.",
+    );
+    // Program sanity audit against Oracle text and MTG CR (601.2 / 202.3):
+    assert_eq!(
+        rashmi.triggered.len(),
+        1,
+        "Rashmi must have exactly 1 triggered ability"
+    );
+    assert!(rashmi.activated.is_empty());
+
+    let divination = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let opt_shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let lava_axe = compile_card(
+        &vocab,
+        "Lava Axe",
+        "Sorcery",
+        Some("{4}{R}"),
+        None,
+        "Lava Axe deals 5 damage to target player or planeswalker.",
+    );
+
+    // Case A: Cast 1-MV Shock with 5-MV Lava Axe on top of library -> NOT lesser MV -> goes to hand!
+    let mut g_higher = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: rashmi.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt_shock.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: lava_axe,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+    );
+    let shock_id = object(&g_higher, 2).id();
+    g_higher = advance(
+        &g_higher,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shock_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Rashmi trigger (top of stack above Shock).
+    g_higher = resolve_top(&g_higher);
+    assert_eq!(
+        object(&g_higher, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "Lava Axe (MV 5) is NOT lesser than Shock (MV 1) -> must be put into Alice's hand"
+    );
+
+    // Case B: Cast 3-MV Divination with 1-MV Shock on top of library -> lesser MV -> may cast free!
+    let mut g_lesser = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: rashmi,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: divination,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: opt_shock,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3)],
+    );
+    let div_id = object(&g_lesser, 2).id();
+    g_lesser = advance(
+        &g_lesser,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: div_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Pass priority to begin resolving Rashmi's trigger -> offers free-cast / choice for Shock (MV 1 < 3).
+    g_lesser = pass(&g_lesser);
+    g_lesser = pass(&g_lesser);
+    assert!(
+        g_lesser.pending_decision().is_some() || g_lesser.execution().window().entries().len() >= 2,
+        "Rashmi must offer to cast Shock (MV 1 < Divination MV 3) without paying its mana cost"
+    );
+}

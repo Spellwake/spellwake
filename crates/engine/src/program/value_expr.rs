@@ -398,6 +398,14 @@ pub enum TrackedPlayerStat {
     },
     /// Total number of spells with the current source's card name cast by the player this game (CR 601.2i).
     SpellsCastWithSourceNameThisGame,
+    /// `1` if a permanent matching `card_types` controlled by an opponent (when `opponents_only`)
+    /// or by the player (when `!opponents_only`) received excess damage this turn (CR 120.4a).
+    PermanentDealtExcessDamageThisTurn {
+        card_types: CardTypeMask,
+        opponents_only: bool,
+    },
+    /// `1` if the player was directly attacked during the current step (CR 508.1).
+    AttackedThisStep,
 }
 
 /// Player-level scalar statistic read by [`ValueExpr::PlayerStat`].

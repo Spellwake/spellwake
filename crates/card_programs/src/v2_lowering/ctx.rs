@@ -597,6 +597,38 @@ impl BodyAcc {
 
     /// Push one instruction into the body.
     pub fn push(&mut self, ins: Instruction) {
+        // Fuse adjacent `[ApplyContinuous(sel, BecomeCopy, dur), ApplyContinuous(same sel, pure keyword grant, dur)]`
+        // into `BecomeCopy.exceptions.extra_keywords` so objects that stop matching their pre-copy filter after copying
+        // still receive the simultaneous keyword grant (CR 707.2 / 608.2c, e.g. March from Velis Vel).
+        if let Instruction::ApplyContinuous(ref last_spec) = ins
+            && let Some(Instruction::ApplyContinuous(prev_spec)) = self.instructions.last_mut()
+            && prev_spec.selector.is_some()
+            && prev_spec.selector == last_spec.selector
+            && prev_spec.duration == last_spec.duration
+            && prev_spec.condition == last_spec.condition
+            && !prev_spec.one_shot
+            && !last_spec.one_shot
+            && prev_spec.as_emblem.is_none()
+            && last_spec.as_emblem.is_none()
+            && let spellwake_engine::toolbox::ContinuousPayload::BecomeCopy { exceptions, .. } =
+                &mut prev_spec.payload
+            && let spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(parts) =
+                &last_spec.payload
+            && let [spellwake_engine::characteristics::ResolvedPartSpec::Abilities(ab)] =
+                parts.0.as_slice()
+            && !ab.granted_keywords.is_empty()
+        {
+            let pure = spellwake_engine::characteristics::AbilityChange {
+                granted_keywords: ab.granted_keywords.clone(),
+                ..Default::default()
+            };
+            if *ab == pure {
+                exceptions
+                    .extra_keywords
+                    .extend(ab.granted_keywords.iter().copied());
+                return;
+            }
+        }
         self.instructions.push(ins);
     }
 

@@ -564,36 +564,70 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         ts.restore(cp);
     }
 
-    // 1e. Excess damage conditions (`If excess damage was dealt to <subj> this way, ...` /
+    // 1e. Excess damage conditions (`If excess damage was dealt to <subj> this way/turn, ...` /
     //     `If <subj> (is|was) dealt excess damage (this way | this turn), ...`)
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["if", "excess", "damage", "was", "dealt", "to"])
-            && try_parse(ts, parse_subject_ref).is_ok()
-            && ts.eat_any_phrase(&[&["this", "way"], &["this", "turn"]])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
         {
-            return Ok(vec![Effect::BranchCondition {
-                condition: ConditionExpr::DealtExcessDamageThisWay,
-                then_body: body,
-                else_body: Vec::new(),
-            }]);
+            let this_turn = if ts.eat_phrase(&["this", "turn"]) {
+                Some(true)
+            } else if ts.eat_phrase(&["this", "way"]) {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(is_turn) = this_turn
+                && ts.eat_comma()
+                && let Ok(body) = try_parse(ts, parse_sentence_top)
+            {
+                let condition = if is_turn {
+                    ConditionExpr::SubjectCheck {
+                        subject: Box::new(subj),
+                        kind: crate::v2::ir::SubjectConditionKind::DealtExcessDamageThisTurn,
+                    }
+                } else {
+                    ConditionExpr::DealtExcessDamageThisWay
+                };
+                return Ok(vec![Effect::BranchCondition {
+                    condition,
+                    then_body: body,
+                    else_body: Vec::new(),
+                }]);
+            }
         }
         ts.restore(cp);
         if ts.eat_word("if")
-            && try_parse(ts, parse_subject_ref).is_ok()
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
             && ts.eat_any_word(&["was", "is"])
             && ts.eat_phrase(&["dealt", "excess", "damage"])
-            && ts.eat_any_phrase(&[&["this", "way"], &["this", "turn"]])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
         {
-            return Ok(vec![Effect::BranchCondition {
-                condition: ConditionExpr::DealtExcessDamageThisWay,
-                then_body: body,
-                else_body: Vec::new(),
-            }]);
+            let this_turn = if ts.eat_phrase(&["this", "turn"]) {
+                Some(true)
+            } else if ts.eat_phrase(&["this", "way"]) {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(is_turn) = this_turn
+                && ts.eat_comma()
+                && let Ok(body) = try_parse(ts, parse_sentence_top)
+            {
+                let condition = if is_turn {
+                    ConditionExpr::SubjectCheck {
+                        subject: Box::new(subj),
+                        kind: crate::v2::ir::SubjectConditionKind::DealtExcessDamageThisTurn,
+                    }
+                } else {
+                    ConditionExpr::DealtExcessDamageThisWay
+                };
+                return Ok(vec![Effect::BranchCondition {
+                    condition,
+                    then_body: body,
+                    else_body: Vec::new(),
+                }]);
+            }
         }
         ts.restore(cp);
     }

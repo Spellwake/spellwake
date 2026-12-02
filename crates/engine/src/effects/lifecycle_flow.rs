@@ -847,8 +847,12 @@ impl EffectWindow {
             next.characteristics
                 .excess_damage_received_this_turn
                 .clear();
+            next.characteristics
+                .excess_damage_received_by_controller_this_turn
+                .clear();
         }
         if entered {
+            next.characteristics.players_attacked_this_step.clear();
             // The new active/window and actual control-history stamp already exist.
             let before = next.rules_snapshot(Some(next_turn))?;
             if position.step == Step::BeginningCombat {

@@ -299,6 +299,11 @@ pub(crate) struct CharacteristicState {
     pub(crate) combat_damage_dealt_to_player_this_turn: BTreeSet<ObjectId>,
     /// Permanent objects that received excess damage this turn.
     pub(crate) excess_damage_received_this_turn: BTreeSet<ObjectId>,
+    /// Card types of permanents controlled by each seat that received excess damage this turn (CR 120.4a).
+    pub(crate) excess_damage_received_by_controller_this_turn:
+        BTreeMap<SeatId, crate::program::CardTypeMask>,
+    /// Seats that were directly attacked during the current step (CR 508.1).
+    pub(crate) players_attacked_this_step: BTreeSet<SeatId>,
     /// Objects that attacked during the previous turn (rotated on turn start).
     pub(crate) attacked_objects_last_turn: BTreeSet<ObjectId>,
     /// Objects that attacked during each player's most recent completed turn (updated at cleanup).
@@ -682,6 +687,8 @@ impl Default for CharacteristicState {
             damage_dealt_to_players_this_turn: BTreeMap::new(),
             combat_damage_dealt_to_player_this_turn: BTreeSet::new(),
             excess_damage_received_this_turn: BTreeSet::new(),
+            excess_damage_received_by_controller_this_turn: BTreeMap::new(),
+            players_attacked_this_step: BTreeSet::new(),
             attacked_objects_last_turn: BTreeSet::new(),
             attacked_during_controllers_last_turn: BTreeMap::new(),
             goaded_objects: BTreeSet::new(),
@@ -1695,6 +1702,8 @@ impl CharacteristicState {
         self.returned_to_hand_from_bf_this_turn.clear();
         self.attacked_player_this_turn.clear();
         self.attacked_planeswalker_controller_this_turn.clear();
+        self.players_attacked_this_step.clear();
+        self.excess_damage_received_by_controller_this_turn.clear();
         self.searched_library_this_turn.clear();
         self.scried_or_surveilled_this_turn.clear();
         self.surveilled_players_this_turn.clear();
