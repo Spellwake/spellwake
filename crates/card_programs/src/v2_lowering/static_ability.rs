@@ -1293,6 +1293,45 @@ pub(crate) fn lower_static_into_program(
                 });
                 return Ok(());
             }
+            if let v2::ConditionExpr::SubjectMatches { subject, filter } = condition
+                && matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
+                && (filter.flags.0 & v2::FilterFlags::IS_COMMANDER.0) != 0
+                && matches!(
+                    inner.as_ref(),
+                    v2::StaticAbility::GlobalFlag(v2::StaticFlagKind::ChooseColorBeforeGame)
+                        | v2::StaticAbility::Compound(_)
+                )
+            {
+                let is_choose_before_game = match inner.as_ref() {
+                    v2::StaticAbility::GlobalFlag(v2::StaticFlagKind::ChooseColorBeforeGame) => {
+                        true
+                    }
+                    v2::StaticAbility::Compound(parts) => matches!(
+                        parts.as_slice(),
+                        [
+                            v2::StaticAbility::GlobalFlag(
+                                v2::StaticFlagKind::ChooseColorBeforeGame
+                            ),
+                            v2::StaticAbility::SubjectRule {
+                                subject: v2::SubjectRef::SelfObject,
+                                rule: v2::SubjectStaticRule::IsChosenColor,
+                                condition: None,
+                            }
+                        ]
+                    ),
+                    _ => false,
+                };
+                if is_choose_before_game {
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::CharacteristicDefining {
+                            id: ctx.alloc_static_id(),
+                            parts: DefiningParts(vec![DefiningPart::CommanderChosenColor(None)]),
+                        },
+                        None,
+                    );
+                }
+            }
             if let v2::StaticAbility::AlternativeCost(costs) = inner.as_ref() {
                 return lower_conditional_alternative_cast_costs(condition, costs, program, ctx);
             }

@@ -2828,6 +2828,25 @@ pub(super) fn match_trigger_event(
                     });
                 }
             }
+            TriggerKeywordEvent::KeywordCostOutcome { keyword, paid } => {
+                if let RulesOccurrence::KeywordCostResolved {
+                    object,
+                    player,
+                    keyword: occ_kw,
+                    paid: occ_paid,
+                } = value
+                    && *object == source.object.id()
+                    && *occ_kw == keyword
+                    && *occ_paid == paid
+                    && (keyword != crate::program::KeywordCostKind::Craft || *player == controller)
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(*player),
+                        related: TriggerRelated::StateTriggerSource(*object),
+                    });
+                }
+            }
             TriggerKeywordEvent::Increment => {
                 if let RulesOccurrence::CastCompleted(cast) = value {
                     if !after.window.participants().contains(&cast.controller()) {

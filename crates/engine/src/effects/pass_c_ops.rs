@@ -879,6 +879,538 @@ impl EffectWindow {
                         Ok(StepOutcome::Continue)
                     }
                     crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::EmitKeywordCostOutcome {
+                            keyword,
+                            paid,
+                        },
+                    ) => {
+                        let source = self
+                            .execution_bindings(entry.id())
+                            .and_then(|b| b.trigger.as_ref())
+                            .map(|t| t.source.object.id());
+                        if let Some(source) = source {
+                            let actor = self
+                                .eval_player_selector_at(
+                                    entry.controller(),
+                                    Some(entry),
+                                    &spec.players,
+                                    self.resolution_cursor(),
+                                )?
+                                .into_iter()
+                                .next()
+                                .unwrap_or_else(|| entry.controller());
+                            let before = self.rules_snapshot(None)?;
+                            self.emit_from(
+                                crate::occurrence::EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    let occ = match *keyword {
+                                        crate::program::KeywordCostKind::Echo => {
+                                            crate::occurrence::RulesOccurrence::UpkeepKeywordOutcome {
+                                                object: source,
+                                                player: actor,
+                                                keyword: crate::program::UpkeepKeyword::Echo,
+                                                paid: *paid,
+                                            }
+                                        }
+                                        crate::program::KeywordCostKind::CumulativeUpkeep => {
+                                            crate::occurrence::RulesOccurrence::UpkeepKeywordOutcome {
+                                                object: source,
+                                                player: actor,
+                                                keyword: crate::program::UpkeepKeyword::CumulativeUpkeep,
+                                                paid: *paid,
+                                            }
+                                        }
+                                        crate::program::KeywordCostKind::Craft => {
+                                            crate::occurrence::RulesOccurrence::KeywordCostResolved {
+                                                object: source,
+                                                player: actor,
+                                                keyword: *keyword,
+                                                paid: *paid,
+                                            }
+                                        }
+                                    };
+                                    Ok(vec![occ])
+                                },
+                            )?;
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::BidLife {
+                            initial_bid,
+                            any_initial,
+                            include_target_controller,
+                        },
+                    ) => {
+                        let controller = entry.controller();
+                        let state_exists = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .results
+                            .life_bid_state
+                            .is_some();
+                        if !state_exists {
+                            let mut bidders = self.eval_player_selector_at(
+                                controller,
+                                Some(entry),
+                                &spec.players,
+                                self.resolution_cursor(),
+                            )?;
+                            if *include_target_controller
+                                && let Ok(tc) = self.resolving_player_identity_at(
+                                    ResolvingPlayer::TargetController,
+                                    self.resolution_cursor(),
+                                )
+                                && !bidders.contains(&tc)
+                            {
+                                bidders.push(tc);
+                            }
+                            if !bidders.contains(&controller) {
+                                bidders.insert(0, controller);
+                            }
+                            if let Some(pos) = bidders.iter().position(|p| *p == controller) {
+                                bidders.rotate_left(pos);
+                            }
+                            let len = bidders.len();
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.life_bid_state = Some(LifeBidState {
+                                    bidders,
+                                    high_bidder: controller,
+                                    high_bid: u32::from(*initial_bid),
+                                    needs_initial_choice: *any_initial,
+                                    turn_idx: if len > 1 { 1 } else { 0 },
+                                    consecutive_passes: 0,
+                                });
+                            }
+                        }
+                        let state = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .results
+                            .life_bid_state
+                            .clone()
+                            .ok_or(EffectError::WrongResolutionFrame)?;
+                        if state.needs_initial_choice {
+                            let chosen = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.chosen_option_index.take());
+                            if let Some(idx) = chosen {
+                                if let Some(cur) = self.resolution_cursor_mut()
+                                    && let Some(st) = cur.results.life_bid_state.as_mut()
+                                {
+                                    st.high_bid = u32::from(idx);
+                                    st.needs_initial_choice = false;
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let labels: Vec<String> =
+                                (0u8..=40).map(|n| format!("Bid {n}")).collect();
+                            return Ok(StepOutcome::Pending(self.option_frame(
+                                entry.id(),
+                                index,
+                                state.high_bidder,
+                                labels,
+                            )?));
+                        }
+                        let num_bidders = state.bidders.len();
+                        if num_bidders > 1 && state.consecutive_passes < num_bidders - 1 {
+                            let bidder = state.bidders[state.turn_idx];
+                            if bidder == state.high_bidder {
+                                if let Some(cur) = self.resolution_cursor_mut()
+                                    && let Some(st) = cur.results.life_bid_state.as_mut()
+                                {
+                                    st.turn_idx = (st.turn_idx + 1) % num_bidders;
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let chosen = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.chosen_option_index.take());
+                            if let Some(idx) = chosen {
+                                if let Some(cur) = self.resolution_cursor_mut()
+                                    && let Some(st) = cur.results.life_bid_state.as_mut()
+                                {
+                                    const DELTAS: [u32; 4] = [1, 2, 5, 10];
+                                    if idx == 0 {
+                                        st.consecutive_passes += 1;
+                                    } else if let Some(&d) = DELTAS.get(usize::from(idx - 1)) {
+                                        st.high_bid = st.high_bid.saturating_add(d);
+                                        st.high_bidder = bidder;
+                                        st.consecutive_passes = 0;
+                                    }
+                                    st.turn_idx = (st.turn_idx + 1) % num_bidders;
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let b = state.high_bid;
+                            let labels = vec![
+                                "Pass".to_owned(),
+                                format!("Bid {}", b + 1),
+                                format!("Bid {}", b + 2),
+                                format!("Bid {}", b + 5),
+                                format!("Bid {}", b + 10),
+                            ];
+                            return Ok(StepOutcome::Pending(self.option_frame(
+                                entry.id(),
+                                index,
+                                bidder,
+                                labels,
+                            )?));
+                        }
+                        let high_bidder = state.high_bidder;
+                        let high_bid = state.high_bid;
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global("high_bid".to_owned()),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(i64::from(
+                                high_bid,
+                            ))),
+                        );
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global("controller_won_bid".to_owned()),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                if high_bidder == controller { 1 } else { 0 },
+                            )),
+                        );
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.chosen_opponent = Some(high_bidder);
+                            cur.results.life_bid_state = None;
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::NoteCharacteristic(action),
+                    ) => {
+                        let source_id = match entry.kind() {
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => Some(source.id()),
+                            _ => None,
+                        };
+                        if let Some(src) = source_id {
+                            match action {
+                                crate::toolbox::NoteCharacteristicAction::ActivationMana => {
+                                    const PAIRS: [(&str, &str); 6] = [
+                                        ("act_mana_W", "noted_mana_W"),
+                                        ("act_mana_U", "noted_mana_U"),
+                                        ("act_mana_B", "noted_mana_B"),
+                                        ("act_mana_R", "noted_mana_R"),
+                                        ("act_mana_G", "noted_mana_G"),
+                                        ("act_mana_C", "noted_mana_C"),
+                                    ];
+                                    for (from, to) in PAIRS {
+                                        let v = self.state_tracks.int_or_zero(
+                                            &crate::toolbox::StateTrackKey::Object(
+                                                src,
+                                                from.to_owned(),
+                                            ),
+                                        );
+                                        self.state_tracks.set(
+                                            crate::toolbox::StateTrackKey::Object(
+                                                src,
+                                                to.to_owned(),
+                                            ),
+                                            crate::toolbox::StateTrackValue::Int(v),
+                                        );
+                                    }
+                                }
+                                crate::toolbox::NoteCharacteristicAction::UnnotedCreatureTypeFromTrigger => {
+                                    let trig_obj = self
+                                        .execution_bindings(entry.id())
+                                        .and_then(|b| b.trigger.as_ref())
+                                        .and_then(|t| {
+                                            t.causes.members().iter().find_map(|c| match &c.related {
+                                                crate::occurrence::TriggerRelated::SpellCast(
+                                                    cast,
+                                                ) => Some(cast.spell().object.id()),
+                                                _ => None,
+                                            })
+                                        });
+                                    if let Some(obj_id) = trig_obj
+                                        && let Ok(eval) = self.evaluated_characteristics()
+                                        && let Some(view) = eval.get(obj_id)
+                                    {
+                                        for &sub in &view.defined.creature_subtypes {
+                                            let key = crate::toolbox::TagKey::Label(format!(
+                                                "noted_subtype:{sub:?}"
+                                            ));
+                                            if self.object_tags.get(src, &key).is_none() {
+                                                self.object_tags.set(
+                                                    src,
+                                                    key,
+                                                    crate::toolbox::TagValue::Flag(true),
+                                                );
+                                                self.state_tracks.add_int(
+                                                    crate::toolbox::StateTrackKey::Object(
+                                                        src,
+                                                        "noted_creature_types".to_owned(),
+                                                    ),
+                                                    &1.into(),
+                                                );
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::SecretChoice {
+                            domain,
+                            include_target_player,
+                        },
+                    ) => {
+                        let controller = entry.controller();
+                        let state_exists = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .results
+                            .secret_choice_state
+                            .is_some();
+                        if !state_exists {
+                            let mut choosers = self.eval_player_selector_at(
+                                controller,
+                                Some(entry),
+                                &spec.players,
+                                self.resolution_cursor(),
+                            )?;
+                            if *include_target_player
+                                && let Ok(tp) = self.resolving_player_identity_at(
+                                    ResolvingPlayer::TargetPlayer,
+                                    self.resolution_cursor(),
+                                )
+                                && !choosers.contains(&tp)
+                            {
+                                choosers.push(tp);
+                            }
+                            let object_candidates = match domain {
+                                crate::toolbox::SecretChoiceDomain::Object { query, .. } => self
+                                    .eval_object_query_at(
+                                        controller,
+                                        Some(entry),
+                                        query,
+                                        self.resolution_cursor(),
+                                    )?,
+                                _ => Vec::new(),
+                            };
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.results.secret_choice_state = Some(SecretChoiceState {
+                                    choosers: choosers.into(),
+                                    object_candidates,
+                                    recorded_indices: Vec::new(),
+                                    recorded_objects: Vec::new(),
+                                });
+                            }
+                        }
+                        let next_chooser = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .results
+                            .secret_choice_state
+                            .as_ref()
+                            .and_then(|s| s.choosers.front().copied());
+                        if let Some(chooser) = next_chooser {
+                            let labels: Vec<String> = match domain {
+                                crate::toolbox::SecretChoiceDomain::NamedOptions(opts) => {
+                                    opts.clone()
+                                }
+                                crate::toolbox::SecretChoiceDomain::Number { min } => (0u16..=40)
+                                    .map(|off| format!("{}", min.saturating_add(off)))
+                                    .collect(),
+                                crate::toolbox::SecretChoiceDomain::Object { .. } => {
+                                    let cands = self
+                                        .resolution_cursor()
+                                        .ok_or(EffectError::WrongResolutionFrame)?
+                                        .results
+                                        .secret_choice_state
+                                        .as_ref()
+                                        .map(|s| s.object_candidates.clone())
+                                        .unwrap_or_default();
+                                    cands
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(i, id)| {
+                                            self.object_display_label(
+                                                *id,
+                                                &format!("Object {}", i + 1),
+                                            )
+                                        })
+                                        .collect()
+                                }
+                            };
+                            if labels.is_empty() {
+                                if let Some(cur) = self.resolution_cursor_mut()
+                                    && let Some(st) = cur.results.secret_choice_state.as_mut()
+                                {
+                                    st.choosers.pop_front();
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let chosen = self
+                                .resolution_cursor_mut()
+                                .and_then(|c| c.chosen_option_index.take());
+                            let Some(idx) = chosen else {
+                                return Ok(StepOutcome::Pending(self.option_frame(
+                                    entry.id(),
+                                    index,
+                                    chooser,
+                                    labels,
+                                )?));
+                            };
+                            if let Some(cur) = self.resolution_cursor_mut()
+                                && let Some(st) = cur.results.secret_choice_state.as_mut()
+                            {
+                                st.choosers.pop_front();
+                                st.recorded_indices.push((chooser, idx));
+                                if let Some(&oid) = st.object_candidates.get(usize::from(idx))
+                                    && !st.recorded_objects.contains(&oid)
+                                {
+                                    st.recorded_objects.push(oid);
+                                }
+                            }
+                            return Ok(StepOutcome::Continue);
+                        }
+                        let st = self
+                            .resolution_cursor_mut()
+                            .and_then(|c| c.results.secret_choice_state.take())
+                            .ok_or(EffectError::WrongResolutionFrame)?;
+                        match domain {
+                            crate::toolbox::SecretChoiceDomain::NamedOptions(opts) => {
+                                let all_match =
+                                    st.recorded_indices.first().is_some_and(|&(_, first)| {
+                                        st.recorded_indices.len() >= 2
+                                            && st.recorded_indices.iter().all(|&(_, i)| i == first)
+                                    });
+                                self.state_tracks.set(
+                                    crate::toolbox::StateTrackKey::Global(
+                                        "secret_choices_match".to_owned(),
+                                    ),
+                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                        if all_match { 1 } else { 0 },
+                                    )),
+                                );
+                                for (opt_i, opt_label) in opts.iter().enumerate() {
+                                    let all_opps = !st.recorded_indices.is_empty()
+                                        && st
+                                            .recorded_indices
+                                            .iter()
+                                            .filter(|(s, _)| *s != controller)
+                                            .all(|(_, idx)| usize::from(*idx) == opt_i);
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Global(format!(
+                                            "secret_all_opponents_chose_{opt_label}"
+                                        )),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            if all_opps { 1 } else { 0 },
+                                        )),
+                                    );
+                                }
+                                for (seat, idx) in &st.recorded_indices {
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Player(
+                                            *seat,
+                                            "secret_option_index".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            i64::from(*idx),
+                                        )),
+                                    );
+                                    for (opt_i, opt_label) in opts.iter().enumerate() {
+                                        self.state_tracks.set(
+                                            crate::toolbox::StateTrackKey::Player(
+                                                *seat,
+                                                format!("secret_chose_{opt_label}"),
+                                            ),
+                                            crate::toolbox::StateTrackValue::Int(
+                                                RulesInteger::from(if usize::from(*idx) == opt_i {
+                                                    1
+                                                } else {
+                                                    0
+                                                }),
+                                            ),
+                                        );
+                                    }
+                                }
+                            }
+                            crate::toolbox::SecretChoiceDomain::Number { min } => {
+                                let nums: Vec<(SeatId, u32)> = st
+                                    .recorded_indices
+                                    .iter()
+                                    .map(|&(s, idx)| (s, u32::from(*min) + u32::from(idx)))
+                                    .collect();
+                                let max_val = nums.iter().map(|&(_, n)| n).max().unwrap_or(0);
+                                let min_val = nums.iter().map(|&(_, n)| n).min().unwrap_or(0);
+                                self.state_tracks.set(
+                                    crate::toolbox::StateTrackKey::Global(
+                                        "secret_number_max".to_owned(),
+                                    ),
+                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                        i64::from(max_val),
+                                    )),
+                                );
+                                self.state_tracks.set(
+                                    crate::toolbox::StateTrackKey::Global(
+                                        "secret_number_min".to_owned(),
+                                    ),
+                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                        i64::from(min_val),
+                                    )),
+                                );
+                                for (seat, num) in nums {
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Player(
+                                            seat,
+                                            "secret_number".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            i64::from(num),
+                                        )),
+                                    );
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Player(
+                                            seat,
+                                            "secret_chose_max".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            if num == max_val { 1 } else { 0 },
+                                        )),
+                                    );
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Player(
+                                            seat,
+                                            "secret_chose_min".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            if num == min_val { 1 } else { 0 },
+                                        )),
+                                    );
+                                }
+                            }
+                            crate::toolbox::SecretChoiceDomain::Object { bind_to, .. } => {
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.env.bind(
+                                        *bind_to,
+                                        crate::toolbox::ExecValue::Objects(
+                                            st.recorded_objects.clone(),
+                                        ),
+                                    );
+                                    cur.results.last_moved_objects = st.recorded_objects;
+                                }
+                            }
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
                         crate::toolbox::PlayerKeywordAction::Learn,
                     ) => {
                         let seats = self.eval_player_selector_at(

@@ -661,13 +661,34 @@ fn lower_cumulative_upkeep_trigger(
                 right: EngineValueExpr::Literal(1.into()),
             },
         ))),
-        destination: branch_idx + 2,
+        destination: branch_idx + 4,
     });
+    instructions.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        spellwake_engine::toolbox::PlayerMutation::KeywordAction(
+            spellwake_engine::toolbox::PlayerKeywordAction::EmitKeywordCostOutcome {
+                keyword: spellwake_engine::program::KeywordCostKind::CumulativeUpkeep,
+                paid: false,
+            },
+        ),
+    ))));
     instructions.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
         ObjectQuery::Source,
         ZoneDest::Graveyard {
             semantics: GraveyardSemantics::Sacrifice,
         },
+    ))));
+    instructions.push(Instruction::Jump {
+        destination: branch_idx + 5,
+    });
+    instructions.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        spellwake_engine::toolbox::PlayerMutation::KeywordAction(
+            spellwake_engine::toolbox::PlayerKeywordAction::EmitKeywordCostOutcome {
+                keyword: spellwake_engine::program::KeywordCostKind::CumulativeUpkeep,
+                paid: true,
+            },
+        ),
     ))));
 
     Ok(TriggeredAbility {

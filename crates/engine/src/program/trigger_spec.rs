@@ -362,6 +362,14 @@ pub enum StatusTriggerKind {
     BecomesPlotted,
 }
 
+/// Keyword cost family tracked by [`TriggerKeywordEvent::KeywordCostOutcome`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeywordCostKind {
+    Echo,
+    CumulativeUpkeep,
+    Craft,
+}
+
 /// Keyword-owned trigger event with specialized rules semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TriggerKeywordEvent {
@@ -380,6 +388,11 @@ pub enum TriggerKeywordEvent {
     Increment,
     /// Instant or sorcery card with haunt is put into a graveyard after resolving (CR 702.55a).
     HauntSpellResolved,
+    /// Keyword cost on this object was paid (`paid: true`) or not paid (`paid: false`).
+    KeywordCostOutcome {
+        keyword: KeywordCostKind,
+        paid: bool,
+    },
 }
 
 /// Planechase planar trigger event (207 real-paper Planes and Phenomena).
@@ -674,6 +687,10 @@ impl TriggerEvent {
                 ..
             } => true,
             Self::Keyword(TriggerKeywordEvent::Counter(k)) => k.death_return(),
+            Self::Keyword(TriggerKeywordEvent::KeywordCostOutcome {
+                keyword: KeywordCostKind::Craft,
+                ..
+            }) => true,
             Self::AnyOf(events) => events.iter().any(Self::is_lookback),
             _ => false,
         }

@@ -32558,3 +32558,331 @@ fn wave_c19_concussive_bolt_metalcraft_prevents_blocking() {
         "With Metalcraft active, Bob's creature must not be able to block this turn"
     );
 }
+
+#[test]
+fn wave_b16_pains_reward_life_bidding_and_jeweled_amulet_noted_mana() {
+    let vocab = Arc::new(test_vocab());
+
+    // Part A: Pain's Reward life bidding auction.
+    let pains_reward = compile_card(
+        &vocab,
+        "Pain's Reward",
+        "Sorcery",
+        Some("{2}{B}"),
+        None,
+        "Each player may bid life. You start the bidding with a bid of any number. In turn order, each player may top the high bid. The bidding ends if the high bid stands. The high bidder loses life equal to the high bid and draws four cards.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: pains_reward,
+        }],
+        &[(ALICE, ManaType::Black, 3)],
+        10,
+    );
+    let bob_hand_before = hand_count(&game, BOB);
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Alice opens at Bid 2 (index 2), Bob tops by +1 to Bid 3 (index 1), Alice passes (index 0).
+    let mut step = 0usize;
+    while let Some(pending) = game.pending_decision() {
+        let RuleFrame::OptionIndex(choice) = pending.frame() else {
+            panic!("expected BidLife OptionIndex, got {:?}", pending.frame());
+        };
+        match step {
+            0 => {
+                assert_eq!(choice.chooser(), ALICE);
+                game = reply(&game, DecisionReply::OptionIndex(2));
+            }
+            1 => {
+                assert_eq!(choice.chooser(), BOB);
+                game = reply(&game, DecisionReply::OptionIndex(1));
+            }
+            2 => {
+                assert_eq!(choice.chooser(), ALICE);
+                game = reply(&game, DecisionReply::OptionIndex(0));
+            }
+            other => panic!("unexpected extra bid prompt #{other}: {:?}", choice),
+        }
+        step += 1;
+    }
+    assert_eq!(step, 3, "expected exactly 3 bidding decisions");
+    assert_eq!(
+        life(&game, ALICE),
+        20.into(),
+        "Alice lost the auction and must keep 20 life"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        17.into(),
+        "Bob won the auction at 3 and must lose 3 life"
+    );
+    assert_eq!(
+        hand_count(&game, BOB),
+        bob_hand_before + 4,
+        "High bidder Bob must draw 4 cards"
+    );
+
+    // Part B: Jeweled Amulet activation mana noting and replay.
+    let amulet = compile_card(
+        &vocab,
+        "Jeweled Amulet",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "{1}, {T}: Put a charge counter on this artifact. Note the type of mana spent to pay this activation cost. Activate only if there are no charge counters on this artifact.\n{T}, Remove a charge counter from this artifact: Add one mana of this artifact's last noted type.",
+    );
+    let twiddle = compile_card(
+        &vocab,
+        "Untap Artifact Test",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Untap target artifact.",
+    );
+    let mut jgame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: amulet,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: twiddle,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Green, 1)],
+        2,
+    );
+    let amulet_id = object(&jgame, 1).id();
+    let charge_ab = first_activated_id(&jgame, 1);
+    let mana_ab = jgame
+        .execution()
+        .current_characteristics(amulet_id)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .activated
+        .get(1)
+        .unwrap()
+        .id;
+
+    jgame = advance(
+        &jgame,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: amulet_id,
+            ability: charge_ab,
+            payment: pay_mana(&[(ManaType::Blue, 1)]),
+        },
+    )
+    .into_state();
+    jgame = resolve_top(&jgame);
+    assert_eq!(
+        jgame.execution().mana(ALICE, ManaType::Blue),
+        0.into(),
+        "Blue mana should have been spent to charge Jeweled Amulet"
+    );
+
+    // Untap Jeweled Amulet, then remove the charge counter to add {U}.
+    jgame = advance(
+        &jgame,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&jgame, 2).id(),
+            target: Some(TargetRef::Object(amulet_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    jgame = resolve_top(&jgame);
+
+    jgame = advance(
+        &jgame,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: amulet_id,
+            ability: mana_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    jgame = resolve_top(&jgame);
+    assert_eq!(
+        jgame.execution().mana(ALICE, ManaType::Blue),
+        1.into(),
+        "Jeweled Amulet must add one blue mana matching the last noted activation mana"
+    );
+}
+
+#[test]
+fn wave_b16_kami_colored_activation_cost_reduction_and_prisoners_dilemma() {
+    let vocab = Arc::new(test_vocab());
+
+    // Part A: Kami of Jealous Thirst colored activation cost reduction ({4}{B} less if 3+ cards drawn).
+    let kami = compile_card(
+        &vocab,
+        "Kami of Jealous Thirst",
+        "Creature — Spirit",
+        Some("{2}{B}"),
+        Some(("1", "3")),
+        "Deathtouch\n{4}{B}: Each opponent loses 2 life and you gain 2 life. This ability costs {4}{B} less to activate if you've drawn three or more cards this turn. Activate only once each turn.",
+    );
+    let draw3 = compile_card(
+        &vocab,
+        "Draw Three Test",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Draw three cards.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kami,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: draw3,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+        6,
+    );
+    let kami_id = object(&game, 1).id();
+    let kami_ab = first_activated_id(&game, 1);
+
+    // Before drawing 3 cards, activating for {0} must fail.
+    let fail_res = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: kami_id,
+            ability: kami_ab,
+            payment: None,
+        },
+    });
+    assert!(
+        fail_res.is_err(),
+        "Kami of Jealous Thirst must require {{4}}{{B}} before 3 cards are drawn this turn"
+    );
+
+    // Draw 3 cards, then activate Kami for {0}.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: kami_id,
+            ability: kami_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        22.into(),
+        "Alice must gain 2 life from Kami"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        18.into(),
+        "Bob must lose 2 life from Kami"
+    );
+
+    // Part B: Prisoner's Dilemma simultaneous secret choice.
+    let dilemma = compile_card(
+        &vocab,
+        "Prisoner's Dilemma",
+        "Sorcery",
+        Some("{3}{R}{R}"),
+        None,
+        "Each opponent secretly chooses silence or snitch, then the choices are revealed. If each opponent chose silence, Prisoner's Dilemma deals 4 damage to each of them. If each opponent chose snitch, Prisoner's Dilemma deals 8 damage to each of them. Otherwise, Prisoner's Dilemma deals 12 damage to each opponent who chose silence.\nFlashback {5}{R}{R}",
+    );
+    let mut pgame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: dilemma,
+        }],
+        &[(ALICE, ManaType::Red, 5)],
+        2,
+    );
+    pgame = advance(
+        &pgame,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&pgame, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    pgame = resolve_top(&pgame);
+
+    // Bob secretly chooses "silence" (index 0) -> each opponent chose silence -> 4 damage.
+    let pending = pgame
+        .pending_decision()
+        .expect("expected Prisoner's Dilemma secret choice");
+    let RuleFrame::OptionIndex(choice) = pending.frame() else {
+        panic!("expected OptionIndex, got {:?}", pending.frame());
+    };
+    assert_eq!(choice.chooser(), BOB);
+    pgame = reply(&pgame, DecisionReply::OptionIndex(0));
+    assert_eq!(
+        life(&pgame, BOB),
+        16.into(),
+        "Bob choosing silence must take 4 damage from Prisoner's Dilemma"
+    );
+}

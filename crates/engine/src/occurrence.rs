@@ -1270,6 +1270,12 @@ pub enum RulesOccurrence {
         keyword: crate::program::UpkeepKeyword,
         paid: bool,
     },
+    KeywordCostResolved {
+        object: ObjectId,
+        player: SeatId,
+        keyword: crate::program::KeywordCostKind,
+        paid: bool,
+    },
     /// Physical loyalty counters changed while paying an activated ability cost.
     PermanentCountersDoubled {
         selected: BTreeMap<crate::targets::TargetRef, BTreeSet<crate::effects::CounterKind>>,

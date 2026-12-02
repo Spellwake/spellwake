@@ -1445,6 +1445,58 @@ impl EffectWindow {
             quoted
         };
         let quoted = if granting_effect.is_none()
+            && let Some((discount_mana, cond)) = current
+                .printed_text
+                .activation_tables
+                .mana_cost_reductions
+                .get(&selected.id)
+        {
+            let applies = match cond {
+                None => true,
+                Some(rc) => {
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: actor,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: None,
+                        defending_player: None,
+                    };
+                    let lhs = crate::characteristics::eval_world_value_expr(&ctx, &rc.left);
+                    let rhs = crate::characteristics::eval_world_value_expr(&ctx, &rc.right);
+                    rc.comparison.evaluate(&lhs, &rhs)
+                }
+            };
+            if applies {
+                let mut reduced = quoted;
+                reduced.generic = reduced.generic.minus(&discount_mana.generic).max(0.into());
+                for (color, amt) in &discount_mana.required {
+                    if let Some(cur) = reduced.required.get_mut(color) {
+                        let next = cur.minus(amt).max(0.into());
+                        if next == 0.into() {
+                            reduced.required.remove(color);
+                        } else {
+                            *cur = next;
+                        }
+                    }
+                }
+                reduced
+            } else {
+                quoted
+            }
+        } else {
+            quoted
+        };
+        let quoted = if granting_effect.is_none()
             && let Some(increase_expr) = current
                 .printed_text
                 .activation_tables
@@ -2723,13 +2775,16 @@ impl EffectWindow {
                     &pairs,
                 )?;
                 next.window = window;
+                let is_craft_exile = pz.from_zone
+                    == crate::activated::CostExileZone::BattlefieldOrGraveyard
+                    && pz.to_dest == crate::object_identity::ObjectDestination::Exile;
                 next.emit_from(
                     cause.clone(),
                     &before,
                     turn,
                     &mut append,
                     |old, cur, ctrls| {
-                        movements
+                        let mut occs: Vec<crate::occurrence::RulesOccurrence> = movements
                             .iter()
                             .map(|m| {
                                 zone_occurrence_at(
@@ -2740,7 +2795,22 @@ impl EffectWindow {
                                     ctrls,
                                 )
                             })
-                            .collect()
+                            .collect::<Result<Vec<_>, _>>()?;
+                        if is_craft_exile {
+                            for m in &movements {
+                                if m.before.zone() == ObjectZone::Battlefield {
+                                    occs.push(
+                                        crate::occurrence::RulesOccurrence::KeywordCostResolved {
+                                            object: m.before.id(),
+                                            player: actor,
+                                            keyword: crate::program::KeywordCostKind::Craft,
+                                            paid: true,
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                        Ok(occs)
                     },
                 )?;
             }
@@ -3222,6 +3292,38 @@ impl EffectWindow {
             spend,
             restricted_mana: restricted.to_vec(),
         };
+        {
+            let mut counts: [RulesInteger; 6] =
+                [0.into(), 0.into(), 0.into(), 0.into(), 0.into(), 0.into()];
+            let mut tally = |mt: ManaType, amt: &RulesInteger| match mt {
+                ManaType::White => counts[0] = counts[0].plus(amt),
+                ManaType::Blue => counts[1] = counts[1].plus(amt),
+                ManaType::Black => counts[2] = counts[2].plus(amt),
+                ManaType::Red => counts[3] = counts[3].plus(amt),
+                ManaType::Green => counts[4] = counts[4].plus(amt),
+                ManaType::Colourless => counts[5] = counts[5].plus(amt),
+            };
+            for s in &receipt.spend {
+                tally(s.mana_type, &s.amount);
+            }
+            for s in &receipt.restricted_mana {
+                tally(s.mana_type, &s.amount);
+            }
+            const NAMES: [&str; 6] = [
+                "act_mana_W",
+                "act_mana_U",
+                "act_mana_B",
+                "act_mana_R",
+                "act_mana_G",
+                "act_mana_C",
+            ];
+            for (name, count) in NAMES.iter().zip(counts) {
+                next.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Object(source_after.id(), (*name).to_owned()),
+                    crate::toolbox::StateTrackValue::Int(count),
+                );
+            }
+        }
         next.emit_from(
             crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability },
             &cost_before,

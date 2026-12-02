@@ -603,6 +603,29 @@ pub enum RandomEventOp {
     },
 }
 
+/// Domain for [`PlayerKeywordAction::SecretChoice`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SecretChoiceDomain {
+    /// Each chooser secretly picks one of the named `options`.
+    NamedOptions(Vec<String>),
+    /// Each chooser secretly picks a number `>= min`.
+    Number { min: u16 },
+    /// Each chooser secretly picks one object from `query`; the union is bound to `bind_to`.
+    Object {
+        query: Box<super::ObjectQuery>,
+        bind_to: super::BindingId,
+    },
+}
+
+/// Characteristic-noting action executed by [`PlayerKeywordAction::NoteCharacteristic`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteCharacteristicAction {
+    /// Copy the activation mana spent on the source permanent into its noted mana slots.
+    ActivationMana,
+    /// Note one creature type of the triggering spell that has not yet been noted on the source.
+    UnnotedCreatureTypeFromTrigger,
+}
+
 /// Keyword actions executed by [`PlayerMutation::KeywordAction`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayerKeywordAction {
@@ -634,6 +657,24 @@ pub enum PlayerKeywordAction {
     ExtortDrain,
     /// Learn (CR 701.45a): reveal a Lesson from outside the game into hand, or discard a card to draw a card, or do nothing.
     Learn,
+    /// Emit a [`RulesOccurrence::KeywordCostResolved`] event for the resolving ability's source object.
+    EmitKeywordCostOutcome {
+        keyword: crate::program::KeywordCostKind,
+        paid: bool,
+    },
+    /// Run a CR turn-order life-bidding auction among `spec.players` (optionally including target's controller).
+    BidLife {
+        initial_bid: u16,
+        any_initial: bool,
+        include_target_controller: bool,
+    },
+    /// Note a characteristic on the resolving ability's source object.
+    NoteCharacteristic(NoteCharacteristicAction),
+    /// Conduct a simultaneous secret choice among `spec.players` (optionally including target player).
+    SecretChoice {
+        domain: SecretChoiceDomain,
+        include_target_player: bool,
+    },
 }
 
 /// Player-level state transition executed by [`MutatePlayerSpec`].
@@ -753,7 +794,11 @@ impl PlayerMutation {
                 | PlayerKeywordAction::Demonstrate
                 | PlayerKeywordAction::Ripple(_)
                 | PlayerKeywordAction::ExtortDrain
-                | PlayerKeywordAction::Learn,
+                | PlayerKeywordAction::Learn
+                | PlayerKeywordAction::EmitKeywordCostOutcome { .. }
+                | PlayerKeywordAction::BidLife { .. }
+                | PlayerKeywordAction::NoteCharacteristic(_)
+                | PlayerKeywordAction::SecretChoice { .. },
             ) => false,
             Self::KeywordAction(PlayerKeywordAction::Amass { amount, .. }) => amount.uses_target(),
             Self::WatchNextSpellOrLoyalty { .. }
@@ -1058,6 +1103,10 @@ impl MutatePlayerSpec {
                         | PlayerKeywordAction::Blight { .. }
                         | PlayerKeywordAction::CollectEvidence { .. }
                         | PlayerKeywordAction::Learn
+                        | PlayerKeywordAction::EmitKeywordCostOutcome { .. }
+                        | PlayerKeywordAction::BidLife { .. }
+                        | PlayerKeywordAction::NoteCharacteristic(_)
+                        | PlayerKeywordAction::SecretChoice { .. }
                 )
         )
     }

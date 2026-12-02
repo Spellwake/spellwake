@@ -1901,7 +1901,8 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::BecameMonstrous { .. }
         | RulesOccurrence::PermanentFought { .. }
         | RulesOccurrence::UpkeepKeywordOutcome { .. }
-        | RulesOccurrence::ChoiceMade { .. } => Ok(()),
+        | RulesOccurrence::ChoiceMade { .. }
+        | RulesOccurrence::KeywordCostResolved { .. } => Ok(()),
     }
 });
 

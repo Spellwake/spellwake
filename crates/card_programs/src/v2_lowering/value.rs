@@ -1510,18 +1510,58 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::ManaSymbolSpentOnX(_)
         | v2::ValueExpr::ChromaInActivationCosts { .. }
         | v2::ValueExpr::DieRollDistinctResults
-        | v2::ValueExpr::HighBid
         | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
         | v2::ValueExpr::SharedCardTypesWithExiledBySelf
         | v2::ValueExpr::GreatestNotedNumber
-        | v2::ValueExpr::ExtremeChosenNumber(_)
         | v2::ValueExpr::MatchingChosenColorsCount(_)
         | v2::ValueExpr::KeywordNumericValue { .. }
-        | v2::ValueExpr::ManaColorsSpentThisWay(_)
         | v2::ValueExpr::DevotionToChosenColor
         | v2::ValueExpr::MinimumDeckSize
         | v2::ValueExpr::ManaByPlayerThisWay { lost: true, .. } => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::ExtremeChosenNumber(op) => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: match op {
+                    v2::AggregateOp::Max => "secret_number_max".to_owned(),
+                    v2::AggregateOp::Min => "secret_number_min".to_owned(),
+                    _ => return Err(LoweringError::Unsupported("v2:value:unsupported-pillar5")),
+                },
+            },
+        ))),
+        v2::ValueExpr::HighBid => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: "high_bid".to_owned(),
+            },
+        ))),
+        v2::ValueExpr::ManaColorsSpentThisWay(mask) => {
+            const BITS: [(u8, &str); 5] = [
+                (1, "upkeep_mana_W"),
+                (2, "upkeep_mana_U"),
+                (4, "upkeep_mana_B"),
+                (8, "upkeep_mana_R"),
+                (16, "upkeep_mana_G"),
+            ];
+            let mut acc: Option<EngineValueExpr> = None;
+            for (bit, name) in BITS {
+                if (mask.0 & bit) != 0 {
+                    let term = EngineValueExpr::StateTrackInt(Box::new(
+                        spellwake_engine::toolbox::StateTrackKeySpec {
+                            scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                                ObjectQuery::Source,
+                            )),
+                            name: name.to_owned(),
+                        },
+                    ));
+                    acc = Some(match acc {
+                        None => term,
+                        Some(prev) => EngineValueExpr::Add(Box::new(prev), Box::new(term)),
+                    });
+                }
+            }
+            acc.ok_or(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
         }
         v2::ValueExpr::OpponentsDealtDamageThisWay { combat_only } => {
             Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
@@ -1938,10 +1978,23 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::NumberGuessed(_)
         | v2::ValueExpr::CreaturesChosenBeforeIt
         | v2::ValueExpr::AdditionalCostPaidCount(_)
-        | v2::ValueExpr::NotedTypesCount { .. }
         | v2::ValueExpr::DamageDealtBySourceThisTurn { .. }
         | v2::ValueExpr::StickerCountOn { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:value"))
+        }
+        v2::ValueExpr::NotedTypesCount { subject, .. } => {
+            let query = match subject.as_deref() {
+                None | Some(v2::SubjectRef::SelfObject) => ObjectQuery::Source,
+                Some(v2::SubjectRef::TargetObject { .. }) => ObjectQuery::Targets,
+                Some(v2::SubjectRef::Anaphora(_)) => ObjectQuery::Targets,
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(query)),
+                    name: "noted_creature_types".to_owned(),
+                },
+            )))
         }
         v2::ValueExpr::ThoseCardTypesCount => match ctx.bindings.prior_zone_card_types {
             Some(v2::ZoneRef {
@@ -2320,9 +2373,10 @@ fn lower_prior_action_count(
                 ))
             }
         }
-        v2::PriorActionKind::LifePaidAsEntered => {
-            Err(LoweringError::Unsupported("v2:value:life-paid-as-entered"))
-        }
+        v2::PriorActionKind::LifePaidAsEntered => Ok(EngineValueExpr::ObjectStat {
+            subject: ValueObjectRef::AbilitySource,
+            stat: ObjectStatKind::EntryChosenNumber,
+        }),
         v2::PriorActionKind::LifeGainedThisWay => {
             if ctx.in_trigger
                 && !ctx.trigger_is_spell_cast

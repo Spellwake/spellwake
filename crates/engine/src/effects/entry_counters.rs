@@ -679,6 +679,10 @@ fn program_tree_uses_damage_dealt_by(program: &Program) -> bool {
                 .cost_reductions
                 .values()
                 .any(value_expr_uses_damage_dealt_by)
+            || p.activation_tables
+                .mana_cost_reductions
+                .values()
+                .any(|(_, cond)| cond.as_ref().is_some_and(condition_uses_damage_dealt_by))
             || p.zone_replacement_extras.values().any(|extra| {
                 extra
                     .followup_body

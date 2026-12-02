@@ -6688,8 +6688,44 @@ fn is_supported_inline_condition_with(
 /// with an exact-count unconstrained `Prompt { min == max }`) into `QuerySlice::Top(max)` +
 /// `ZoneSelection::All` so inline replacement bodies execute without a spurious selection prompt.
 fn normalize_inline_replacement_body(body: &mut ExecutableBody) {
-    use spellwake_engine::toolbox::{ObjectQuery, QuerySlice, QueryZone, ZoneDest, ZoneSelection};
+    use spellwake_engine::program::{
+        SearchCardMatcher, SearchCount, SearchDestination, SearchSource,
+    };
+    use spellwake_engine::toolbox::{
+        ChoiceCategory, ObjectQuery, PlayerSelector, QuerySlice, QueryZone, ZoneDest, ZoneOpSpec,
+        ZoneSelection,
+    };
     for ins in &mut body.instructions {
+        if let Instruction::SearchLibrary { filter } = ins
+            && filter.source == SearchSource::OwnLibrary
+            && filter.matcher == SearchCardMatcher::Any
+            && filter.mana_value.is_none()
+            && filter.pair_constraint.is_none()
+            && filter.destination == SearchDestination::Hand
+            && matches!(
+                filter.count,
+                SearchCount::UpTo(1) | SearchCount::Exact(std::num::NonZeroU8::MIN)
+            )
+        {
+            let searcher = PlayerSelector::Resolving(filter.searcher);
+            let src = ObjectQuery::ZoneScan {
+                zone: QueryZone::Library(Box::new(searcher.clone())),
+                filter: Box::new(ObjectFilter::any()),
+                slice: QuerySlice::All,
+            };
+            let selection = ZoneSelection::Prompt {
+                chooser: searcher.clone(),
+                min: Box::new(EngineValueExpr::literal(0)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                category: ChoiceCategory::Generic,
+                hidden: false,
+            };
+            let mut spec = ZoneOpSpec::simple(src, selection, ZoneDest::Hand);
+            spec.shuffle_library = Some(searcher);
+            *ins = Instruction::ZoneOp(Box::new(spec));
+            continue;
+        }
         let Instruction::ZoneOp(spec) = ins else {
             continue;
         };

@@ -500,9 +500,10 @@ pub use spell_filter::{
 };
 pub use trigger_spec::{
     ActivatedAbilityKindFilter, AttackTriggerMode, BlockTriggerKind, CastEntryKind,
-    CounterTriggerKind, DamageTriggerRecipient, DiesTriggerMode, PlanarTriggerEvent,
-    PlayerTriggerAction, StateThresholdKind, StatusTriggerKind, TargetSourceKind, TriggerEvent,
-    TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec, TriggerZone,
+    CounterTriggerKind, DamageTriggerRecipient, DiesTriggerMode, KeywordCostKind,
+    PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind, StatusTriggerKind,
+    TargetSourceKind, TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
+    TriggerSpec, TriggerZone,
 };
 pub use value_expr::{
     AttachedCountKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind, ManaSourceTrait,
@@ -2796,6 +2797,8 @@ impl InterveningCondition {
 /// Mana produced during spell or ability resolution by [`crate::toolbox::PlayerMutation::AddMana`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EffectManaYield {
+    /// Add mana equal to the last activation mana noted on the ability source (Jeweled Amulet / Ice Cauldron).
+    LastNotedMana { include_amount: bool },
     /// Add a fixed mana bundle.
     Fixed(BTreeMap<crate::mana::ManaType, RulesInteger>),
     /// Add mana equal to the triggering combat damage; only those units survive step changes this turn.
@@ -3745,6 +3748,17 @@ impl SplitCard {
                         combined
                             .activation_tables
                             .cost_reductions
+                            .insert(new_id, v.clone());
+                    }
+                    if let Some(v) = self
+                        .right
+                        .activation_tables
+                        .mana_cost_reductions
+                        .get(&old_id)
+                    {
+                        combined
+                            .activation_tables
+                            .mana_cost_reductions
                             .insert(new_id, v.clone());
                     }
                     if let Some(v) = self.right.activation_tables.cost_increases.get(&old_id) {
@@ -6414,6 +6428,12 @@ impl ExecutableBody {
                                         &facts,
                                         vocabulary,
                                     )?;
+                                    None
+                                }
+                                EffectManaYield::LastNotedMana { .. } => {
+                                    if !context.has_source() {
+                                        return Err(DefinitionError::InvalidInstruction);
+                                    }
                                     None
                                 }
                                 EffectManaYield::SourceChosenColor {
@@ -11119,6 +11139,11 @@ pub struct ActivationTables {
         BTreeMap<crate::activated::ActivatedAbilityId, Vec<crate::activated::ExtraActivationCost>>,
     /// World-evaluable generic mana cost reductions keyed by activated ability identity.
     pub cost_reductions: BTreeMap<crate::activated::ActivatedAbilityId, ValueExpr>,
+    /// World-evaluable colored/mixed mana cost reductions keyed by activated ability identity.
+    pub mana_cost_reductions: BTreeMap<
+        crate::activated::ActivatedAbilityId,
+        (crate::mana::ManaCost, Option<ResolutionCondition>),
+    >,
     /// World-evaluable generic mana cost increases keyed by activated ability identity.
     pub cost_increases: BTreeMap<crate::activated::ActivatedAbilityId, ValueExpr>,
     /// Non-mana zone-movement activation costs (hand/graveyard/linked-exile/self -> library/graveyard).
@@ -13368,6 +13393,11 @@ impl Program {
                 .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
             || self
                 .activation_tables
+                .mana_cost_reductions
+                .keys()
+                .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
+            || self
+                .activation_tables
                 .target_cost_reductions
                 .keys()
                 .any(|id| !self.activated.iter().any(|ability| ability.id == *id))
@@ -13380,6 +13410,15 @@ impl Program {
         }
         for expr in self.activation_tables.cost_reductions.values() {
             expr.validate_world_expr(vocabulary)?;
+        }
+        for (mana, cond) in self.activation_tables.mana_cost_reductions.values() {
+            if !mana.valid() || mana.total() == 0.into() {
+                return Err(DefinitionError::InvalidInstruction);
+            }
+            if let Some(c) = cond {
+                c.left.validate_world_expr(vocabulary)?;
+                c.right.validate_world_expr(vocabulary)?;
+            }
         }
         for expr in self.activation_tables.cost_increases.values() {
             expr.validate_world_expr(vocabulary)?;

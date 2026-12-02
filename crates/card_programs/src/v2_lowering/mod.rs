@@ -9159,4 +9159,58 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn lane_b_wave_b16_cards_lower_and_validate() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = [
+            // Batch 1: Commander pregame color choice & non-generic activation cost reduction (5)
+            "Clara Oswald",
+            "The Prismatic Piper",
+            "Faceless One",
+            "Flying Drone",
+            "Kami of Jealous Thirst",
+            // Batch 2: Keyword cost paid/unpaid triggers (6)
+            "Shah of Naar Isle",
+            "Balduvian Fallen",
+            "Hibernation's End",
+            "Heart of Bogardan",
+            "Thought Lash",
+            "Market Gnome",
+            // Batch 3: Life bidding (3)
+            "Pain's Reward",
+            "Mages' Contest",
+            "Illicit Auction",
+            // Batch 4: Note characteristic (2)
+            "Jeweled Amulet",
+            "Volo, Itinerant Scholar",
+            // Batch 5: Simultaneous secret choices (5)
+            "Prisoner's Dilemma",
+            "Expert-Level Safe",
+            "Malik, Grim Manipulator",
+            "Menacing Ogre",
+            "Wheel of Misfortune",
+            // Batch 6: As-enters, scoped duration & inline search replacement (3)
+            "Nameless Race",
+            "Temporal Aperture",
+            "Archmage Ascension",
+        ];
+        let mut failures = Vec::new();
+        for name in names {
+            let Some(card) = inventory.cards.iter().find(|c| c.name == name) else {
+                failures.push(format!("{name}: not found in catalogue"));
+                continue;
+            };
+            if let Err(err) = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true) {
+                failures.push(format!("{name}: {}", err.reason_code()));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B16 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

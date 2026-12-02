@@ -986,6 +986,7 @@ pub(crate) fn rewrite_program(
     program.cast_reductions = text.cast_reductions;
     program.activation_tables.extra_costs = text.activation_tables.extra_costs;
     program.activation_tables.cost_reductions = text.activation_tables.cost_reductions;
+    program.activation_tables.mana_cost_reductions = text.activation_tables.mana_cost_reductions;
     program.activation_tables.cost_increases = text.activation_tables.cost_increases;
     program.activation_tables.put_zone_costs = text.activation_tables.put_zone_costs;
     program.activation_tables.target_cost_reductions =
@@ -1256,6 +1257,11 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
     }
     for expr in text.activation_tables.cost_reductions.values_mut() {
         expr.rewrite_creature_type(change.from, change.to);
+    }
+    for (_, cond) in text.activation_tables.mana_cost_reductions.values_mut() {
+        if let Some(c) = cond {
+            c.rewrite_creature_type(change.from, change.to);
+        }
     }
     for (filter, _) in text.activation_tables.target_cost_reductions.values_mut() {
         filter.rewrite_creature_type(change.from, change.to);
