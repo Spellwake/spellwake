@@ -236,6 +236,8 @@ pub enum ConditionalCastCost {
         exile: u16,
         /// Printed number of +1/+1 counters the creature escapes with.
         entry_counters: u16,
+        /// Additional non-mana escape costs beyond exiling graveyard cards (e.g. Lunar Hatchling).
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
     },
     /// Alternative mana cost (including `{0}` for "without paying its mana cost") available when `condition` holds.
     Condition {
@@ -2925,6 +2927,8 @@ pub enum EffectManaYield {
     },
     /// Add `amount` mana of any type produced by the triggering permanent tapped for mana.
     TriggerProducedMana { amount: ValueExpr },
+    /// For each colored mana symbol in the mana costs of objects returned by `query`, add one mana of that color (Charmed Pendant).
+    ColoredManaSymbolsOf(Box<crate::toolbox::ObjectQuery>),
 }
 
 impl EffectManaYield {
@@ -2944,6 +2948,7 @@ impl EffectManaYield {
             Self::OnePerColorAmong { filter, .. } => {
                 filter.has_target_player() || filter.uses_target_permanent()
             }
+            Self::ColoredManaSymbolsOf(query) => query.uses_target(),
             Self::FilterProducible { filter, amount, .. }
             | Self::ColorAmong { filter, amount, .. } => {
                 filter.has_target_player() || filter.uses_target_permanent() || amount.uses_target()
@@ -6445,6 +6450,10 @@ impl ExecutableBody {
                                         vocabulary,
                                     )?;
                                     f
+                                }
+                                EffectManaYield::ColoredManaSymbolsOf(query) => {
+                                    query.validate_vocabulary(vocabulary)?;
+                                    None
                                 }
                                 EffectManaYield::CommanderIdentity { amount }
                                 | EffectManaYield::DistinctColors { amount }

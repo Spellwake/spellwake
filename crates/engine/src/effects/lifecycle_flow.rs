@@ -1034,6 +1034,7 @@ impl EffectWindow {
                     object.zone == ObjectZone::Battlefield
                         && object.controller == Some(active)
                         && object.has_keyword(KeywordAbility::Phasing)
+                        && !object.cant_phase_out
                 })
                 .map(|object| object.object)
                 .collect::<Vec<_>>();

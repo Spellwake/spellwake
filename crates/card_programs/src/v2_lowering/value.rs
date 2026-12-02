@@ -1559,9 +1559,16 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::MatchingChosenColorsCount(_)
         | v2::ValueExpr::KeywordNumericValue { .. }
         | v2::ValueExpr::DevotionToChosenColor
-        | v2::ValueExpr::MinimumDeckSize
-        | v2::ValueExpr::ManaByPlayerThisWay { lost: true, .. } => {
+        | v2::ValueExpr::MinimumDeckSize => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
+        v2::ValueExpr::ManaByPlayerThisWay { lost: true, .. } => {
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                    name: "mana_lost_this_way".to_owned(),
+                },
+            )))
         }
         v2::ValueExpr::ExtremeChosenNumber(op) => Ok(EngineValueExpr::StateTrackInt(Box::new(
             spellwake_engine::toolbox::StateTrackKeySpec {

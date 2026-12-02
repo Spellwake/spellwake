@@ -346,6 +346,7 @@ pub(crate) fn evaluate(
             cannot_be_sacrificed: false,
             cannot_be_untapped: false,
             doesnt_untap_during_untap_step: false,
+            cant_phase_out: false,
             suppressed_activations: None,
             activate_as_though_haste: false,
             cannot_be_targeted_by_auras: false,
@@ -4427,6 +4428,51 @@ fn apply_part(
         ResolvedPart::Abilities(change) => {
             if change.removal == Some(AbilityRemoval::Flying) {
                 object.keywords.remove(&KeywordAbility::Flying);
+            } else if change.removal == Some(AbilityRemoval::DamagePrevention) {
+                let is_prevention = |ab: &crate::characteristics::StaticContinuousAbility| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::DamageRule {
+                            rule: crate::characteristics::StaticDamageRule::PreventIncomingCombatToSource
+                                | crate::characteristics::StaticDamageRule::PreventIncomingCombatAndExile
+                                | crate::characteristics::StaticDamageRule::PreventIncomingRemovePlusOne
+                                | crate::characteristics::StaticDamageRule::PreventIncomingRemovePlusOneIfCounter
+                                | crate::characteristics::StaticDamageRule::PreventIncomingRemoveNPlusOne
+                                | crate::characteristics::StaticDamageRule::PreventEnchantedCreature { .. }
+                                | crate::characteristics::StaticDamageRule::PreventSourceCombat
+                                | crate::characteristics::StaticDamageRule::PreventNoncombat
+                                | crate::characteristics::StaticDamageRule::PreventCombatToAttackingArtifacts
+                                | crate::characteristics::StaticDamageRule::ModifyDamage {
+                                    op: crate::characteristics::StaticDamageOp::PreventAll,
+                                    ..
+                                }
+                                | crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
+                                    op: crate::characteristics::StaticDamageOp::PreventAll,
+                                    ..
+                                },
+                            ..
+                        }
+                    )
+                };
+                if let Some(ab) = &object.printed_text.continuous
+                    && object.abilities.continuous == Some(ab.id())
+                    && is_prevention(ab)
+                {
+                    object.abilities.continuous = None;
+                }
+                let removed_ids: BTreeSet<_> = object
+                    .printed_text
+                    .additional_battlefield_abilities
+                    .iter()
+                    .filter(|ab| is_prevention(ab))
+                    .map(crate::characteristics::StaticContinuousAbility::id)
+                    .collect();
+                if !removed_ids.is_empty() {
+                    object
+                        .abilities
+                        .additional_battlefield_abilities
+                        .retain(|id| !removed_ids.contains(id));
+                }
             } else if let Some(
                 removal @ (AbilityRemoval::Banding | AbilityRemoval::BandsWithOther),
             ) = change.removal
@@ -4465,6 +4511,7 @@ fn apply_part(
                 }
             }
             object.doesnt_untap_during_untap_step |= change.doesnt_untap;
+            object.cant_phase_out |= change.cant_phase_out;
             if let Some(cap) = change.grant_max_attackers_at_self {
                 object.abilities.combat_limits.max_attackers_at_self =
                     crate::program::CombatDeclarationLimits::merge_min(

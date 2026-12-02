@@ -417,6 +417,8 @@ pub enum AbilityRemoval {
     Banding,
     BandsWithOther,
     Flying,
+    /// Removes static damage-prevention abilities (e.g. Glittering Lion / Glittering Lynx).
+    DamagePrevention,
     All,
     NonMana,
 }
@@ -632,6 +634,8 @@ pub enum KeywordAbility {
     ArtifactLandwalk,
     /// Allows excess combat damage to be assigned to the defender.
     Trample,
+    /// CR 702.19c: Allows excess combat damage dealt to an attacked planeswalker to be assigned to its controller.
+    TrampleOverPlaneswalkers,
     /// A positive amount of damage from this source counts as lethal to a creature.
     Deathtouch,
     /// Damage dealt by this source causes its controller or owner to gain that much life.
@@ -769,6 +773,8 @@ pub struct AbilityChange {
     pub suppressed_activations: Option<ActivationSuppression>,
     /// This permanent doesn't untap during its controller's untap step while this effect lasts.
     pub doesnt_untap: bool,
+    /// This permanent can't phase out while this effect lasts (e.g. Spatial Binding, Ertai's Familiar).
+    pub cant_phase_out: bool,
     /// Separate instances of the triggered ability, each with its own stack entry.
     pub granted_exalted: u16,
     /// Grants the static ability that this creature cannot be blocked.
@@ -2969,7 +2975,10 @@ impl PrintedAbilityRoster {
     }
     pub(super) fn remove(&mut self, removal: AbilityRemoval) {
         match removal {
-            AbilityRemoval::Banding | AbilityRemoval::BandsWithOther | AbilityRemoval::Flying => {
+            AbilityRemoval::Banding
+            | AbilityRemoval::BandsWithOther
+            | AbilityRemoval::Flying
+            | AbilityRemoval::DamagePrevention => {
                 return;
             }
             AbilityRemoval::All => self.mana.clear(),
@@ -3391,6 +3400,8 @@ pub struct ObjectCharacteristics {
     pub cannot_be_untapped: bool,
     /// Layer-6 ability effect prevents untapping this permanent during its controller's untap step.
     pub doesnt_untap_during_untap_step: bool,
+    /// Layer-6 ability effect prevents this permanent from phasing out.
+    pub cant_phase_out: bool,
     /// Layer-6 ability effect suppresses activating abilities of this permanent.
     pub suppressed_activations: Option<ActivationSuppression>,
     /// Active static restriction lets controller activate tap/untap abilities as though this creature had haste.
@@ -3481,6 +3492,7 @@ impl ObjectCharacteristics {
             && !self.granted_unblockable
             && self.static_goad_sources.is_empty()
             && !self.doesnt_untap_during_untap_step
+            && !self.cant_phase_out
             && (self.abilities.cast_abilities_removed
                 || self.printed_text.conditional_cost.is_none())
             && !self.defined.has_adventure

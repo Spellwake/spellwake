@@ -2252,12 +2252,55 @@ pub(crate) fn lower_object_mutation(
                 ctx,
             )
         }
-        v2::ObjectMutation::LoseQuotedAbility(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-lose-quoted-ability",
-        )),
-        v2::ObjectMutation::LoseAllBandsWithOther => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-lose-all-bands-with-other",
-        )),
+        v2::ObjectMutation::LoseQuotedAbility(face) => {
+            let is_damage_prevention_only = face.is_ok()
+                && face.keywords.is_empty()
+                && face.abilities.is_empty()
+                && face.spell_effects.is_empty()
+                && face.replacements.is_empty()
+                && !face.statics.is_empty()
+                && face.statics.iter().all(|s| {
+                    matches!(
+                        s,
+                        v2::StaticAbility::PreventDamageStatic {
+                            source: None,
+                            target: Some(v2::SubjectRef::SelfObject),
+                            ..
+                        }
+                    )
+                });
+            if !is_damage_prevention_only {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:object-mutation-lose-quoted-ability",
+                ));
+            }
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange::remove(
+                        AbilityRemoval::DamagePrevention,
+                    ))]),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
+        v2::ObjectMutation::LoseAllBandsWithOther => {
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange::remove(
+                        AbilityRemoval::BandsWithOther,
+                    ))]),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
         v2::ObjectMutation::ModifyBasePTFromModalChoice => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-modify-base-pt-from-modal-choice",
         )),
@@ -3629,6 +3672,112 @@ pub(crate) fn try_lower_bidding_sequence(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<usize>> {
+    // Non-secret per-player option choice + `ForEach(PlayerWhoChoseOption(label))` clauses
+    // (Master of Ceremonies, Seize the Spotlight): fuse into `ForEachPlayer(chooser, [PromptChoice(Options { option_branches })])`.
+    if let Some(v2::Effect::MutatePlayer {
+        player:
+            chooser @ (v2::PlayerRef::EachOpponent
+            | v2::PlayerRef::EachPlayer
+            | v2::PlayerRef::EachOtherPlayer),
+        mutation:
+            v2::PlayerMutation::ChooseFromNamedOptions {
+                options,
+                secret: false,
+                unique_not_chosen: false,
+            },
+        duration: v2::Duration::Instant,
+    }) = effects.first()
+        && !options.is_empty()
+        && options.len() <= usize::from(u8::MAX)
+        && matches!(
+            effects.get(1),
+            Some(v2::Effect::ForEach {
+                over: v2::ForEachDomain::PlayerWhoChoseOption(_),
+                ..
+            })
+        )
+    {
+        let mut branch_effects: Vec<Vec<v2::Effect>> = vec![Vec::new(); options.len()];
+        let mut consumed = 1usize;
+        let mut last_opt_idx: Option<usize> = None;
+        while let Some(eff) = effects.get(consumed) {
+            match eff {
+                v2::Effect::ForEach {
+                    over: v2::ForEachDomain::PlayerWhoChoseOption(label),
+                    body,
+                } => {
+                    let Some(idx) = options
+                        .iter()
+                        .position(|o| o.eq_ignore_ascii_case(label.as_str()))
+                    else {
+                        break;
+                    };
+                    branch_effects[idx].extend(body.iter().cloned());
+                    last_opt_idx = Some(idx);
+                    consumed += 1;
+                }
+                v2::Effect::MutateObject {
+                    subject:
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThoseCreatures
+                            | v2::AnaphoraRef::Them
+                            | v2::AnaphoraRef::It,
+                        ),
+                    ..
+                } if last_opt_idx.is_some() => {
+                    if let Some(idx) = last_opt_idx {
+                        branch_effects[idx].push(eff.clone());
+                    }
+                    consumed += 1;
+                }
+                _ => break,
+            }
+        }
+        if consumed > 1 {
+            let players = atoms::lower_player_ref(*chooser, acc, ctx)?;
+            let prev_loop = ctx.in_loop_player;
+            ctx.in_loop_player = true;
+            let mut option_branches = Vec::with_capacity(options.len());
+            let lower_res = (|| -> LowerResult<()> {
+                for body in &branch_effects {
+                    let mut sub_acc = BodyAcc::new();
+                    effect::lower_effects_into(body, &mut sub_acc, ctx)?;
+                    option_branches.push(sub_acc.into_body()?);
+                }
+                Ok(())
+            })();
+            ctx.in_loop_player = prev_loop;
+            lower_res?;
+
+            let bind_to = ctx.alloc_binding()?;
+            let mut loop_acc = BodyAcc::new();
+            loop_acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Bound(BindingId::LOOP_PLAYER),
+                domain: PromptDomain::Options {
+                    labels: options.clone(),
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                    secret: false,
+                    exclude_used_on_source: false,
+                    dynamic_count: None,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches,
+            })));
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(players),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(loop_acc.into_body()?),
+            });
+            return Ok(Some(consumed));
+        }
+    }
+
     // Prisoner's Dilemma: `ChooseFromNamedOptions(secret) + RevealChoicesSimultaneously +
     // if each opponent chose A { deal X to them } if each opponent chose B { deal Y to them }
     // otherwise { deal Z to each opponent who chose A }`.
@@ -4954,9 +5103,10 @@ fn lower_apply_rule_mutation(
         v2::RuleRestrictionKind::CantBeEnchantedBy(_) => {
             return Err(LoweringError::Unsupported("v2:rule-cant-be-enchanted-by"));
         }
-        v2::RuleRestrictionKind::CantPhaseOut => {
-            return Err(LoweringError::Unsupported("v2:rule-cant-phase-out"));
-        }
+        v2::RuleRestrictionKind::CantPhaseOut => vec![ResolvedPartSpec::Abilities(AbilityChange {
+            cant_phase_out: true,
+            ..AbilityChange::default()
+        })],
         v2::RuleRestrictionKind::CantEnterBattlefield { .. } => {
             return Err(LoweringError::Unsupported("v2:rule-cant-enter-battlefield"));
         }
@@ -6366,9 +6516,20 @@ fn lower_player_action(
             ))));
             Ok(())
         }
-        v2::PlayerActionKind::ForceActivateAllLandManaAbilities => Err(LoweringError::Unsupported(
-            "v2:player-action-force-activate-all-land-mana-abilities",
-        )),
+        v2::PlayerActionKind::ForceActivateAllLandManaAbilities => {
+            require_instant_duration(
+                duration,
+                "v2:player-action-force-activate-all-land-mana-abilities",
+            )?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::KeywordAction(
+                    spellwake_engine::toolbox::PlayerKeywordAction::ForceActivateAllLandManaAbilities,
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::IgnoreThisEffect => Err(LoweringError::Unsupported(
             "v2:player-action-ignore-this-effect",
         )),
@@ -6384,9 +6545,17 @@ fn lower_player_action(
         v2::PlayerActionKind::DoTheSame => {
             Err(LoweringError::Unsupported("v2:player-action-do-the-same"))
         }
-        v2::PlayerActionKind::AddManaLostThisWay => Err(LoweringError::Unsupported(
-            "v2:player-action-add-mana-lost-this-way",
-        )),
+        v2::PlayerActionKind::AddManaLostThisWay => {
+            require_instant_duration(duration, "v2:player-action-add-mana-lost-this-way")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::KeywordAction(
+                    spellwake_engine::toolbox::PlayerKeywordAction::AddManaLostThisWay,
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::EndCombatPhase => Err(LoweringError::Unsupported(
             "v2:player-action-end-combat-phase",
         )),

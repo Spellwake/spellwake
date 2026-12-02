@@ -3938,6 +3938,49 @@ impl EffectWindow {
                     .chosen_effect_color = None;
                 [(color, resolved)].into()
             }
+            EffectManaYield::ColoredManaSymbolsOf(query) => {
+                let ids = self.eval_object_query_at(
+                    entry.controller(),
+                    Some(entry),
+                    query,
+                    self.resolution_cursor(),
+                )?;
+                let evaluated = self.evaluated_characteristics()?;
+                let mut bundle: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
+                for id in ids {
+                    if let Some(card) = evaluated.get(id) {
+                        for (&color, count) in &card.defined.colored_mana_symbols {
+                            if count.is_positive() {
+                                let mt = match color {
+                                    crate::characteristics::Color::White => {
+                                        crate::mana::ManaType::White
+                                    }
+                                    crate::characteristics::Color::Blue => {
+                                        crate::mana::ManaType::Blue
+                                    }
+                                    crate::characteristics::Color::Black => {
+                                        crate::mana::ManaType::Black
+                                    }
+                                    crate::characteristics::Color::Red => {
+                                        crate::mana::ManaType::Red
+                                    }
+                                    crate::characteristics::Color::Green => {
+                                        crate::mana::ManaType::Green
+                                    }
+                                };
+                                let slot =
+                                    bundle.entry(mt).or_insert_with(|| RulesInteger::from(0));
+                                *slot = slot.plus(count);
+                            }
+                        }
+                    }
+                }
+                if bundle.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                bundle
+            }
             EffectManaYield::TriggerProducedMana { amount } => {
                 let resolved = self.resolve_value_expr(entry.controller(), amount)?;
                 if !resolved.is_positive() {

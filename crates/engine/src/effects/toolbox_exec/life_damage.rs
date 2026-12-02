@@ -1888,6 +1888,30 @@ impl EffectWindow {
                 return self.execute_add_mana(ctx, entry, index, recipient, yield_kind);
             }
             PlayerMutation::EmptyManaPool => {
+                const MANA_TAGS: [(crate::mana::ManaType, &str); 6] = [
+                    (crate::mana::ManaType::White, "mana_lost_W"),
+                    (crate::mana::ManaType::Blue, "mana_lost_U"),
+                    (crate::mana::ManaType::Black, "mana_lost_B"),
+                    (crate::mana::ManaType::Red, "mana_lost_R"),
+                    (crate::mana::ManaType::Green, "mana_lost_G"),
+                    (crate::mana::ManaType::Colourless, "mana_lost_C"),
+                ];
+                let mut total_lost = RulesInteger::from(0);
+                for (mt, tag) in MANA_TAGS {
+                    let mut lost_of_type = RulesInteger::from(0);
+                    for &seat in &seats {
+                        lost_of_type = lost_of_type.plus(&self.mana(seat, mt));
+                    }
+                    total_lost = total_lost.plus(&lost_of_type);
+                    self.state_tracks.set(
+                        crate::toolbox::StateTrackKey::Global(tag.to_owned()),
+                        crate::toolbox::StateTrackValue::Int(lost_of_type),
+                    );
+                }
+                self.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Global("mana_lost_this_way".to_owned()),
+                    crate::toolbox::StateTrackValue::Int(total_lost),
+                );
                 for &seat in &seats {
                     self.floating_mana.clear_player(seat);
                     self.mana.retain(|&(player, _), _| player != seat);
