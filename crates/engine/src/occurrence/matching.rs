@@ -304,7 +304,11 @@ fn value_expr_needs_trigger_subject(expr: &crate::program::ValueExpr) -> bool {
                     | CombatFilter::BlockedByTrigger
                     | CombatFilter::BlockingOrBlockedByTrigger
                     | CombatFilter::AttackingRelatedPlayer
-            ) || matches!(c.source_relation, SourceRelation::OtherThanTriggerSubject)
+            ) || matches!(
+                c.source_relation,
+                SourceRelation::OtherThanTriggerSubject
+                    | SourceRelation::OtherThanAbilitySourceAndTriggerSubject
+            )
         }),
         ValueExpr::Conditional {
             left,
@@ -478,6 +482,11 @@ pub(super) fn matches_evaluated_permanent(
             crate::program::SourceRelation::OtherThanAttachedHost => {
                 source.attached_to != Some(crate::targets::TargetRef::Object(candidate.object))
             }
+            crate::program::SourceRelation::OtherThanAbilitySourceAndAttachedHost => {
+                !same
+                    && source.attached_to
+                        != Some(crate::targets::TargetRef::Object(candidate.object))
+            }
             crate::program::SourceRelation::OtherThanAbilitySource
             | crate::program::SourceRelation::OtherThanTriggerSource => !same,
             crate::program::SourceRelation::OtherThanBound(id) => candidate.object != id,
@@ -491,7 +500,8 @@ pub(super) fn matches_evaluated_permanent(
                         .shares_name(&candidate.current_names, &source.current_names)
             }
             crate::program::SourceRelation::MatchesNamedAgendaSlot
-            | crate::program::SourceRelation::OtherThanTriggerSubject => false,
+            | crate::program::SourceRelation::OtherThanTriggerSubject
+            | crate::program::SourceRelation::OtherThanAbilitySourceAndTriggerSubject => false,
         };
         if !source_ok {
             return false;

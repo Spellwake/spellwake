@@ -64323,3 +64323,410 @@ fn lane_c_w33_become_food_artifact_with_ability_live_gameplay() {
         "activating the granted Food ability must gain Alice 3 life (20 -> 23)"
     );
 }
+
+#[test]
+fn wave_b30_compound_source_relation_excludes_equipment_and_equipped_creature() {
+    let vocab = test_vocab();
+    let saw = compile_card(
+        &vocab,
+        "Saw",
+        "Artifact — Equipment",
+        Some("{2}"),
+        None,
+        "Equipped creature gets +2/+0.\nWhenever equipped creature attacks, you may sacrifice a permanent other than that creature or this Equipment. If you do, draw a card.\nEquip {2}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Raging Bear",
+        "Creature — Bear",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let mountain = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+
+    let mut g = start_game_with_padding(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: saw,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        10,
+    );
+
+    let saw_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let mountain_id = object(&g, 3).id();
+    let equip_ab = first_activated_id(&g, 1);
+
+    // Equip Saw onto Grizzly Bears ({2}).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: saw_id,
+            ability: equip_ab,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Equipped Bear gets +2/+0 -> 4/2.
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let pt = eval
+        .get(bear_id)
+        .expect("bear")
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    assert_eq!(pt.derived.power, 4.into());
+    assert_eq!(pt.derived.toughness, 2.into());
+
+    let hand_before = hand_count(&g, ALICE);
+
+    // Advance to DeclareAttackers and attack with equipped Bear.
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        g.turn().expect("turn").position().step,
+        Step::DeclareAttackers
+    );
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Resolve Saw's attack trigger: accept optional sacrifice.
+    assert!(!g.execution().window().entries().is_empty());
+    g = pass(&g);
+    g = pass(&g);
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+
+    // If prompted, verify ONLY Mountain is a legal sacrifice candidate (neither Saw nor equipped Bear!).
+    if let Some(spellwake_engine::effects::EffectDecision::PromptChoice(frame)) =
+        g.execution().pending_resolution_decision()
+    {
+        if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } =
+            &frame.domain
+        {
+            assert_eq!(
+                candidates,
+                &vec![mountain_id],
+                "Saw must exclude both itself and the equipped creature from sacrifice candidates"
+            );
+        }
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![mountain_id])),
+        );
+    }
+
+    // Mountain is sacrificed, Bear and Saw stay on battlefield, Alice drew 1 card.
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(hand_count(&g, ALICE), hand_before + 1);
+}
+
+#[test]
+fn wave_b30_filtered_excess_damage_fight_adds_only_opponent_creature_excess_red() {
+    let vocab = test_vocab();
+    let agni = compile_card(
+        &vocab,
+        "The Last Agni Kai",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Target creature you control fights target creature an opponent controls. If the creature the opponent controls is dealt excess damage this way, add that much {R}.\nUntil end of turn, you don't lose unspent red mana as steps and phases end.",
+    );
+    let glass_cannon = compile_card(
+        &vocab,
+        "Glass Cannon",
+        "Creature — Warrior",
+        Some("{2}{R}"),
+        Some(("5", "1")),
+        "",
+    );
+    let hill_folk = compile_card(
+        &vocab,
+        "Hill Folk",
+        "Creature — Human",
+        Some("{2}{R}"),
+        Some(("3", "2")),
+        "",
+    );
+
+    // Positive + precision case: Alice's 5/1 fights Bob's 3/2.
+    // Bob's 3/2 takes 5 damage (3 excess); Alice's 5/1 takes 3 damage (2 excess).
+    // Alice MUST add exactly 3 {R} (NOT 3 + 2 = 5), and retain it across step transition!
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: agni.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: glass_cannon,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hill_folk,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 1), (ALICE, ManaType::Red, 1)],
+    );
+    let spell_id = object(&g, 1).id();
+    let ours = object(&g, 2).id();
+    let theirs = object(&g, 3).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Red, 1)]),
+                fixed_targets: vec![TargetRef::Object(ours), TargetRef::Object(theirs)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Paid 1 Red to cast, gained exactly 3 Red from excess damage dealt to Bob's 3/2.
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Red),
+        3.into(),
+        "The Last Agni Kai must add exactly 3 Red (excess on opponent's creature only, excluding Alice's 5/1)"
+    );
+
+    // Advance out of FirstMain into BeginCombat: unspent Red mana MUST be retained!
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Red),
+        3.into(),
+        "Unspent red mana must be retained across step transitions until end of turn"
+    );
+
+    // Negative case: Alice's 1/1 fights Bob's 5/5 (only Alice's creature takes excess damage).
+    // Alice must add 0 {R}!
+    let tiny = compile_card(
+        &vocab,
+        "Tiny",
+        "Creature — Goblin",
+        Some("{R}"),
+        Some(("1", "1")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Giant",
+        "Creature — Giant",
+        Some("{4}{R}"),
+        Some(("5", "5")),
+        "",
+    );
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: agni,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tiny,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 1), (ALICE, ManaType::Red, 1)],
+    );
+    let spell2 = object(&g2, 1).id();
+    let ours2 = object(&g2, 2).id();
+    let theirs2 = object(&g2, 3).id();
+
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Red, 1)]),
+                fixed_targets: vec![TargetRef::Object(ours2), TargetRef::Object(theirs2)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+
+    assert_eq!(
+        g2.execution().mana(ALICE, ManaType::Red),
+        0.into(),
+        "No Red mana may be added when only Alice's creature took excess damage"
+    );
+}
+
+#[test]
+fn wave_b30_copy_spells_cast_this_resolution_finale_of_promise() {
+    let vocab = test_vocab();
+    let finale = compile_card(
+        &vocab,
+        "Finale of Promise",
+        "Sorcery",
+        Some("{X}{R}{R}"),
+        None,
+        "You may cast up to one target instant card and/or up to one target sorcery card from your graveyard each with mana value X or less without paying their mana costs. If a spell cast this way would be put into your graveyard, exile it instead. If X is 10 or more, copy each of those spells twice. You may choose new targets for the copies.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to target opponent.",
+    );
+    let lava_spike = compile_card(
+        &vocab,
+        "Lava Spike",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Lava Spike deals 3 damage to target opponent.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: finale,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: lava_spike,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 10), (ALICE, ManaType::Red, 2)],
+    );
+
+    let finale_id = object(&g, 1).id();
+    let shock_id = object(&g, 2).id();
+    let spike_id = object(&g, 3).id();
+
+    // Cast Finale of Promise with X = 10 targeting Shock (instant) and Lava Spike (sorcery) in graveyard.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: finale_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 10), (ManaType::Red, 2)]),
+                chosen_x: Some(10.into()),
+                slot_targets: vec![
+                    vec![TargetRef::Object(shock_id)],
+                    vec![TargetRef::Object(spike_id)],
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    // Begin resolving Finale of Promise: choose to cast Shock and Lava Spike from graveyard.
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_some(),
+        "Finale of Promise must prompt to cast target instant (Shock)"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![shock_id])),
+    );
+    assert!(
+        g.pending_decision().is_some(),
+        "Finale of Promise must prompt to cast target sorcery (Lava Spike)"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![spike_id])),
+    );
+
+    // Both spells were cast AND copied twice each (X >= 10) -> 6 spells on the stack!
+    assert_eq!(
+        g.execution().window().entries().len(),
+        6,
+        "Finale of Promise (X=10) with 2 cast spells must leave 2 originals + 4 copies on the stack"
+    );
+
+    // Resolve all 6 spells on the stack: 3 * 2 (Shock) + 3 * 3 (Lava Spike) = 15 damage to Bob (20 -> 5).
+    for _ in 0..6 {
+        g = resolve_top(&g);
+    }
+    assert_eq!(life(&g, BOB), 5.into());
+
+    // Both original spells cast via Finale of Promise must be exiled instead of going to graveyard!
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Exile);
+}

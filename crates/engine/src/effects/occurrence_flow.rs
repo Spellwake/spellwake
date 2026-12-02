@@ -5796,10 +5796,22 @@ impl EffectWindow {
                 .results
                 .excess_damage_dealt_this_resolution
                 .plus(amount);
-            cursor.env.push_object(
-                crate::toolbox::BindingId::EXCESS_DAMAGE_RECIPIENTS,
-                recipient,
-            );
+            let is_new = !cursor
+                .results
+                .excess_damage_by_recipient
+                .contains_key(&recipient);
+            let entry = cursor
+                .results
+                .excess_damage_by_recipient
+                .entry(recipient)
+                .or_insert_with(|| 0.into());
+            *entry = entry.plus(amount);
+            if is_new {
+                cursor.env.push_object(
+                    crate::toolbox::BindingId::EXCESS_DAMAGE_RECIPIENTS,
+                    recipient,
+                );
+            }
         }
     }
 }

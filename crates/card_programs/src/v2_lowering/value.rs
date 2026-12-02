@@ -570,7 +570,8 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::TimesRegeneratedThisTurn
                     | ObjectStatKind::TotalToxic
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
-                    | ObjectStatKind::SharedColorsWithSourceChosen => {
+                    | ObjectStatKind::SharedColorsWithSourceChosen
+                    | ObjectStatKind::ExcessDamageDealtThisResolution => {
                         ValueObjectRef::SacrificedPermanent
                     }
                     ObjectStatKind::Power
@@ -2516,6 +2517,19 @@ fn lower_prior_action_count(
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::TriggerSpellManaSpent,
                 ))
+            } else if let Some(eng_flt) = ctx.excess_damage_filter {
+                Ok(EngineValueExpr::QueryAggregate {
+                    query: Box::new(ObjectQuery::filtered(
+                        ObjectQuery::Bound(
+                            spellwake_engine::toolbox::BindingId::EXCESS_DAMAGE_RECIPIENTS,
+                        ),
+                        eng_flt,
+                    )),
+                    op: spellwake_engine::program::QueryAggregateOp::Stat {
+                        stat: ObjectStatKind::ExcessDamageDealtThisResolution,
+                        op: StatAggregate::Sum,
+                    },
+                })
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:value:prior-dealt-damage-amount",
@@ -2529,7 +2543,20 @@ fn lower_prior_action_count(
             Err(LoweringError::Unsupported("v2:value:prior-cast-count"))
         }
         v2::PriorActionKind::ExcessDamageThisWay => {
-            if ctx.last_damage_was_self || ctx.trigger_damage_event.is_none() {
+            if let Some(eng_flt) = ctx.excess_damage_filter {
+                Ok(EngineValueExpr::QueryAggregate {
+                    query: Box::new(ObjectQuery::filtered(
+                        ObjectQuery::Bound(
+                            spellwake_engine::toolbox::BindingId::EXCESS_DAMAGE_RECIPIENTS,
+                        ),
+                        eng_flt,
+                    )),
+                    op: spellwake_engine::program::QueryAggregateOp::Stat {
+                        stat: ObjectStatKind::ExcessDamageDealtThisResolution,
+                        op: StatAggregate::Sum,
+                    },
+                })
+            } else if ctx.last_damage_was_self || ctx.trigger_damage_event.is_none() {
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::ExcessDamageDealtThisResolution,
                 ))

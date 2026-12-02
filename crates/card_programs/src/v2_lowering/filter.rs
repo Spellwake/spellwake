@@ -1159,12 +1159,57 @@ fn apply_exclude_self(clause: &mut ObjectClause, in_trigger: bool) -> LowerResul
                 SourceRelation::OtherThanAbilitySource
             }
         }
-        SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
-            clause.source_relation
+        SourceRelation::OtherThanAbilitySource
+        | SourceRelation::OtherThanTriggerSource
+        | SourceRelation::OtherThanAbilitySourceAndAttachedHost
+        | SourceRelation::OtherThanAbilitySourceAndTriggerSubject => clause.source_relation,
+        SourceRelation::OtherThanAttachedHost => {
+            SourceRelation::OtherThanAbilitySourceAndAttachedHost
+        }
+        SourceRelation::OtherThanTriggerSubject => {
+            SourceRelation::OtherThanAbilitySourceAndTriggerSubject
         }
         SourceRelation::SharingNameWithAbilitySource
         | SourceRelation::OtherThanAbilitySourceSharingName => {
             SourceRelation::OtherThanAbilitySourceSharingName
+        }
+        _ => {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:conflicting-source-relation",
+            ));
+        }
+    };
+    Ok(())
+}
+
+fn apply_exclude_attached_host(clause: &mut ObjectClause) -> LowerResult<()> {
+    clause.source_relation = match clause.source_relation {
+        SourceRelation::Any | SourceRelation::OtherThanAttachedHost => {
+            SourceRelation::OtherThanAttachedHost
+        }
+        SourceRelation::OtherThanAbilitySource
+        | SourceRelation::OtherThanTriggerSource
+        | SourceRelation::OtherThanAbilitySourceAndAttachedHost => {
+            SourceRelation::OtherThanAbilitySourceAndAttachedHost
+        }
+        _ => {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:conflicting-source-relation",
+            ));
+        }
+    };
+    Ok(())
+}
+
+fn apply_exclude_trigger_subject(clause: &mut ObjectClause) -> LowerResult<()> {
+    clause.source_relation = match clause.source_relation {
+        SourceRelation::Any | SourceRelation::OtherThanTriggerSubject => {
+            SourceRelation::OtherThanTriggerSubject
+        }
+        SourceRelation::OtherThanAbilitySource
+        | SourceRelation::OtherThanTriggerSource
+        | SourceRelation::OtherThanAbilitySourceAndTriggerSubject => {
+            SourceRelation::OtherThanAbilitySourceAndTriggerSubject
         }
         _ => {
             return Err(LoweringError::Unsupported(
@@ -6870,18 +6915,7 @@ fn apply_excluded_subject_to_clause(
             v2::AnaphoraRef::EnchantedCreature
             | v2::AnaphoraRef::EnchantedPermanent
             | v2::AnaphoraRef::EquippedCreature,
-        ) => {
-            if !matches!(
-                clause.source_relation,
-                SourceRelation::Any | SourceRelation::OtherThanAttachedHost
-            ) {
-                return Err(LoweringError::Unsupported(
-                    "v2:filter:conflicting-source-relation",
-                ));
-            }
-            clause.source_relation = SourceRelation::OtherThanAttachedHost;
-            Ok(())
-        }
+        ) => apply_exclude_attached_host(clause),
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => {
             clause.flags = clause.flags.union(ObjectFilterFlags::OTHER_THAN_TARGET);
             Ok(())
@@ -6930,27 +6964,9 @@ fn apply_excluded_subject_to_clause(
             } else if ctx.self_antecedent {
                 apply_exclude_self(clause, ctx.in_trigger)
             } else if ctx.attached_host_antecedent {
-                if !matches!(
-                    clause.source_relation,
-                    SourceRelation::Any | SourceRelation::OtherThanAttachedHost
-                ) {
-                    return Err(LoweringError::Unsupported(
-                        "v2:filter:conflicting-source-relation",
-                    ));
-                }
-                clause.source_relation = SourceRelation::OtherThanAttachedHost;
-                Ok(())
+                apply_exclude_attached_host(clause)
             } else if ctx.in_trigger {
-                if !matches!(
-                    clause.source_relation,
-                    SourceRelation::Any | SourceRelation::OtherThanTriggerSubject
-                ) {
-                    return Err(LoweringError::Unsupported(
-                        "v2:filter:conflicting-source-relation",
-                    ));
-                }
-                clause.source_relation = SourceRelation::OtherThanTriggerSubject;
-                Ok(())
+                apply_exclude_trigger_subject(clause)
             } else {
                 Err(LoweringError::Unsupported("v2:filter:pred:exclude"))
             }
@@ -7486,15 +7502,7 @@ fn apply_excluded_group_filter(
                 if ctx.last_tapped_cost =>
             {
                 if ctx.attached_host_antecedent {
-                    if !matches!(
-                        clause.source_relation,
-                        SourceRelation::Any | SourceRelation::OtherThanAttachedHost
-                    ) {
-                        return Err(LoweringError::Unsupported(
-                            "v2:filter:conflicting-source-relation",
-                        ));
-                    }
-                    clause.source_relation = SourceRelation::OtherThanAttachedHost;
+                    apply_exclude_attached_host(clause)?;
                 } else {
                     clause.flags = clause.flags.union(ObjectFilterFlags::NOT_IN_LAST_MOVED);
                 }

@@ -82,7 +82,8 @@ impl EffectWindow {
                 Some(live.toxic_value.clone().unwrap_or_else(|| 0.into()))
             }
             ObjectStatKind::SharedCardTypesWithSourceExiled
-            | ObjectStatKind::SharedColorsWithSourceChosen => Some(0.into()),
+            | ObjectStatKind::SharedColorsWithSourceChosen
+            | ObjectStatKind::ExcessDamageDealtThisResolution => Some(0.into()),
         }
     }
 
@@ -133,7 +134,8 @@ impl EffectWindow {
             | ObjectStatKind::EntryChosenNumber
             | ObjectStatKind::TimesRegeneratedThisTurn
             | ObjectStatKind::SharedCardTypesWithSourceExiled
-            | ObjectStatKind::SharedColorsWithSourceChosen => Some(0.into()),
+            | ObjectStatKind::SharedColorsWithSourceChosen
+            | ObjectStatKind::ExcessDamageDealtThisResolution => Some(0.into()),
             ObjectStatKind::TotalToxic => Some(lki.toxic_value.clone().unwrap_or_else(|| 0.into())),
         }
     }
@@ -257,7 +259,8 @@ impl EffectWindow {
             ))),
             ObjectStatKind::TotalToxic
             | ObjectStatKind::SharedCardTypesWithSourceExiled
-            | ObjectStatKind::SharedColorsWithSourceChosen => Some(0.into()),
+            | ObjectStatKind::SharedColorsWithSourceChosen
+            | ObjectStatKind::ExcessDamageDealtThisResolution => Some(0.into()),
         }
     }
 
@@ -2000,7 +2003,8 @@ impl EffectWindow {
                         )),
                         ObjectStatKind::TotalToxic
                         | ObjectStatKind::SharedCardTypesWithSourceExiled
-                        | ObjectStatKind::SharedColorsWithSourceChosen => Ok(0.into()),
+                        | ObjectStatKind::SharedColorsWithSourceChosen
+                        | ObjectStatKind::ExcessDamageDealtThisResolution => Ok(0.into()),
                     }
                 }
                 (ValueObjectRef::TriggerSource, stat) => {

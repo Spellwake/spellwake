@@ -2098,6 +2098,10 @@ struct ResolutionResults {
     dealt_damage_this_resolution: bool,
     /// Total excess damage dealt during this resolution (e.g. "equal to the excess damage dealt this way").
     excess_damage_dealt_this_resolution: RulesInteger,
+    /// Per-recipient excess damage dealt during this resolution (CR 120.4a).
+    excess_damage_by_recipient: BTreeMap<ObjectId, RulesInteger>,
+    /// Spells cast during this resolution (CR 608.2g), in cast order.
+    cast_stack_entries_this_resolution: Vec<StackEntryId>,
 }
 impl Default for ResolutionResults {
     fn default() -> Self {
@@ -2168,6 +2172,8 @@ impl Default for ResolutionResults {
             damage_dealt_this_resolution: 0.into(),
             dealt_damage_this_resolution: false,
             excess_damage_dealt_this_resolution: 0.into(),
+            excess_damage_by_recipient: BTreeMap::new(),
+            cast_stack_entries_this_resolution: Vec::new(),
         }
     }
 }
@@ -10617,6 +10623,13 @@ impl EffectWindow {
                 self.characteristics.attachments.get(&src)
                     != Some(&crate::targets::TargetRef::Object(id))
             }),
+            SourceRelation::OtherThanAbilitySourceAndAttachedHost => {
+                ability_source.is_none_or(|src| {
+                    id != src
+                        && self.characteristics.attachments.get(&src)
+                            != Some(&crate::targets::TargetRef::Object(id))
+                })
+            }
             SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
                 ability_source.is_none_or(|src| id != src)
             }
@@ -10628,6 +10641,17 @@ impl EffectWindow {
                     .and_then(|t| t.causes.members().first())
                     .and_then(|c| c.subject_object_id())
                     != Some(id)
+            }
+            SourceRelation::OtherThanAbilitySourceAndTriggerSubject => {
+                ability_source.is_none_or(|src| id != src)
+                    && self
+                        .window
+                        .resolving()
+                        .and_then(|e| self.execution_bindings(e.id()))
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|c| c.subject_object_id())
+                        != Some(id)
             }
             SourceRelation::OtherThanBound(src) => id != src,
         };

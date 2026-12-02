@@ -3458,11 +3458,20 @@ pub(crate) fn lower_resolution_condition(
                 }
             }
             v2::PriorActionKind::ExcessDamageThisWay
-                if filter.is_empty() && (ctx.last_damage_was_self || !ctx.in_trigger) =>
+                if ctx.last_damage_was_self || !ctx.in_trigger =>
             {
-                Ok(rc_ge_one(EngineValueExpr::EventValue(
-                    EventValueKind::ExcessDamageDealtThisResolution,
-                )))
+                if filter.is_empty() {
+                    Ok(rc_ge_one(EngineValueExpr::EventValue(
+                        EventValueKind::ExcessDamageDealtThisResolution,
+                    )))
+                } else {
+                    let simplified = simplify_any_of_predicates(filter);
+                    let obj_filter = lower_object_filter(&simplified, ctx)?;
+                    Ok(rc_ge_one(EngineValueExpr::BoundCount {
+                        binding: spellwake_engine::toolbox::BindingId::EXCESS_DAMAGE_RECIPIENTS,
+                        filter: Some(Box::new(obj_filter)),
+                    }))
+                }
             }
             v2::PriorActionKind::NotChosenThisWay
                 if let Some(binding) = ctx.last_unchosen_binding =>
@@ -9486,6 +9495,42 @@ pub(super) fn lower_branch_or_else(
         acc.push(ins);
     }
     Ok(())
+}
+
+pub(super) struct BranchThenScope {
+    prev_paired: Option<spellwake_engine::program::RelationReference>,
+    prev_excess_filter: Option<spellwake_engine::program::ObjectFilter>,
+}
+
+pub(super) fn push_branch_then_scope(
+    cond: &v2::ConditionExpr,
+    acc: &super::ctx::BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> BranchThenScope {
+    let saved = BranchThenScope {
+        prev_paired: ctx.paired_partner_antecedent,
+        prev_excess_filter: ctx.excess_damage_filter,
+    };
+    if let Some(rel_ref) = paired_partner_relation_for_cond(cond, acc, ctx) {
+        ctx.paired_partner_antecedent = Some(rel_ref);
+    }
+    if let v2::ConditionExpr::PriorActionMatched {
+        action: v2::PriorActionKind::ExcessDamageThisWay,
+        filter,
+    } = cond
+        && !filter.is_empty()
+    {
+        let simplified = simplify_any_of_predicates(filter);
+        if let Ok(obj_filter) = lower_object_filter(&simplified, ctx) {
+            ctx.excess_damage_filter = Some(obj_filter);
+        }
+    }
+    saved
+}
+
+pub(super) fn pop_branch_then_scope(saved: BranchThenScope, ctx: &mut LowerCtx<'_>) {
+    ctx.paired_partner_antecedent = saved.prev_paired;
+    ctx.excess_damage_filter = saved.prev_excess_filter;
 }
 
 pub(super) fn paired_partner_relation_for_cond(

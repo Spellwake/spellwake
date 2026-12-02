@@ -1136,6 +1136,71 @@ fn emit_with_token_recipients(
     }
 }
 
+/// Collapses `ForEach(Object(cast this way), [Copy(ThatSpell, n)])` after an immediate cast
+/// into a single `StackOp(Copy { target: CastThisResolution, count: n })` rather than scanning
+/// the battlefield.
+pub(super) fn try_lower_for_each_copy_cast_spells(
+    over: &v2::ForEachDomain,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    if !ctx.cast_spell_in_body {
+        return Ok(false);
+    }
+    let v2::ForEachDomain::Object(flt) = over else {
+        return Ok(false);
+    };
+    let is_cast_spells = flt.any_spell
+        || flt.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(
+                    v2::PriorActionKind::CastThisWay | v2::PriorActionKind::PlayedOrCastThisWay
+                )
+            )
+        });
+    if !is_cast_spells {
+        return Ok(false);
+    }
+    let [
+        v2::Effect::CopyObject {
+            actor,
+            subject,
+            count,
+            modifiers,
+            exceptions,
+            ..
+        },
+    ] = body
+    else {
+        return Ok(false);
+    };
+    if !exceptions.is_empty() {
+        return Ok(false);
+    }
+    if let Some(spec) =
+        try_lower_stack_copy(*actor, subject, count, modifiers, exceptions, acc, ctx)?
+    {
+        acc.push(spellwake_engine::program::Instruction::StackOp(Box::new(
+            spec,
+        )));
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn body_has_immediate_cast(instructions: &[spellwake_engine::program::Instruction]) -> bool {
+    use spellwake_engine::program::Instruction;
+    use spellwake_engine::toolbox::StackOpKind;
+    instructions.iter().any(|ins| match ins {
+        Instruction::StackOp(spec) => matches!(spec.op, StackOpKind::ImmediateCast(_)),
+        Instruction::RepeatLoop(spec) => body_has_immediate_cast(&spec.body.instructions),
+        Instruction::ForEach { body, .. } => body_has_immediate_cast(&body.instructions),
+        _ => false,
+    })
+}
+
 fn lower_stack_copy_controller(
     actor: v2::PlayerRef,
     acc: &mut BodyAcc,
@@ -1353,6 +1418,13 @@ fn try_lower_stack_copy(
             {
                 Ok(Some(StackOpSpec::copy_stack_for(
                     StackCopyTarget::TargetSpell,
+                    amount,
+                    true,
+                    copy_controller,
+                )))
+            } else if ctx.cast_spell_in_body || body_has_immediate_cast(&acc.instructions) {
+                Ok(Some(StackOpSpec::copy_stack_for(
+                    StackCopyTarget::CastThisResolution,
                     amount,
                     true,
                     copy_controller,

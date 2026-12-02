@@ -2289,6 +2289,8 @@ pub enum StackCopyTarget {
     TriggeringSpell,
     TriggeringAbility,
     ResolvingSpell,
+    /// Each spell cast earlier during the current spell or ability resolution (CR 707.10).
+    CastThisResolution,
 }
 
 /// Uniqueness restriction across repeated resolutions of a modal ability or spell.
@@ -8974,7 +8976,8 @@ impl ExecutableBody {
                                 }
                                 None
                             }
-                            StackCopyTarget::ResolvingSpell => None,
+                            StackCopyTarget::ResolvingSpell
+                            | StackCopyTarget::CastThisResolution => None,
                         },
                     };
                     merge_family(target_family, count_family)?

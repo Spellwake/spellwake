@@ -4381,6 +4381,7 @@ pub(crate) fn lower_grant_play_permission(
                 body: Box::new(ExecutableBody::new(BodyTarget::None, vec![cast_ins])),
             });
         }
+        ctx.cast_spell_in_body = true;
         return Ok(());
     }
     let (query, _max_plays_limit) = if let v2::SubjectRef::OneOfThem(val_expr) = subject {
@@ -4443,21 +4444,28 @@ pub(crate) fn lower_grant_play_permission(
             cast_query = ObjectQuery::LastMoved;
             copy_card = true;
         }
-        acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
-            ImmediateCastSpec {
-                query: cast_query,
-                caster: ps,
-                optional: false,
-                without_paying_mana_cost: free,
-                allow_lands: !cast_only,
-                extra_mana_cost: None,
-                cost_reduction: None,
-                copy_card,
-                pay_life_equal_to_mv: false,
-                exile_if_would_go_to_graveyard: false,
-                bind_succeeded: None,
-            },
-        ))));
+        let cast_queries = match cast_query {
+            ObjectQuery::Union(parts) if parts.len() >= 2 && !copy_card => parts,
+            other => vec![other],
+        };
+        for q in cast_queries {
+            acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
+                ImmediateCastSpec {
+                    query: q,
+                    caster: ps.clone(),
+                    optional: false,
+                    without_paying_mana_cost: free,
+                    allow_lands: !cast_only,
+                    extra_mana_cost: None,
+                    cost_reduction: None,
+                    copy_card,
+                    pay_life_equal_to_mv: false,
+                    exile_if_would_go_to_graveyard: false,
+                    bind_succeeded: None,
+                },
+            ))));
+        }
+        ctx.cast_spell_in_body = true;
         if ctx.last_unchosen_binding.is_none() && ctx.last_moved_binding.is_some() {
             ctx.last_unchosen_binding = ctx.last_moved_binding;
         }
@@ -4555,10 +4563,42 @@ fn lower_grant_play_subject_query(
             .iter()
             .all(|p| matches!(p, v2::SubjectRef::TargetObject { .. }))
     {
+        let trailing_filter = parts.last().and_then(|p| match p {
+            v2::SubjectRef::TargetObject { filter, .. } => Some(filter),
+            _ => None,
+        });
         let mut qs = Vec::with_capacity(parts.len());
         let mut last_slot = None;
         for part in parts {
-            let (bt, tc) = atoms::lower_subject_to_target(part, ctx)?;
+            let patched;
+            let effective_part = match (part, trailing_filter) {
+                (
+                    v2::SubjectRef::TargetObject {
+                        filter,
+                        count,
+                        another,
+                    },
+                    Some(tf),
+                ) if (filter.zones.is_empty() && !tf.zones.is_empty())
+                    || (filter.stat_bounds.is_empty() && !tf.stat_bounds.is_empty()) =>
+                {
+                    let mut f = filter.clone();
+                    if f.zones.is_empty() {
+                        f.zones.clone_from(&tf.zones);
+                    }
+                    if f.stat_bounds.is_empty() {
+                        f.stat_bounds.clone_from(&tf.stat_bounds);
+                    }
+                    patched = v2::SubjectRef::TargetObject {
+                        filter: f,
+                        count: *count,
+                        another: *another,
+                    };
+                    &patched
+                }
+                _ => part,
+            };
+            let (bt, tc) = atoms::lower_subject_to_target(effective_part, ctx)?;
             let Some(kind) = SingleTargetKind::from_body_target(&bt) else {
                 return Err(LoweringError::Unsupported("v2:target:compound-subject"));
             };
@@ -12752,4 +12792,43 @@ pub(super) fn lower_activate_loyalty_twice(
         )));
     }
     Ok(())
+}
+
+pub(super) fn is_graveyard_to_exile_replacement(repl: &v2::Replacement) -> bool {
+    match repl {
+        v2::Replacement::EventInstead { event, instead } => {
+            let is_gy_event = matches!(
+                event,
+                v2::TriggerEvent::ZoneChange {
+                    to: Some(v2::ZoneKind::Graveyard),
+                    ..
+                } | v2::TriggerEvent::Dies { .. }
+            );
+            is_gy_event
+                && matches!(
+                    instead.as_slice(),
+                    [v2::Effect::ZoneOp {
+                        op: v2::ZoneOpKind::Exile { .. },
+                        ..
+                    }]
+                )
+        }
+        v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead) => true,
+        _ => false,
+    }
+}
+
+pub(super) fn set_last_immediate_cast_exile_on_graveyard(instructions: &mut [Instruction]) -> bool {
+    let mut updated = false;
+    for ins in instructions.iter_mut().rev() {
+        if let Instruction::StackOp(spec) = ins
+            && let StackOpKind::ImmediateCast(imm) = &mut spec.op
+        {
+            imm.exile_if_would_go_to_graveyard = true;
+            updated = true;
+        } else if updated {
+            break;
+        }
+    }
+    updated
 }
