@@ -3071,9 +3071,9 @@ pub(crate) fn lower_static_controller(
         ast::ControllerRelation::ChosenPlayer => {
             Err(LoweringError::Unsupported("v2:controller:chosen-player"))
         }
-        ast::ControllerRelation::ThatPlayerOrPlaneswalkerController => Err(
-            LoweringError::Unsupported("v2:controller:player-or-planeswalker"),
-        ),
+        ast::ControllerRelation::ThatPlayerOrPlaneswalkerController => {
+            Ok(ControllerFilter::FirstTargetController)
+        }
         ast::ControllerRelation::NextPlayerInDirection => {
             Err(LoweringError::Unsupported("v2:controller:next-direction"))
         }

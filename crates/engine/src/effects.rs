@@ -8078,6 +8078,21 @@ impl EffectWindow {
         {
             return Err(EffectError::NotOwnHand);
         }
+        if source.zone() == ObjectZone::Hand(actor)
+            && self.temporary_rules.iter().any(|active| {
+                !active.consumed
+                    && matches!(
+                        active.rule,
+                        crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                            kind: crate::program::TempPlayerRestrictionKind::CantPlayFromHand,
+                            ..
+                        }
+                    )
+                    && active.resolved_players.contains(&actor)
+            })
+        {
+            return Err(EffectError::CastingFromZoneProhibited);
+        }
         let program = source
             .card_id()
             .and_then(|id| self.programs.get(&id))

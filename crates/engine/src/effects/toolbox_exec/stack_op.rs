@@ -716,11 +716,17 @@ impl EffectWindow {
             }
             let cant_play = self.temporary_rules.iter().any(|active| {
                 !active.consumed
-                    && matches!(
+                    && active.resolved_players.contains(&caster)
+                    && (matches!(
                         active.rule,
                         crate::program::TemporaryRuleKind::CantPlayLands { .. }
-                    )
-                    && active.resolved_players.contains(&caster)
+                    ) || (matches!(
+                        active.rule,
+                        crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                            kind: crate::program::TempPlayerRestrictionKind::CantPlayFromHand,
+                            ..
+                        }
+                    ) && matches!(card.zone(), ObjectZone::Hand(_))))
             });
             if cant_play {
                 return Ok(false);

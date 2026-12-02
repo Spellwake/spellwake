@@ -737,7 +737,51 @@ fn lower_exile(
     }
     let prev_exile_binding = ctx.last_moved_binding;
     let is_face_down = face_down || modifiers.face_down;
-    let built = build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?;
+    let built = if except.is_none()
+        && let [zref] = from
+        && zref.zone == v2::ZoneKind::Library
+        && let Some(cs) = count
+        && !cs.up_to
+        && !cs.any_number
+        && let v2::SubjectRef::Group(f) = subject
+        && f.any_card
+        && f.all_types.0 == 0
+        && f.any_types.0 == 0
+        && f.forbidden_types.0 == 0
+        && f.required_supertypes.0 == 0
+        && f.forbidden_supertypes.0 == 0
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.0 == 0
+        && f.forbidden_colors.0 == 0
+        && f.color_arity.is_none()
+        && f.controller.is_none()
+        && f.owner.is_none()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.0 == 0
+        && f.predicates.is_empty()
+    {
+        effect::register_value_expr_player_targets(&cs.count, acc, ctx)?;
+        let amount = value::lower_value_expr(&cs.count, ctx)?;
+        let lib_zone = atoms::lower_zone_ref(*zref, acc, ctx)?;
+        BuiltZoneSource {
+            source: ObjectQuery::ZoneScan {
+                zone: lib_zone,
+                filter: Box::new(EngineObjectFilter::any()),
+                slice: QuerySlice::Top(Box::new(amount)),
+            },
+            selection: ZoneSelection::All,
+            prior_source_binding: None,
+            is_one_of_them: false,
+        }
+    } else {
+        build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?
+    };
     let destination = EngineZoneDest::Exile {
         face_down: is_face_down,
         viewer: is_face_down.then_some(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
@@ -2109,6 +2153,11 @@ fn lower_counter_spell(
         Some(dest) => match (dest.zone, dest.library_position) {
             (v2::ZoneKind::Graveyard, None) => CounterDestination::Graveyard,
             (v2::ZoneKind::Exile, None) => CounterDestination::Exile,
+            (v2::ZoneKind::Battlefield, None)
+                if matches!(dest.under_control, None | Some(v2::ZoneOwner::You)) =>
+            {
+                CounterDestination::BattlefieldUnderController
+            }
             (v2::ZoneKind::Library, Some(v2::LibraryPosition::Top) | None) => {
                 CounterDestination::Library { top: true }
             }
@@ -3516,6 +3565,25 @@ fn strip_among_prior_cards(f: &v2::ObjectFilter) -> (v2::ObjectFilter, bool) {
         let mut lifted = false;
         for sb in &mut cleaned.stat_bounds {
             if let v2::ValueExpr::Count(inner) = &mut *sb.value
+                && inner.zones.is_empty()
+                && !inner.any_card
+                && inner.controller.is_some()
+                && inner
+                    .predicates
+                    .iter()
+                    .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards))
+            {
+                inner
+                    .predicates
+                    .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+                lifted = true;
+            }
+        }
+        for pred in &mut cleaned.predicates {
+            if let v2::FilterPredicate::SharesPropertyWith { reference, .. } = pred
+                && let v2::SubjectRef::Group(inner)
+                | v2::SubjectRef::Each(inner)
+                | v2::SubjectRef::All(inner) = reference.as_mut()
                 && inner.zones.is_empty()
                 && !inner.any_card
                 && inner.controller.is_some()

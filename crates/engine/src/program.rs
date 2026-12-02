@@ -1719,6 +1719,7 @@ pub enum TempPlayerRestrictionKind {
     CantActivateLoyaltyAbilities,
     CantBecomeMonarch,
     PlaysWithHandRevealed,
+    CantPlayFromHand,
 }
 
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).
@@ -4283,6 +4284,10 @@ fn validate_toolbox_filter(
         ) && filter.target_compatible_with_spell()
         {
             OperandFamily::GraveyardCard
+        } else if matches!(target, BodyTarget::AnyTarget(_))
+            && filter.uses_first_target_controller()
+        {
+            OperandFamily::DamageRecipient
         } else {
             OperandFamily::Permanent
         };
@@ -7392,7 +7397,15 @@ impl ExecutableBody {
                                         fam = merge_family(fam, Some(OperandFamily::Player))?;
                                     }
                                     if filter.uses_target_permanent() {
-                                        fam = merge_family(fam, Some(OperandFamily::Permanent))?;
+                                        let target_fam =
+                                            if matches!(&self.target, BodyTarget::AnyTarget(_))
+                                                && filter.uses_first_target_controller()
+                                            {
+                                                OperandFamily::DamageRecipient
+                                            } else {
+                                                OperandFamily::Permanent
+                                            };
+                                        fam = merge_family(fam, Some(target_fam))?;
                                     }
                                     fam
                                 }

@@ -17172,10 +17172,15 @@ fn lower_temp_player_restriction(
                 kind: spellwake_engine::program::TempPlayerRestrictionKind::PlaysWithHandRevealed,
             }
         }
+        v2::PlayerRestrictionKind::CantPlayFromHand => {
+            TemporaryRuleKind::TemporaryPlayerRestriction {
+                players,
+                kind: spellwake_engine::program::TempPlayerRestrictionKind::CantPlayFromHand,
+            }
+        }
         v2::PlayerRestrictionKind::CastOnlyAsSorcery
         | v2::PlayerRestrictionKind::CantDrawMoreThanOne
         | v2::PlayerRestrictionKind::NoMaxHandSize
-        | v2::PlayerRestrictionKind::CantPlayFromHand
         | v2::PlayerRestrictionKind::DontLoseUnspentMana(_)
         | v2::PlayerRestrictionKind::ConvertUnspentMana(_)
         | v2::PlayerRestrictionKind::CantCastDuringEarlyTurns { .. }

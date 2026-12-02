@@ -3309,12 +3309,16 @@ pub(crate) fn apply_face_keyword(
         v2::KeywordKind::Scavenge => {
             let (mana, hybrids, extra_costs) =
                 extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:scavenge-cost")?;
-            let power = match program
+            let power_expr = match program
                 .permanent()
                 .and_then(|p| p.printed_pt.as_ref())
                 .map(|pt| &pt.power)
             {
-                Some(PrintedStat::Number(n)) => n.clone(),
+                Some(PrintedStat::Number(n)) => EngineValueExpr::Literal(n.clone()),
+                Some(PrintedStat::Star { .. }) => EngineValueExpr::ObjectStat {
+                    subject: spellwake_engine::program::ValueObjectRef::AbilitySource,
+                    stat: spellwake_engine::program::ObjectStatKind::Power,
+                },
                 _ => {
                     return Err(LoweringError::Unsupported(
                         "v2:kw:scavenge-non-numeric-power",
@@ -3348,7 +3352,7 @@ pub(crate) fn apply_face_keyword(
                         ObjectQuery::Targets,
                         ObjectMutation::Counters(CounterOp::Add {
                             kind: EngineCounterKind::PlusOne,
-                            amount: EngineValueExpr::Literal(power),
+                            amount: power_expr,
                         }),
                     )))],
                 ),

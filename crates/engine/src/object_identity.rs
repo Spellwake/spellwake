@@ -1354,6 +1354,7 @@ impl GameObjects {
             controller,
             default_controller: if before.zone == ObjectZone::Stack
                 && zone == ObjectZone::Battlefield
+                && controller == before.controller
             {
                 before.default_controller
             } else {
