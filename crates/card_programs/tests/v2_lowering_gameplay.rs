@@ -29634,3 +29634,224 @@ fn lane_a_wave_a13_cemetery_illuminator_casts_matching_type_from_top_of_library(
 
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;
+#[test]
+fn wave_b13_cairn_wanderer_inherits_protection_and_landwalk_from_graveyard() {
+    let vocab = test_vocab();
+    let cairn_wanderer = compile_card(
+        &vocab,
+        "Cairn Wanderer",
+        "Creature \u{2014} Shapeshifter",
+        Some("{4}{B}"),
+        Some(("4", "4")),
+        "Changeling\nAs long as a creature card with flying is in a graveyard, this creature has flying. The same is true for fear, first strike, double strike, deathtouch, haste, landwalk, lifelink, protection, reach, trample, shroud, and vigilance.",
+    );
+    let donor = compile_card(
+        &vocab,
+        "Swamp Knight Donor",
+        "Creature \u{2014} Knight",
+        Some("{2}{W}"),
+        Some(("2", "2")),
+        "Protection from red, swampwalk",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: cairn_wanderer,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: donor,
+            },
+        ],
+        &[],
+        0,
+    );
+
+    let eval = game.execution().evaluated_characteristics().unwrap();
+    let cw = eval
+        .get(object(&game, 1).id())
+        .expect("cairn wanderer evaluated");
+    assert!(
+        cw.has_keyword(spellwake_engine::characteristics::KeywordAbility::ProtectionFromRed),
+        "Cairn Wanderer must inherit ProtectionFromRed from creature card in graveyard"
+    );
+    assert!(
+        cw.has_keyword(spellwake_engine::characteristics::KeywordAbility::Swampwalk),
+        "Cairn Wanderer must inherit Swampwalk from creature card in graveyard"
+    );
+    assert!(
+        !cw.has_keyword(spellwake_engine::characteristics::KeywordAbility::ProtectionFromBlue),
+        "Cairn Wanderer must not inherit unrelated protection keywords"
+    );
+    assert!(
+        !cw.has_keyword(spellwake_engine::characteristics::KeywordAbility::Islandwalk),
+        "Cairn Wanderer must not inherit unrelated landwalk keywords"
+    );
+}
+
+#[test]
+fn wave_b13_deification_planeswalker_hexproof_and_leave_one_loyalty() {
+    let vocab = test_vocab();
+    let deification = compile_card(
+        &vocab,
+        "Deification",
+        "Enchantment",
+        Some("{1}{W}"),
+        None,
+        "As this enchantment enters, choose a planeswalker type.\nPlaneswalkers you control of the chosen type have hexproof.\nAs long as you control a creature, if damage dealt to a planeswalker you control of the chosen type would result in all loyalty counters on it being removed, instead all but one of those counters are removed.",
+    );
+    let mut jace = compile_card(&vocab, "Jace Test", "Artifact", Some("{2}{U}"), None, "");
+    jace.card_types =
+        std::collections::BTreeSet::from([spellwake_engine::program::CardType::Planeswalker]);
+    jace.planeswalker_subtypes =
+        std::collections::BTreeSet::from([spellwake_engine::program::PlaneswalkerSubtype::Jace]);
+    jace.printed_loyalty = Some(3.into());
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let burn = compile_card(
+        &vocab,
+        "Planeswalker Burn Test",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Planeswalker Burn Test deals 5 damage to target planeswalker.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: deification,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: jace,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: burn,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 3),
+            (ALICE, ManaType::Red, 1),
+        ],
+        0,
+    );
+
+    // Cast Jace Test so it enters the battlefield with 3 loyalty counters.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Battlefield);
+
+    // Cast Deification and choose planeswalker type Jace as it enters.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if let Some(pending) = game.pending_decision() {
+        assert!(
+            matches!(pending.frame(), RuleFrame::PromptChoice(_)),
+            "expected Deification planeswalker-type PromptChoice, got {:?}",
+            pending.frame()
+        );
+        game = reply(
+            &game,
+            DecisionReply::PromptChoice(
+                spellwake_engine::toolbox::PromptChoiceReply::PlaneswalkerType(
+                    spellwake_engine::program::PlaneswalkerSubtype::Jace,
+                ),
+            ),
+        );
+    }
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    let jace_id = object(&game, 2).id();
+    let jace_chars = game
+        .execution()
+        .current_characteristics(jace_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        jace_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Hexproof),
+        "Deification must grant Hexproof to planeswalkers you control of the chosen type"
+    );
+
+    // Alice deals 5 damage to her own 3-loyalty Jace while controlling Grizzly Bears.
+    // Deification replaces removing all 3 loyalty counters with removing all but 1 -> Jace survives at 1 loyalty!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Object(jace_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Battlefield,
+        "Jace must survive lethal damage at 1 loyalty due to Deification"
+    );
+    assert_eq!(
+        game.execution()
+            .counters_of_kind(jace_id, spellwake_engine::effects::CounterKind::Loyalty),
+        1.into(),
+        "Deification must leave exactly 1 loyalty counter on Jace"
+    );
+}

@@ -220,6 +220,8 @@ pub enum ManaSourceTrait {
     /// Mana produced specifically by the resolving ability's own source permanent
     /// ("using mana produced by this permanent").
     AbilitySource,
+    /// Mana of a specific color or colorless type spent to cast the spell (e.g. Clay Champion).
+    ManaType(crate::mana::ManaType),
 }
 
 /// Source-permanent state or turn-history scalar read by [`ValueExpr::SourceState`].

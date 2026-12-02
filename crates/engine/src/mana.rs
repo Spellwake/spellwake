@@ -9,7 +9,7 @@ use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeVocabulary};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Colorless is a sixth mana type, not a sixth color.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ManaType {
     White,
     Blue,
@@ -395,6 +395,13 @@ impl Default for CastManaSummary {
 }
 impl CastManaSummary {
     pub fn mana_spent_from(&self, trait_kind: crate::program::ManaSourceTrait) -> RulesInteger {
+        if let crate::program::ManaSourceTrait::ManaType(mt) = trait_kind {
+            return self
+                .mana_by_type
+                .get(&mt)
+                .cloned()
+                .unwrap_or_else(|| 0.into());
+        }
         self.mana_by_source_trait
             .get(&trait_kind)
             .cloned()

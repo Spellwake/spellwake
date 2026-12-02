@@ -9611,6 +9611,7 @@ fn lower_one_effect(
                     duration,
                     v2::Duration::Instant
                         | v2::Duration::UntilEndOfCombat
+                        | v2::Duration::DuringThatCombat
                         | v2::Duration::UntilEndOfTurn
                 )
             {
@@ -9627,6 +9628,9 @@ fn lower_one_effect(
         v2::Effect::HasNoEffect(_) => Err(LoweringError::Unsupported("v2:effect-has-no-effect")),
         v2::Effect::IfDidntPay { .. } => Err(LoweringError::Unsupported("v2:effect-if-didnt-pay")),
         v2::Effect::BiddingAction(_) => Err(LoweringError::Unsupported("v2:effect-bidding-action")),
+        v2::Effect::RestrictionNote(v2::EffectRestrictionNote::NewSubtypeCantBe(name)) => {
+            mutation::apply_new_subtype_cant_be_restriction(name, acc, ctx)
+        }
         v2::Effect::RestrictionNote(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:effect-restriction-note",
         )),
@@ -10580,6 +10584,19 @@ fn lower_damage_recipients(
         v2::SubjectRef::Compound(parts) => {
             if acc.target_set && is_anaphoric_permanent_or_player(parts) {
                 return Ok(DamageTargetQuery::Targets);
+            }
+            if let Some(tc) = mutation::try_extract_any_target_of_player_choice(parts) {
+                if acc.target_set && !matches!(acc.target, BodyTarget::MultiTarget(_)) {
+                    let prev_bind = ctx.alloc_binding()?;
+                    acc.promote_legacy_target_to_multi(prev_bind)?;
+                }
+                let slot_id = ctx.alloc_binding()?;
+                acc.register_multi_slot(
+                    TargetSlotSpec::single(SingleTargetKind::SINGLE_ANY_TARGET, slot_id)
+                        .with_chooser(tc),
+                )?;
+                ctx.has_object_target = true;
+                return Ok(DamageTargetQuery::BoundTargets(slot_id));
             }
             if (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
                 && let Some((permanent, opponents_only, tc)) =
@@ -17697,9 +17714,26 @@ fn lower_for_each(
         v2::ForEachDomain::ColoredManaSymbolInSubjectCost { .. } => Err(
             LoweringError::Unsupported("v2:stage4c:for-each-colored-mana-symbol-in-subject-cost"),
         ),
-        v2::ForEachDomain::ManaGroupSpentToCastSpell(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:for-each-mana-group-spent-to-cast-spell",
-        )),
+        v2::ForEachDomain::ManaGroupSpentToCastSpell(mana) => {
+            let count_expr =
+                value::lower_value_expr(&v2::ValueExpr::ManaGroupSpentToCast(mana.clone()), ctx)?;
+            let mut sub_acc = BodyAcc::new();
+            let inherit_outer_target = acc.target_set && !matches!(acc.target, BodyTarget::None);
+            if inherit_outer_target {
+                sub_acc.target = acc.target.clone();
+                sub_acc.target_set = true;
+            }
+            lower_effects_into(body, &mut sub_acc, ctx)?;
+            if inherit_outer_target {
+                sub_acc.target = BodyTarget::None;
+                sub_acc.target_set = false;
+            }
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                count_expr, sub_body,
+            ))));
+            Ok(())
+        }
         v2::ForEachDomain::OtherDieResult => Err(LoweringError::Unsupported(
             "v2:stage4c:for-each-other-die-result",
         )),
@@ -24588,7 +24622,9 @@ fn is_supported_inline_prevent_object_query(query: &ObjectQuery) -> bool {
         | ObjectQuery::BoundFiltered { .. } => true,
         ObjectQuery::EffectSubject(subject) => matches!(
             subject.as_ref(),
-            EffectSubject::AbilitySource | EffectSubject::Matching(_)
+            EffectSubject::AbilitySource
+                | EffectSubject::TriggerSubject
+                | EffectSubject::Matching(_)
         ),
         ObjectQuery::ZoneScan { zone, slice, .. } => {
             is_supported_inline_prevent_query_zone(zone)
@@ -24992,16 +25028,12 @@ fn try_fuse_prevent_damage_shield_followup(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<usize>> {
-    let v2::Effect::PreventDamage {
-        amount,
-        combat_only,
-        source,
-        target,
-        duration,
-    } = &effects[i]
-    else {
+    if !matches!(
+        &effects[i],
+        v2::Effect::PreventDamage { .. } | v2::Effect::NextTimeReplacement { .. }
+    ) {
         return Ok(None);
-    };
+    }
     let Some(next_eff) = effects.get(i + 1) else {
         return Ok(None);
     };
@@ -25032,20 +25064,69 @@ fn try_fuse_prevent_damage_shield_followup(
 
     let saved_ctx = CtxFlowSnapshot::capture(ctx);
     let mut temp_acc = BodyAcc::new();
-    let lower_res = lower_prevent_damage_inner(
-        amount.as_ref(),
-        *combat_only,
-        source.as_ref(),
-        target.as_ref(),
-        duration,
-        false,
-        &mut temp_acc,
-        ctx,
-    );
+    let lower_res = match &effects[i] {
+        v2::Effect::PreventDamage {
+            amount,
+            combat_only,
+            source,
+            target,
+            duration,
+        } => lower_prevent_damage_inner(
+            amount.as_ref(),
+            *combat_only,
+            source.as_ref(),
+            target.as_ref(),
+            duration,
+            false,
+            &mut temp_acc,
+            ctx,
+        ),
+        v2::Effect::NextTimeReplacement {
+            event,
+            instead,
+            duration,
+            ..
+        } if matches!(
+            (event.as_ref(), instead.as_slice()),
+            (
+                v2::TriggerEvent::DealsDamage { .. },
+                [v2::Effect::PreventDamage { .. }]
+            )
+        ) =>
+        {
+            let v2::TriggerEvent::DealsDamage {
+                combat_only,
+                source,
+                target,
+                ..
+            } = event.as_ref()
+            else {
+                unreachable!()
+            };
+            let v2::Effect::PreventDamage { amount, .. } = &instead[0] else {
+                unreachable!()
+            };
+            lower_prevent_damage_inner(
+                amount.as_ref(),
+                *combat_only,
+                source.as_ref(),
+                target.as_ref(),
+                duration,
+                false,
+                &mut temp_acc,
+                ctx,
+            )
+        }
+        _ => {
+            saved_ctx.restore(ctx);
+            return Ok(None);
+        }
+    };
     if lower_res.is_err() {
         saved_ctx.restore(ctx);
         return Ok(None);
     }
+    ctx.last_prevented_damage = true;
     let Some(Instruction::ApplyContinuous(mut spec)) = temp_acc.instructions.pop() else {
         saved_ctx.restore(ctx);
         return Ok(None);
@@ -25222,8 +25303,18 @@ fn try_fuse_prevent_damage_shield_followup(
         }
         sync_ctx_target_flags(acc, ctx);
     }
-    *shield_followup = Some(Box::new(followup));
-    for inst in prefix_instructions {
+    *shield_followup = Some(Box::new(followup.clone()));
+    for mut inst in prefix_instructions {
+        if let Instruction::ApplyContinuous(ref mut prev_spec) = inst
+            && let ContinuousPayload::TemporaryRule(ref mut prev_rule) = prev_spec.payload
+            && let TemporaryRuleKind::PreventDamageShield {
+                followup: prev_followup,
+                ..
+            } = prev_rule.as_mut()
+            && prev_followup.is_none()
+        {
+            *prev_followup = Some(Box::new(followup.clone()));
+        }
         acc.push(inst);
     }
     acc.push(Instruction::ApplyContinuous(spec));
@@ -28951,6 +29042,15 @@ fn try_expand_same_is_true_for(
         return Ok(None);
     };
     for kw in keywords {
+        if kw.param.is_none()
+            && matches!(
+                kw.kind,
+                v2::KeywordKind::Protection | v2::KeywordKind::Landwalk
+            )
+            && static_ability::try_lower_inherited_keyword_family_effect(prev, kw.kind, acc, ctx)?
+        {
+            continue;
+        }
         let cloned = substitute_keyword_in_effect(prev, from_kw, kw);
         lower_step_with_target_dispatch(&cloned, acc, ctx)?;
     }

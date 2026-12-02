@@ -2061,22 +2061,32 @@ fn matches_world_clause_with_loop(
     if clause
         .flags
         .contains(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_TYPE)
-        && !ctx
+        && !(ctx
             .objects
             .get(&ctx.source)
             .and_then(|src| src.entry_creature_type)
             .is_some_and(|kind| p.current_creature_subtypes.contains(&kind))
+            || ctx
+                .state
+                .entry_planeswalker_types
+                .get(&ctx.source)
+                .is_some_and(|pw| p.current_planeswalker_subtypes.contains(pw)))
     {
         return false;
     }
     if clause
         .flags
         .contains(ObjectFilterFlags::NOT_MATCHES_SOURCE_ENTRY_TYPE)
-        && ctx
+        && (ctx
             .objects
             .get(&ctx.source)
             .and_then(|src| src.entry_creature_type)
             .is_some_and(|kind| p.current_creature_subtypes.contains(&kind))
+            || ctx
+                .state
+                .entry_planeswalker_types
+                .get(&ctx.source)
+                .is_some_and(|pw| p.current_planeswalker_subtypes.contains(pw)))
     {
         return false;
     }

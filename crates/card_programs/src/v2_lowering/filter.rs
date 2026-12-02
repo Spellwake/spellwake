@@ -2958,7 +2958,8 @@ fn apply_predicates_to_clause(
                     .flags
                     .union(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_COLOR);
             }
-            v2::FilterPredicate::OfChosenCreatureType => {
+            v2::FilterPredicate::OfChosenCreatureType
+            | v2::FilterPredicate::OfChosenPlaneswalkerType => {
                 clause.flags = clause
                     .flags
                     .union(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_TYPE);
@@ -4537,7 +4538,6 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::DraftColorsForCardsNamed(_)
             | v2::FilterPredicate::InEachSector
             | v2::FilterPredicate::DealtDamageToSubjectThisTurn(_)
-            | v2::FilterPredicate::OfChosenPlaneswalkerType
             | v2::FilterPredicate::OfChosenKind
             | v2::FilterPredicate::IsOpponentOfThatPlayer
             | v2::FilterPredicate::HistoricalBlockerZoneOwner { .. } => {
@@ -9875,7 +9875,8 @@ pub(crate) fn lower_filter_to_permanent_selector(
             v2::FilterPredicate::OfChosenColor => {
                 sel.matches_source_entry_color = true;
             }
-            v2::FilterPredicate::OfChosenCreatureType => {
+            v2::FilterPredicate::OfChosenCreatureType
+            | v2::FilterPredicate::OfChosenPlaneswalkerType => {
                 sel.matches_source_entry_type = true;
             }
             v2::FilterPredicate::OfChosenName => {

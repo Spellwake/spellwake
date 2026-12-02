@@ -2772,10 +2772,34 @@ fn lower_single_trigger_event(
             Ok((vec![spec], TriggerGrouping::EachOccurrence))
         }
         v2::TriggerEvent::SpellCopied { caster, spell } => {
-            if spell.is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:trigger-spell-copied-filtered",
-                ));
+            if let Some(f) = spell {
+                let is_plain_any_spell = f.any_spell
+                    && f.all_types.is_empty()
+                    && f.any_types.is_empty()
+                    && f.forbidden_types.is_empty()
+                    && f.required_supertypes.is_empty()
+                    && f.forbidden_supertypes.is_empty()
+                    && f.subtypes.is_empty()
+                    && f.forbidden_subtypes.is_empty()
+                    && f.any_colors.is_empty()
+                    && f.forbidden_colors.is_empty()
+                    && f.color_arity.is_none()
+                    && f.controller.is_none()
+                    && f.owner.is_none()
+                    && f.zones.is_empty()
+                    && f.combat.is_none()
+                    && f.tapped.is_none()
+                    && f.token.is_none()
+                    && f.required_keywords.is_empty()
+                    && f.forbidden_keywords.is_empty()
+                    && f.stat_bounds.is_empty()
+                    && f.flags.is_empty()
+                    && f.predicates.is_empty();
+                if !is_plain_any_spell {
+                    return Err(LoweringError::Unsupported(
+                        "v2:trigger-spell-copied-filtered",
+                    ));
+                }
             }
             let scope = lower_trigger_player_scope(*caster, is_attachment)?;
             Ok((

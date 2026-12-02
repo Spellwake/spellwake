@@ -9081,6 +9081,11 @@ impl EffectWindow {
                 .entry_chosen_permanents
                 .insert(new, perm);
         }
+        if let Some(pw) = self.characteristics.entry_planeswalker_types.remove(&old) {
+            self.characteristics
+                .entry_planeswalker_types
+                .insert(new, pw);
+        }
         if let Some(choice) = self.resolution_entry_choices.remove(&old) {
             match choice {
                 crate::land::EntryChoice::Color(color) => {
@@ -11455,6 +11460,11 @@ impl EffectWindow {
                 self.entry_creature_type_choices
                     .get(&src)
                     .is_some_and(|kind| p.current_creature_subtypes.contains(kind))
+                    || self
+                        .characteristics
+                        .entry_planeswalker_types
+                        .get(&src)
+                        .is_some_and(|pw| p.current_planeswalker_subtypes.contains(pw))
             })
         {
             return false;
@@ -11466,6 +11476,11 @@ impl EffectWindow {
                 self.entry_creature_type_choices
                     .get(&src)
                     .is_some_and(|kind| p.current_creature_subtypes.contains(kind))
+                    || self
+                        .characteristics
+                        .entry_planeswalker_types
+                        .get(&src)
+                        .is_some_and(|pw| p.current_planeswalker_subtypes.contains(pw))
             })
         {
             return false;

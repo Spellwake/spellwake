@@ -1031,6 +1031,20 @@ impl EffectWindow {
                         continue;
                     }
                     let attempt = component.attempt();
+                    if matches!(op, crate::characteristics::StaticDamageOp::LeaveOneLoyalty) {
+                        let DamageRecipient::Planeswalker(pw_id) = attempt.target else {
+                            continue;
+                        };
+                        let loyalty = self
+                            .characteristics
+                            .loyalty
+                            .get(&pw_id)
+                            .cloned()
+                            .unwrap_or_else(|| RulesInteger::from(0));
+                        if !loyalty.is_positive() || component.remaining() < &loyalty {
+                            continue;
+                        }
+                    }
                     if matches!(
                         op,
                         crate::characteristics::StaticDamageOp::ReplaceWithMinusOneCounters
@@ -1306,6 +1320,20 @@ impl EffectWindow {
                             continue;
                         }
                         let attempt = component.attempt();
+                        if matches!(op, crate::characteristics::StaticDamageOp::LeaveOneLoyalty) {
+                            let DamageRecipient::Planeswalker(pw_id) = attempt.target else {
+                                continue;
+                            };
+                            let loyalty = self
+                                .characteristics
+                                .loyalty
+                                .get(&pw_id)
+                                .cloned()
+                                .unwrap_or_else(|| RulesInteger::from(0));
+                            if !loyalty.is_positive() || component.remaining() < &loyalty {
+                                continue;
+                            }
+                        }
                         if matches!(
                             op,
                             crate::characteristics::StaticDamageOp::ReplaceWithMinusOneCounters
@@ -2314,6 +2342,32 @@ impl EffectWindow {
                             allocations,
                         })
                     }
+                    crate::characteristics::StaticDamageOp::LeaveOneLoyalty => {
+                        let DamageRecipient::Planeswalker(pw_id) = target_recipient else {
+                            return Err(DamageError::InapplicableEffect.into());
+                        };
+                        let loyalty = self
+                            .characteristics
+                            .loyalty
+                            .get(&pw_id)
+                            .cloned()
+                            .unwrap_or_else(|| RulesInteger::from(0));
+                        let leave = if loyalty > RulesInteger::from(1) {
+                            loyalty.minus(&RulesInteger::from(1))
+                        } else {
+                            RulesInteger::from(0)
+                        };
+                        let allocations = work.batch.limit_damage(application, eligible, leave)?;
+                        prevented_total =
+                            prevented_total.plus(&Self::allocations_total(&allocations));
+                        Some(RulesOccurrence::StaticDamagePrevented {
+                            source,
+                            batch,
+                            recipient: target_recipient,
+                            stage: work.batch.stage(),
+                            allocations,
+                        })
+                    }
                     crate::characteristics::StaticDamageOp::PreventAllBut(remaining) => {
                         let leave = RulesInteger::from(i64::from(remaining));
                         let allocations = work.batch.limit_damage(application, eligible, leave)?;
@@ -2912,6 +2966,32 @@ impl EffectWindow {
                             0.into()
                         } else {
                             rem
+                        };
+                        let allocations = work.batch.limit_damage(application, eligible, leave)?;
+                        prevented_total =
+                            prevented_total.plus(&Self::allocations_total(&allocations));
+                        source_obj.map(|source| RulesOccurrence::StaticDamagePrevented {
+                            source,
+                            batch,
+                            recipient: target_recipient,
+                            stage: work.batch.stage(),
+                            allocations,
+                        })
+                    }
+                    crate::characteristics::StaticDamageOp::LeaveOneLoyalty => {
+                        let DamageRecipient::Planeswalker(pw_id) = target_recipient else {
+                            return Err(DamageError::InapplicableEffect.into());
+                        };
+                        let loyalty = self
+                            .characteristics
+                            .loyalty
+                            .get(&pw_id)
+                            .cloned()
+                            .unwrap_or_else(|| RulesInteger::from(0));
+                        let leave = if loyalty > RulesInteger::from(1) {
+                            loyalty.minus(&RulesInteger::from(1))
+                        } else {
+                            RulesInteger::from(0)
                         };
                         let allocations = work.batch.limit_damage(application, eligible, leave)?;
                         prevented_total =

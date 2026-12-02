@@ -53,6 +53,7 @@ pub struct InheritedAbilities {
     pub activated: BTreeMap<EffectInstanceKey, (ActivatedAbility, ActivationTerms)>,
     pub mana: BTreeMap<EffectInstanceKey, ManaOutput>,
     pub triggered: Vec<crate::program::TriggeredAbility>,
+    pub keywords: BTreeSet<KeywordAbility>,
 }
 
 pub(super) fn countered_creature_abilities(

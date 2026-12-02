@@ -1799,8 +1799,11 @@ pub(super) fn select_affected(
                 && (!selector.matches_source_entry_type
                     || objects
                         .get(&source)
-                        .and_then(|object| object.entry_creature_type)
-                        .is_some_and(|kind| object.current_creature_subtypes.contains(&kind)))
+                        .and_then(|src| src.entry_creature_type)
+                        .is_some_and(|kind| object.current_creature_subtypes.contains(&kind))
+                    || state
+                        .and_then(|s| s.entry_planeswalker_types.get(&source))
+                        .is_some_and(|pw| object.current_planeswalker_subtypes.contains(pw)))
                 && (!selector.exclude_auras
                     || !matches!(
                         object.attachment_kind,
@@ -2405,6 +2408,14 @@ fn numeric(
                         card.zone == ObjectZone::Exile
                             && card.owner == controller
                             && types.matches_any(&card.current_types)
+                    })
+                    .count(),
+            ),
+            StaticZone::AllExile => RulesInteger::from_usize(
+                objects
+                    .values()
+                    .filter(|card| {
+                        card.zone == ObjectZone::Exile && types.matches_any(&card.current_types)
                     })
                     .count(),
             ),
@@ -3861,6 +3872,9 @@ fn generate(
                                                 && card.zone == ObjectZone::Exile
                                                 && card.owner == controller
                                         }
+                                        StaticZone::AllExile => {
+                                            card.object != source && card.zone == ObjectZone::Exile
+                                        }
                                         StaticZone::LinkedExile => {
                                             card.object != source
                                                 && card.zone == ObjectZone::Exile
@@ -3877,13 +3891,58 @@ fn generate(
                                         )
                                 })
                                 .collect();
-                            let mut inherited = super::inheritance::inherit_activated_abilities(
-                                source,
-                                ability.id(),
-                                donors.iter().copied(),
-                            );
+                            let mut inherited = match scope {
+                                InheritAbilityScope::ProtectionKeywords => {
+                                    let mut res = super::InheritedAbilities::default();
+                                    for donor in &donors {
+                                        res.keywords.extend(
+                                            donor
+                                                .keywords
+                                                .iter()
+                                                .copied()
+                                                .filter(|k| k.is_protection()),
+                                        );
+                                    }
+                                    res
+                                }
+                                InheritAbilityScope::LandwalkKeywords => {
+                                    let mut res = super::InheritedAbilities::default();
+                                    for donor in &donors {
+                                        res.keywords.extend(
+                                            donor
+                                                .keywords
+                                                .iter()
+                                                .copied()
+                                                .filter(|k| k.is_landwalk()),
+                                        );
+                                    }
+                                    res
+                                }
+                                _ => super::inheritance::inherit_activated_abilities(
+                                    source,
+                                    ability.id(),
+                                    donors.iter().copied(),
+                                ),
+                            };
                             match scope {
-                                InheritAbilityScope::Activated => {}
+                                InheritAbilityScope::Activated
+                                | InheritAbilityScope::ProtectionKeywords
+                                | InheritAbilityScope::LandwalkKeywords => {}
+                                InheritAbilityScope::ActivatedOnceEachTurn => {
+                                    for (_, terms) in inherited.activated.values_mut() {
+                                        let once =
+                                            crate::activated::ActivationRestriction::once_each_turn(
+                                            );
+                                        terms.restriction = Some(match terms.restriction.take() {
+                                            None => once,
+                                            Some(existing) => {
+                                                crate::activated::ActivationRestriction::All(vec![
+                                                    existing, once,
+                                                ])
+                                            }
+                                        });
+                                    }
+                                }
                                 InheritAbilityScope::LoyaltyOnly => {
                                     inherited.activated.retain(|_, (_, terms)| {
                                         terms.loyalty.is_some() || terms.variable_loyalty
@@ -4181,6 +4240,9 @@ fn apply_part(
                     .entry(key)
                     .or_default()
                     .extend(abilities.triggered.iter().cloned());
+            }
+            if !abilities.keywords.is_empty() {
+                object.keywords.extend(abilities.keywords.iter().copied());
             }
         }
         ResolvedPart::GrantActivated(ability) => {
