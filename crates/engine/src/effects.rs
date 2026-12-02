@@ -11901,6 +11901,11 @@ impl EffectWindow {
                 let mask = self.characteristics.entry_chosen_color_mask(src);
                 p.current_colors.iter().any(|c| mask.contains(*c))
             })
+            && !self
+                .resolution_cursor()
+                .and_then(|cur| cur.chosen_effect_color)
+                .and_then(crate::mana::ManaType::color)
+                .is_some_and(|c| p.current_colors.contains(&c))
         {
             return false;
         }
@@ -11921,10 +11926,15 @@ impl EffectWindow {
                         .entry_land_types
                         .get(&src)
                         .is_some_and(|lt| p.current_land_subtypes.contains(lt))
-                    || self
-                        .resolution_cursor()
-                        .and_then(|cur| cur.results.chosen_basic_land_type)
-                        .is_some_and(|lt| p.current_land_subtypes.contains(&lt))
+            })
+            && !self.resolution_cursor().is_some_and(|cur| {
+                cur.results
+                    .chosen_basic_land_type
+                    .is_some_and(|lt| p.current_land_subtypes.contains(&lt))
+                    || cur
+                        .values
+                        .values()
+                        .any(|sub| p.current_creature_subtypes.contains(sub))
             })
         {
             return false;

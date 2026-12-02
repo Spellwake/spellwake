@@ -5341,7 +5341,7 @@ fn substitute_you_in_subject(subj: &mut SubjectRef, target_player: PlayerRef) ->
             substitute_you_in_filter(filter, target_player)
         }
         SubjectRef::OneOfThem(v) => substitute_you_in_value(v, target_player),
-        SubjectRef::TopCardOf(zr) => {
+        SubjectRef::TopCardOf(zr) | SubjectRef::BottomCardOf(zr) => {
             if zr.owner == crate::v2::ir::ZoneOwner::You {
                 zr.owner = player_to_zone_owner(target_player);
             }

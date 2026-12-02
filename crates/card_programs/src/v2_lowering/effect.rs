@@ -3481,7 +3481,9 @@ pub(crate) fn register_subject_filter_player_targets(
         v2::SubjectRef::Player(p) | v2::SubjectRef::HandOf(p) => {
             register_player_ref_target(*p, acc, ctx)
         }
-        v2::SubjectRef::TopCardOf(z) => register_zone_owner_target(z.owner, acc, ctx),
+        v2::SubjectRef::TopCardOf(z) | v2::SubjectRef::BottomCardOf(z) => {
+            register_zone_owner_target(z.owner, acc, ctx)
+        }
         v2::SubjectRef::Compound(parts) => {
             for part in parts {
                 if !matches!(

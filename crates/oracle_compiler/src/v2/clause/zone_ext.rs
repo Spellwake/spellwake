@@ -1172,7 +1172,7 @@ pub(super) fn try_parse_put_ext(
     // 15. `put(s) (the exiled cards not cast this way | ... | the bottom card of <zone>) <dest>`
     {
         let cp = ts.checkpoint();
-        let mut from = Vec::new();
+        let from = Vec::new();
         let subj_opt = if ts.eat_any_phrase(&[
             &["the", "exiled", "cards", "not", "cast", "this", "way"],
             &["the", "revealed", "cards", "not", "cast", "this", "way"],
@@ -1186,8 +1186,7 @@ pub(super) fn try_parse_put_ext(
         } else if ts.eat_phrase(&["the", "bottom", "card", "of"])
             && let Ok(zr) = try_parse(ts, parse_zone_ref)
         {
-            from.push(zr);
-            Some(zone_cards_subject(zr))
+            Some(SubjectRef::BottomCardOf(zr))
         } else {
             None
         };

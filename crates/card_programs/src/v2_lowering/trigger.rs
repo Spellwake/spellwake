@@ -1270,6 +1270,7 @@ fn subject_sole_object_antecedent(subject: &v2::SubjectRef) -> CondAntecedent {
         | v2::SubjectRef::Counted { .. }
         | v2::SubjectRef::Compound(_)
         | v2::SubjectRef::TopCardOf(_)
+        | v2::SubjectRef::BottomCardOf(_)
         | v2::SubjectRef::LastChosenCard
         | v2::SubjectRef::ExiledCardsUsedToCraft => CondAntecedent::Ambiguous,
     }
@@ -6898,6 +6899,7 @@ fn lower_trigger_subject_list(
         | v2::SubjectRef::TargetPlayersWithCondition { .. }
         | v2::SubjectRef::PlayerOtherThanController { .. }
         | v2::SubjectRef::TopCardOf(_)
+        | v2::SubjectRef::BottomCardOf(_)
         | v2::SubjectRef::LastChosenCard
         | v2::SubjectRef::ExiledCardsUsedToCraft => {
             Err(LoweringError::Unsupported("v2:trigger-subject-kind"))

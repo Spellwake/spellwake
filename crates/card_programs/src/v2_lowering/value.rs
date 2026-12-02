@@ -45,7 +45,9 @@ fn scan_zone_owner_target(owner: v2::ZoneOwner) -> Option<BodyTarget> {
 pub(crate) fn scan_subject_player_target(subject: &v2::SubjectRef) -> Option<BodyTarget> {
     match subject {
         v2::SubjectRef::Player(p) | v2::SubjectRef::HandOf(p) => scan_player_ref_target(*p),
-        v2::SubjectRef::TopCardOf(z) => scan_zone_owner_target(z.owner),
+        v2::SubjectRef::TopCardOf(z) | v2::SubjectRef::BottomCardOf(z) => {
+            scan_zone_owner_target(z.owner)
+        }
         v2::SubjectRef::TargetPlayer { opponent_only, .. } => Some(if *opponent_only {
             BodyTarget::SINGLE_OPPONENT
         } else {

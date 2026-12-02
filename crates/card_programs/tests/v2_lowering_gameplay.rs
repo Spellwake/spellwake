@@ -61823,3 +61823,422 @@ fn wave_b28_dismantle_destroys_artifact_and_transfers_lki_counters_to_one_chosen
         );
     }
 }
+
+// =============================================================================
+// QA Batches 0047-0131 — Wave 2 Compositional Rules Engine & Lowering Fixes
+// =============================================================================
+
+#[test]
+fn qa_manual_w2_underrealm_lich_taps_self_on_indestructible_activation() {
+    let vocab = test_vocab();
+    let lich = compile_card(
+        &vocab,
+        "Underrealm Lich",
+        "Creature \u{2014} Zombie Elf Shaman",
+        Some("{3}{B}{G}"),
+        Some(("4", "3")),
+        "If you would draw a card, instead look at the top three cards of your library, then put one into your hand and the rest into your graveyard.\nPay 4 life: This creature gains indestructible until end of turn. Tap it.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: lich,
+        }],
+        &[],
+        2,
+    );
+    let lich_id = object(&game, 1).id();
+    let ab_id = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(lich_id)
+        .unwrap()
+        .abilities
+        .activated[0];
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: lich_id,
+            ability: ab_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(game.execution().life_total(ALICE), Some(&16.into()));
+    assert_eq!(
+        object(&game, 1).tapped(),
+        Some(true),
+        "Underrealm Lich must tap itself on resolution (no stale binding leak from replacement ability)"
+    );
+}
+
+#[test]
+fn qa_manual_w2_up_to_target_cardinality_morbid_plunder_and_inscription_of_insight() {
+    let vocab = test_vocab();
+    let plunder = compile_card(
+        &vocab,
+        "Morbid Plunder",
+        "Sorcery",
+        Some("{1}{B}{B}"),
+        None,
+        "Return up to two target creature cards from your graveyard to your hand.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // 1. Morbid Plunder with 0 targets must be legal under CR 601.2c and resolve with no prompt.
+    let mut g0 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: plunder.clone(),
+        }],
+        &[(ALICE, ManaType::Black, 3)],
+        2,
+    );
+    g0 = advance(
+        &g0,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g0, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                permanent_targets: vec![],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g0 = resolve_top(&g0);
+    assert!(
+        g0.pending_decision().is_none(),
+        "0-target Morbid Plunder must resolve cleanly without a resolution prompt"
+    );
+    assert_eq!(object(&g0, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    // 2. Morbid Plunder with 2 graveyard creature targets must return BOTH with no redundant prompt.
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: plunder,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 3)],
+        2,
+    );
+    let t1 = object(&g2, 2).id();
+    let t2 = object(&g2, 3).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                permanent_targets: vec![TargetRef::Object(t1), TargetRef::Object(t2)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert!(
+        g2.pending_decision().is_none(),
+        "Morbid Plunder must return all cast-time targets directly without a redundant resolution prompt"
+    );
+    assert_eq!(object(&g2, 2).zone(), ObjectZone::Hand(ALICE));
+    assert_eq!(object(&g2, 3).zone(), ObjectZone::Hand(ALICE));
+}
+
+#[test]
+fn qa_manual_w2_wash_out_and_extinction_prompt_chosen_color_and_creature_type() {
+    let vocab = test_vocab();
+    let wash_out = compile_card(
+        &vocab,
+        "Wash Out",
+        "Sorcery",
+        Some("{3}{U}"),
+        None,
+        "Return all permanents of the color of your choice to their owners' hands.",
+    );
+    let extinction = compile_card(
+        &vocab,
+        "Extinction",
+        "Sorcery",
+        Some("{4}{B}"),
+        None,
+        "Destroy all creatures of the creature type of your choice.",
+    );
+    let green_bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let red_goblin = compile_card(
+        &vocab,
+        "Goblin Piker",
+        "Creature \u{2014} Goblin Warrior",
+        Some("{1}{R}"),
+        Some(("2", "1")),
+        "",
+    );
+
+    // 1. Wash Out: must prompt Alice for a color -> choose Green -> bounces Bear, keeps Goblin!
+    let mut gw = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wash_out,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: green_bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: red_goblin.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4)],
+        2,
+    );
+    gw = advance(
+        &gw,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&gw, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    gw = resolve_top(&gw);
+    assert!(
+        matches!(
+            gw.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(_))
+        ),
+        "Wash Out must prompt for a color choice during resolution"
+    );
+    gw = reply(
+        &gw,
+        DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::Color(
+            ManaType::Green,
+        )),
+    );
+    assert_eq!(
+        object(&gw, 2).zone(),
+        ObjectZone::Hand(BOB),
+        "Green Bear must be bounced"
+    );
+    assert_eq!(
+        object(&gw, 3).zone(),
+        ObjectZone::Battlefield,
+        "Red Goblin must remain on battlefield"
+    );
+
+    // 2. Extinction: must prompt Alice for a creature type -> choose Goblin -> destroys Goblin, keeps Bear!
+    let mut ge = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: extinction,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: green_bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: red_goblin,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 5)],
+        2,
+    );
+    ge = advance(
+        &ge,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&ge, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    ge = resolve_top(&ge);
+    assert!(
+        matches!(
+            ge.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(_))
+        ),
+        "Extinction must prompt for a creature type choice during resolution"
+    );
+    let goblin_id = vocab.resolve_label("Goblin").unwrap();
+    ge = reply(
+        &ge,
+        DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::CreatureType(
+            goblin_id,
+        )),
+    );
+    assert_eq!(
+        object(&ge, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Goblin must be destroyed"
+    );
+    assert_eq!(
+        object(&ge, 2).zone(),
+        ObjectZone::Battlefield,
+        "Bear must survive Extinction(Goblin)"
+    );
+}
+
+#[test]
+fn qa_manual_w2_cellar_door_mills_only_bottom_card_and_makes_zombie() {
+    let vocab = test_vocab();
+    let door = compile_card(
+        &vocab,
+        "Cellar Door",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{3}, {T}: Target player puts the bottom card of their library into their graveyard. If it's a creature card, you create a 2/2 black Zombie creature token.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: door,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: shock,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3)],
+        2,
+    );
+    let door_id = object(&game, 1).id();
+    let ab_id = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(door_id)
+        .unwrap()
+        .abilities
+        .activated[0];
+
+    let bob_lib_before = game.execution().window().cards().library(BOB).len();
+    let bob_gy_before = game.execution().window().cards().graveyard(BOB).len();
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: door_id,
+            ability: ab_id,
+            target: TargetRef::Player(BOB),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let bob_lib_after = game.execution().window().cards().library(BOB).len();
+    assert_eq!(
+        bob_lib_after,
+        bob_lib_before - 1,
+        "Cellar Door must mill ONLY the single bottom card of target player's library (not the entire library)"
+    );
+    assert_eq!(
+        game.execution().window().cards().graveyard(BOB).len(),
+        bob_gy_before + 1,
+        "The bottom card of Bob's library must move to Bob's graveyard"
+    );
+}

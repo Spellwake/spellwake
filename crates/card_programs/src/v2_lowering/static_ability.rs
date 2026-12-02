@@ -23148,6 +23148,9 @@ fn rewrite_cast_actor_to_you_in_subject(subj: &v2::SubjectRef) -> v2::SubjectRef
         v2::SubjectRef::TopCardOf(zr) => {
             v2::SubjectRef::TopCardOf(rewrite_cast_actor_to_you_in_zone(*zr))
         }
+        v2::SubjectRef::BottomCardOf(zr) => {
+            v2::SubjectRef::BottomCardOf(rewrite_cast_actor_to_you_in_zone(*zr))
+        }
         v2::SubjectRef::Group(f) => {
             v2::SubjectRef::Group(Box::new(rewrite_cast_actor_to_you_in_filter(f)))
         }
