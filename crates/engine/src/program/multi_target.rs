@@ -939,6 +939,11 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
         PlayerSelector::DealtCombatDamageByNameThisGame { base, .. } => {
             collect_player_selector_bindings(base, out);
         }
+        PlayerSelector::Union(sels) => {
+            for sel in sels {
+                collect_player_selector_bindings(sel, out);
+            }
+        }
         PlayerSelector::Group(crate::program::AffectedPlayers::BoundSlot(id)) => {
             out.insert(*id);
         }

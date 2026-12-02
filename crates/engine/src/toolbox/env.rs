@@ -42,6 +42,8 @@ impl BindingId {
     pub const LAST_MOVED: Self = Self(u16::MAX - 6);
     /// Reserved slot populated with each player who performed a library search during this resolution (CR 701.19).
     pub const SEARCHED_LIBRARY_PLAYERS: Self = Self(u16::MAX - 7);
+    /// Reserved slot populated with each permanent that received excess damage (> 0) during this resolution (CR 120.4a).
+    pub const EXCESS_DAMAGE_RECIPIENTS: Self = Self(u16::MAX - 8);
 }
 
 /// Last-known-information snapshot captured before an object changes zones (CR 400.7, 608.2h).
@@ -202,6 +204,20 @@ impl ExecEnv {
             }
             _ => {
                 self.slots.insert(id, ExecValue::Players(vec![seat]));
+            }
+        }
+    }
+
+    /// Append a unique object id to the `ExecValue::Objects` slot at `id`.
+    pub fn push_object(&mut self, id: BindingId, object: ObjectId) {
+        match self.slots.get_mut(&id) {
+            Some(ExecValue::Objects(objects)) => {
+                if !objects.contains(&object) {
+                    objects.push(object);
+                }
+            }
+            _ => {
+                self.slots.insert(id, ExecValue::Objects(vec![object]));
             }
         }
     }

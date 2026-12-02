@@ -1464,6 +1464,15 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 3a2a3b. Fuse `[ForEach(Object(flt), [CreateToken(count=1)]), FightDifferentTargets { fighters: TheCopies, targets }]`
+        //         (CR 701.12, e.g. Ezuri's Predation).
+        if let Some(next_eff) = effects.get(i + 1)
+            && try_lower_for_each_create_and_fight_pairwise(&effects[i], next_eff, acc, ctx)?
+        {
+            i += 2;
+            continue;
+        }
+
         // 3a2a4. Fuse `[Optional([MutatePlayer(You, GrantPlayPermission { subject: Group(flt), .. }, dur)]), IfPrevious(true, [MutateObject(Anaphora(It), GrantKeywords([Affinity(aff_flt)]))])]`
         //        (e.g. Chiss-Goria, Forge Tyrant).
         if let v2::Effect::Optional {
@@ -11053,9 +11062,14 @@ fn lower_one_effect(
         v2::Effect::NoteStatOnZoneChange { .. } => Err(LoweringError::Unsupported(
             "v2:effect-note-stat-on-zone-change",
         )),
-        v2::Effect::FightDifferentTargets { .. } => Err(LoweringError::Unsupported(
-            "v2:effect-fight-different-targets",
-        )),
+        v2::Effect::FightDifferentTargets { fighters, targets } => {
+            let first = atoms::lower_subject_to_query(fighters, acc, ctx)?;
+            let second = atoms::lower_subject_to_query(targets, acc, ctx)?;
+            acc.push(Instruction::DealDamage(Box::new(
+                DealDamageSpec::fight_pairwise(first, second),
+            )));
+            Ok(())
+        }
         v2::Effect::ChangeAttackTargetTo { subject, target } => {
             let mut q = atoms::lower_subject_to_query(subject, acc, ctx)?;
             if q == ObjectQuery::Targets
@@ -11898,6 +11912,45 @@ fn lower_deal_damage(
                 | v2::SubjectRef::AnyTarget
                 | v2::SubjectRef::AnyTargetCounted { .. }
         ) {
+            if let v2::SubjectRef::All(flt) = target {
+                if let Some(ctrl) = flt.controller {
+                    match ctrl {
+                        spellwake_oracle_compiler::ast::ControllerRelation::TargetOpponent => {
+                            acc.register_target(
+                                BodyTarget::Player {
+                                    opponents_only: true,
+                                },
+                                v2::TargetCount::Exact(1),
+                            )?;
+                            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                        }
+                        spellwake_oracle_compiler::ast::ControllerRelation::TargetPlayer => {
+                            acc.register_target(
+                                BodyTarget::Player {
+                                    opponents_only: false,
+                                },
+                                v2::TargetCount::Exact(1),
+                            )?;
+                            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                        }
+                        _ => {}
+                    }
+                }
+                let eng_flt = filter::lower_object_filter(flt, ctx)?;
+                acc.push(Instruction::DealDamage(Box::new(
+                    DealDamageSpec::divided_evenly(
+                        DamageSourceQuery::EntrySource,
+                        ObjectQuery::ZoneScan {
+                            zone: QueryZone::Battlefield,
+                            filter: Box::new(eng_flt),
+                            slice: QuerySlice::All,
+                        },
+                        amt,
+                    ),
+                )));
+                ctx.last_damage_was_self = true;
+                return Ok(());
+            }
             return Err(LoweringError::Unsupported("v2:divided-damage-non-target"));
         }
         let (bt, t_count) = atoms::lower_subject_to_target(target, ctx)?;
@@ -21825,9 +21878,9 @@ fn lower_delayed_trigger(
                 ctx,
             )
         }
-        v2::DelayedTriggerKind::WhenExcessDamageDealt { .. } => Err(LoweringError::Unsupported(
-            "v2:delayed-trigger-excess-damage",
-        )),
+        v2::DelayedTriggerKind::WhenExcessDamageDealt { target } => {
+            lower_when_excess_damage_dealt(target.as_deref(), body, acc, ctx)
+        }
         v2::DelayedTriggerKind::WhenDamagePrevented => Err(LoweringError::Unsupported(
             "v2:delayed-trigger-damage-prevented",
         )),
@@ -30196,11 +30249,16 @@ fn rewrite_instruction_target_refs(ins: &mut Instruction, slot: BindingId, is_pl
                     rewrite_object_query_target_refs(objects, slot, is_player_slot);
                     rewrite_player_selector_target_refs(players, slot, is_player_slot);
                 }
-                DamageTargetQuery::Fight { first, second } => {
+                DamageTargetQuery::Fight { first, second }
+                | DamageTargetQuery::FightPairwise { first, second } => {
                     rewrite_object_query_target_refs(first, slot, is_player_slot);
                     rewrite_object_query_target_refs(second, slot, is_player_slot);
                 }
                 DamageTargetQuery::Divided { total, .. } => {
+                    rewrite_value_expr_target_refs(total, slot, is_player_slot);
+                }
+                DamageTargetQuery::DividedEvenly { objects, total } => {
+                    rewrite_object_query_target_refs(objects, slot, is_player_slot);
                     rewrite_value_expr_target_refs(total, slot, is_player_slot);
                 }
                 _ => {}
@@ -30490,6 +30548,11 @@ fn rewrite_player_selector_target_refs(
         | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. } => {
             rewrite_player_selector_target_refs(base, slot, is_player_slot);
         }
+        PlayerSelector::Union(sels) => {
+            for sel in sels {
+                rewrite_player_selector_target_refs(sel, slot, is_player_slot);
+            }
+        }
         PlayerSelector::Bound(_)
         | PlayerSelector::Fixed(_)
         | PlayerSelector::Group(_)
@@ -30730,7 +30793,11 @@ fn instruction_references_binding(ins: &Instruction, target_slot: BindingId) -> 
                     DamageTargetQuery::Both { objects, players } => {
                         check_q(objects) || check_p(players)
                     }
-                    DamageTargetQuery::Fight { first, second } => check_q(first) || check_q(second),
+                    DamageTargetQuery::Fight { first, second }
+                    | DamageTargetQuery::FightPairwise { first, second } => {
+                        check_q(first) || check_q(second)
+                    }
+                    DamageTargetQuery::DividedEvenly { objects, .. } => check_q(objects),
                     _ => false,
                 }
         }
@@ -33299,4 +33366,113 @@ fn is_double_prior_amount_expr(expr: &v2::ValueExpr) -> bool {
             if matches!(lhs.as_ref(), v2::ValueExpr::Const(2))
                 || matches!(rhs.as_ref(), v2::ValueExpr::Const(2))
     )
+}
+
+#[inline(never)]
+fn try_lower_for_each_create_and_fight_pairwise(
+    first: &v2::Effect,
+    second: &v2::Effect,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let v2::Effect::ForEach {
+        over: v2::ForEachDomain::Object(loop_flt),
+        body: loop_body,
+    } = first
+    else {
+        return Ok(false);
+    };
+    let [
+        v2::Effect::CreateToken {
+            controller,
+            count: v2::ValueExpr::Const(1),
+            spec,
+            modifiers,
+        },
+    ] = loop_body.as_slice()
+    else {
+        return Ok(false);
+    };
+    let v2::Effect::FightDifferentTargets {
+        fighters: v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheCopies),
+        targets: _,
+    } = second
+    else {
+        return Ok(false);
+    };
+    let target_ef = filter::lower_object_filter(loop_flt, ctx)?;
+    let batch_create = v2::Effect::CreateToken {
+        controller: *controller,
+        count: v2::ValueExpr::Count(loop_flt.clone()),
+        spec: spec.clone(),
+        modifiers: modifiers.clone(),
+    };
+    lower_step_with_target_dispatch(&batch_create, acc, ctx)?;
+    acc.push(Instruction::DealDamage(Box::new(
+        DealDamageSpec::fight_pairwise(
+            ObjectQuery::CreatedTokens,
+            ObjectQuery::ZoneScan {
+                zone: QueryZone::Battlefield,
+                filter: Box::new(target_ef),
+                slice: QuerySlice::All,
+            },
+        ),
+    )));
+    Ok(true)
+}
+
+#[inline(never)]
+fn lower_when_excess_damage_dealt(
+    target: Option<&v2::SubjectRef>,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let excess_cond = match target {
+        Some(
+            v2::SubjectRef::Group(flt)
+            | v2::SubjectRef::All(flt)
+            | v2::SubjectRef::TargetObject { filter: flt, .. },
+        ) => {
+            let eng_flt = filter::lower_object_filter(flt, ctx)?;
+            EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::BoundCount {
+                    binding: BindingId::EXCESS_DAMAGE_RECIPIENTS,
+                    filter: Some(Box::new(eng_flt)),
+                }),
+                op: Comparison::GreaterOrEqual,
+                right: Box::new(EngineValueExpr::literal(1)),
+            }
+        }
+        _ => EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::EventValue(
+                EventValueKind::ExcessDamageDealtThisResolution,
+            )),
+            op: Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+        },
+    };
+    let prev_in_trig = ctx.in_trigger;
+    let prev_has_obj = ctx.has_object_target;
+    let prev_last_player = ctx.last_player_target;
+    let prev_last_moved = ctx.last_moved_binding;
+    ctx.in_trigger = false;
+    ctx.has_object_target = false;
+    ctx.last_player_target = None;
+    ctx.last_moved_binding = None;
+    let refl_body_res = lower_effect_body(body, ctx);
+    ctx.in_trigger = prev_in_trig;
+    ctx.has_object_target = prev_has_obj;
+    ctx.last_player_target = prev_last_player;
+    ctx.last_moved_binding = prev_last_moved;
+    let refl_body = refl_body_res?;
+    let skip_dest = acc.instructions.len() + 2;
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(excess_cond),
+        destination: skip_dest,
+    });
+    acc.push(Instruction::EmitReflexiveTrigger {
+        body: Box::new(refl_body),
+    });
+    Ok(())
 }

@@ -251,6 +251,16 @@ pub enum DamageTargetQuery {
         first: Box<ObjectQuery>,
         second: Box<ObjectQuery>,
     },
+    /// CR 701.12: Pair each creature in `first` 1-to-1 with a distinct creature in `second` and fight simultaneously.
+    FightPairwise {
+        first: Box<ObjectQuery>,
+        second: Box<ObjectQuery>,
+    },
+    /// CR 120.4: Divide `total` damage evenly, rounded down, among all resolved recipients in `objects`.
+    DividedEvenly {
+        objects: Box<ObjectQuery>,
+        total: Box<ValueExpr>,
+    },
     /// Damage recipients extracted from a bound [`ExecValue::Targets`] / `Objects` / `Players` slot.
     BoundTargets(BindingId),
     /// Wrap any recipient query so excess damage dealt to a creature overflows to its controller (CR 120.4a).
@@ -274,7 +284,10 @@ impl DamageTargetQuery {
             Self::FromPower(_) => true,
             Self::FromGrantingPermanent | Self::BoundTargets(_) => false,
             Self::ExcessToController { inner, .. } => inner.uses_target(),
-            Self::Fight { first, second } => first.uses_target() || second.uses_target(),
+            Self::Fight { first, second } | Self::FightPairwise { first, second } => {
+                first.uses_target() || second.uses_target()
+            }
+            Self::DividedEvenly { objects, total } => objects.uses_target() || total.uses_target(),
             Self::Objects(q) => q.uses_target(),
             Self::Players(p) => p.uses_target(),
             Self::Both { objects, players } => objects.uses_target() || players.uses_target(),
@@ -314,9 +327,15 @@ impl DamageTargetQuery {
             | Self::FromGrantingPermanent
             | Self::BoundTargets(_) => Ok(()),
             Self::ExcessToController { inner, .. } => inner.validate_vocabulary(vocabulary),
-            Self::Fight { first, second } => {
+            Self::Fight { first, second } | Self::FightPairwise { first, second } => {
                 first.validate_vocabulary(vocabulary)?;
                 second.validate_vocabulary(vocabulary)
+            }
+            Self::DividedEvenly { objects, total } => {
+                objects.validate_vocabulary(vocabulary)?;
+                total
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)
             }
             Self::Divided { total, .. } => total
                 .validate_vocabulary(vocabulary)
@@ -479,6 +498,36 @@ impl DealDamageSpec {
             DamageTargetQuery::Fight {
                 first: Box::new(first),
                 second: Box::new(second),
+            },
+            DamageAmountSpec::Expr(ValueExpr::literal(0)),
+        )
+    }
+
+    /// CR 701.12: Pair each creature in `first` 1-to-1 with a distinct creature in `second` and fight simultaneously.
+    #[must_use]
+    pub fn fight_pairwise(first: ObjectQuery, second: ObjectQuery) -> Self {
+        Self::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::FightPairwise {
+                first: Box::new(first),
+                second: Box::new(second),
+            },
+            DamageAmountSpec::Expr(ValueExpr::literal(0)),
+        )
+    }
+
+    /// CR 120.4: Deal `total` damage divided evenly, rounded down, among all resolved objects in `objects`.
+    #[must_use]
+    pub fn divided_evenly(
+        source: DamageSourceQuery,
+        objects: ObjectQuery,
+        total: ValueExpr,
+    ) -> Self {
+        Self::new(
+            source,
+            DamageTargetQuery::DividedEvenly {
+                objects: Box::new(objects),
+                total: Box::new(total),
             },
             DamageAmountSpec::Expr(ValueExpr::literal(0)),
         )

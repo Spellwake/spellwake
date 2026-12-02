@@ -4179,7 +4179,7 @@ impl EffectWindow {
                                 self.characteristics
                                     .excess_damage_received_this_turn
                                     .insert(id);
-                                self.record_resolution_excess_damage(&creature_excess);
+                                self.record_resolution_excess_damage(id, &creature_excess);
                             }
                             if let Some(pairs) = &mut self.characteristics.creature_damage_pairs
                                 && let crate::damage::DamageSourceId::Object(dealer) =
@@ -4210,7 +4210,7 @@ impl EffectWindow {
                                 self.characteristics
                                     .excess_damage_received_this_turn
                                     .insert(id);
-                                self.record_resolution_excess_damage(&pw_excess);
+                                self.record_resolution_excess_damage(id, &pw_excess);
                             }
                         }
                         crate::damage::DamageRecipient::Battle(id) => {
@@ -4236,7 +4236,7 @@ impl EffectWindow {
                                 self.characteristics
                                     .excess_damage_received_this_turn
                                     .insert(id);
-                                self.record_resolution_excess_damage(&battle_excess);
+                                self.record_resolution_excess_damage(id, &battle_excess);
                             }
                         }
                     }
@@ -5671,7 +5671,7 @@ pub(super) fn characteristic_appearance_changes(
         .collect()
 }
 impl EffectWindow {
-    fn record_resolution_excess_damage(&mut self, amount: &RulesInteger) {
+    fn record_resolution_excess_damage(&mut self, recipient: ObjectId, amount: &RulesInteger) {
         let cursor = match &mut self.pending_work {
             Some(PendingWork::Resolution(cursor)) => Some(cursor),
             Some(PendingWork::Damage(work)) => match &mut work.parent {
@@ -5685,6 +5685,10 @@ impl EffectWindow {
                 .results
                 .excess_damage_dealt_this_resolution
                 .plus(amount);
+            cursor.env.push_object(
+                crate::toolbox::BindingId::EXCESS_DAMAGE_RECIPIENTS,
+                recipient,
+            );
         }
     }
 }

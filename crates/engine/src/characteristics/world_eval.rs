@@ -7735,6 +7735,17 @@ fn eval_world_player_selector(
                 Vec::new()
             }
         }
+        PlayerSelector::Union(sels) => {
+            let mut out = Vec::new();
+            for sel in sels {
+                for seat in eval_world_player_selector(ctx, sel) {
+                    if !out.contains(&seat) {
+                        out.push(seat);
+                    }
+                }
+            }
+            out
+        }
         PlayerSelector::DealtCombatDamageByNameThisGame { base, source_name } => {
             eval_world_player_selector(ctx, base)
                 .into_iter()
