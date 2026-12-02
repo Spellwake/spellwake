@@ -50,6 +50,7 @@ fn is_supported_inline_object_query(query: &crate::toolbox::ObjectQuery) -> bool
         crate::toolbox::ObjectQuery::Empty
         | crate::toolbox::ObjectQuery::Fixed(_)
         | crate::toolbox::ObjectQuery::Source
+        | crate::toolbox::ObjectQuery::GrantingSource
         | crate::toolbox::ObjectQuery::TriggerSubject
         | crate::toolbox::ObjectQuery::LastMoved
         | crate::toolbox::ObjectQuery::Revealed
@@ -2225,11 +2226,13 @@ impl EffectWindow {
                 .copied()
                 .filter(|id| self.window.cards().get(*id).is_some())
                 .collect()),
-            crate::toolbox::ObjectQuery::Source => Ok(rep
-                .source
-                .filter(|s| self.window.cards().get(*s).is_some())
-                .into_iter()
-                .collect()),
+            crate::toolbox::ObjectQuery::Source | crate::toolbox::ObjectQuery::GrantingSource => {
+                Ok(rep
+                    .source
+                    .filter(|s| self.window.cards().get(*s).is_some())
+                    .into_iter()
+                    .collect())
+            }
             crate::toolbox::ObjectQuery::TriggerSubject => Ok(inline_env
                 .subject
                 .filter(|s| self.window.cards().get(*s).is_some())

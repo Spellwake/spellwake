@@ -28152,5 +28152,225 @@ fn lane_a_wave_a11_kicker_modal_inscription_of_ruin_bounds() {
     );
 }
 
+#[test]
+fn wave_b12_mana_maze_blocks_same_color_spell_and_allows_other_color_runtime() {
+    let vocab = test_vocab();
+    let mana_maze = compile_card(
+        &vocab,
+        "Mana Maze",
+        "Enchantment",
+        Some("{1}{U}"),
+        None,
+        "Players can't cast spells that share a color with the spell most recently cast this turn.",
+    );
+    let blue_spell = compile_card(
+        &vocab,
+        "Blue Cantrip",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+    let red_spell = compile_card(
+        &vocab,
+        "Red Spark",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Red Spark deals 1 damage to target player.",
+    );
+    let filler = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mana_maze,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blue_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blue_spell,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: red_spell,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2), (ALICE, ManaType::Red, 1)],
+        0,
+    );
+
+    // First Blue spell succeeds and sets most_recent_spell_colors = {Blue}.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Second Blue spell shares Blue with the most recently cast spell -> rejected by Mana Maze.
+    let blocked = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        blocked.is_err(),
+        "Mana Maze must block a second Blue spell after a Blue spell was cast this turn"
+    );
+
+    // Red spell does not share a color with Blue -> allowed and resolves.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(life(&game, BOB), 19.into());
+}
+
+#[test]
+fn wave_b12_razor_boomerang_granting_source_runtime() {
+    let vocab = test_vocab();
+    let boomerang = compile_card(
+        &vocab,
+        "Razor Boomerang",
+        "Artifact — Equipment",
+        Some("{3}"),
+        None,
+        "Equipped creature has \"{T}, Unattach Razor Boomerang: It deals 1 damage to any target. Return Razor Boomerang to its owner's hand.\"\nEquip {2}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: boomerang,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        0,
+    );
+    let boom_id = object(&game, 1).id();
+    let bear_id = object(&game, 2).id();
+
+    // Equip Razor Boomerang onto Grizzly Bears.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: boom_id,
+            ability: first_activated_id(&game, 1),
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Find the granted activated ability on Grizzly Bears.
+    let eval = game.execution().evaluated_characteristics().unwrap();
+    let bear_char = eval.get(bear_id).expect("bear evaluated");
+    let (&grant_key, _) = bear_char
+        .granted_activated
+        .iter()
+        .next()
+        .expect("Razor Boomerang must grant an activated ability to equipped creature");
+
+    // Activate the granted ability targeting BOB.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateGranted {
+            source: bear_id,
+            effect: grant_key,
+            target: Some(TargetRef::Player(BOB)),
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        life(&game, BOB),
+        19.into(),
+        "Razor Boomerang granted ability must deal 1 damage to BOB"
+    );
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Battlefield,
+        "Equipped creature must remain on the battlefield"
+    );
+    assert_eq!(
+        object(&game, 2).tapped(),
+        Some(true),
+        "Equipped creature must be tapped by {{T}}"
+    );
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Hand(ALICE),
+        "Razor Boomerang (GrantingSource) must be returned to its owner's hand"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

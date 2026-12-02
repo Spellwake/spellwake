@@ -3136,7 +3136,34 @@ fn generate(
                             ),
                         }),
                         StaticPart::SwitchPT => ResolvedPart::SwitchPT,
-                        StaticPart::Abilities(change) => ResolvedPart::Abilities(change.clone()),
+                        StaticPart::Abilities(change) => {
+                            let mut resolved = change.clone();
+                            if resolved.grant_chosen_landwalk
+                                == Some(
+                                    super::types::ChosenLandwalkSource::SourceEntryBasicLandType,
+                                )
+                            {
+                                let chosen = match world
+                                    .state
+                                    .entry_option_choices
+                                    .get(&sentinel)
+                                    .copied()
+                                {
+                                    Some(0) => Some(KeywordAbility::Plainswalk),
+                                    Some(1) => Some(KeywordAbility::Islandwalk),
+                                    Some(2) => Some(KeywordAbility::Swampwalk),
+                                    Some(3) => Some(KeywordAbility::Mountainwalk),
+                                    Some(4) => Some(KeywordAbility::Forestwalk),
+                                    Some(6) => Some(KeywordAbility::Desertwalk),
+                                    _ => None,
+                                };
+                                if let Some(kw) = chosen {
+                                    resolved.granted_keywords.insert(kw);
+                                }
+                                resolved.grant_chosen_landwalk = None;
+                            }
+                            ResolvedPart::Abilities(resolved)
+                        }
                         StaticPart::GrantActivated(ability) => {
                             ResolvedPart::GrantActivated(ability.clone())
                         }
@@ -3583,7 +3610,30 @@ fn generate(
                             ),
                         }),
                         StaticPart::SwitchPT => ResolvedPart::SwitchPT,
-                        StaticPart::Abilities(change) => ResolvedPart::Abilities(change.clone()),
+                        StaticPart::Abilities(change) => {
+                            let mut resolved = change.clone();
+                            if resolved.grant_chosen_landwalk
+                                == Some(
+                                    super::types::ChosenLandwalkSource::SourceEntryBasicLandType,
+                                )
+                            {
+                                let chosen =
+                                    match world.state.entry_option_choices.get(&source).copied() {
+                                        Some(0) => Some(KeywordAbility::Plainswalk),
+                                        Some(1) => Some(KeywordAbility::Islandwalk),
+                                        Some(2) => Some(KeywordAbility::Swampwalk),
+                                        Some(3) => Some(KeywordAbility::Mountainwalk),
+                                        Some(4) => Some(KeywordAbility::Forestwalk),
+                                        Some(6) => Some(KeywordAbility::Desertwalk),
+                                        _ => None,
+                                    };
+                                if let Some(kw) = chosen {
+                                    resolved.granted_keywords.insert(kw);
+                                }
+                                resolved.grant_chosen_landwalk = None;
+                            }
+                            ResolvedPart::Abilities(resolved)
+                        }
                         StaticPart::InheritExiledCreatureAbilities => {
                             let donors = world
                                 .state

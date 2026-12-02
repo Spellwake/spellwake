@@ -1422,9 +1422,7 @@ impl ValueExpr {
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
             Self::QueryCount(q) => q.is_world_evaluable(),
-            Self::QueryAggregate { query: q, op } => {
-                !matches!(op, QueryAggregateOp::StickerMetadata(_)) && q.is_world_evaluable()
-            }
+            Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
             Self::TurnEvent(q) => {
                 let players_ok = match q.players {
                     AffectedPlayers::One(p)
@@ -1735,9 +1733,7 @@ impl ValueExpr {
             | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
             Self::QueryCount(q) => q.is_world_evaluable(),
-            Self::QueryAggregate { query: q, op } => {
-                !matches!(op, QueryAggregateOp::StickerMetadata(_)) && q.is_world_evaluable()
-            }
+            Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
             Self::TurnEvent(q) => {
                 let players_ok = match q.players {
                     AffectedPlayers::One(p)

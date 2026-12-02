@@ -10263,6 +10263,57 @@ pub(crate) fn lower_filter_to_permanent_selector(
                 sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
             }
             v2::FilterPredicate::SharesPropertyWith {
+                property:
+                    prop @ (v2::SharedProperty::Color
+                    | v2::SharedProperty::CreatureType
+                    | v2::SharedProperty::CardType),
+                reference,
+                negated,
+            } if matches!(
+                reference.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EquippedCreature
+                        | v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent
+                )
+            ) =>
+            {
+                let mut extra = match sel.extra_filter {
+                    None => ObjectClause::any(),
+                    Some(EngineObjectFilter::Clause(c)) => c,
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:selector:unsupported-predicate",
+                        ));
+                    }
+                };
+                if extra.relation_predicate.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                let shared_prop = match prop {
+                    v2::SharedProperty::Color => {
+                        spellwake_engine::program::SharedObjectProperty::Color
+                    }
+                    v2::SharedProperty::CreatureType => {
+                        spellwake_engine::program::SharedObjectProperty::CreatureType
+                    }
+                    v2::SharedProperty::CardType => {
+                        spellwake_engine::program::SharedObjectProperty::CardType
+                    }
+                    _ => unreachable!(),
+                };
+                extra.relation_predicate =
+                    Some(spellwake_engine::program::ObjectRelationPredicate {
+                        property: shared_prop,
+                        reference: spellwake_engine::program::RelationReference::AttachedHost,
+                        negated: *negated,
+                        match_all: false,
+                    });
+                sel.extra_filter = Some(EngineObjectFilter::Clause(extra));
+            }
+            v2::FilterPredicate::SharesPropertyWith {
                 property: v2::SharedProperty::Color,
                 reference,
                 negated: false,

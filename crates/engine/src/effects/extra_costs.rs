@@ -136,7 +136,9 @@ impl EffectWindow {
         };
         match cost {
             ExtraActivationCost::TapSource => {
-                let id = source.ok_or(EffectError::InvalidCastResource)?;
+                let id = granting_object
+                    .or(source)
+                    .ok_or(EffectError::InvalidCastResource)?;
                 if self.window.cards().get(id).and_then(GameObject::tapped) != Some(false) {
                     return Err(EffectError::InvalidCastResource);
                 }

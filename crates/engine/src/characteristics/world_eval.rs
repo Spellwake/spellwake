@@ -7626,7 +7626,7 @@ fn eval_world_object_query(
     use crate::toolbox::{ObjectQuery, QueryZone};
     match query {
         ObjectQuery::Empty => Vec::new(),
-        ObjectQuery::Source => vec![ctx.source],
+        ObjectQuery::Source | ObjectQuery::GrantingSource => vec![ctx.source],
         ObjectQuery::AttachedHost => ctx
             .objects
             .get(&ctx.source)
@@ -7770,7 +7770,48 @@ fn eval_world_query_aggregate_op(
             });
             agg.evaluate(values)
         }
-        QueryAggregateOp::StickerMetadata(_) => 0.into(),
+        QueryAggregateOp::StickerMetadata(query) => {
+            let mut total: usize = 0;
+            for &id in ids {
+                let Some(names) = ctx.state.name_stickers.get(&id) else {
+                    continue;
+                };
+                for name in names {
+                    match query {
+                        crate::program::StickerMetadataQuery::UniqueVowels => {
+                            let mut seen = BTreeSet::new();
+                            for b in name.bytes() {
+                                let u = b.to_ascii_uppercase();
+                                if matches!(u, b'A' | b'E' | b'I' | b'O' | b'U' | b'Y') {
+                                    seen.insert(u);
+                                }
+                            }
+                            total = total.saturating_add(seen.len());
+                        }
+                        crate::program::StickerMetadataQuery::LetterCount(target) => {
+                            let needle = target.to_ascii_uppercase();
+                            let count = name
+                                .bytes()
+                                .filter(|b| b.to_ascii_uppercase() == needle)
+                                .count();
+                            total = total.saturating_add(count);
+                        }
+                        crate::program::StickerMetadataQuery::NameStickerCount {
+                            min_letters,
+                            max_letters,
+                        } => {
+                            let letters = name.bytes().filter(|b| b.is_ascii_alphabetic()).count();
+                            let min_ok = min_letters.is_none_or(|m| letters >= usize::from(m));
+                            let max_ok = max_letters.is_none_or(|m| letters <= usize::from(m));
+                            if min_ok && max_ok {
+                                total = total.saturating_add(1);
+                            }
+                        }
+                    }
+                }
+            }
+            RulesInteger::from_usize(total)
+        }
         QueryAggregateOp::DistinctCardTypes => {
             let mut types: BTreeSet<CardType> = BTreeSet::new();
             for &id in ids {

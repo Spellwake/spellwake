@@ -649,6 +649,7 @@ impl PlayerManaKeyword {
 pub enum PlayerManaSpendRiderKind {
     CommanderEntryCounters,
     SharedCommanderTypeScry,
+    CommanderCastCountScry,
     CantBeCountered,
     GrantKeyword {
         keyword: PlayerManaKeyword,
@@ -684,7 +685,8 @@ impl PlayerManaSpendRider {
     pub(super) fn valid(&self) -> bool {
         let kind_valid = match &self.kind {
             PlayerManaSpendRiderKind::CommanderEntryCounters
-            | PlayerManaSpendRiderKind::SharedCommanderTypeScry => self.spell_clauses.is_empty(),
+            | PlayerManaSpendRiderKind::SharedCommanderTypeScry
+            | PlayerManaSpendRiderKind::CommanderCastCountScry => self.spell_clauses.is_empty(),
             PlayerManaSpendRiderKind::CantBeCountered
             | PlayerManaSpendRiderKind::GrantRiot
             | PlayerManaSpendRiderKind::EntryPlusOneAndHexproofUntilNextTurn

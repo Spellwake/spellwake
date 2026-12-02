@@ -4405,6 +4405,7 @@ fn validate_toolbox_object_query(
         | ObjectQuery::Fixed(_)
         | ObjectQuery::Bound(_)
         | ObjectQuery::Source
+        | ObjectQuery::GrantingSource
         | ObjectQuery::TriggerSubject
         | ObjectQuery::AttachedHost
         | ObjectQuery::LastMoved
@@ -9807,29 +9808,35 @@ impl ExecutableBody {
                 if !allowed {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-                if let StaticContinuousAbility::EventReplacement {
-                    event: crate::characteristics::ReplaceableEvent::RollDice { player },
-                    ..
-                } = ability.as_ref()
+                if let StaticContinuousAbility::EventReplacement { event, action, .. } =
+                    ability.as_ref()
                 {
-                    let roll_fam =
-                        player.validate(context, &self.target, facts.definitely_exiled_target)?;
-                    toolbox_merge_family(players_fam, roll_fam)?
-                } else if let StaticContinuousAbility::EventReplacement {
-                    action:
-                        crate::characteristics::StaticReplacementAction::ReplaceWithBody {
-                            body, ..
-                        },
-                    ..
-                } = ability.as_ref()
-                    && body.instructions.iter().any(Instruction::uses_mode_target)
-                {
-                    match &self.target {
-                        BodyTarget::AnyTarget(_) => Some(OperandFamily::DamageRecipient),
-                        BodyTarget::Player { .. } => Some(OperandFamily::Player),
-                        BodyTarget::Object { .. } => Some(OperandFamily::Permanent),
-                        _ => None,
+                    let mut fam = players_fam;
+                    if let crate::characteristics::ReplaceableEvent::RollDice { player } = event {
+                        fam = toolbox_merge_family(
+                            fam,
+                            player.validate(
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?,
+                        )?;
                     }
+                    if let crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                        body,
+                        ..
+                    } = action
+                        && body.instructions.iter().any(Instruction::uses_mode_target)
+                    {
+                        let body_fam = match &self.target {
+                            BodyTarget::AnyTarget(_) => Some(OperandFamily::DamageRecipient),
+                            BodyTarget::Player { .. } => Some(OperandFamily::Player),
+                            BodyTarget::Object { .. } => Some(OperandFamily::Permanent),
+                            _ => None,
+                        };
+                        fam = toolbox_merge_family(fam, body_fam)?;
+                    }
+                    fam
                 } else if matches!(
                     ability.as_ref(),
                     StaticContinuousAbility::ManaReplacement { rule, .. } if rule.target_object
@@ -10813,6 +10820,7 @@ pub struct StickerAbilityRow {
     pub activated: Vec<ActivatedAbility>,
     pub triggered: Vec<TriggeredAbility>,
     pub continuous: Vec<crate::characteristics::StaticContinuousAbility>,
+    pub graveyard_self_cast: Option<GraveyardSelfCast>,
 }
 
 /// One power/toughness sticker row on a sticker sheet (CR 123).
@@ -14404,6 +14412,7 @@ mod mega_wave_c2_tests {
                 activated: vec![],
                 triggered: vec![],
                 continuous: vec![],
+                graveyard_self_cast: None,
             }],
             pt_rows: vec![StickerPtRow {
                 ticket_cost: 3,

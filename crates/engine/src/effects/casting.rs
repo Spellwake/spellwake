@@ -4946,6 +4946,15 @@ impl EffectWindow {
         if !zone_ok {
             return false;
         }
+        if filter.special == crate::program::SpellSpecialFilter::SharesColorWithMostRecentSpell
+            && !self
+                .characteristics
+                .most_recent_spell_colors
+                .iter()
+                .any(|c| spell.current_colors.contains(c))
+        {
+            return false;
+        }
         let is_commander = spell.commander_owner.is_some()
             || self
                 .window
@@ -5097,6 +5106,15 @@ impl EffectWindow {
             && !self
                 .copiable_program(spell.object)
                 .is_some_and(|p| p.mana_value() > self.experience_counters(actor))
+        {
+            return false;
+        }
+        if filter.special == crate::program::SpellSpecialFilter::SharesColorWithMostRecentSpell
+            && !self
+                .characteristics
+                .most_recent_spell_colors
+                .iter()
+                .any(|c| spell.current_colors.contains(c))
         {
             return false;
         }

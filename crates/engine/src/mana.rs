@@ -673,6 +673,7 @@ impl ManaSpecialAction {
 pub enum ManaSpendRiderKind {
     CommanderEntryCounters,
     SharedCommanderTypeScry,
+    CommanderCastCountScry,
     CantBeCountered,
     GrantKeyword {
         keyword: crate::characteristics::KeywordAbility,
@@ -732,6 +733,12 @@ impl ManaSpendRider {
                     .is_empty()
                     .then_some(ManaSpendEffect::SharedCommanderTypeScry);
             }
+            ManaSpendRiderKind::CommanderCastCountScry => {
+                return self
+                    .spell_clauses
+                    .is_empty()
+                    .then_some(ManaSpendEffect::CommanderCastCountScry);
+            }
             _ => {}
         }
 
@@ -782,6 +789,7 @@ impl ManaSpendRider {
             }
             ManaSpendRiderKind::CommanderEntryCounters
             | ManaSpendRiderKind::SharedCommanderTypeScry
+            | ManaSpendRiderKind::CommanderCastCountScry
             | ManaSpendRiderKind::EntryPlusOneCounters { .. }
             | ManaSpendRiderKind::CastDraw { .. }
             | ManaSpendRiderKind::CastGainLife { .. }
@@ -1053,6 +1061,9 @@ pub struct CastManaActivation {
 pub enum ManaSpendEffect {
     CommanderEntryCounters,
     SharedCommanderTypeScry,
+    /// When spent to cast your commander, scry X where X is the number of times it was cast from
+    /// the command zone this game (Study Hall).
+    CommanderCastCountScry,
     RetainUntilCleanup,
     /// CR 702.189 (Firebending): unspent mana persists across combat steps until combat ends.
     RetainUntilEndOfCombat,
@@ -1100,6 +1111,7 @@ impl ManaSpendEffect {
         match self {
             Self::CommanderEntryCounters
             | Self::SharedCommanderTypeScry
+            | Self::CommanderCastCountScry
             | Self::RetainUntilCleanup
             | Self::RetainUntilEndOfCombat => true,
             Self::CantBeCountered(filter)

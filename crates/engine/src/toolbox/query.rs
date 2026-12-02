@@ -269,6 +269,9 @@ pub enum ObjectQuery {
     TargetsWithPairedPartner,
     /// The resolving spell or ability's source object.
     Source,
+    /// The permanent that granted a Layer 6 activated ability (e.g. an Equipment granting an
+    /// ability to its equipped creature), falling back to [`Self::Source`] when not granted.
+    GrantingSource,
     /// Triggering subject object(s) of the resolving triggered ability.
     TriggerSubject,
     /// Permanent or player-attached host of the resolving source.
@@ -373,6 +376,7 @@ impl ObjectQuery {
             | Self::Fixed(_)
             | Self::Bound(_)
             | Self::Source
+            | Self::GrantingSource
             | Self::TriggerSubject
             | Self::AttachedHost
             | Self::LastMoved
@@ -476,6 +480,7 @@ impl ObjectQuery {
             | Self::Targets
             | Self::TargetsWithPairedPartner
             | Self::Source
+            | Self::GrantingSource
             | Self::TriggerSubject
             | Self::AttachedHost
             | Self::LastMoved

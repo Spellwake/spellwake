@@ -483,14 +483,14 @@ fn is_idempotent_rule_restriction(rule: &v2::RuleRestrictionKind) -> bool {
         | v2::RuleRestrictionKind::CombatDamageByFilterCantBePrevented(_)
         | v2::RuleRestrictionKind::MustBeBlockedByExactly(_)
         | v2::RuleRestrictionKind::CantBeAttackedExceptBy(_)
-        | v2::RuleRestrictionKind::RevealedAndCantBePlayed => true,
+        | v2::RuleRestrictionKind::RevealedAndCantBePlayed
+        | v2::RuleRestrictionKind::CantCastSharingColorWithMostRecentSpell => true,
         v2::RuleRestrictionKind::AreGoaded
         | v2::RuleRestrictionKind::CantBeBlockedExceptByFlyingAndChosenPile
         | v2::RuleRestrictionKind::BlockedOnlyBySameSector
         | v2::RuleRestrictionKind::DamageToFilterCantBePreventedOrRedirected { .. }
         | v2::RuleRestrictionKind::CantBeRegenerated { .. }
         | v2::RuleRestrictionKind::CantPlayOrCastExpansion(_)
-        | v2::RuleRestrictionKind::CantCastSharingColorWithMostRecentSpell
         | v2::RuleRestrictionKind::CantDraftRestOfRound
         | v2::RuleRestrictionKind::CantLookAtPacksMustDraftRandom => false,
     }
@@ -6002,9 +6002,10 @@ fn lower_grant_keywords_into_program(
         );
     }
 
-    // Non-battlefield zone static keyword grants (e.g. "Each creature card in your graveyard has unearth/escape/flashback/...").
+    // Non-battlefield zone static keyword grants (e.g. "Each creature card in your graveyard has unearth/escape/flashback/...",
+    // or "Each Vampire creature card you own that isn't on the battlefield has madness").
     if let v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) = subject
-        && !f.zones.is_empty()
+        && (!f.zones.is_empty() || f.flags.contains(v2::FilterFlags::NOT_ON_BATTLEFIELD))
         && let Ok(sel) = lower_subject_to_zoned_permanent_selector(subject, ctx)
         && sel.zone_scope != SelectorZoneScope::Battlefield
         && let Ok((any_player, matching)) =
@@ -6115,6 +6116,19 @@ fn lower_grant_keywords_into_program(
                         BlockingRestriction::CannotBlock,
                     )]),
                 });
+            }
+            (v2::KeywordKind::Landwalk, Some(v2::KeywordParam::Filter(flt)))
+                if matches!(
+                    flt.predicates.as_slice(),
+                    [v2::FilterPredicate::OfChosenCreatureType]
+                ) =>
+            {
+                parts.push(StaticPart::Abilities(AbilityChange {
+                    grant_chosen_landwalk: Some(
+                        spellwake_engine::characteristics::ChosenLandwalkSource::SourceEntryBasicLandType,
+                    ),
+                    ..AbilityChange::default()
+                }));
             }
             _ => remaining_kws.push(kw.clone()),
         }
@@ -6330,6 +6344,19 @@ fn append_battlefield_keyword_grants(
                     types: StaticSubtypeOperand::SourceEntryCreatureType,
                     creatures_only: true,
                 });
+            }
+            (v2::KeywordKind::Landwalk, Some(v2::KeywordParam::Filter(flt)))
+                if matches!(
+                    flt.predicates.as_slice(),
+                    [v2::FilterPredicate::OfChosenCreatureType]
+                ) =>
+            {
+                parts.push(StaticPart::Abilities(AbilityChange {
+                    grant_chosen_landwalk: Some(
+                        spellwake_engine::characteristics::ChosenLandwalkSource::SourceEntryBasicLandType,
+                    ),
+                    ..AbilityChange::default()
+                }));
             }
             _ => remaining_kws.push(kw.clone()),
         }
@@ -7836,6 +7863,75 @@ fn lower_grant_ability_into_program(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    // "Colorless spells you cast from your hand with mana value N or greater have 'Cascade, ...'" (Zhulodok, Void Gorger)
+    if let v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) = subject
+        && f.any_spell
+        && f.color_arity == Some(spellwake_oracle_compiler::ast::ColorArity::Colorless)
+        && f.controller == Some(ControllerRelation::You)
+        && f.owner.is_none()
+        && f.all_types.is_empty()
+        && f.any_types.is_empty()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_permanent
+        && !f.any_card
+        && !f.is_ability
+        && matches!(
+            f.zones.as_slice(),
+            [v2::ZoneRef {
+                zone: v2::ZoneKind::Hand,
+                owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+            }]
+        )
+        && let [
+            v2::StatBound {
+                stat: spellwake_oracle_compiler::ast::StatKind::ManaValue,
+                op: spellwake_oracle_compiler::ast::CompareOp::Ge,
+                value,
+            },
+        ] = f.stat_bounds.as_slice()
+        && let v2::ValueExpr::Const(min_mv) = value.as_ref()
+        && *min_mv >= 0
+        && let Ok(minimum_mana_value) = u16::try_from(*min_mv)
+        && face.is_ok()
+        && face.abilities.is_empty()
+        && face.spell_effects.is_empty()
+        && face.statics.is_empty()
+        && face.replacements.is_empty()
+        && !face.keywords.is_empty()
+        && face
+            .keywords
+            .iter()
+            .all(|kw| kw.kind == v2::KeywordKind::Cascade && kw.param.is_none())
+        && let Ok(raw_count) = u8::try_from(face.keywords.len())
+        && let Some(count) = NonZeroU8::new(raw_count)
+    {
+        let cond = lower_opt_static_cond(condition, ctx)?;
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::CastPermission {
+                id: ctx.alloc_static_id(),
+                permission: CastPermissionRule::ColorlessHandSpellsHaveCascade {
+                    minimum_mana_value,
+                    count,
+                },
+            },
+            cond,
+        );
+    }
+
     let selector = lower_subject_to_permanent_selector(subject, ctx)?;
     if face.is_ok()
         && face.spell_effects.is_empty()
@@ -9361,7 +9457,10 @@ fn lower_rule_restriction_into_program(
                     Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f))
                         if f.predicates.contains(&v2::FilterPredicate::NotManaAbility)
                 );
-            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let sel = match subject {
+                Some(s) => lower_subject_to_zoned_permanent_selector(s, ctx)?,
+                None => lower_opt_subject_to_permanent_selector(None, ctx)?,
+            };
             let cond = lower_opt_static_cond(condition, ctx)?;
             let restriction = if non_mana_only {
                 StaticRestriction::PreventMatchingNonManaActivations(Box::new(sel))
@@ -9473,7 +9572,10 @@ fn lower_rule_restriction_into_program(
             if !matches!(subject, Some(v2::SubjectRef::Player(_)))
                 && let Some(kws) = lower_opponent_hexproof_from_filter(flt, ctx)
             {
-                let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                let sel = match subject {
+                    Some(s) => lower_subject_to_zoned_permanent_selector(s, ctx)?,
+                    None => lower_opt_subject_to_permanent_selector(None, ctx)?,
+                };
                 return push_static_ability(
                     program,
                     StaticContinuousAbility::Battlefield {
@@ -9486,7 +9588,10 @@ fn lower_rule_restriction_into_program(
                     cond,
                 );
             }
-            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let sel = match subject {
+                Some(s) => lower_subject_to_zoned_permanent_selector(s, ctx)?,
+                None => lower_opt_subject_to_permanent_selector(None, ctx)?,
+            };
             let spec = lower_cant_be_targeted_by_spec(flt, ctx)?;
             let has_basic = spec.auras_only || !spec.colors.is_empty();
             let has_ext = spec.any_spell
@@ -10027,6 +10132,33 @@ fn lower_rule_restriction_into_program(
                     "v2:static-can-be-targeted-ignoring-hexproof",
                 ))
             }
+        }
+        v2::RuleRestrictionKind::CantCastSharingColorWithMostRecentSpell => {
+            let player_rel = match subject {
+                None | Some(v2::SubjectRef::Player(v2::PlayerRef::EachPlayer)) => {
+                    PlayerRelation::AnyParticipant
+                }
+                Some(v2::SubjectRef::Player(p)) => lower_static_player_relation(*p)?,
+                Some(_) => {
+                    return Err(LoweringError::Unsupported("v2:static-subject-selector"));
+                }
+            };
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            let mut filter = SpellFilter::any();
+            filter.special =
+                spellwake_engine::program::SpellSpecialFilter::SharesColorWithMostRecentSpell;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::ProhibitCasting {
+                        player: player_rel,
+                        filter: Box::new(filter),
+                        player_condition: None,
+                    },
+                },
+                cond,
+            )
         }
         v2::RuleRestrictionKind::CantCauseSacrificeOrExile { player } => {
             if *player == v2::PlayerRef::You
@@ -15128,7 +15260,7 @@ fn lower_subject_rule_into_program(
             "v2:static-every-nonbasic-land-type",
         )),
         v2::SubjectStaticRule::IsChosenColorWithKeep { keep_existing } => {
-            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let sel = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
             let op = if *keep_existing {
                 ColorOperation::Add(StaticColorOperand::SourceEntryColor)
             } else {

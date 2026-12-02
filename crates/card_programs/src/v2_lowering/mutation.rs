@@ -218,6 +218,41 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::GrantKeywords(kws) => {
+            if let [kw] = kws.as_slice()
+                && kw.kind == v2::KeywordKind::Landwalk
+                && let Some(v2::KeywordParam::Filter(flt)) = &kw.param
+            {
+                let chosen_src = match flt.predicates.as_slice() {
+                    [v2::FilterPredicate::OfChosenCreatureType] => Some(
+                        spellwake_engine::characteristics::ChosenLandwalkSource::ResolutionChosenBasicLandType,
+                    ),
+                    [
+                        v2::FilterPredicate::SharesPropertyWith {
+                            property: v2::SharedProperty::LandType,
+                            negated: false,
+                            ..
+                        },
+                    ] => Some(
+                        spellwake_engine::characteristics::ChosenLandwalkSource::SacrificedLandTypes,
+                    ),
+                    _ => None,
+                };
+                if let Some(src) = chosen_src {
+                    let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+                    let query = lower_mutation_subject_query(subject, acc, ctx)?;
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::resolved_parts(
+                            resolved_parts_query(query, acc),
+                            ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange {
+                                grant_chosen_landwalk: Some(src),
+                                ..AbilityChange::default()
+                            })]),
+                            dur,
+                        ),
+                    )));
+                    return Ok(());
+                }
+            }
             if kws.len() == 1
                 && kws[0].kind == v2::KeywordKind::Flashback
                 && matches!(
@@ -8774,7 +8809,7 @@ fn lower_positive_u8_const(expr: &v2::ValueExpr) -> Option<u8> {
 pub(crate) fn try_lower_mana_spend_rider(
     spell_filter: &v2::ObjectFilter,
     rider: &[v2::Effect],
-    ctx: &LowerCtx<'_>,
+    ctx: &mut LowerCtx<'_>,
 ) -> Option<ManaSpendRider> {
     if spell_filter.flags.contains(v2::FilterFlags::IS_COMMANDER)
         && let [
@@ -8796,6 +8831,66 @@ pub(crate) fn try_lower_mana_spend_rider(
         return Some(ManaSpendRider {
             spell_clauses: Vec::new(),
             kind: ManaSpendRiderKind::CommanderEntryCounters,
+        });
+    }
+
+    if spell_filter.flags.contains(v2::FilterFlags::IS_COMMANDER)
+        && let [
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation:
+                    v2::PlayerMutation::ScaledAction {
+                        kind: v2::ScaledPlayerAction::Scry,
+                        amount,
+                    },
+                ..
+            },
+        ] = rider
+        && matches!(
+            value::lower_value_expr(amount, ctx),
+            Ok(EngineValueExpr::PlayerStat(
+                spellwake_engine::program::PlayerStatExpr::CommanderCastCount(_)
+            ))
+        )
+    {
+        return Some(ManaSpendRider {
+            spell_clauses: Vec::new(),
+            kind: ManaSpendRiderKind::CommanderCastCountScry,
+        });
+    }
+
+    if spell_filter.any_types == ast::CardTypeMask::CREATURE
+        && spell_filter.all_types.is_empty()
+        && spell_filter.forbidden_types.is_empty()
+        && spell_filter.predicates.len() == 1
+        && matches!(
+            &spell_filter.predicates[0],
+            v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::CreatureType,
+                reference,
+                negated: false,
+            } if matches!(
+                reference.as_ref(),
+                v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)
+                    if f.flags.contains(v2::FilterFlags::IS_COMMANDER)
+            )
+        )
+        && let [
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation:
+                    v2::PlayerMutation::ScaledAction {
+                        kind: v2::ScaledPlayerAction::Scry,
+                        amount,
+                    },
+                ..
+            },
+        ] = rider
+        && lower_positive_u8_const(amount) == Some(1)
+    {
+        return Some(ManaSpendRider {
+            spell_clauses: Vec::new(),
+            kind: ManaSpendRiderKind::SharedCommanderTypeScry,
         });
     }
 
