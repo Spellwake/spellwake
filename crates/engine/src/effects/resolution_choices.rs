@@ -1557,6 +1557,40 @@ impl EffectWindow {
                                 .count();
                             RulesInteger::from_usize(matching_count) >= requested
                         }))
+                } else if let crate::toolbox::ObjectQuery::ZoneScan {
+                    zone: crate::toolbox::QueryZone::Hand(player_sel),
+                    ..
+                } = &spec.source
+                    && let crate::toolbox::ZoneSelection::Prompt { min, .. } = &spec.selection
+                {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let controller = entry.controller();
+                    let requested = self.resolve_value_expr(controller, min)?;
+                    if !requested.is_positive() {
+                        return Ok(true);
+                    }
+                    let seats = self.eval_player_selector_at(
+                        controller,
+                        Some(entry),
+                        player_sel,
+                        self.resolution_cursor(),
+                    )?;
+                    Ok(!seats.is_empty()
+                        && seats.iter().all(|player| {
+                            let hand_count = self
+                                .window
+                                .cards()
+                                .iter()
+                                .filter(|card| {
+                                    card.zone() == ObjectZone::Hand(*player)
+                                        && card.card_id().is_some()
+                                })
+                                .count();
+                            RulesInteger::from_usize(hand_count) >= requested
+                        }))
                 } else {
                     Ok(true)
                 }

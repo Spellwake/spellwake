@@ -1497,6 +1497,11 @@ impl EffectWindow {
                     op,
                     Instruction::DealDamage(spec)
                         if matches!(spec.recipients, crate::toolbox::DamageTargetQuery::DivideThree)
+                            || matches!(
+                                &spec.recipients,
+                                crate::toolbox::DamageTargetQuery::Divided { total, .. }
+                                    if matches!(total.as_ref(), crate::program::ValueExpr::Literal(n) if *n == 3.into())
+                            )
                 )
             }),
             revision: self.revision,

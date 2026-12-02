@@ -2770,6 +2770,7 @@ pub(crate) fn apply_face_keyword(
                             tapped: true,
                             attacking: true,
                             face_down: false,
+                            cloak: false,
                             transformed: false,
                             with_counter: None,
                             attached_to: None,

@@ -4807,11 +4807,17 @@ impl ExecutableBody {
                 Some((1, 2))
             }
             [Instruction::DealDamage(spec)]
-                if matches!(
+                if (matches!(
                     spec.recipients,
                     crate::toolbox::DamageTargetQuery::OrderedTargets { .. }
                         | crate::toolbox::DamageTargetQuery::DivideThree
-                ) && self.target == BodyTarget::SINGLE_ANY_TARGET =>
+                ) || matches!(
+                    &spec.recipients,
+                    crate::toolbox::DamageTargetQuery::Divided {
+                        total,
+                        max_targets: Some(3),
+                    } if matches!(total.as_ref(), ValueExpr::Literal(n) if *n == 3.into())
+                )) && self.target == BodyTarget::SINGLE_ANY_TARGET =>
             {
                 Some((1, 3))
             }
@@ -4886,10 +4892,15 @@ impl ExecutableBody {
         if let Some(total) = self.target_division_total() {
             return Some((1, usize::from(total)));
         }
-        if let Some(max_t) = self.instructions.iter().find_map(|op| match op {
+        if let Some((min_t, max_t)) = self.instructions.iter().find_map(|op| match op {
             Instruction::DealDamage(spec) => match &spec.recipients {
-                crate::toolbox::DamageTargetQuery::Divided { max_targets, .. } => {
-                    Some(*max_targets)
+                crate::toolbox::DamageTargetQuery::Divided { total, max_targets } => {
+                    let positive_literal = matches!(
+                        total.as_ref(),
+                        ValueExpr::Literal(n) if n.is_positive()
+                    );
+                    let min_t = usize::from(positive_literal && max_targets.is_some());
+                    Some((min_t, *max_targets))
                 }
                 _ => None,
             },
@@ -4900,13 +4911,13 @@ impl ExecutableBody {
                         TemporaryRuleKind::PreventDamageShield { divided: true, .. }
                     ) =>
                 {
-                    Some(None)
+                    Some((0, None))
                 }
                 _ => None,
             },
             _ => None,
         }) {
-            return Some((0, max_t.map_or(usize::MAX, usize::from)));
+            return Some((min_t, max_t.map_or(usize::MAX, usize::from)));
         }
         if self.target == BodyTarget::None {
             return None;

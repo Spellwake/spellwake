@@ -3678,7 +3678,13 @@ pub(crate) fn lower_zone_dest(
             } else {
                 None
             };
-            let face_down = mods.face_down.then_some(FaceDownKind::Manifest);
+            let face_down = if mods.cloak {
+                Some(FaceDownKind::Cloak)
+            } else if mods.face_down {
+                Some(FaceDownKind::Manifest)
+            } else {
+                None
+            };
             Ok(EngineZoneDest::Battlefield {
                 controller,
                 tapped: mods.tapped,

@@ -2415,6 +2415,10 @@ fn lower_prior_action_count(
                     Ok(EngineValueExpr::EventValue(
                         EventValueKind::TriggerEventCount,
                     ))
+                } else if matches!(ctx.trigger_event_kind, Some(TriggerEventKind::LifeChange)) {
+                    Ok(EngineValueExpr::EventValue(
+                        EventValueKind::TriggeringLifeChange,
+                    ))
                 } else {
                     Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
                 }

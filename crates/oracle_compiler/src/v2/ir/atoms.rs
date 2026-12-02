@@ -582,6 +582,8 @@ pub struct EntryModifiers {
     pub tapped: bool,
     pub attacking: bool,
     pub face_down: bool,
+    #[serde(default)]
+    pub cloak: bool,
     pub transformed: bool,
     pub with_counter: Option<(CounterKind, u16)>,
     pub attached_to: Option<Box<SubjectRef>>,

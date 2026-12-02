@@ -3588,8 +3588,17 @@ fn lower_player_mutation_inner(
                     "v2:stage4c:player-mutation-put-last-looked-cards-on-top-in-any-order",
                 ));
             };
-            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+            let chooser = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
                 ObjectQuery::Bound(slot),
+                spellwake_engine::toolbox::ZoneSelection::Prompt {
+                    chooser,
+                    min: Box::new(EngineValueExpr::literal(i64::from(u16::MAX))),
+                    max: Box::new(EngineValueExpr::literal(i64::from(u16::MAX))),
+                    constraint: None,
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    hidden: false,
+                },
                 EngineZoneDest::Library {
                     position: spellwake_engine::toolbox::LibraryOrderPos::Top,
                 },

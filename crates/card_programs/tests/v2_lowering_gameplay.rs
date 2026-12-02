@@ -36832,10 +36832,18 @@ fn wave_b19_summoning_trap_and_teferis_time_twist_live_gameplay() {
                     DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
                 );
             }
-            RuleFrame::PromptChoice(_) => {
+            RuleFrame::PromptChoice(frame) => {
+                let picks = match &frame.domain {
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates,
+                        min,
+                        ..
+                    } => candidates.iter().take(*min).copied().collect(),
+                    _ => vec![],
+                };
                 game = reply(
                     &game,
-                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![])),
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(picks)),
                 );
             }
             RuleFrame::OptionIndex(_) => {
@@ -42336,4 +42344,850 @@ fn wave_b20_mimeoplasm_and_ninja_teen() {
     // Now in DeclareBlockers priority with unblocked attacker nt_bear -> Sneak cast Hill Giant for {3}{B}!
     // Give Alice {3}{B} in pool by tapping or seeding (mana empties between phases, so check if we have mana or seed via Mana Rock).
     let _ = g_nt;
+}
+
+#[test]
+fn qa_manual_aura_enchantment_subtype_present_in_all_zones() {
+    let vocab = test_vocab();
+    let deviant_glee = compile_card(
+        &vocab,
+        "Deviant Glee",
+        "Enchantment \u{2014} Aura",
+        Some("{B}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +2/+1 and has \"{R}: This creature gains trample until end of turn.\"",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: deviant_glee.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: deviant_glee,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 1)],
+        2,
+    );
+    // Hand probe: Aura subtype must be present.
+    let hand_chars = game
+        .execution()
+        .current_characteristics(object(&game, 1).id())
+        .unwrap()
+        .unwrap();
+    assert!(
+        hand_chars
+            .current_enchantment_subtypes
+            .contains(&spellwake_engine::program::EnchantmentSubtype::Aura),
+        "Aura in hand must report EnchantmentSubtype::Aura"
+    );
+    // Graveyard probe: Aura subtype must be present.
+    let gy_chars = game
+        .execution()
+        .current_characteristics(object(&game, 3).id())
+        .unwrap()
+        .unwrap();
+    assert!(
+        gy_chars
+            .current_enchantment_subtypes
+            .contains(&spellwake_engine::program::EnchantmentSubtype::Aura),
+        "Aura in graveyard must report EnchantmentSubtype::Aura"
+    );
+    // Cast and resolve onto Bear -> battlefield probe must also report Aura subtype.
+    let bear_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let bf_chars = game
+        .execution()
+        .current_characteristics(object(&game, 1).id())
+        .unwrap()
+        .unwrap();
+    assert!(
+        bf_chars
+            .current_enchantment_subtypes
+            .contains(&spellwake_engine::program::EnchantmentSubtype::Aura),
+        "Aura on battlefield must report EnchantmentSubtype::Aura"
+    );
+}
+
+#[test]
+fn qa_manual_marina_vendrells_grimoire_life_loss_discards_exact_amount() {
+    let vocab = test_vocab();
+    let grimoire = compile_card(
+        &vocab,
+        "Marina Vendrell's Grimoire",
+        "Legendary Artifact",
+        Some("{5}{U}"),
+        None,
+        "When Marina Vendrell's Grimoire enters, if you cast it, draw five cards.\nYou have no maximum hand size and don't lose the game for having 0 or less life.\nWhenever you gain life, draw that many cards.\nWhenever you lose life, discard that many cards. Then if you have no cards in hand, you lose the game.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let filler = compile_card(&vocab, "Filler", "Artifact", Some("{1}"), None, "");
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: grimoire,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[(BOB, ManaType::Red, 1)],
+        2,
+    );
+    game = pass(&game); // pass to Bob
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Shock deals 2 damage to Alice -> Grimoire triggers
+    game = resolve_top(&game); // Grimoire life-loss trigger resolves -> must prompt discard 2!
+    let pending = game
+        .pending_decision()
+        .expect("Grimoire life-loss trigger must prompt to discard 2 cards");
+    let RuleFrame::PromptChoice(frame) = pending.frame() else {
+        panic!("expected PromptChoice, got {:?}", pending.frame());
+    };
+    let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+        candidates,
+        min,
+        max,
+        ..
+    } = &frame.domain
+    else {
+        panic!("expected Objects prompt domain, got {:?}", frame.domain);
+    };
+    assert_eq!(*min, 2, "must require discarding 2 cards for 2 life lost");
+    assert_eq!(*max, 2, "must cap discarding at 2 cards for 2 life lost");
+    assert_eq!(candidates.len(), 3);
+    let discard_two = vec![candidates[0], candidates[1]];
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(discard_two)),
+    );
+    let alice_hand_after = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        alice_hand_after, 1,
+        "Alice must have 1 card left after discarding 2 of 3"
+    );
+}
+
+#[test]
+fn qa_manual_armament_of_nyx_checks_enchanted_creature_not_aura() {
+    let vocab = test_vocab();
+    let armament = compile_card(
+        &vocab,
+        "Armament of Nyx",
+        "Enchantment \u{2014} Aura",
+        Some("{2}{W}"),
+        None,
+        "Enchant creature\nEnchanted creature has double strike as long as it's an enchantment. Otherwise, prevent all damage that would be dealt by enchanted creature.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let nyx_bear = compile_card(
+        &vocab,
+        "Enchantment Bear",
+        "Enchantment Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: armament.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: armament,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: nyx_bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        2,
+    );
+    let bear_id = object(&game, 2).id();
+    let nyx_id = object(&game, 4).id();
+    // Attach to vanilla Bear -> must NOT have double strike.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let bear_chars = game
+        .execution()
+        .current_characteristics(bear_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        !bear_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::DoubleStrike),
+        "Vanilla non-enchantment creature must NOT gain Double Strike from Armament of Nyx"
+    );
+    // Attach to Enchantment Bear -> MUST have double strike.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(nyx_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let nyx_chars = game
+        .execution()
+        .current_characteristics(nyx_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        nyx_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::DoubleStrike),
+        "Enchantment creature MUST gain Double Strike from Armament of Nyx"
+    );
+}
+
+#[test]
+fn qa_manual_cryptic_coat_and_soul_summons_auto_cloak_manifest_top_card() {
+    let vocab = test_vocab();
+    let soul_summons = compile_card(
+        &vocab,
+        "Soul Summons",
+        "Sorcery",
+        Some("{1}{W}"),
+        None,
+        "Manifest the top card of your library.",
+    );
+    let cryptic_coat = compile_card(
+        &vocab,
+        "Cryptic Coat",
+        "Artifact \u{2014} Equipment",
+        Some("{2}{U}"),
+        None,
+        "When this Equipment enters, cloak the top card of your library, then attach this Equipment to it.\nEquipped creature gets +1/+0 and can't be blocked.\n{1}{U}: Return this Equipment to its owner's hand.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: soul_summons,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cryptic_coat,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+        4,
+    );
+    // 1. Soul Summons resolves automatically with NO library choice prompt.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.pending_decision().is_none(),
+        "Soul Summons must manifest the top card automatically without prompting"
+    );
+    let bf_creatures_after_manifest: Vec<_> = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.owner() == ALICE)
+        .map(|c| c.id())
+        .collect();
+    assert_eq!(
+        bf_creatures_after_manifest.len(),
+        1,
+        "Soul Summons must put 1 manifested face-down creature onto the battlefield"
+    );
+    let manifested_id = bf_creatures_after_manifest[0];
+
+    // 2. Cryptic Coat ETB resolves automatically, cloaks top card (with ward), and attaches (+1/+0 => 3/2).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Cryptic Coat enters -> ETB triggers
+    game = resolve_top(&game); // ETB resolves
+    assert!(
+        game.pending_decision().is_none(),
+        "Cryptic Coat ETB must cloak the top card automatically without prompting"
+    );
+    let coat_id = object(&game, 2).id();
+    let attached_host = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .find(|c| {
+            c.zone() == ObjectZone::Battlefield
+                && c.id() != coat_id
+                && c.owner() == ALICE
+                && c.id() != manifested_id
+        })
+        .map(|c| c.id())
+        .expect("Cryptic Coat must create a cloaked creature on battlefield");
+    let host_chars = game
+        .execution()
+        .current_characteristics(attached_host)
+        .unwrap()
+        .unwrap();
+    let host_pt = host_chars.power_toughness.as_ref().unwrap();
+    assert_eq!(
+        host_pt.derived.power,
+        3.into(),
+        "Cloaked 2/2 equipped with Cryptic Coat must be 3/2"
+    );
+    assert_eq!(host_pt.derived.toughness, 2.into());
+}
+
+#[test]
+fn qa_manual_gandalf_spark_starter_divided_damage_trigger_bounds() {
+    let vocab = test_vocab();
+    let gandalf = compile_card(
+        &vocab,
+        "Gandalf, Spark Starter",
+        "Legendary Creature \u{2014} Avatar Wizard",
+        Some("{4}{R}{R}"),
+        Some(("4", "3")),
+        "Reach\nWhen Gandalf enters, he deals 3 damage divided as you choose among one, two, or three targets.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: gandalf,
+        }],
+        &[(ALICE, ManaType::Red, 2), (ALICE, ManaType::Colourless, 4)],
+        2,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Gandalf enters -> ETB TriggerTarget prompt
+    let pending = game
+        .pending_decision()
+        .expect("Gandalf ETB must prompt for trigger targets");
+    let RuleFrame::TriggerTarget(frame) = pending.frame() else {
+        panic!("expected TriggerTarget, got {:?}", pending.frame());
+    };
+    assert_eq!(
+        frame.ordered_any_target_bounds(),
+        Some((1, 3)),
+        "Gandalf ETB must require 1 to 3 targets (not 0 to 3)"
+    );
+    assert!(
+        frame.divides_three_damage(),
+        "Gandalf ETB must report divides_three_damage = true"
+    );
+    // Choose Bob (2 damage) and Alice (1 damage).
+    game = reply(
+        &game,
+        DecisionReply::TriggerPermanentTargets(vec![
+            TargetRef::Player(BOB),
+            TargetRef::Player(ALICE),
+        ]),
+    );
+    game = resolve_top(&game);
+    assert_eq!(game.execution().life_total(BOB), Some(&18.into()));
+    assert_eq!(game.execution().life_total(ALICE), Some(&19.into()));
+}
+
+#[test]
+fn qa_manual_portent_prompts_for_library_ordering_before_shuffle() {
+    let vocab = test_vocab();
+    let portent = compile_card(
+        &vocab,
+        "Portent",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Look at the top three cards of target player's library, then put them back in any order. You may have that player shuffle.\nDraw a card at the beginning of the next turn's upkeep.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: portent,
+        }],
+        &[(ALICE, ManaType::Blue, 1)],
+        4,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // Must prompt for ordering the 3 looked-at cards BEFORE offering optional shuffle!
+    let pending = game
+        .pending_decision()
+        .expect("Portent must prompt for ordering the top 3 cards");
+    let RuleFrame::PromptChoice(frame) = pending.frame() else {
+        panic!(
+            "expected PromptChoice for ordering, got {:?}",
+            pending.frame()
+        );
+    };
+    let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+        candidates,
+        min,
+        max,
+        ..
+    } = &frame.domain
+    else {
+        panic!(
+            "expected Objects domain for ordering, got {:?}",
+            frame.domain
+        );
+    };
+    assert_eq!(*min, 3);
+    assert_eq!(*max, 3);
+    assert_eq!(candidates.len(), 3);
+    let reversed: Vec<_> = candidates.iter().rev().copied().collect();
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(reversed)),
+    );
+    // Next decision must be OptionalEffect (may shuffle).
+    let pending2 = game
+        .pending_decision()
+        .expect("Portent must offer optional shuffle after ordering");
+    assert!(
+        matches!(pending2.frame(), RuleFrame::OptionalEffect(_)),
+        "expected OptionalEffect for shuffle, got {:?}",
+        pending2.frame()
+    );
+}
+
+#[test]
+fn qa_manual_necromantic_selection_prompts_for_one_destroyed_creature() {
+    let vocab = test_vocab();
+    let necro = compile_card(
+        &vocab,
+        "Necromantic Selection",
+        "Sorcery",
+        Some("{4}{B}{B}{B}"),
+        None,
+        "Destroy all creatures, then return a creature card put into a graveyard this way to the battlefield under your control. It's a black Zombie in addition to its other colors and types. Exile Necromantic Selection.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: necro,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 3),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        2,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let pending = game
+        .pending_decision()
+        .expect("Necromantic Selection must prompt caster to choose 1 destroyed creature");
+    let RuleFrame::PromptChoice(frame) = pending.frame() else {
+        panic!("expected PromptChoice, got {:?}", pending.frame());
+    };
+    let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+        candidates,
+        min,
+        max,
+        ..
+    } = &frame.domain
+    else {
+        panic!("expected Objects prompt domain, got {:?}", frame.domain);
+    };
+    assert_eq!(*min, 1);
+    assert_eq!(*max, 1);
+    assert_eq!(
+        candidates.len(),
+        2,
+        "only the 2 creatures destroyed this way should be eligible (not the pre-existing graveyard bear)"
+    );
+    let pick = candidates[0];
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pick])),
+    );
+    // Exactly 1 creature should be on the battlefield (under Alice's control), and Necromantic Selection exiled.
+    let bf_bears: Vec<_> = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield)
+        .collect();
+    assert_eq!(bf_bears.len(), 1, "only 1 chosen creature must return");
+    assert_eq!(bf_bears[0].controller(), Some(ALICE));
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Exile);
+}
+
+#[test]
+fn qa_manual_divine_gambit_skips_take_when_hand_empty_and_returns_one_under_opponents_control() {
+    let vocab = test_vocab();
+    let gambit = compile_card(
+        &vocab,
+        "Divine Gambit",
+        "Sorcery",
+        Some("{W}{W}"),
+        None,
+        "Exile target artifact, creature, or enchantment an opponent controls. That player may put a permanent card from their hand onto the battlefield.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    // Part A: Bob's hand is empty -> Take must NOT be offered.
+    let mut game_a = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gambit.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::White, 2)],
+        2,
+    );
+    game_a = advance(
+        &game_a,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_a, 1).id(),
+            target: Some(TargetRef::Object(object(&game_a, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_a = resolve_top(&game_a);
+    if let Some(pending) = game_a.pending_decision() {
+        let RuleFrame::OptionalEffect(opt) = pending.frame() else {
+            panic!("expected OptionalEffect, got {:?}", pending.frame());
+        };
+        assert!(
+            !opt.options().contains(&OptionalEffectChoice::Take),
+            "Take must NOT be offered when opponent's hand is empty"
+        );
+    }
+
+    // Part B: Bob has 2 Bears in hand -> Bob chooses Take -> prompted for 1 card -> enters under BOB's control.
+    let mut game_b = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gambit,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::White, 2)],
+        2,
+    );
+    game_b = advance(
+        &game_b,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_b, 1).id(),
+            target: Some(TargetRef::Object(object(&game_b, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_b = resolve_top(&game_b);
+    game_b = reply(
+        &game_b,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    let pending_pick = game_b
+        .pending_decision()
+        .expect("Bob must be prompted to choose 1 permanent card from hand");
+    let RuleFrame::PromptChoice(frame) = pending_pick.frame() else {
+        panic!("expected PromptChoice, got {:?}", pending_pick.frame());
+    };
+    let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+        candidates,
+        min,
+        max,
+        ..
+    } = &frame.domain
+    else {
+        panic!("expected Objects prompt domain, got {:?}", frame.domain);
+    };
+    assert_eq!(*min, 1);
+    assert_eq!(*max, 1);
+    assert_eq!(candidates.len(), 2);
+    let chosen = candidates[0];
+    game_b = reply(
+        &game_b,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![chosen])),
+    );
+    let bf_after: Vec<_> = game_b
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield)
+        .collect();
+    assert_eq!(
+        bf_after.len(),
+        1,
+        "only 1 permanent from Bob's hand must enter"
+    );
+    assert_eq!(
+        bf_after[0].controller(),
+        Some(BOB),
+        "permanent put onto battlefield by Divine Gambit must enter under BOB's control"
+    );
 }

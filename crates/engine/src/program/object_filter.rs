@@ -4293,8 +4293,9 @@ impl ObjectFilter {
             if !c.color.matches(&spell.colors) {
                 return false;
             }
-            let is_aura = spell.types.contains(&CardType::Enchantment)
-                && spell.enchantment_subtypes.is_empty();
+            let is_aura = spell
+                .enchantment_subtypes
+                .contains(&EnchantmentSubtype::Aura);
             c.subtypes
                 .matches_sets(
                     &spell.creature_subtypes,

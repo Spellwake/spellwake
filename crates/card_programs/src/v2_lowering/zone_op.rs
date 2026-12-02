@@ -652,8 +652,82 @@ fn lower_move(
     } else {
         modifiers
     };
-    let built = build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?;
-    let destination = atoms::lower_zone_dest(dest_ir, mods_ref, acc, ctx)?;
+    let mut built = if mods_ref.face_down
+        && except.is_none()
+        && let [zref] = from
+        && zref.zone == v2::ZoneKind::Library
+        && let Some(cs) = count
+        && !cs.up_to
+        && !cs.any_number
+        && let v2::SubjectRef::Group(f) = subject
+        && f.any_card
+        && f.all_types.0 == 0
+        && f.any_types.0 == 0
+        && f.forbidden_types.0 == 0
+        && f.required_supertypes.0 == 0
+        && f.forbidden_supertypes.0 == 0
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.0 == 0
+        && f.forbidden_colors.0 == 0
+        && f.color_arity.is_none()
+        && f.controller.is_none()
+        && f.owner.is_none()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.0 == 0
+        && f.predicates.is_empty()
+    {
+        effect::register_value_expr_player_targets(&cs.count, acc, ctx)?;
+        let amount = value::lower_value_expr(&cs.count, ctx)?;
+        let lib_zone = atoms::lower_zone_ref(*zref, acc, ctx)?;
+        BuiltZoneSource {
+            source: ObjectQuery::ZoneScan {
+                zone: lib_zone,
+                filter: Box::new(EngineObjectFilter::any()),
+                slice: QuerySlice::Top(Box::new(amount)),
+            },
+            selection: ZoneSelection::All,
+            prior_source_binding: None,
+            is_one_of_them: false,
+            max_total_power: None,
+        }
+    } else {
+        build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?
+    };
+    if dest_ir.zone == v2::ZoneKind::Library
+        && dest_ir.library_order == Some(v2::LibraryOrder::AnyOrder)
+        && matches!(built.selection, ZoneSelection::All)
+    {
+        let chooser = atoms::lower_player_ref(actor, acc, ctx)?;
+        built.selection = ZoneSelection::Prompt {
+            chooser,
+            min: Box::new(EngineValueExpr::literal(i64::from(u16::MAX))),
+            max: Box::new(EngineValueExpr::literal(i64::from(u16::MAX))),
+            constraint: None,
+            category: ChoiceCategory::Generic,
+            hidden: false,
+        };
+    }
+    let eff_dest_ir;
+    let dest_ref = if dest_ir.zone == v2::ZoneKind::Battlefield
+        && dest_ir.under_control.is_none()
+        && dest_ir.owner == v2::ZoneOwner::Default
+        && actor == v2::PlayerRef::ThatPlayer
+    {
+        eff_dest_ir = v2::ZoneDest {
+            under_control: Some(v2::ZoneOwner::ThatPlayer),
+            ..*dest_ir
+        };
+        &eff_dest_ir
+    } else {
+        dest_ir
+    };
+    let destination = atoms::lower_zone_dest(dest_ref, mods_ref, acc, ctx)?;
     emit_zone_op_with_prior(built, destination, None, acc, ctx)?;
     if let Some(player) = player_attach {
         let moved_q = ctx
@@ -4011,8 +4085,16 @@ fn strip_prior_action_for_binding(
     f: &v2::ObjectFilter,
     can_bind_prior: bool,
 ) -> (v2::ObjectFilter, bool) {
+    let single_graveyard_prior = f.zones.len() == 1
+        && f.zones[0].zone == v2::ZoneKind::Graveyard
+        && f.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ReturnedThisWay)
+            )
+        });
     if !can_bind_prior
-        || !f.zones.is_empty()
+        || (!f.zones.is_empty() && !single_graveyard_prior)
         || !f.predicates.iter().any(|p| {
             matches!(
                 p,
@@ -4023,6 +4105,9 @@ fn strip_prior_action_for_binding(
         return (f.clone(), false);
     }
     let mut cleaned = f.clone();
+    if single_graveyard_prior {
+        cleaned.zones.clear();
+    }
     cleaned.predicates.retain(|p| {
         !matches!(
             p,
