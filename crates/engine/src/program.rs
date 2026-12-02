@@ -2475,18 +2475,30 @@ pub struct EntryCopySpec {
     pub extra_triggered: Option<Box<TriggeredAbility>>,
 }
 
+/// Conditional keyword and ability grants applied when an entry-copy condition holds on the donor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConditionalEntryCopyGrant {
+    pub condition: ResolutionCondition,
+    pub keywords: BTreeSet<KeywordAbility>,
+    pub triggered: Vec<TriggeredAbility>,
+    pub activated: Vec<crate::activated::ActivatedAbility>,
+}
+
 /// Extended clone replacement rule supporting multiple abilities, conditional counters,
-/// P/T overrides, extra colors, and name retention (CR 707.9).
+/// conditional keyword/ability grants, P/T overrides, type/color overrides, and name retention
+/// (CR 707.9).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntryCopySpecExt {
     pub zone: EntryCopyZone,
     pub filter: ObjectFilter,
     pub nonlegendary: bool,
+    pub override_types: Option<BTreeSet<CardType>>,
     pub extra_types: BTreeSet<CardType>,
     pub extra_creature_subtypes: BTreeSet<CreatureTypeId>,
     pub extra_keywords: BTreeSet<KeywordAbility>,
     pub extra_counters: Vec<(crate::effects::CounterKind, u8)>,
     pub conditional_counters: Vec<(ResolutionCondition, crate::effects::CounterKind, u8)>,
+    pub conditional_grants: Vec<ConditionalEntryCopyGrant>,
     pub extra_activated: Vec<crate::activated::ActivatedAbility>,
     pub extra_triggered: Vec<TriggeredAbility>,
     pub extra_static: Vec<StaticContinuousAbility>,
@@ -2517,11 +2529,13 @@ impl EntryCopySpecExt {
             zone,
             filter,
             nonlegendary: false,
+            override_types: None,
             extra_types: BTreeSet::new(),
             extra_creature_subtypes: BTreeSet::new(),
             extra_keywords: BTreeSet::new(),
             extra_counters: Vec::new(),
             conditional_counters: Vec::new(),
+            conditional_grants: Vec::new(),
             extra_activated: Vec::new(),
             extra_triggered: Vec::new(),
             extra_static: Vec::new(),
@@ -2563,6 +2577,20 @@ impl EntryCopySpecExt {
                 return Err(DefinitionError::InvalidInstruction);
             }
             cond.validate_world(vocabulary)?;
+        }
+        for grant in &self.conditional_grants {
+            grant.condition.validate_world(vocabulary)?;
+            for ability in &grant.activated {
+                if !ability.mana_cost.valid() {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                ability
+                    .body
+                    .validate_in(vocabulary, BodyContext::ACTIVATED)?;
+            }
+            for trigger in &grant.triggered {
+                trigger.validate_body(vocabulary)?;
+            }
         }
         for ability in &self.extra_activated {
             if !ability.mana_cost.valid() {

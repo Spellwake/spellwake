@@ -22,14 +22,14 @@ use spellwake_engine::{
     mana::ManaType,
     program::{
         AffectedPlayers, ArtifactSubtype, AsEntersSpec, BodyTarget, CardType,
-        CardTypeMask as EngineCardTypeMask, Comparison, ConditionalCastCost, EffectSubject,
-        EnchantmentSubtype, EntryCopyRule, EntryCopySpecExt, EntryCopyZone, EntryCounterAbility,
-        EntryOptionEffect, EventValueKind, ExecutableBody, Instruction, ObjectClause, ObjectFilter,
-        PlayerRelation, Program, ProgramKind, PublicZoneDestination, ResolutionCondition,
-        ResolvingPlayer, SourceRelation, SourceStateExpr, Supertype, TemporaryRuleKind,
-        ValueExpr as EngineValueExpr, ZoneActionKind, ZoneActionPredicate, ZoneObjectKind,
-        ZoneReplacementAbility, ZoneReplacementChoice, ZoneReplacementExtra,
-        ZoneReplacementSubject,
+        CardTypeMask as EngineCardTypeMask, Comparison, ConditionalCastCost,
+        ConditionalEntryCopyGrant, EffectSubject, EnchantmentSubtype, EntryCopyRule,
+        EntryCopySpecExt, EntryCopyZone, EntryCounterAbility, EntryOptionEffect, EventValueKind,
+        ExecutableBody, Instruction, ObjectClause, ObjectFilter, PlayerRelation, Program,
+        ProgramKind, PublicZoneDestination, ResolutionCondition, ResolvingPlayer, SourceRelation,
+        SourceStateExpr, Supertype, TemporaryRuleKind, ValueExpr as EngineValueExpr,
+        ZoneActionKind, ZoneActionPredicate, ZoneObjectKind, ZoneReplacementAbility,
+        ZoneReplacementChoice, ZoneReplacementExtra, ZoneReplacementSubject,
     },
     toolbox::{
         ApplyContinuousSpec, ConditionExpr as EngineConditionExpr, GraveyardSemantics,
@@ -4022,10 +4022,21 @@ fn lower_enter_as_copy(
     for exc in exceptions {
         match exc {
             v2::CopyException::AddKeywords(kws) => {
-                for kw in kws {
-                    spec.extra_keywords
-                        .extend(lower_keyword_abilities(kw, ctx)?);
+                let parts = crate::v2_lowering::keywords::lower_granted_keywords(kws, ctx)?;
+                if parts.ability_change.granted_exalted > 0
+                    || parts.ability_change.granted_toxic.is_some()
+                    || !parts.ability_change.granted_combat_keywords.is_empty()
+                    || !parts.ability_change.granted_triggers.is_empty()
+                    || parts.ability_change.granted_attachment.is_some()
+                    || parts.extra_activated.iter().any(|(_, r)| r.is_some())
+                {
+                    return Err(LoweringError::Unsupported("v2:entry-copy-keyword-part"));
                 }
+                spec.extra_keywords
+                    .extend(parts.ability_change.granted_keywords);
+                spec.extra_triggered.extend(parts.extra_triggers);
+                spec.extra_activated
+                    .extend(parts.extra_activated.into_iter().map(|(ab, _)| ab));
             }
             v2::CopyException::NotLegendary => {
                 spec.nonlegendary = true;
@@ -4114,10 +4125,13 @@ fn lower_enter_as_copy(
                         return Err(LoweringError::Unsupported("v2:entry-copy-partial-pt"));
                     }
                 }
-                if !*keep_existing_types && !types.is_empty() {
-                    return Err(LoweringError::Unsupported("v2:entry-copy-replace-types"));
+                let lowered_types = lower_card_type_set(*types);
+                if !*keep_existing_types && !lowered_types.is_empty() {
+                    spec.extra_types.clear();
+                    spec.override_types = Some(lowered_types);
+                } else {
+                    spec.extra_types.extend(lowered_types);
                 }
-                spec.extra_types.extend(lower_card_type_set(*types));
                 for raw in subtypes {
                     if let Some(ct) = ctx.lookup_creature_type(raw) {
                         spec.extra_creature_subtypes.insert(ct);
@@ -4133,10 +4147,38 @@ fn lower_enter_as_copy(
             v2::CopyException::HasThisAbility => {
                 return Err(LoweringError::Unsupported("v2:entry-copy-has-this-ability"));
             }
-            v2::CopyException::AddKeywordsConditional { .. } => {
-                return Err(LoweringError::Unsupported(
-                    "v2:entry-copy-conditional-keywords",
-                ));
+            v2::CopyException::AddKeywordsConditional {
+                keywords,
+                condition,
+            } => {
+                let rc = lower_resolution_condition(condition, ctx)?;
+                if !rc.is_world_evaluable() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:entry-copy-conditional-keywords",
+                    ));
+                }
+                let parts = crate::v2_lowering::keywords::lower_granted_keywords(keywords, ctx)?;
+                if parts.ability_change.granted_exalted > 0
+                    || parts.ability_change.granted_toxic.is_some()
+                    || !parts.ability_change.granted_combat_keywords.is_empty()
+                    || !parts.ability_change.granted_triggers.is_empty()
+                    || parts.ability_change.granted_attachment.is_some()
+                    || parts.extra_activated.iter().any(|(_, r)| r.is_some())
+                {
+                    return Err(LoweringError::Unsupported(
+                        "v2:entry-copy-conditional-keywords",
+                    ));
+                }
+                spec.conditional_grants.push(ConditionalEntryCopyGrant {
+                    condition: rc,
+                    keywords: parts.ability_change.granted_keywords,
+                    triggered: parts.extra_triggers,
+                    activated: parts
+                        .extra_activated
+                        .into_iter()
+                        .map(|(ab, _)| ab)
+                        .collect(),
+                });
             }
             v2::CopyException::KeepOwnOtherAbilities => {
                 return Err(LoweringError::Unsupported(
@@ -4191,10 +4233,15 @@ fn lower_enter_as_copy(
                     spec.extra_colors.clear();
                     spec.override_colors = Some(lowered_colors);
                 }
-                if !*keep_existing_types && (!types.is_empty() || !subtypes.is_empty()) {
+                let lowered_types = lower_card_type_set(*types);
+                if !*keep_existing_types && !lowered_types.is_empty() {
+                    spec.extra_types.clear();
+                    spec.override_types = Some(lowered_types);
+                } else if !*keep_existing_types && !subtypes.is_empty() {
                     return Err(LoweringError::Unsupported("v2:entry-copy-replace-types"));
+                } else {
+                    spec.extra_types.extend(lowered_types);
                 }
-                spec.extra_types.extend(lower_card_type_set(*types));
                 for raw in subtypes {
                     if let Some(ct) = ctx.lookup_creature_type(raw) {
                         spec.extra_creature_subtypes.insert(ct);

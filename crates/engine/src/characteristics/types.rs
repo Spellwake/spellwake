@@ -2797,6 +2797,10 @@ pub struct ResolvedContinuousEffect {
     /// from the affected object (for example Zygon Infiltrator). When `None`, each
     /// affected object is watched individually.
     pub condition_object: Option<ObjectId>,
+    /// Optional trigger-bound related player for `ResolvedDuration::WhileCondition` (e.g. Garland, Royal Kidnapper).
+    pub related_player: Option<SeatId>,
+    /// Optional trigger-bound subject object for `ResolvedDuration::WhileCondition`.
+    pub trigger_subject: Option<ObjectId>,
 }
 /// Duration-scoped battlefield static ability installed by a resolving spell or ability (CR 611.2a).
 #[derive(Debug, Clone, PartialEq, Eq)]

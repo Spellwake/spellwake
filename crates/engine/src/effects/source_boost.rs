@@ -376,9 +376,30 @@ impl EffectWindow {
             return Ok(());
         };
         let before = self.rules_snapshot(None)?;
-        let effect =
+        let related_player = self
+            .resolving_player(crate::program::ResolvingPlayer::UniqueRelatedPlayer)
+            .ok();
+        let trigger_subject = self
+            .execution_bindings(entry.id())
+            .and_then(|b| b.trigger.as_ref())
+            .and_then(|t| {
+                t.causes
+                    .members()
+                    .iter()
+                    .find_map(crate::occurrence::TriggerCauseMember::subject_object_id)
+            });
+        let mut effect =
             self.characteristics
                 .add_effect_for_objects(entry.id(), affected, parts, duration)?;
+        if related_player.is_some() || trigger_subject.is_some() {
+            self.characteristics.set_effect_trigger_context(
+                effect.id,
+                related_player,
+                trigger_subject,
+            );
+            effect.related_player = related_player;
+            effect.trigger_subject = trigger_subject;
+        }
         self.emit_from(
             EventCause::Instruction {
                 entry: entry.id(),

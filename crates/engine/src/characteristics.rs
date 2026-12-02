@@ -1368,11 +1368,24 @@ impl CharacteristicState {
             parts,
             duration,
             condition_object,
+            related_player: None,
+            trigger_subject: None,
         };
         self.resolved.insert(id, effect.clone());
         self.next_effect = next_effect;
         self.next_timestamp = next_timestamp;
         Ok(effect)
+    }
+    pub(crate) fn set_effect_trigger_context(
+        &mut self,
+        id: ContinuousEffectId,
+        related_player: Option<SeatId>,
+        trigger_subject: Option<ObjectId>,
+    ) {
+        if let Some(effect) = self.resolved.get_mut(&id) {
+            effect.related_player = related_player;
+            effect.trigger_subject = trigger_subject;
+        }
     }
     pub(crate) fn take_plus_one_counter(
         &mut self,
@@ -1728,11 +1741,17 @@ impl CharacteristicState {
             let name_rules = spellwake_contracts::names::NameRules::literal_names();
             let eval_cond = |cond: &crate::program::ResolutionCondition,
                              source: ObjectId,
-                             controller: SeatId|
+                             controller: SeatId,
+                             related_player: Option<SeatId>,
+                             trigger_subject: Option<ObjectId>|
              -> bool {
-                if !cond.is_world_evaluable()
-                    || !world_eval::can_eval_in_characteristics_prune(cond)
-                {
+                let evaluable = if related_player.is_some() || trigger_subject.is_some() {
+                    cond.left.is_trigger_world_evaluable()
+                        && cond.right.is_trigger_world_evaluable()
+                } else {
+                    cond.is_world_evaluable()
+                };
+                if !evaluable || !world_eval::can_eval_in_characteristics_prune(cond) {
                     return true;
                 }
                 let ctx = world_eval::WorldEvalCtx {
@@ -1748,8 +1767,8 @@ impl CharacteristicState {
                     source,
                     controller,
                     name_rules: &name_rules,
-                    trigger_subject: None,
-                    related_player: None,
+                    trigger_subject,
+                    related_player,
                     defending_player: None,
                 };
                 world_eval::eval_world_condition(&ctx, cond)
@@ -1769,13 +1788,22 @@ impl CharacteristicState {
                                 .map(crate::object_identity::GameObject::owner)
                         })
                         .unwrap_or(SeatId(0));
-                    resolved_cond_ok.insert(id, eval_cond(cond, source, controller));
+                    resolved_cond_ok.insert(
+                        id,
+                        eval_cond(
+                            cond,
+                            source,
+                            controller,
+                            effect.related_player,
+                            effect.trigger_subject,
+                        ),
+                    );
                 }
             }
             for (&id, temp) in &self.temporary_statics {
                 if let ResolvedDuration::WhileCondition(cond) = &temp.duration {
                     let source = temp.source_object.unwrap_or(ObjectId::SENTINEL);
-                    temp_cond_ok.insert(id, eval_cond(cond, source, temp.controller));
+                    temp_cond_ok.insert(id, eval_cond(cond, source, temp.controller, None, None));
                 }
             }
         }

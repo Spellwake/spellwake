@@ -2010,7 +2010,12 @@ pub(crate) fn lower_duration_with_ctx(
         Err(LoweringError::Unsupported("v2:duration:for-as-long-as")) => {
             if let v2::Duration::ForAsLongAs(cond) = dur {
                 let rc = crate::v2_lowering::condition::lower_resolution_condition(cond, ctx)?;
-                if rc.left.is_world_evaluable() && rc.right.is_world_evaluable() {
+                let ok = if ctx.in_trigger {
+                    rc.left.is_trigger_world_evaluable() && rc.right.is_trigger_world_evaluable()
+                } else {
+                    rc.left.is_world_evaluable() && rc.right.is_world_evaluable()
+                };
+                if ok {
                     return Ok(ResolvedDuration::WhileCondition(Box::new(rc)));
                 }
             }

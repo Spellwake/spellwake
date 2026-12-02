@@ -377,6 +377,31 @@ impl EntryCopyPool {
                 def.supertypes.remove(&Supertype::Legendary);
             }
             def.supertypes.extend(spec.extra_supertypes.iter().copied());
+            if let Some(types) = &spec.override_types {
+                def.card_types = types.clone();
+                if !def.card_types.contains(&CardType::Creature)
+                    && !def.card_types.contains(&CardType::Kindred)
+                {
+                    def.creature_subtypes.clear();
+                }
+                if !def.card_types.contains(&CardType::Artifact) {
+                    def.artifact_subtypes.clear();
+                }
+                if !def.card_types.contains(&CardType::Enchantment) {
+                    def.enchantment_subtypes.clear();
+                }
+                if !def.card_types.contains(&CardType::Land) {
+                    def.land_subtypes.clear();
+                }
+                if !def.card_types.contains(&CardType::Planeswalker) {
+                    def.planeswalker_subtypes.clear();
+                }
+                if !def.card_types.contains(&CardType::Instant)
+                    && !def.card_types.contains(&CardType::Sorcery)
+                {
+                    def.spell_subtypes.clear();
+                }
+            }
             def.card_types.extend(spec.extra_types.iter().copied());
             def.creature_subtypes
                 .extend(spec.extra_creature_subtypes.iter().copied());
@@ -524,6 +549,57 @@ impl EntryCopyPool {
                     if crate::characteristics::eval_world_condition(&ctx, cond) {
                         def.entry_counter_abilities
                             .push(fixed_entry_counter(*kind, *count));
+                    }
+                }
+                for grant in &spec.conditional_grants {
+                    let eval_source = if condition_uses_entrant_source(&grant.condition) {
+                        entrant.unwrap_or(donor)
+                    } else {
+                        donor
+                    };
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: world.active_player,
+                        step: world.step,
+                        participants: &world.participants,
+                        life: Some(&world.life),
+                        combat: world.combat.as_ref(),
+                        cards: &world.cards,
+                        programs: &world.programs,
+                        state: &world.state,
+                        objects: &world.objects,
+                        source: eval_source,
+                        controller,
+                        name_rules: &world.name_rules,
+                        trigger_subject: Some(donor),
+                        related_player: donor_controller,
+                        defending_player: None,
+                    };
+                    if crate::characteristics::eval_world_condition(&ctx, &grant.condition) {
+                        def.printed_keywords.extend(grant.keywords.iter().copied());
+                        for extra_act in &grant.activated {
+                            let mut ability = extra_act.clone();
+                            let next = def
+                                .activated
+                                .iter()
+                                .try_fold(0_u64, |candidate, a| {
+                                    a.id.0.checked_add(1).map(|n| n.max(candidate))
+                                })
+                                .ok_or(EffectError::InconsistentProgram)?;
+                            ability.id = crate::activated::ActivatedAbilityId(next);
+                            def.activated.push(ability);
+                        }
+                        for extra_trig in &grant.triggered {
+                            let mut trigger = extra_trig.clone();
+                            let next = def
+                                .triggered
+                                .iter()
+                                .try_fold(0_u64, |candidate, t| {
+                                    t.id.0.checked_add(1).map(|n| n.max(candidate))
+                                })
+                                .ok_or(EffectError::InconsistentProgram)?;
+                            trigger.id = crate::program::TriggeredAbilityId(next);
+                            def.triggered.push(trigger);
+                        }
                     }
                 }
             }

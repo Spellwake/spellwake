@@ -3080,9 +3080,86 @@ fn lower_player_mutation_inner(
                 )));
                 return Ok(());
             }
-            let granted = ctx.with_granted_ability_ctx(false, |inner_ctx| {
+            let mut granted = ctx.with_granted_ability_ctx(false, |inner_ctx| {
                 card::lower_granted_face(face, inner_ctx)
             })?;
+            // Fold "If a spell cast this way would be put into your graveyard, exile it instead."
+            // into a graveyard cast permission's `exile_on_gy` flag (e.g. Jaya Ballard's emblem).
+            if granted.zone_replacements.len() == 1
+                && face.replacements.len() == 1
+                && matches!(
+                    &face.replacements[0],
+                    v2::Replacement::EventInstead {
+                        event: v2::TriggerEvent::ZoneChange {
+                            to: Some(v2::ZoneKind::Graveyard),
+                            ..
+                        },
+                        instead,
+                    } if matches!(
+                        instead.as_slice(),
+                        [v2::Effect::ZoneOp {
+                            op: v2::ZoneOpKind::Exile { .. },
+                            ..
+                        }]
+                    )
+                )
+            {
+                let mut folded = false;
+                for st in &mut granted.statics {
+                    if let StaticContinuousAbility::CastPermission { permission, .. } = st {
+                        match permission {
+                            spellwake_engine::characteristics::CastPermissionRule::GraveyardMatching {
+                                filter,
+                                lands_allowed,
+                                once_each_turn,
+                            } => {
+                                *permission = spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(Box::new(
+                                    spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                                        zones: vec![spellwake_engine::characteristics::CastPermissionZone::Graveyard],
+                                        filter: filter.clone(),
+                                        lands_allowed: *lands_allowed,
+                                        once_each_turn: *once_each_turn,
+                                        exile_on_gy: true,
+                                        ..Default::default()
+                                    },
+                                ));
+                                folded = true;
+                                break;
+                            }
+                            spellwake_engine::characteristics::CastPermissionRule::GraveyardMatchingOwnTurn {
+                                filter,
+                                lands_allowed,
+                                once_each_turn,
+                            } => {
+                                *permission = spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(Box::new(
+                                    spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                                        zones: vec![spellwake_engine::characteristics::CastPermissionZone::Graveyard],
+                                        filter: filter.clone(),
+                                        lands_allowed: *lands_allowed,
+                                        once_each_turn: *once_each_turn,
+                                        own_turn_only: true,
+                                        exile_on_gy: true,
+                                        ..Default::default()
+                                    },
+                                ));
+                                folded = true;
+                                break;
+                            }
+                            spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(spec)
+                                if spec.zones.contains(&spellwake_engine::characteristics::CastPermissionZone::Graveyard) =>
+                            {
+                                spec.exile_on_gy = true;
+                                folded = true;
+                                break;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if folded {
+                    granted.zone_replacements.clear();
+                }
+            }
             if !granted.keywords.is_empty()
                 || !granted.activated.is_empty()
                 || !granted.mana.is_empty()
