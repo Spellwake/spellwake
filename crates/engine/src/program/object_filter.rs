@@ -4543,6 +4543,10 @@ impl ObjectFilter {
             if c.flags.contains(ObjectFilterFlags::TRANSFORMED) && !object.object.transformed() {
                 return false;
             }
+            if c.flags.contains(ObjectFilterFlags::FACE_DOWN) && object.object.face_down().is_none()
+            {
+                return false;
+            }
             if let Some(exact) = c.exact_name
                 && !exact.matches_exact_names(&object.current_names)
             {

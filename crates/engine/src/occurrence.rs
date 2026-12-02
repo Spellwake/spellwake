@@ -3031,7 +3031,7 @@ impl TriggerState {
                 for (effect, granted) in &current.granted_triggers {
                     for ability in granted {
                         if ability.condition.functions_in_zone(object.zone())
-                            && ability.condition.is_lookback() == lookback
+                            && ability.condition.matches_lookback_pass(lookback)
                         {
                             abilities.push((Some(*effect), std::borrow::Cow::Borrowed(ability)));
                         }
@@ -3045,7 +3045,7 @@ impl TriggerState {
                         .find(|ability| ability.id == *definition)
                         .ok_or(TriggerError::InvalidWorld)?;
                     if ability.condition.functions_in_zone(object.zone())
-                        && ability.condition.is_lookback() == lookback
+                        && ability.condition.matches_lookback_pass(lookback)
                     {
                         abilities.push((None, std::borrow::Cow::Borrowed(ability)));
                     }

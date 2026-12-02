@@ -3944,6 +3944,10 @@ pub(crate) fn lower_target_count_bounds(
         v2::TargetCount::UpTo(n) if n >= 1 => Ok((TargetBound::Fixed(0), TargetBound::Fixed(n))),
         v2::TargetCount::VariableX => Ok((TargetBound::ChosenX, TargetBound::ChosenX)),
         v2::TargetCount::UpToX => Ok((TargetBound::Fixed(0), TargetBound::ChosenX)),
+        v2::TargetCount::Range(min, max) if max >= min && max > 0 => {
+            Ok((TargetBound::Fixed(min), TargetBound::Fixed(max)))
+        }
+        v2::TargetCount::OneOrMore => Ok((TargetBound::Fixed(1), TargetBound::AnyNumber)),
         v2::TargetCount::AnyNumber => Ok((TargetBound::Fixed(0), TargetBound::AnyNumber)),
         _ => Err(LoweringError::Unsupported("v2:invalid-target-count")),
     }

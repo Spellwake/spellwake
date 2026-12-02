@@ -1041,6 +1041,8 @@ impl ObjectFilter {
 pub enum TargetCount {
     Exact(u16),
     UpTo(u16),
+    Range(u16, u16),
+    OneOrMore,
     VariableX,
     UpToX,
     AnyNumber,

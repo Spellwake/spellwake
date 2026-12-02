@@ -738,6 +738,16 @@ impl TriggerEvent {
         }
     }
 
+    /// Whether this event participates in the `lookback` (`true` = before-state, `false` = after-state)
+    /// trigger discovery pass. Compound `AnyOf` triggers participate in every pass needed by their sub-events.
+    #[must_use]
+    pub fn matches_lookback_pass(&self, lookback: bool) -> bool {
+        match self {
+            Self::AnyOf(events) => events.iter().any(|ev| ev.matches_lookback_pass(lookback)),
+            _ => self.is_lookback() == lookback,
+        }
+    }
+
     /// Returns `true` if this trigger event (or any leaf inside `AnyOf`) satisfies `pred`.
     pub(crate) fn any_leaf(&self, pred: &mut impl FnMut(&Self) -> bool) -> bool {
         match self {
@@ -1297,6 +1307,12 @@ impl TriggerSpec {
     #[must_use]
     pub fn is_lookback(&self) -> bool {
         self.event.is_lookback()
+    }
+
+    /// Whether this trigger participates in the given lookback discovery pass.
+    #[must_use]
+    pub fn matches_lookback_pass(&self, lookback: bool) -> bool {
+        self.event.matches_lookback_pass(lookback)
     }
 
     /// Whether this trigger functions while its source is in `zone`.

@@ -38,6 +38,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Army".to_string(),
         "Assassin".to_string(),
         "Bear".to_string(),
+        "Plant".to_string(),
+        "Detective".to_string(),
         "Squirrel".to_string(),
         "Beast".to_string(),
         "Berserker".to_string(),
@@ -45669,4 +45671,400 @@ fn wave_a22_winter_delirium_min_distinct_card_types() {
     assert_eq!(object(&g, 3).zone(), ObjectZone::Exile);
     assert_eq!(object(&g, 4).zone(), ObjectZone::Exile);
     assert_eq!(object(&g, 5).zone(), ObjectZone::Exile);
+}
+
+#[test]
+fn qa_manual_b35_cryptid_inspector_does_not_trigger_on_face_up_entry() {
+    let vocab = test_vocab();
+    let inspector = compile_card(
+        &vocab,
+        "Cryptid Inspector",
+        "Creature \u{2014} Elf Detective",
+        Some("{2}{G}"),
+        Some(("2", "3")),
+        "Vigilance\nWhenever a face-down permanent you control enters and whenever this creature or another permanent you control is turned face up, put a +1/+1 counter on this creature.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: inspector,
+        }],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        2,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "Face-up entry of Cryptid Inspector must NOT trigger face-down entry ability"
+    );
+}
+
+#[test]
+fn qa_manual_b35_aven_riftwatcher_enters_or_leaves_triggers_on_entry() {
+    let vocab = test_vocab();
+    let riftwatcher = compile_card(
+        &vocab,
+        "Aven Riftwatcher",
+        "Creature \u{2014} Bird Soldier",
+        Some("{2}{W}"),
+        Some(("2", "3")),
+        "Flying\nVanishing 3\nWhen this creature enters or leaves the battlefield, you gain 2 life.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: riftwatcher,
+        }],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        2,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Enters -> AnyOf([Enters, LeavesBattlefield]) must trigger!
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Aven Riftwatcher ETB trigger must be placed on the stack"
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().life_total(ALICE),
+        Some(&22.into()),
+        "Aven Riftwatcher entry must gain 2 life"
+    );
+}
+
+#[test]
+fn qa_manual_b35_cloudspire_skycycle_and_sea_kings_blessing_require_at_least_one_target() {
+    let vocab = test_vocab();
+    let skycycle = compile_card(
+        &vocab,
+        "Cloudspire Skycycle",
+        "Artifact \u{2014} Vehicle",
+        Some("{1}{R}{W}"),
+        Some(("2", "3")),
+        "Flying\nWhen this Vehicle enters, distribute two +1/+1 counters among one or two other target Vehicles and/or creatures you control.\nCrew 1",
+    );
+    let blessing = compile_card(
+        &vocab,
+        "Sea Kings' Blessing",
+        "Instant",
+        Some("{U}"),
+        None,
+        "One or more target creatures become blue until end of turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: skycycle,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blessing,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        2,
+    );
+    // 1. Sea Kings' Blessing must REJECT a 0-target cast.
+    let zero_cast = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        zero_cast.is_err(),
+        "Sea Kings' Blessing ('One or more target creatures') must reject a 0-target cast"
+    );
+
+    // 2. Cloudspire Skycycle ETB trigger must require min 1, max 2 targets (not min 0).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Red, 1),
+                    (ManaType::White, 1),
+                    (ManaType::Colourless, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let pending = game
+        .pending_decision()
+        .expect("Cloudspire Skycycle ETB must prompt for targets");
+    let RuleFrame::TriggerTarget(frame) = pending.frame() else {
+        panic!("expected TriggerTarget, got {:?}", pending.frame());
+    };
+    assert_eq!(
+        frame.permanent_target_bounds(),
+        Some((1, 2)),
+        "Cloudspire Skycycle must require 1 to 2 targets (not 0 to 2)"
+    );
+}
+
+#[test]
+fn qa_manual_b35_urzas_avenger_prompts_for_one_chosen_keyword() {
+    let vocab = test_vocab();
+    let avenger = compile_card(
+        &vocab,
+        "Urza's Avenger",
+        "Artifact Creature \u{2014} Shapeshifter",
+        Some("{6}"),
+        Some(("4", "4")),
+        "{0}: This creature gets -1/-1 and gains your choice of banding, flying, first strike, or trample until end of turn.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: avenger,
+        }],
+        &[],
+        2,
+    );
+    let avenger_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: avenger_id,
+            ability: spellwake_engine::activated::ActivatedAbilityId(1000),
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let pending = game
+        .pending_decision()
+        .expect("Urza's Avenger must prompt to choose one of the four keywords");
+    assert!(
+        matches!(
+            pending.frame(),
+            RuleFrame::PromptChoice(_) | RuleFrame::OptionIndex(_)
+        ),
+        "expected keyword branch choice prompt, got {:?}",
+        pending.frame()
+    );
+    // Pick option 1 (flying).
+    game = match pending.frame() {
+        RuleFrame::PromptChoice(_) => reply(
+            &game,
+            DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+        ),
+        RuleFrame::OptionIndex(_) => reply(&game, DecisionReply::OptionIndex(1)),
+        _ => unreachable!(),
+    };
+    let chars = game
+        .execution()
+        .current_characteristics(avenger_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "chosen keyword Flying must be granted"
+    );
+    assert!(
+        !chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Trample),
+        "unchosen keyword Trample must NOT be granted"
+    );
+}
+
+#[test]
+fn qa_manual_b35_apple_of_eden_does_not_prompt_optional_take_for_play_permission() {
+    let vocab = test_vocab();
+    let apple = compile_card(
+        &vocab,
+        "Apple of Eden, Isu Relic",
+        "Legendary Artifact",
+        Some("{4}"),
+        None,
+        "{T}, Pay 4 life, Sacrifice Apple of Eden: Look at target opponent's hand and exile those cards face down. You may play those cards this turn, and mana of any type can be spent to cast them. Until end of turn, whenever you play a land or cast a spell this way, its owner draws a card. At the beginning of the next end step, return the exiled cards to their owner's hand. Activate only as a sorcery.",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: apple,
+        }],
+        &[],
+        2,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&game, 1).id(),
+            ability: spellwake_engine::activated::ActivatedAbilityId(1000),
+            target: TargetRef::Player(BOB),
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.pending_decision().is_none(),
+        "Apple of Eden must grant play permission directly without a Take/Decline resolution prompt (got {:?})",
+        game.pending_decision().map(|d| d.frame())
+    );
+}
+
+#[test]
+fn qa_manual_b35_cultivator_colossus_does_not_draw_or_loop_without_land_in_hand() {
+    let vocab = test_vocab();
+    let colossus = compile_card(
+        &vocab,
+        "Cultivator Colossus",
+        "Creature \u{2014} Plant Beast",
+        Some("{4}{G}{G}{G}"),
+        Some(("*", "*")),
+        "Trample\nCultivator Colossus's power and toughness are each equal to the number of lands you control.\nWhen this creature enters, you may put a land card from your hand onto the battlefield tapped. If you do, draw a card and repeat this process.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: colossus,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 3),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        4,
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 3), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Colossus enters -> ETB triggers
+    game = resolve_top(&game); // ETB resolves
+    if let Some(pending) = game.pending_decision()
+        && let RuleFrame::OptionalEffect(opt) = pending.frame()
+        && opt.options().contains(&OptionalEffectChoice::Take)
+    {
+        game = reply(
+            &game,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    assert!(
+        game.pending_decision().is_none(),
+        "Cultivator Colossus must NOT repeat when no land was put onto the battlefield"
+    );
+    let alice_hand = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        alice_hand, 1,
+        "Cultivator Colossus must NOT draw a card when no land was put onto the battlefield"
+    );
 }

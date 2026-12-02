@@ -3316,7 +3316,9 @@ fn parse_distribute_target_subject(ts: &mut TokenStream<'_>) -> PResult<SubjectR
                 if is_target {
                     return Ok(SubjectRef::TargetObject {
                         filter: Box::new(flt),
-                        count: crate::v2::ir::TargetCount::UpTo(
+                        count: crate::v2::ir::TargetCount::Range(
+                            u16::try_from(nums.iter().copied().min().unwrap_or(1).max(1))
+                                .unwrap_or(1),
                             u16::try_from(max_n.max(1)).unwrap_or(1),
                         ),
                         another,

@@ -1597,8 +1597,10 @@ pub(crate) fn lower_effects_into(
             if let Some(div_kind) = SingleTargetKind::from_body_target(&bt) {
                 let total_expr = value::lower_value_expr(dmg_amt, ctx)?;
                 let max_targets = match tc {
-                    v2::TargetCount::Exact(n) | v2::TargetCount::UpTo(n) => Some(n),
-                    v2::TargetCount::AnyNumber => None,
+                    v2::TargetCount::Exact(n)
+                    | v2::TargetCount::UpTo(n)
+                    | v2::TargetCount::Range(_, n) => Some(n),
+                    v2::TargetCount::AnyNumber | v2::TargetCount::OneOrMore => None,
                     v2::TargetCount::VariableX | v2::TargetCount::UpToX => None,
                 };
                 let (min_b, max_b) = atoms::lower_target_count_bounds(tc)?;
@@ -4446,8 +4448,13 @@ fn try_fuse_conditional_divided_damage(
     acc.target_bounds = None;
     acc.up_to_one = false;
     let max_targets = match t_count {
-        v2::TargetCount::Exact(n) | v2::TargetCount::UpTo(n) => Some(n),
-        v2::TargetCount::AnyNumber | v2::TargetCount::VariableX | v2::TargetCount::UpToX => None,
+        v2::TargetCount::Exact(n) | v2::TargetCount::UpTo(n) | v2::TargetCount::Range(_, n) => {
+            Some(n)
+        }
+        v2::TargetCount::AnyNumber
+        | v2::TargetCount::OneOrMore
+        | v2::TargetCount::VariableX
+        | v2::TargetCount::UpToX => None,
     };
     acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::divided(
         amt,
@@ -11700,10 +11707,13 @@ fn lower_deal_damage(
         acc.target_bounds = None;
         acc.up_to_one = false;
         let max_targets = match t_count {
-            v2::TargetCount::Exact(n) | v2::TargetCount::UpTo(n) => Some(n),
-            v2::TargetCount::AnyNumber | v2::TargetCount::VariableX | v2::TargetCount::UpToX => {
-                None
+            v2::TargetCount::Exact(n) | v2::TargetCount::UpTo(n) | v2::TargetCount::Range(_, n) => {
+                Some(n)
             }
+            v2::TargetCount::AnyNumber
+            | v2::TargetCount::OneOrMore
+            | v2::TargetCount::VariableX
+            | v2::TargetCount::UpToX => None,
         };
         acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::divided(
             amt,
@@ -12053,9 +12063,10 @@ fn damage_announced_bounds(count: v2::TargetCount) -> Option<(u16, u16)> {
     match count {
         v2::TargetCount::Exact(n) if n > 1 => Some((n, n)),
         v2::TargetCount::UpTo(n) if n >= 1 => Some((0, n)),
-        v2::TargetCount::AnyNumber | v2::TargetCount::VariableX | v2::TargetCount::UpToX => {
-            Some((0, u16::MAX))
-        }
+        v2::TargetCount::AnyNumber
+        | v2::TargetCount::OneOrMore
+        | v2::TargetCount::VariableX
+        | v2::TargetCount::UpToX => Some((0, u16::MAX)),
         _ => None,
     }
 }
@@ -14667,6 +14678,73 @@ fn lower_optional_core(
     });
     lower_effects_into(body_to_lower, acc, ctx)?;
     let raw_count = acc.instructions.len().saturating_sub(opt_idx + 1);
+    // "You may play/cast those cards this turn" is a play permission, not a Take/Decline resolution choice.
+    if raw_count == 1
+        && matches!(
+            &acc.instructions[opt_idx + 1],
+            Instruction::ApplyContinuous(spec)
+                if matches!(spec.payload, spellwake_engine::toolbox::ContinuousPayload::PlayPermission { .. })
+        )
+    {
+        acc.instructions.remove(opt_idx);
+        if record_succeeded {
+            let slot = ctx.alloc_binding()?;
+            acc.push(Instruction::BindEnv {
+                binding: slot,
+                value: Box::new(ExecValue::Bool(true)),
+            });
+            ctx.last_succeeded_binding = Some(slot);
+        }
+        return Ok(());
+    }
+    // If an optional sequence starts with a hand ZoneOp followed by follow-up instructions
+    // (e.g. Cultivator Colossus: "you may put a land card from your hand onto the battlefield tapped.
+    // If you do, draw a card and repeat this process."), guard the follow-up on the move's `bind_succeeded`
+    // so accepting with 0 matching cards in hand never executes the follow-up or loops infinitely.
+    if raw_count >= 2
+        && let Instruction::ZoneOp(spec) = &acc.instructions[opt_idx + 1]
+        && let Some(ok_slot) = spec.bind_succeeded
+        && matches!(
+            &spec.source,
+            ObjectQuery::ZoneScan {
+                zone: QueryZone::Hand(_),
+                ..
+            }
+        )
+        && !acc.instructions[(opt_idx + 2)..].iter().any(|ins| {
+            matches!(
+                ins,
+                Instruction::BranchCondition { .. }
+                    | Instruction::Jump { .. }
+                    | Instruction::OptionalSequence { .. }
+            )
+        })
+    {
+        let followup: Vec<Instruction> = acc.instructions.drain((opt_idx + 2)..).collect();
+        if let Some(Instruction::OptionalSequence { instructions, .. }) =
+            acc.instructions.get_mut(opt_idx)
+        {
+            *instructions = 1;
+        }
+        acc.instructions.insert(
+            opt_idx,
+            Instruction::BindEnv {
+                binding: ok_slot,
+                value: Box::new(ExecValue::Bool(false)),
+            },
+        );
+        let branch_idx = acc.instructions.len();
+        let dest = branch_idx + 1 + followup.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::BoundBool(ok_slot)),
+            destination: dest,
+        });
+        acc.instructions.extend(followup);
+        if record_succeeded {
+            ctx.last_succeeded_binding = Some(ok_slot);
+        }
+        return Ok(());
+    }
     if raw_count == 0 {
         acc.instructions.truncate(opt_idx);
         if record_succeeded {
