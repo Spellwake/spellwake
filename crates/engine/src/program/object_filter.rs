@@ -1517,6 +1517,8 @@ pub enum FilterStatKind {
     ObjectControllerGraveyardSize,
     /// Number of lands the candidate object's controller controls.
     ObjectControllerLandCount,
+    /// Number of distinct creatures of `CreatureTypeId` that dealt combat damage to the candidate object's controller this turn (e.g. Admiral Beckett Brass).
+    ObjectControllerCombatDamageSourcesOfSubtype(CreatureTypeId),
 }
 
 /// Compositional, `Copy`-preserving right-hand-side value for [`DynamicStatBound`].
@@ -1606,6 +1608,10 @@ pub enum SharedObjectProperty {
     AttackedTarget,
     /// Candidate permanent has the reference permanent attached to it.
     AttachedBy,
+    /// Candidate permanent was put onto the battlefield by an ability of the reference permanent (CR 607.2).
+    PutOntoBattlefieldWith,
+    /// Candidate attacking creature became blocked by only the reference creature this combat.
+    SoleBlockerThisCombat,
 }
 
 /// Reference object(s) against which [`ObjectRelationPredicate`] compares a candidate.
@@ -4010,6 +4016,12 @@ impl ObjectFilter {
                 anchor.rewrite(from, to);
             }
             if let Some(bound) = &mut c.dynamic_stat_bound {
+                if let FilterStatKind::ObjectControllerCombatDamageSourcesOfSubtype(ct) =
+                    &mut bound.stat
+                    && *ct == from
+                {
+                    *ct = to;
+                }
                 bound.value.rewrite(from, to);
             }
         }
@@ -4048,6 +4060,11 @@ impl ObjectFilter {
                 anchor.validate_vocabulary(vocabulary)?;
             }
             if let Some(bound) = c.dynamic_stat_bound {
+                if let FilterStatKind::ObjectControllerCombatDamageSourcesOfSubtype(ct) = bound.stat
+                    && vocabulary.label(ct).is_none()
+                {
+                    return Err(DefinitionError::ForeignCreatureType);
+                }
                 bound.value.validate_vocabulary(vocabulary)?;
             }
             Ok(())

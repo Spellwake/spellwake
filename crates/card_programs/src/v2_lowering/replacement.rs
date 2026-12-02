@@ -2117,6 +2117,79 @@ fn lower_as_enters(
         if let (
             v2::Effect::PromptChoice {
                 chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::Color),
+            },
+            Some(v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::Color),
+            }),
+        ) = (&effects[i], effects.get(i + 1))
+        {
+            const TWO_COLOR_LABELS: &[&str] = &[
+                "White and Blue",
+                "White and Black",
+                "White and Red",
+                "White and Green",
+                "Blue and Black",
+                "Blue and Red",
+                "Blue and Green",
+                "Black and Red",
+                "Black and Green",
+                "Red and Green",
+            ];
+            let masks = vec![
+                EntryOptionEffect::ChooseColorMask(
+                    spellwake_engine::program::ColorMask::WHITE
+                        .union(spellwake_engine::program::ColorMask::BLUE),
+                ),
+                EntryOptionEffect::ChooseColorMask(
+                    spellwake_engine::program::ColorMask::WHITE
+                        .union(spellwake_engine::program::ColorMask::BLACK),
+                ),
+                EntryOptionEffect::ChooseColorMask(
+                    spellwake_engine::program::ColorMask::WHITE
+                        .union(spellwake_engine::program::ColorMask::RED),
+                ),
+                EntryOptionEffect::ChooseColorMask(
+                    spellwake_engine::program::ColorMask::WHITE
+                        .union(spellwake_engine::program::ColorMask::GREEN),
+                ),
+                EntryOptionEffect::ChooseColorMask(
+                    spellwake_engine::program::ColorMask::BLUE
+                        .union(spellwake_engine::program::ColorMask::BLACK),
+                ),
+                EntryOptionEffect::ChooseColorMask(
+                    spellwake_engine::program::ColorMask::BLUE
+                        .union(spellwake_engine::program::ColorMask::RED),
+                ),
+                EntryOptionEffect::ChooseColorMask(
+                    spellwake_engine::program::ColorMask::BLUE
+                        .union(spellwake_engine::program::ColorMask::GREEN),
+                ),
+                EntryOptionEffect::ChooseColorMask(
+                    spellwake_engine::program::ColorMask::BLACK
+                        .union(spellwake_engine::program::ColorMask::RED),
+                ),
+                EntryOptionEffect::ChooseColorMask(
+                    spellwake_engine::program::ColorMask::BLACK
+                        .union(spellwake_engine::program::ColorMask::GREEN),
+                ),
+                EntryOptionEffect::ChooseColorMask(
+                    spellwake_engine::program::ColorMask::RED
+                        .union(spellwake_engine::program::ColorMask::GREEN),
+                ),
+            ];
+            set_entry_tap(program, EntryTap::ChooseOptions(TWO_COLOR_LABELS))?;
+            program
+                .entry_counter_abilities
+                .push(EntryCounterAbility::OptionChoiceEffect(masks));
+            i += 2;
+            continue;
+        }
+
+        if let (
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
                 kind:
                     v2::ChoiceKind::ChooseObject(v2::SubjectRef::Player(
                         v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer,

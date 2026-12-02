@@ -996,6 +996,32 @@ impl EffectWindow {
             }
         }
         let evaluated = self.evaluated_characteristics()?;
+        if matches!(origin, DamageOrigin::Resolution { .. }) && inputs.len() == 1 {
+            let cap = match inputs[0].target {
+                DamageRecipient::Player(seat) => self
+                    .life
+                    .get(seat)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into())
+                    .max(0.into()),
+                DamageRecipient::Planeswalker(obj) => self
+                    .counters_of_kind(obj, CounterKind::Loyalty)
+                    .max(0.into()),
+                DamageRecipient::Creature(obj) => evaluated
+                    .objects
+                    .get(&obj)
+                    .and_then(|o| o.power_toughness.as_ref())
+                    .map_or_else(|| 0.into(), |pt| pt.derived.toughness.clone())
+                    .max(0.into()),
+                DamageRecipient::Battle(obj) => self
+                    .counters_of_kind(obj, CounterKind::Defense)
+                    .max(0.into()),
+            };
+            self.state_tracks.set(
+                crate::toolbox::StateTrackKey::Global("last_damage_target_cap".to_owned()),
+                crate::toolbox::StateTrackValue::Int(cap),
+            );
+        }
         let mut controllers = BTreeMap::new();
         for input in &inputs {
             controllers.insert(

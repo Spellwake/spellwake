@@ -382,6 +382,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) played_from_exile_this_turn: BTreeSet<SeatId>,
     /// Detailed token-creation records per creator during the current turn.
     pub(crate) tokens_created_records_this_turn: BTreeMap<SeatId, Vec<ZoneMoveTurnRecord>>,
+    pub(crate) spells_countered_by_opponent_records_this_turn:
+        BTreeMap<SeatId, Vec<ZoneMoveTurnRecord>>,
     /// Player who held the monarch designation as the current turn began.
     pub(crate) monarch_at_turn_start: Option<SeatId>,
     /// Permanent game-long player designation for `ThresholdDesignation::EnduringStory` (mirrors `city_blessing`).
@@ -397,6 +399,8 @@ pub(crate) struct CharacteristicState {
         BTreeMap<(ObjectId, crate::effects::CounterKind), u16>,
     /// Total counters of each kind placed on each object by a specific seat during the current turn.
     pub(crate) counters_put_by_controller_this_turn:
+        BTreeMap<(ObjectId, SeatId, crate::effects::CounterKind), u16>,
+    pub(crate) counters_removed_by_controller_this_turn:
         BTreeMap<(ObjectId, SeatId, crate::effects::CounterKind), u16>,
     /// Number of times each object regenerated during the current turn.
     pub(crate) regenerated_this_turn: BTreeMap<ObjectId, u16>,
@@ -497,9 +501,11 @@ pub(crate) struct CharacteristicState {
     pub(crate) imprinted_cards: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) ability_donors_in_exile: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) linked_exiles: BTreeMap<ObjectId, Vec<ObjectId>>,
+    pub(crate) linked_put_onto_battlefield: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) granted_suspend: BTreeSet<ObjectId>,
     pub(crate) chosen_entry_players: BTreeMap<ObjectId, [crate::priority::SeatId; 2]>,
     pub(crate) entry_color_choices: BTreeMap<ObjectId, Color>,
+    pub(crate) entry_color_masks: BTreeMap<ObjectId, crate::program::ColorMask>,
     pub(crate) entry_option_choices: BTreeMap<ObjectId, u8>,
     pub(crate) entry_player_choices: BTreeMap<ObjectId, SeatId>,
     pub(crate) name_stickers: BTreeMap<ObjectId, Vec<String>>,
@@ -706,6 +712,7 @@ impl Default for CharacteristicState {
             surveilled_players_this_turn: BTreeSet::new(),
             played_from_exile_this_turn: BTreeSet::new(),
             tokens_created_records_this_turn: BTreeMap::new(),
+            spells_countered_by_opponent_records_this_turn: BTreeMap::new(),
             monarch_at_turn_start: None,
             enduring_story_players: BTreeSet::new(),
             haunting_target: BTreeMap::new(),
@@ -713,6 +720,7 @@ impl Default for CharacteristicState {
             times_counters_put_on_object_this_turn: BTreeMap::new(),
             counters_put_by_kind_this_turn: BTreeMap::new(),
             counters_put_by_controller_this_turn: BTreeMap::new(),
+            counters_removed_by_controller_this_turn: BTreeMap::new(),
             regenerated_this_turn: BTreeMap::new(),
             times_attacked_this_turn: BTreeMap::new(),
             dealt_damage_by_source_this_turn: BTreeMap::new(),
@@ -768,9 +776,11 @@ impl Default for CharacteristicState {
             imprinted_cards: BTreeMap::new(),
             ability_donors_in_exile: BTreeMap::new(),
             linked_exiles: BTreeMap::new(),
+            linked_put_onto_battlefield: BTreeMap::new(),
             granted_suspend: BTreeSet::new(),
             chosen_entry_players: BTreeMap::new(),
             entry_color_choices: BTreeMap::new(),
+            entry_color_masks: BTreeMap::new(),
             entry_option_choices: BTreeMap::new(),
             entry_player_choices: BTreeMap::new(),
             name_stickers: BTreeMap::new(),
@@ -1591,10 +1601,12 @@ impl CharacteristicState {
         self.surveilled_players_this_turn.clear();
         self.played_from_exile_this_turn.clear();
         self.tokens_created_records_this_turn.clear();
+        self.spells_countered_by_opponent_records_this_turn.clear();
         self.times_tapped_this_turn.clear();
         self.times_counters_put_on_object_this_turn.clear();
         self.counters_put_by_kind_this_turn.clear();
         self.counters_put_by_controller_this_turn.clear();
+        self.counters_removed_by_controller_this_turn.clear();
         self.regenerated_this_turn.clear();
         self.times_attacked_this_turn.clear();
         self.dealt_damage_by_source_this_turn.clear();
@@ -2065,6 +2077,18 @@ impl CharacteristicState {
         });
         removed
     }
+    /// Return the combined color mask chosen as `object` entered (supports single-color and multi-color entry choices).
+    #[must_use]
+    pub(crate) fn entry_chosen_color_mask(&self, object: ObjectId) -> crate::program::ColorMask {
+        if let Some(&mask) = self.entry_color_masks.get(&object) {
+            return mask;
+        }
+        if let Some(&color) = self.entry_color_choices.get(&object) {
+            return crate::program::ColorMask::from_color(color);
+        }
+        crate::program::ColorMask::EMPTY
+    }
+
     pub(crate) fn retain_battlefield(
         &mut self,
         live: &BTreeSet<ObjectId>,
@@ -2096,9 +2120,13 @@ impl CharacteristicState {
             .retain(|source, _| live.contains(source));
         self.ability_donors_in_exile
             .retain(|source, _| live.contains(source));
+        self.linked_put_onto_battlefield
+            .retain(|source, _| live.contains(source));
         self.chosen_entry_players
             .retain(|source, _| live.contains(source));
         self.entry_color_choices
+            .retain(|source, _| live.contains(source));
+        self.entry_color_masks
             .retain(|source, _| live.contains(source));
         self.entry_option_choices
             .retain(|source, _| live.contains(source));

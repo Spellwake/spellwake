@@ -2876,6 +2876,7 @@ impl EffectWindow {
         let cause_actor = match &cause {
             EventCause::TurnFaceUp { actor, .. } => Some(*actor),
             EventCause::Instruction { entry, .. }
+            | EventCause::CounterSpell { entry, .. }
             | EventCause::ActivatedAbilityCost { entry, .. } => self
                 .window
                 .entries()
@@ -2883,6 +2884,22 @@ impl EffectWindow {
                 .chain(self.window.resolving())
                 .find(|item| item.id() == *entry)
                 .map(crate::stack_window::StackEntry::controller),
+            _ => None,
+        };
+        let cause_source_object = match &cause {
+            EventCause::Instruction { entry, .. } => self
+                .window
+                .entries()
+                .iter()
+                .chain(self.window.resolving())
+                .find(|item| item.id() == *entry)
+                .and_then(|item| match item.kind() {
+                    crate::stack_window::StackKind::ActivatedAbility { source }
+                    | crate::stack_window::StackKind::TriggeredAbility { source } => {
+                        Some(source.id())
+                    }
+                    _ => None,
+                }),
             _ => None,
         };
         let departing_link_sources = values
@@ -2908,6 +2925,40 @@ impl EffectWindow {
             }
             match value {
                 RulesOccurrence::ZoneChange(change) => {
+                    if change.before.object.zone() == ObjectZone::Stack
+                        && change.reason == crate::occurrence::ZoneReason::Countered
+                        && let Some(ctrl) = change.before.object.controller()
+                        && cause_actor.is_some_and(|actor| actor != ctrl)
+                    {
+                        let mut types = crate::program::CardTypeMask::EMPTY;
+                        for &kind in &change.before.types {
+                            types = types.with(kind);
+                        }
+                        let mut colors = crate::program::ColorMask::EMPTY;
+                        for &color in &change.before.colors {
+                            colors = colors.with(color);
+                        }
+                        let mut supertypes = crate::program::SupertypeMask::EMPTY;
+                        for &sup in &change.before.current_supertypes {
+                            supertypes = supertypes
+                                .union(crate::program::SupertypeMask::from_supertype(sup));
+                        }
+                        self.characteristics
+                            .spells_countered_by_opponent_records_this_turn
+                            .entry(ctrl)
+                            .or_default()
+                            .push(crate::characteristics::ZoneMoveTurnRecord {
+                                owner: change.before.object.owner(),
+                                previous_controller: Some(ctrl),
+                                from_battlefield: false,
+                                from_zone: Some(crate::program::SourceZoneKind::Stack),
+                                types,
+                                colors,
+                                supertypes,
+                                subtypes: change.before.creature_subtypes.clone(),
+                                artifact_subtypes: change.before.artifact_subtypes.clone(),
+                            });
+                    }
                     if matches!(change.after.object.zone(), ObjectZone::Graveyard(_)) {
                         self.characteristics
                             .put_into_gy_this_turn
@@ -2944,9 +2995,31 @@ impl EffectWindow {
                             *count = count.saturating_add(1);
                         }
                     }
+                    if change.before.object.zone() == ObjectZone::Battlefield
+                        && matches!(
+                            change.reason,
+                            crate::occurrence::ZoneReason::Sacrifice { .. }
+                                | crate::occurrence::ZoneReason::SacrificeCost
+                        )
+                        && matches!(cause, EventCause::ActivatedAbilityCost { .. })
+                    {
+                        self.state_tracks.add_int(
+                            crate::toolbox::StateTrackKey::Global(
+                                "last_activated_ability_permanents_sacrificed".to_owned(),
+                            ),
+                            &1.into(),
+                        );
+                    }
                     if change.after.object.zone() == ObjectZone::Battlefield
                         && change.before.object.zone() != ObjectZone::Battlefield
                     {
+                        if let Some(src) = cause_source_object {
+                            self.characteristics
+                                .linked_put_onto_battlefield
+                                .entry(src)
+                                .or_default()
+                                .push(change.after.object.id());
+                        }
                         self.characteristics
                             .entered_objects_this_turn
                             .insert(change.after.object.id());
@@ -3706,11 +3779,58 @@ impl EffectWindow {
                 }
                 RulesOccurrence::PermanentCounterChanged {
                     object,
+                    kind,
                     before: old_cnt,
                     after: new_cnt,
                     ..
+                } => {
+                    if new_cnt > old_cnt {
+                        self.characteristics
+                            .counters_put_on_objects_this_turn
+                            .insert(*object);
+                    }
+                    if new_cnt < old_cnt
+                        && let Some(ctrl) = before
+                            .evaluated
+                            .get(*object)
+                            .and_then(|o| o.controller)
+                            .or_else(|| evaluated.get(*object).and_then(|o| o.controller))
+                    {
+                        let delta = old_cnt.minus(new_cnt);
+                        let amount = delta
+                            .to_usize()
+                            .map_or(0u16, |n| u16::try_from(n).unwrap_or(u16::MAX));
+                        if amount > 0 {
+                            let entry = self
+                                .characteristics
+                                .counters_removed_by_controller_this_turn
+                                .entry((*object, ctrl, *kind))
+                                .or_insert(0);
+                            *entry = entry.saturating_add(amount);
+                        }
+                    }
+                    if new_cnt > old_cnt
+                        && let Some(perm) = evaluated
+                            .get(*object)
+                            .filter(|o| o.zone == ObjectZone::Battlefield && o.is_creature())
+                    {
+                        let delta = new_cnt.minus(old_cnt);
+                        let amount = delta
+                            .to_usize()
+                            .map_or(0u16, |n| u16::try_from(n).unwrap_or(u16::MAX));
+                        if amount > 0
+                            && let Some(seat) = cause_actor.or(perm.controller)
+                        {
+                            let count = self
+                                .characteristics
+                                .counters_placed_on_creatures_this_turn
+                                .entry(seat)
+                                .or_insert(0);
+                            *count = count.saturating_add(amount);
+                        }
+                    }
                 }
-                | RulesOccurrence::ChargeCountersChanged {
+                RulesOccurrence::ChargeCountersChanged {
                     object,
                     before: old_cnt,
                     after: new_cnt,

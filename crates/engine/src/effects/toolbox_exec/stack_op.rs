@@ -338,6 +338,20 @@ impl EffectWindow {
                             TriggerRelated::SpellCast(cast) => Some(cast.entry()),
                             TriggerRelated::TargetingEntry(id)
                             | TriggerRelated::SpellCopied { entry: id, .. } => Some(*id),
+                            TriggerRelated::ManaSource(src_id) => self
+                                .window
+                                .entries()
+                                .iter()
+                                .rev()
+                                .find(|e| {
+                                    e.id() != entry.id()
+                                        && matches!(
+                                            e.kind(),
+                                            StackKind::ActivatedAbility { source }
+                                                if source.id() == *src_id
+                                        )
+                                })
+                                .map(StackEntry::id),
                             _ => None,
                         })
                         .filter(|&id| id != entry.id()),
@@ -497,6 +511,20 @@ impl EffectWindow {
                             TriggerRelated::SpellCast(cast) => Some(cast.entry()),
                             TriggerRelated::TargetingEntry(id)
                             | TriggerRelated::SpellCopied { entry: id, .. } => Some(*id),
+                            TriggerRelated::ManaSource(src_id) => self
+                                .window
+                                .entries()
+                                .iter()
+                                .rev()
+                                .find(|e| {
+                                    e.id() != entry.id()
+                                        && matches!(
+                                            e.kind(),
+                                            StackKind::ActivatedAbility { source }
+                                                if source.id() == *src_id
+                                        )
+                                })
+                                .map(StackEntry::id),
                             _ => None,
                         })
                         .filter(|&id| id != entry.id()),

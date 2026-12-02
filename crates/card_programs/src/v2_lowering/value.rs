@@ -567,7 +567,8 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::ManaSymbolsOfColor(_)
                     | ObjectStatKind::TimesRegeneratedThisTurn
                     | ObjectStatKind::TotalToxic
-                    | ObjectStatKind::SharedCardTypesWithSourceExiled => {
+                    | ObjectStatKind::SharedCardTypesWithSourceExiled
+                    | ObjectStatKind::SharedColorsWithSourceChosen => {
                         ValueObjectRef::SacrificedPermanent
                     }
                     ObjectStatKind::Power
@@ -1550,14 +1551,45 @@ pub(crate) fn lower_value_expr(
                 Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
             }
         }
+        v2::ValueExpr::ManaSymbolSpentOnX(sym) => {
+            let tag = match sym {
+                v2::ManaSymbol::White => "W",
+                v2::ManaSymbol::Blue => "U",
+                v2::ManaSymbol::Black => "B",
+                v2::ManaSymbol::Red => "R",
+                v2::ManaSymbol::Green => "G",
+                _ => return Err(LoweringError::Unsupported("v2:value:unsupported-pillar5")),
+            };
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                        spellwake_engine::toolbox::ObjectQuery::Source,
+                    )),
+                    name: format!("mana_spent_on_x_{tag}"),
+                },
+            )))
+        }
+        v2::ValueExpr::MatchingChosenColorsCount(subject) => {
+            let obj_ref = match subject.as_ref() {
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatSpell
+                    | v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::ThatPermanent,
+                ) => ValueObjectRef::TriggerSubject,
+                other => lower_value_object_ref(other, ctx)?,
+            };
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::SharedColorsWithSourceChosen,
+            })
+        }
         v2::ValueExpr::VotesCount { .. }
         | v2::ValueExpr::ModesChosenCount(_)
-        | v2::ValueExpr::ManaSymbolSpentOnX(_)
         | v2::ValueExpr::ChromaInActivationCosts { .. }
         | v2::ValueExpr::DieRollDistinctResults
         | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
         | v2::ValueExpr::GreatestNotedNumber
-        | v2::ValueExpr::MatchingChosenColorsCount(_)
         | v2::ValueExpr::DevotionToChosenColor
         | v2::ValueExpr::MinimumDeckSize => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
@@ -1890,8 +1922,37 @@ pub(crate) fn lower_value_expr(
         }
         v2::ValueExpr::CappedBy { expr: inner, caps } => {
             let mut acc = lower_value_expr(inner, ctx)?;
+            let mut emitted_damage_target_cap = false;
+            let has_damage_target_cap_bundle = caps
+                .iter()
+                .any(|c| matches!(c, v2::ValueExpr::LifeTotalBeforeDamage(_)))
+                && caps
+                    .iter()
+                    .any(|c| matches!(c, v2::ValueExpr::LoyaltyBeforeDamage(_)));
             for cap_expr in caps {
-                let cap = lower_value_expr(cap_expr, ctx)?;
+                let cap = if has_damage_target_cap_bundle
+                    && matches!(
+                        cap_expr,
+                        v2::ValueExpr::LifeTotalBeforeDamage(_)
+                            | v2::ValueExpr::LoyaltyBeforeDamage(_)
+                            | v2::ValueExpr::ObjectStat {
+                                stat: ast::StatKind::Toughness,
+                                ..
+                            }
+                    ) {
+                    if emitted_damage_target_cap {
+                        continue;
+                    }
+                    emitted_damage_target_cap = true;
+                    EngineValueExpr::StateTrackInt(Box::new(
+                        spellwake_engine::toolbox::StateTrackKeySpec {
+                            scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                            name: "last_damage_target_cap".to_owned(),
+                        },
+                    ))
+                } else {
+                    lower_value_expr(cap_expr, ctx)?
+                };
                 acc = EngineValueExpr::conditional(
                     acc.clone(),
                     Comparison::LessOrEqual,
@@ -2334,7 +2395,14 @@ fn lower_prior_action_count(
                 )));
             }
             if ctx.last_moved_binding.is_none() {
-                if let Some(ev) = ctx.trigger_damage_event {
+                if ctx.trigger_life_paid_to_activate {
+                    Ok(EngineValueExpr::StateTrackInt(Box::new(
+                        spellwake_engine::toolbox::StateTrackKeySpec {
+                            scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                            name: "last_activated_ability_life_paid".to_owned(),
+                        },
+                    )))
+                } else if let Some(ev) = ctx.trigger_damage_event {
                     Ok(EngineValueExpr::EventValue(ev))
                 } else if ctx.last_energy_paid {
                     Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))

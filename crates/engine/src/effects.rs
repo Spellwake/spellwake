@@ -6329,6 +6329,44 @@ impl EffectWindow {
                     ManaPaymentError::MissingRequired,
                 ));
             }
+            if let Some(spell_id) = self
+                .window
+                .entries()
+                .iter()
+                .find(|e| e.id() == entry)
+                .and_then(|e| self.window.spell_object(e))
+            {
+                for (mt, tag) in [
+                    (ManaType::White, "W"),
+                    (ManaType::Blue, "U"),
+                    (ManaType::Black, "B"),
+                    (ManaType::Red, "R"),
+                    (ManaType::Green, "G"),
+                ] {
+                    let spent_mt = spend
+                        .iter()
+                        .filter(|u| u.mana_type == mt)
+                        .fold(RulesInteger::from(0), |acc, u| acc.plus(&u.amount));
+                    let req_mt = unpaid_mana
+                        .required
+                        .get(&mt)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    let excess = spent_mt.minus(&req_mt).max(0.into());
+                    let on_x = if excess < x_needed {
+                        excess
+                    } else {
+                        x_needed.clone()
+                    };
+                    self.state_tracks.set(
+                        crate::toolbox::StateTrackKey::Object(
+                            spell_id,
+                            format!("mana_spent_on_x_{tag}"),
+                        ),
+                        crate::toolbox::StateTrackValue::Int(on_x),
+                    );
+                }
+            }
         }
         if payment
             .restricted_mana
@@ -9250,6 +9288,9 @@ impl EffectWindow {
         if let Some(color) = self.characteristics.entry_color_choices.remove(&old) {
             self.characteristics.entry_color_choices.insert(new, color);
         }
+        if let Some(mask) = self.characteristics.entry_color_masks.remove(&old) {
+            self.characteristics.entry_color_masks.insert(new, mask);
+        }
         if let Some(player) = self.characteristics.entry_player_choices.remove(&old) {
             self.characteristics
                 .entry_player_choices
@@ -11628,10 +11669,8 @@ impl EffectWindow {
             .flags
             .contains(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_COLOR)
             && !ability_source.is_some_and(|src| {
-                self.characteristics
-                    .entry_color_choices
-                    .get(&src)
-                    .is_some_and(|color| p.current_colors.contains(color))
+                let mask = self.characteristics.entry_chosen_color_mask(src);
+                p.current_colors.iter().any(|c| mask.contains(*c))
             })
         {
             return false;
@@ -14195,6 +14234,24 @@ impl EffectWindow {
                         .count();
                     Some(RulesInteger::from_usize(count))
                 }
+                crate::program::FilterStatKind::ObjectControllerCombatDamageSourcesOfSubtype(
+                    ct,
+                ) => {
+                    let seat = p.controller.unwrap_or(p.owner);
+                    let sources: BTreeSet<ObjectId> = self
+                        .characteristics
+                        .turn_damage_records
+                        .iter()
+                        .filter(|rec| {
+                            rec.combat
+                                && rec.amount > 0
+                                && rec.target_player == Some(seat)
+                                && rec.source_subtypes.contains(&ct)
+                        })
+                        .map(|rec| rec.source)
+                        .collect();
+                    Some(RulesInteger::from_usize(sources.len()))
+                }
                 stat => eval_object_stat(p, stat, || obj_mv(id, p)),
             };
             let rhs_val: Option<RulesInteger> = match bound.value {
@@ -14488,6 +14545,7 @@ impl EffectWindow {
                     &self.name_rules,
                     controller,
                     self.combat.as_ref(),
+                    Some(&self.characteristics),
                 )
             {
                 return false;

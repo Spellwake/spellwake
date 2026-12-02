@@ -553,6 +553,13 @@ fn lower_triggered_ability_with_engine_guards(
     }
     let prev_if_filter = ctx.intervening_if_object_filter;
     let prev_if_linked = ctx.intervening_if_linked_exile;
+    let prev_life_paid_to_activate = ctx.trigger_life_paid_to_activate;
+    ctx.trigger_life_paid_to_activate = matches!(
+        effective_spec.intervening_if.as_ref(),
+        Some(v2::ConditionExpr::Flag(
+            v2::ConditionFlag::LifePaidToActivate
+        ))
+    );
     if let Some(cond) = effective_spec.intervening_if.as_ref() {
         if let Some(flt) = extract_intervening_if_battlefield_filter(cond, ctx) {
             ctx.intervening_if_object_filter = Some(flt);
@@ -567,6 +574,7 @@ fn lower_triggered_ability_with_engine_guards(
     ctx.extremum_player_stat = prev_extremum_stat;
     ctx.intervening_if_object_filter = prev_if_filter;
     ctx.intervening_if_linked_exile = prev_if_linked;
+    ctx.trigger_life_paid_to_activate = prev_life_paid_to_activate;
     ctx.trigger_has_participant = prev_has_participant;
     ctx.trigger_has_object_subject = prev_has_object_subject;
     ctx.trigger_is_spell_cast = prev_is_spell_cast;

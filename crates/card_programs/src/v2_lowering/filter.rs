@@ -4261,6 +4261,104 @@ fn apply_predicates_to_clause(
                     value: spellwake_engine::program::DynamicBoundValue::Const(count),
                 });
             }
+            v2::FilterPredicate::ControlledByPlayerMatching(cond)
+                if clause.dynamic_stat_bound.is_none() =>
+            {
+                let mut matched = false;
+                if let v2::ConditionExpr::SubjectMatches {
+                    subject,
+                    filter: outer_flt,
+                } = cond.as_ref()
+                    && matches!(
+                        subject.as_ref(),
+                        v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+                    )
+                    && let [
+                        v2::FilterPredicate::DealtCombatDamageByCount {
+                            filter: src_flt,
+                            min_count,
+                        },
+                    ] = outer_flt.predicates.as_slice()
+                    && src_flt.subtypes.len() == 1
+                    && src_flt.forbidden_types.is_empty()
+                    && src_flt.any_colors.is_empty()
+                    && src_flt.forbidden_colors.is_empty()
+                    && src_flt.stat_bounds.is_empty()
+                    && src_flt.predicates.is_empty()
+                    && let Some(ct) = ctx.lookup_creature_type(&src_flt.subtypes[0])
+                {
+                    clause.dynamic_stat_bound = Some(spellwake_engine::program::DynamicStatBound {
+                        stat: spellwake_engine::program::FilterStatKind::ObjectControllerCombatDamageSourcesOfSubtype(ct),
+                        op: Comparison::GreaterOrEqual,
+                        value: spellwake_engine::program::DynamicBoundValue::Const(i16::from(
+                            *min_count,
+                        )),
+                    });
+                    matched = true;
+                }
+                if !matched {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:unsupported-pillar5",
+                    ));
+                }
+            }
+            v2::FilterPredicate::PutOntoBattlefieldWithSelf
+                if clause.relation_predicate.is_none() =>
+            {
+                clause.relation_predicate =
+                    Some(spellwake_engine::program::ObjectRelationPredicate {
+                        property:
+                            spellwake_engine::program::SharedObjectProperty::PutOntoBattlefieldWith,
+                        reference: spellwake_engine::program::RelationReference::Source,
+                        negated: false,
+                        match_all: false,
+                    });
+            }
+            v2::FilterPredicate::NotBlockedByOther {
+                this_combat: true, ..
+            } if clause.relation_predicate.is_none() => {
+                let reference = if ctx.has_object_target {
+                    spellwake_engine::program::RelationReference::Target
+                } else {
+                    spellwake_engine::program::RelationReference::Source
+                };
+                if matches!(
+                    clause.combat,
+                    CombatFilter::BlockedBySource | CombatFilter::BlockedByTarget
+                ) {
+                    clause.combat = CombatFilter::Attacking;
+                }
+                clause.relation_predicate =
+                    Some(spellwake_engine::program::ObjectRelationPredicate {
+                        property:
+                            spellwake_engine::program::SharedObjectProperty::SoleBlockerThisCombat,
+                        reference,
+                        negated: false,
+                        match_all: false,
+                    });
+            }
+            v2::FilterPredicate::DealtCombatDamageByCount { filter, min_count }
+                if clause.dynamic_stat_bound.is_none()
+                    && filter.subtypes.len() == 1
+                    && filter.forbidden_types.is_empty()
+                    && filter.any_colors.is_empty()
+                    && filter.forbidden_colors.is_empty()
+                    && filter.stat_bounds.is_empty()
+                    && filter.predicates.is_empty() =>
+            {
+                let Some(ct) = ctx.lookup_creature_type(&filter.subtypes[0]) else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:unsupported-pillar5",
+                    ));
+                };
+                clause.dynamic_stat_bound = Some(spellwake_engine::program::DynamicStatBound {
+                    stat: spellwake_engine::program::FilterStatKind::ObjectControllerCombatDamageSourcesOfSubtype(ct),
+                    op: Comparison::GreaterOrEqual,
+                    value: spellwake_engine::program::DynamicBoundValue::Const(i16::from(
+                        *min_count,
+                    )),
+                });
+            }
             v2::FilterPredicate::DealtDamageBy { .. }
             | v2::FilterPredicate::PutCountersOnThisTurn { .. }
             | v2::FilterPredicate::CrewedBy(_)
