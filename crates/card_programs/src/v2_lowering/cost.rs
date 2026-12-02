@@ -1227,13 +1227,31 @@ pub(crate) fn lower_extra_cost_atom(
         }
         v2::Cost::TapUntapped { count, filter } => {
             let exclude_source = filter.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
-            let obj_filter = lower_object_filter(filter, ctx)?;
+            let mut cleaned = filter.clone();
+            let min_total_power = if let Some((op, val)) =
+                super::effect::extract_min_total_power_bound(&mut cleaned.stat_bounds)
+            {
+                let base = super::value::lower_value_const(&val)
+                    .ok_or(LoweringError::Unsupported("v2:filter:dynamic-power-bound"))?;
+                let adjusted = match op {
+                    spellwake_oracle_compiler::ast::CompareOp::Ge => base,
+                    spellwake_oracle_compiler::ast::CompareOp::Gt => base.saturating_add(1),
+                    _ => return Err(LoweringError::Unsupported("v2:filter:dynamic-power-bound")),
+                };
+                let power = u16::try_from(adjusted)
+                    .map_err(|_| LoweringError::Unsupported("v2:filter:dynamic-power-bound"))?;
+                Some(power)
+            } else {
+                None
+            };
+            let obj_filter = lower_object_filter(&cleaned, ctx)?;
             let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:tap-count")?;
             ctx.last_tapped_cost = true;
             Ok(ExtraActivationCost::TapPermanent {
                 filter: obj_filter,
                 count: opt_count,
                 exclude_source,
+                min_total_power,
             })
         }
         v2::Cost::UntapTapped { count, filter } => {
@@ -2662,7 +2680,13 @@ fn try_lower_primary_source_cost(
                 from_graveyard: false,
             }))
         }
-        v2::Cost::TapUntapped { count, filter } if !sac_self => {
+        v2::Cost::TapUntapped { count, filter }
+            if !sac_self
+                && super::effect::extract_min_total_power_bound(
+                    &mut filter.stat_bounds.clone(),
+                )
+                .is_none() =>
+        {
             let exclude_source = filter.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
             let obj_filter = lower_object_filter(filter, ctx)?;
             let tap_count = match count {

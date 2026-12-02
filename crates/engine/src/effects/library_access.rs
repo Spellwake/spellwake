@@ -1183,7 +1183,7 @@ impl EffectWindow {
             return Ok(false);
         };
         if self.card_play_permissions.iter().any(|grant| {
-            grant.is_active_now()
+            self.card_play_permission_active(grant)
                 && grant.zone == super::CardPlayZone::Graveyard
                 && grant.object == id
                 && grant.player == actor

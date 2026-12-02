@@ -215,6 +215,78 @@ impl EffectWindow {
         Ok(total <= limit)
     }
 
+    pub(super) fn satisfies_min_total_power(
+        &self,
+        entry: &StackEntry,
+        ids: &[ObjectId],
+        min_total_power: &crate::program::ValueExpr,
+    ) -> Result<bool, EffectError> {
+        let limit = self.resolve_value_expr_with_source(
+            entry.controller(),
+            min_total_power,
+            self.resolution_cursor(),
+            self.entry_source_object(Some(entry)),
+        )?;
+        let evaluated = self.evaluated_characteristics()?;
+        let mut total = RulesInteger::from(0);
+        for &id in ids {
+            let Some(power) = evaluated.get(id).and_then(|obj| {
+                obj.power_toughness
+                    .as_ref()
+                    .map(|pt| pt.derived.power.clone())
+                    .or_else(|| {
+                        obj.defined
+                            .printed_pt
+                            .as_ref()
+                            .map(|pt| pt.baseline().power)
+                    })
+            }) else {
+                return Ok(false);
+            };
+            total = total.plus(&power);
+        }
+        Ok(total >= limit)
+    }
+
+    pub(super) fn can_satisfy_min_total_power(
+        &self,
+        entry: &StackEntry,
+        candidates: &[ObjectId],
+        max: usize,
+        min_total_power: &crate::program::ValueExpr,
+    ) -> Result<bool, EffectError> {
+        let limit = self.resolve_value_expr_with_source(
+            entry.controller(),
+            min_total_power,
+            self.resolution_cursor(),
+            self.entry_source_object(Some(entry)),
+        )?;
+        let evaluated = self.evaluated_characteristics()?;
+        let mut powers: Vec<RulesInteger> = candidates
+            .iter()
+            .filter_map(|&id| {
+                evaluated.get(id).and_then(|obj| {
+                    obj.power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.power.clone())
+                        .or_else(|| {
+                            obj.defined
+                                .printed_pt
+                                .as_ref()
+                                .map(|pt| pt.baseline().power)
+                        })
+                })
+            })
+            .filter(|p| *p > RulesInteger::from(0))
+            .collect();
+        powers.sort_by(|a, b| b.cmp(a));
+        let mut max_sum = RulesInteger::from(0);
+        for p in powers.into_iter().take(max) {
+            max_sum = max_sum.plus(&p);
+        }
+        Ok(max_sum >= limit)
+    }
+
     pub(super) fn record_choice_and_emit(
         &mut self,
         entry: &StackEntry,
@@ -346,6 +418,7 @@ impl EffectWindow {
                 query,
                 min,
                 max,
+                min_total_power,
                 hidden,
                 ..
             } => {
@@ -361,11 +434,22 @@ impl EffectWindow {
                     .unwrap_or(candidates.len());
                 let clamped_max = raw_max.min(candidates.len());
                 let clamped_min = raw_min.min(clamped_max);
-                ResolvedPromptDomain::Objects {
-                    candidates,
-                    min: clamped_min,
-                    max: clamped_max,
-                    hidden: *hidden,
+                if let Some(expr) = min_total_power
+                    && !self.can_satisfy_min_total_power(entry, &candidates, clamped_max, expr)?
+                {
+                    ResolvedPromptDomain::Objects {
+                        candidates: Vec::new(),
+                        min: 0,
+                        max: 0,
+                        hidden: *hidden,
+                    }
+                } else {
+                    ResolvedPromptDomain::Objects {
+                        candidates,
+                        min: clamped_min,
+                        max: clamped_max,
+                        hidden: *hidden,
+                    }
                 }
             }
             PromptDomain::Players {
@@ -592,6 +676,7 @@ impl EffectWindow {
                 if let PromptDomain::Objects {
                     constraint,
                     max_total_power,
+                    min_total_power,
                     ..
                 } = &spec.domain
                 {
@@ -602,6 +687,22 @@ impl EffectWindow {
                     }
                     if let Some(expr) = max_total_power
                         && !self.satisfies_max_total_power(entry, &chosen, expr)?
+                    {
+                        return Err(EffectError::SelectionOutsideDomain);
+                    }
+                    if let Some(expr) = min_total_power
+                        && !chosen.is_empty()
+                        && !self.satisfies_min_total_power(entry, &chosen, expr)?
+                    {
+                        return Err(EffectError::SelectionOutsideDomain);
+                    }
+                    if let Some(expr) = min_total_power
+                        && chosen.is_empty()
+                        && let ResolvedPromptDomain::Objects {
+                            candidates, max, ..
+                        } = resolved_domain
+                        && self.can_satisfy_min_total_power(entry, candidates, *max, expr)?
+                        && !self.satisfies_min_total_power(entry, &chosen, expr)?
                     {
                         return Err(EffectError::SelectionOutsideDomain);
                     }

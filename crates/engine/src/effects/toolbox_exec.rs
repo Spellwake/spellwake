@@ -456,8 +456,8 @@ impl EffectWindow {
                         continue;
                     }
                     let permission = (obj, grantee);
-                    if let Some(imp_dur) = *impulse_duration {
-                        if imp_dur == crate::program::ImpulsePlayDuration::UntilNextFromSource
+                    if let Some(imp_dur) = impulse_duration.as_ref() {
+                        if *imp_dur == crate::program::ImpulsePlayDuration::UntilNextFromSource
                             && zone == CardPlayZone::Exile
                             && let Some(source) = exile_source
                         {
@@ -467,8 +467,9 @@ impl EffectWindow {
                             }
                             continue;
                         }
-                        let play_duration = self.map_impulse_play_duration(imp_dur, grantee);
-                        self.card_play_permissions.insert(CardPlayPermission {
+                        let play_duration =
+                            self.map_impulse_play_duration(imp_dur.clone(), grantee);
+                        self.grant_card_play_permission(CardPlayPermission {
                             zone,
                             object: obj,
                             player: grantee,
@@ -481,11 +482,11 @@ impl EffectWindow {
                             self.free_exiled_cards.insert(permission);
                         }
                     } else {
-                        self.card_play_permissions.insert(CardPlayPermission {
+                        self.grant_card_play_permission(CardPlayPermission {
                             zone,
                             object: obj,
                             player: grantee,
-                            duration: fallback_duration,
+                            duration: fallback_duration.clone(),
                             any_color: *any_color,
                             free: *free,
                             cast_only: *cast_only,
@@ -1591,6 +1592,27 @@ impl EffectWindow {
                         reply,
                     );
                 }
+                if let (
+                    crate::toolbox::PromptDomain::Objects {
+                        min_total_power: Some(expr),
+                        ..
+                    },
+                    crate::toolbox::ResolvedPromptDomain::Objects {
+                        candidates, max, ..
+                    },
+                ) = (&spec.domain, &resolved_domain)
+                    && !self.can_satisfy_min_total_power(entry, candidates, *max, expr)?
+                {
+                    return self.finish_prompt_choice_reply(
+                        ctx,
+                        entry,
+                        index,
+                        actor,
+                        &spec,
+                        &resolved_domain,
+                        crate::toolbox::PromptChoiceReply::Objects(Vec::new()),
+                    );
+                }
                 if spec.auto_resolve_trivial
                     && let Some(auto_reply) = Self::trivial_prompt_reply(&resolved_domain)
                 {
@@ -1599,6 +1621,7 @@ impl EffectWindow {
                             crate::toolbox::PromptDomain::Objects {
                                 constraint,
                                 max_total_power,
+                                min_total_power,
                                 ..
                             },
                             crate::toolbox::PromptChoiceReply::Objects(ids),
@@ -1613,7 +1636,11 @@ impl EffectWindow {
                                 Some(expr) => self.satisfies_max_total_power(entry, ids, expr)?,
                                 None => true,
                             };
-                            c_ok && p_ok
+                            let min_p_ok = match min_total_power {
+                                Some(expr) => self.satisfies_min_total_power(entry, ids, expr)?,
+                                None => true,
+                            };
+                            c_ok && p_ok && min_p_ok
                         }
                         _ => true,
                     };

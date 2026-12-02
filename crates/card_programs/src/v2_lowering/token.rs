@@ -175,6 +175,7 @@ fn lower_copy_object_inner(
                     max: Box::new(amt),
                     constraint: None,
                     max_total_power: None,
+                    min_total_power: None,
                     hidden: false,
                     append_bindings: false,
                 },

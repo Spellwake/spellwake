@@ -630,8 +630,13 @@ impl EffectWindow {
                 filter,
                 count,
                 exclude_source,
+                min_total_power,
             } => {
-                let needed = resolve_count(*count)?;
+                let needed = if count.is_none() && min_total_power.is_some() && chosen_x.is_none() {
+                    selected.len().saturating_sub(*cursor)
+                } else {
+                    resolve_count(*count)?
+                };
                 let ids = take_n(cursor, needed)?;
                 let evaluated = self.evaluated_characteristics()?;
                 let excluded = BTreeSet::new();
@@ -646,6 +651,28 @@ impl EffectWindow {
                                 )
                         })
                     {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                }
+                if let Some(min_power) = *min_total_power {
+                    let mut total = RulesInteger::from(0);
+                    for &id in &ids {
+                        let Some(power) = evaluated.get(id).and_then(|obj| {
+                            obj.power_toughness
+                                .as_ref()
+                                .map(|pt| pt.derived.power.clone())
+                                .or_else(|| {
+                                    obj.defined
+                                        .printed_pt
+                                        .as_ref()
+                                        .map(|pt| pt.baseline().power)
+                                })
+                        }) else {
+                            return Err(EffectError::InvalidCastResource);
+                        };
+                        total = total.plus(&power);
+                    }
+                    if total < RulesInteger::from(i64::from(min_power)) {
                         return Err(EffectError::InvalidCastResource);
                     }
                 }

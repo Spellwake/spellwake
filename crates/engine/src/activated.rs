@@ -1032,6 +1032,7 @@ pub enum ExtraActivationCost {
         filter: crate::program::ObjectFilter,
         count: Option<std::num::NonZeroU8>,
         exclude_source: bool,
+        min_total_power: Option<u16>,
     },
     UntapPermanent {
         filter: crate::program::ObjectFilter,
@@ -1327,7 +1328,11 @@ impl ExtraActivationCost {
             | Self::RemoveCountersAmong { count: None, .. }
             | Self::SacrificePermanent { count: None, .. }
             | Self::SacrificeAnyNumber(_)
-            | Self::TapPermanent { count: None, .. }
+            | Self::TapPermanent {
+                count: None,
+                min_total_power: None,
+                ..
+            }
             | Self::ExileObjects { count: None, .. }
             | Self::ExileAnyNumber { .. }
             | Self::ExileTopLibrary { count: None, .. }

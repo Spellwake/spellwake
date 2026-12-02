@@ -62,6 +62,7 @@ pub enum PromptDomain {
         max: Box<ValueExpr>,
         constraint: Option<SelectionConstraint>,
         max_total_power: Option<Box<ValueExpr>>,
+        min_total_power: Option<Box<ValueExpr>>,
         hidden: bool,
         /// When true, append chosen/unchosen objects into `bind_to`/`bind_unchosen` across loop
         /// iterations instead of overwriting previous iterations.
@@ -212,12 +213,16 @@ impl PromptDomain {
                 min,
                 max,
                 max_total_power,
+                min_total_power,
                 ..
             } => {
                 query.uses_target()
                     || min.uses_target()
                     || max.uses_target()
                     || max_total_power
+                        .as_deref()
+                        .is_some_and(ValueExpr::uses_target)
+                    || min_total_power
                         .as_deref()
                         .is_some_and(ValueExpr::uses_target)
             }
@@ -243,6 +248,7 @@ impl PromptDomain {
                 min,
                 max,
                 max_total_power,
+                min_total_power,
                 ..
             } => {
                 query.validate_vocabulary(vocabulary)?;
@@ -251,6 +257,11 @@ impl PromptDomain {
                 max.validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 if let Some(limit) = max_total_power {
+                    limit
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                if let Some(limit) = min_total_power {
                     limit
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
@@ -563,6 +574,7 @@ impl PromptChoiceSpec {
                 max: Box::new(max),
                 constraint: distinct_powers.then_some(SelectionConstraint::DistinctPowers),
                 max_total_power: max_total_power.map(Box::new),
+                min_total_power: None,
                 hidden: false,
                 append_bindings: false,
             },

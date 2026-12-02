@@ -2016,6 +2016,18 @@ pub(crate) fn lower_duration_with_ctx(
     }
 }
 
+/// Lower a [`v2::Duration`] into an [`ImpulsePlayDuration`], with context for conditional turns.
+pub(crate) fn lower_impulse_duration_with_ctx(
+    dur: &v2::Duration,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ImpulsePlayDuration> {
+    if let v2::Duration::DuringAnyTurnWhenCondition(cond) = dur {
+        let engine_cond = super::condition::lower_condition_expr(cond, ctx)?;
+        return Ok(ImpulsePlayDuration::WhileCondition(Box::new(engine_cond)));
+    }
+    lower_impulse_duration(dur)
+}
+
 /// Lower a [`v2::Duration`] into an [`ImpulsePlayDuration`].
 pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulsePlayDuration> {
     match dur {
@@ -2823,6 +2835,9 @@ pub(crate) fn lower_player_ref(
                 return Ok(PlayerSelector::ControllersOf(Box::new(ObjectQuery::Bound(
                     binding,
                 ))));
+            }
+            if player == v2::PlayerRef::ItsController && !ctx.is_spell_body && !ctx.in_trigger {
+                return Ok(PlayerSelector::ControllersOf(Box::new(ObjectQuery::Source)));
             }
             Ok(PlayerSelector::Resolving(lower_resolving_player(
                 player, acc, ctx,
@@ -4996,6 +5011,7 @@ pub(crate) fn lower_subject_to_query(
                         max: Box::new(max_expr),
                         constraint: None,
                         max_total_power: None,
+                        min_total_power: None,
                         hidden: false,
                         append_bindings: false,
                     },

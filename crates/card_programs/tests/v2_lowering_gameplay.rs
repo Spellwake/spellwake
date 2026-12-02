@@ -31100,3 +31100,256 @@ fn wave_c17_rix_maadi_guildmage_targets_only_player_who_lost_life() {
         "Rix Maadi Guildmage must resolve and cause Bob to lose 1 additional life"
     );
 }
+
+#[test]
+fn lane_a_wave_a15_mossbridge_troll_requires_total_power_10_to_activate() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-a15-troll".to_string(),
+            [0u8; 32],
+            ["Beast", "Troll"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let troll = compile_card(
+        &vocab,
+        "Mossbridge Troll",
+        "Creature \u{2014} Troll",
+        Some("{5}{G}{G}"),
+        Some(("5", "5")),
+        "If this creature would be destroyed, regenerate it.\nTap any number of untapped creatures you control other than this creature with total power 10 or greater: This creature gets +20/+20 until end of turn.",
+    );
+    let beast4 = compile_card(
+        &vocab,
+        "Four Power Beast",
+        "Creature \u{2014} Beast",
+        Some("{3}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+    let beast5 = compile_card(
+        &vocab,
+        "Five Power Beast",
+        "Creature \u{2014} Beast",
+        Some("{4}{G}"),
+        Some(("5", "5")),
+        "",
+    );
+    let beast6 = compile_card(
+        &vocab,
+        "Six Power Beast",
+        "Creature \u{2014} Beast",
+        Some("{5}{G}"),
+        Some(("6", "6")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: troll.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast4,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast5,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast6,
+            },
+        ],
+        &[],
+        0,
+    );
+
+    let troll_id = object(&game, 1).id();
+    let troll_ab = troll.activated[0].id;
+    let b4 = object(&game, 2).id();
+    let b5 = object(&game, 3).id();
+    let b6 = object(&game, 4).id();
+
+    let under_res = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateWithCostObjects {
+            source: troll_id,
+            ability: troll_ab,
+            granting_effect: None,
+            target: None,
+            objects: vec![b4, b5],
+            payment: None,
+        },
+    });
+    assert!(
+        under_res.is_err(),
+        "Mossbridge Troll must reject tapping creatures with total power 9 (< 10)"
+    );
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: troll_id,
+            ability: troll_ab,
+            granting_effect: None,
+            target: None,
+            objects: vec![b4, b6],
+            payment: None,
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    let snap = game.execution().evaluated_characteristics().expect("eval");
+    let troll_view = snap.get(troll_id).expect("troll on battlefield");
+    let pt = troll_view.power_toughness.as_ref().expect("troll pt");
+    assert_eq!(pt.derived.power, 25.into());
+    assert_eq!(pt.derived.toughness, 25.into());
+}
+
+#[test]
+fn lane_a_wave_a15_phyrexian_dreadnought_min_total_power_12_sacrifice() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-a15-dreadnought".to_string(),
+            [0u8; 32],
+            ["Beast", "Dreadnought", "Phyrexian"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let dreadnought = compile_card(
+        &vocab,
+        "Phyrexian Dreadnought",
+        "Artifact Creature \u{2014} Phyrexian Dreadnought",
+        Some("{1}"),
+        Some(("12", "12")),
+        "Trample\nWhen this creature enters, sacrifice it unless you sacrifice any number of creatures with total power 12 or greater.",
+    );
+    let beast6 = compile_card(
+        &vocab,
+        "Six Power Beast",
+        "Creature \u{2014} Beast",
+        Some("{5}{G}"),
+        Some(("6", "6")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: dreadnought,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast6.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast6,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+        0,
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    let b1 = object(&game, 2).id();
+    let b2 = object(&game, 3).id();
+
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+    if game.pending_decision().is_none() {
+        game = advance(&game, BOB, GameCommand::Pass).into_state();
+    }
+    if let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::PromptChoice(frame)
+                if matches!(
+                    frame.domain,
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Options { .. }
+                ) =>
+            {
+                game = reply(
+                    &game,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                );
+            }
+            RuleFrame::OptionalEffect(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            _ => {}
+        }
+    }
+    let pending = game
+        .pending_decision()
+        .expect("expected PromptChoice for Phyrexian Dreadnought sacrifice");
+    assert!(
+        matches!(pending.frame(), RuleFrame::PromptChoice(_)),
+        "expected PromptChoice frame, got {:?}",
+        pending.frame()
+    );
+    let bad = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![b1])),
+        },
+    });
+    assert!(
+        bad.is_err(),
+        "Phyrexian Dreadnought must reject sacrificing creatures with total power 6 (< 12)"
+    );
+    let done = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![b1, b2])),
+    );
+    assert_eq!(
+        object(&done, 1).zone(),
+        ObjectZone::Battlefield,
+        "Phyrexian Dreadnought must survive after sacrificing creatures with total power 12"
+    );
+    assert_eq!(object(&done, 2).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&done, 3).zone(), ObjectZone::Graveyard(ALICE));
+}

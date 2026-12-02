@@ -778,12 +778,16 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                         min,
                         max,
                         max_total_power,
+                        min_total_power,
                         ..
                     } => {
                         rewrite_object_query(change, query);
                         rewrite_amount(min);
                         rewrite_amount(max);
                         if let Some(limit) = max_total_power {
+                            rewrite_amount(limit);
+                        }
+                        if let Some(limit) = min_total_power {
                             rewrite_amount(limit);
                         }
                     }
