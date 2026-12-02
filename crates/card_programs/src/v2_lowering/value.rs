@@ -880,7 +880,14 @@ pub(crate) fn lower_value_expr(
                 opp,
             ))
         }
-        v2::ValueExpr::ConvokedCount => Err(LoweringError::Unsupported("v2:value:convoked-count")),
+        v2::ValueExpr::ConvokedCount => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                )),
+                name: "convoked_count".to_owned(),
+            },
+        ))),
         v2::ValueExpr::VisitedAttractionsThisTurn => {
             Err(LoweringError::Unsupported("v2:value:visited-attractions"))
         }

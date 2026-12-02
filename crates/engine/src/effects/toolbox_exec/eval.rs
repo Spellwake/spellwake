@@ -2378,7 +2378,19 @@ impl EffectWindow {
                 Ok(Some(self.eval_query_aggregate_op(&items, &eval, *op)))
             }
             ValueExpr::StateTrackInt(spec) => {
-                let keys = self.eval_state_track_keys(controller, entry, spec, cursor)?;
+                let keys = if let Some(src) = explicit_source
+                    && matches!(
+                        &spec.scope,
+                        crate::toolbox::StateTrackScope::Object(q)
+                            if matches!(**q, crate::toolbox::ObjectQuery::Source)
+                    ) {
+                    vec![crate::toolbox::StateTrackKey::Object(
+                        src,
+                        spec.name.clone(),
+                    )]
+                } else {
+                    self.eval_state_track_keys(controller, entry, spec, cursor)?
+                };
                 let total = keys.into_iter().fold(RulesInteger::from(0), |acc, k| {
                     acc.plus(&self.state_tracks.int_or_zero(&k))
                 });

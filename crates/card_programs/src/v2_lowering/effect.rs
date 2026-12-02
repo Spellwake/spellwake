@@ -29865,7 +29865,12 @@ fn try_lower_bind_target_source_deal_damage(
                 amount: v2::ValueExpr::Var(v2::VarName::X),
                 divided_by: None,
             },
-        ] if parts.len() == 2 && is_prior_target_anaphora(&parts[1]) => (src, &parts[0], true),
+        ] if parts.len() == 2
+            && (is_prior_target_anaphora(&parts[1])
+                || matches!(parts[1], v2::SubjectRef::SelfObject)) =>
+        {
+            (src, &parts[0], true)
+        }
         [
             v2::Effect::DealDamage {
                 source: src @ v2::SubjectRef::TargetObject { .. },
@@ -29879,7 +29884,13 @@ fn try_lower_bind_target_source_deal_damage(
                 amount: v2::ValueExpr::Var(v2::VarName::X),
                 divided_by: None,
             },
-        ] if is_prior_target_anaphora(s2) && is_prior_target_anaphora(t2) => (src, target, true),
+        ] if (is_prior_target_anaphora(s2)
+            || s2 == src
+            || matches!(s2, v2::SubjectRef::SelfObject))
+            && (is_prior_target_anaphora(t2) || matches!(t2, v2::SubjectRef::SelfObject)) =>
+        {
+            (src, target, true)
+        }
         [
             v2::Effect::DealDamage {
                 source: src @ v2::SubjectRef::TargetObject { .. },

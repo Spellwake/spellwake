@@ -277,6 +277,19 @@ impl EffectWindow {
             self.characteristics
                 .cast_summaries
                 .insert(movement.after.id(), summary);
+            let convoked_key = crate::toolbox::StateTrackKey::Object(
+                movement.before.id(),
+                "convoked_count".to_owned(),
+            );
+            if let Some(val) = self.state_tracks.clear(&convoked_key) {
+                self.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Object(
+                        movement.after.id(),
+                        "convoked_count".to_owned(),
+                    ),
+                    val,
+                );
+            }
             if entry.paid_conditional_cost()
                 && self.copiable_program(movement.after.id()).is_some_and(|p| {
                     matches!(
