@@ -1448,6 +1448,7 @@ impl EffectWindow {
                 trigger_subject: None,
                 related_player: None,
                 defending_player: None,
+                mana: Some(&self.mana),
             };
             if !crate::characteristics::eval_world_condition(&ctx, &cond) {
                 tapped = true;
@@ -1833,6 +1834,7 @@ impl EffectWindow {
                                 trigger_subject: None,
                                 related_player: None,
                                 defending_player: None,
+                                mana: Some(&self.mana),
                             };
                             let val = crate::characteristics::eval_world_value_expr(&ctx, amount)
                                 .max(0.into());

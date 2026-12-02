@@ -2190,6 +2190,7 @@ impl EffectWindow {
                     trigger_subject: None,
                     related_player: None,
                     defending_player: None,
+                    mana: Some(&self.mana),
                 };
                 Ok(crate::characteristics::eval_world_condition_expr(
                     &ctx, cond,

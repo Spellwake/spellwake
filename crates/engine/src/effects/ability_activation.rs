@@ -1529,6 +1529,7 @@ impl EffectWindow {
                     trigger_subject: None,
                     related_player: None,
                     defending_player: None,
+                    mana: Some(&self.mana),
                 };
                 crate::characteristics::eval_world_value_expr(&ctx, extra_expr)
             } else {
@@ -1576,6 +1577,7 @@ impl EffectWindow {
                 trigger_subject: first_target_obj,
                 related_player: None,
                 defending_player: None,
+                mana: Some(&self.mana),
             };
             let discount =
                 crate::characteristics::eval_world_value_expr(&ctx, reduction_expr).max(0.into());
@@ -1611,6 +1613,7 @@ impl EffectWindow {
                         trigger_subject: None,
                         related_player: None,
                         defending_player: None,
+                        mana: Some(&self.mana),
                     };
                     let lhs = crate::characteristics::eval_world_value_expr(&ctx, &rc.left);
                     let rhs = crate::characteristics::eval_world_value_expr(&ctx, &rc.right);
@@ -1660,6 +1663,7 @@ impl EffectWindow {
                 trigger_subject: None,
                 related_player: None,
                 defending_player: None,
+                mana: Some(&self.mana),
             };
             let increase =
                 crate::characteristics::eval_world_value_expr(&ctx, increase_expr).max(0.into());
@@ -2119,6 +2123,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         crate::characteristics::eval_world_value_expr(&ctx, expr).max(0.into())
                     } else {
@@ -3865,6 +3870,7 @@ impl EffectWindow {
                         trigger_subject: None,
                         related_player: None,
                         defending_player: None,
+                        mana: Some(&self.mana),
                     };
                     crate::characteristics::eval_world_condition_expr(&ctx, cond)
                 } else {

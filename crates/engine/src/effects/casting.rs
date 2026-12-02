@@ -649,6 +649,7 @@ impl EffectWindow {
                                 trigger_subject: None,
                                 related_player: None,
                                 defending_player: None,
+                                mana: Some(&self.mana),
                             };
                             crate::characteristics::eval_world_condition(&ctx, condition)
                         })
@@ -693,6 +694,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         crate::characteristics::eval_world_condition(&ctx, condition)
                     })
@@ -1302,6 +1304,7 @@ impl EffectWindow {
                     trigger_subject: None,
                     related_player: Some(actor),
                     defending_player: None,
+                    mana: Some(&self.mana),
                 };
                 crate::characteristics::eval_world_condition(&ctx, cond)
             });
@@ -1357,6 +1360,7 @@ impl EffectWindow {
                         trigger_subject: None,
                         related_player: Some(actor),
                         defending_player: None,
+                        mana: Some(&self.mana),
                     };
                     crate::characteristics::eval_world_condition(&ctx, cond)
                 });
@@ -2211,6 +2215,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         crate::characteristics::eval_world_value_expr(&ctx, expr)
                     };
@@ -2708,6 +2713,7 @@ impl EffectWindow {
                         trigger_subject: None,
                         related_player: None,
                         defending_player: None,
+                        mana: Some(&self.mana),
                     };
                     crate::characteristics::eval_world_condition(&ctx, condition)
                 }
@@ -2749,6 +2755,7 @@ impl EffectWindow {
                             trigger_subject: None,
                             related_player: None,
                             defending_player: None,
+                            mana: Some(&self.mana),
                         };
                         crate::characteristics::eval_world_condition(&ctx, cond)
                     })
@@ -3356,6 +3363,7 @@ impl EffectWindow {
                                         trigger_subject: Some(spell),
                                         related_player: None,
                                         defending_player: None,
+                                        mana: Some(&self.mana),
                                     };
                                     crate::characteristics::eval_world_value_expr(&ctx, expr)
                                         .max(0.into())
@@ -3914,6 +3922,7 @@ impl EffectWindow {
                                 trigger_subject: Some(spell),
                                 related_player: None,
                                 defending_player: None,
+                                mana: Some(&self.mana),
                             };
                             crate::characteristics::eval_world_value_expr(&ctx, expr).max(0.into())
                         }
@@ -4084,6 +4093,7 @@ impl EffectWindow {
                                     trigger_subject: Some(spell),
                                     related_player: None,
                                     defending_player: None,
+                                    mana: Some(&self.mana),
                                 };
                                 crate::characteristics::eval_world_value_expr(&ctx, expr)
                                     .max(0.into())
@@ -5319,6 +5329,7 @@ impl EffectWindow {
                     trigger_subject: None,
                     related_player: None,
                     defending_player: None,
+                    mana: Some(&self.mana),
                 };
                 let max_val = crate::characteristics::eval_world_value_expr(&ctx, bound);
                 Ok(chosen_x.is_none_or(|x| *x <= max_val))
@@ -5359,6 +5370,7 @@ impl EffectWindow {
                     trigger_subject: None,
                     related_player: None,
                     defending_player: None,
+                    mana: Some(&self.mana),
                 };
                 Ok(crate::characteristics::eval_world_condition(&ctx, cond))
             }

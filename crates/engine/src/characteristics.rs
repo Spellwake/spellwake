@@ -1905,6 +1905,7 @@ impl CharacteristicState {
                     trigger_subject,
                     related_player,
                     defending_player: None,
+                    mana: None,
                 };
                 world_eval::eval_world_condition(&ctx, cond)
             };

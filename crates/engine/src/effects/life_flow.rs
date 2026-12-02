@@ -424,6 +424,7 @@ impl EffectWindow {
                                     trigger_subject: None,
                                     related_player: None,
                                     defending_player: None,
+                                    mana: Some(&self.mana),
                                 };
                                 if crate::characteristics::eval_world_condition(&ctx, condition) {
                                     total_add = total_add.saturating_add(i64::from(*add));
@@ -480,6 +481,7 @@ impl EffectWindow {
                                     trigger_subject: None,
                                     related_player: Some(player),
                                     defending_player: None,
+                                    mana: Some(&self.mana),
                                 };
                                 let cond_ok = condition.as_deref().is_none_or(|cond| {
                                     self.eval_static_source_condition_at(

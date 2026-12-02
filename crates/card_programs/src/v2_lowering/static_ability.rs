@@ -1037,7 +1037,13 @@ pub(crate) fn lower_static_into_program(
             scale,
             condition,
         } => {
-            let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            let prev_pt_host_ant = ctx.attached_host_antecedent;
+            if condition.as_ref().is_some_and(condition_uses_attached_host) {
+                ctx.attached_host_antecedent = true;
+            }
+            let selector_res = lower_subject_to_permanent_selector(subject, ctx);
+            ctx.attached_host_antecedent = prev_pt_host_ant;
+            let selector = selector_res?;
             let per_attached_equipment = match scale.as_deref() {
                 Some(v2::ValueExpr::Count(flt)) => {
                     flt.all_types.is_empty()
@@ -1711,7 +1717,12 @@ pub(crate) fn lower_static_into_program(
             {
                 ctx.bindings.prior_zone_card_types = Some(*zone);
             }
+            let prev_inner_host_ant = ctx.attached_host_antecedent;
+            if condition_uses_attached_host(condition) {
+                ctx.attached_host_antecedent = true;
+            }
             let inner_res = lower_static_into_program(inner, program, ctx);
+            ctx.attached_host_antecedent = prev_inner_host_ant;
             ctx.bindings.prior_zone_card_types = prev_zone_card_types;
             inner_res?;
             let mut added_ids = Vec::new();
@@ -6039,6 +6050,16 @@ fn lower_subject_to_permanent_selector_with_zone(
                 attached_to_source: true,
                 ..PermanentSelector::default()
             }),
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatCreature
+                if ctx.attached_host_antecedent =>
+            {
+                Ok(PermanentSelector {
+                    attached_to_source: true,
+                    ..PermanentSelector::default()
+                })
+            }
             _ => lower_permanent_selector(subject, ctx),
         },
         v2::SubjectRef::BothPairedCreatures => Ok(PermanentSelector {
@@ -23969,6 +23990,20 @@ fn subject_is_attached_host(subject: &v2::SubjectRef) -> bool {
                 | v2::AnaphoraRef::EnchantedPermanent
         )
     )
+}
+
+fn condition_uses_attached_host(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::SubjectMatches { subject, .. }
+        | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(subject) => {
+            subject_is_attached_host(subject)
+        }
+        v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+            condition_uses_attached_host(a) || condition_uses_attached_host(b)
+        }
+        v2::ConditionExpr::Not(inner) => condition_uses_attached_host(inner),
+        _ => false,
+    }
 }
 
 fn static_ability_uses_attached_host(ability: &v2::StaticAbility) -> bool {

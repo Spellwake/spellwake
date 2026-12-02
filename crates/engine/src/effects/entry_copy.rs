@@ -650,6 +650,7 @@ impl EntryCopyPool {
                         trigger_subject: Some(donor),
                         related_player: donor_controller,
                         defending_player: None,
+                        mana: None,
                     };
                     if crate::characteristics::eval_world_condition(&ctx, cond) {
                         def.entry_counter_abilities
@@ -678,6 +679,7 @@ impl EntryCopyPool {
                         trigger_subject: Some(donor),
                         related_player: donor_controller,
                         defending_player: None,
+                        mana: None,
                     };
                     if crate::characteristics::eval_world_condition(&ctx, &grant.condition) {
                         def.printed_keywords.extend(grant.keywords.iter().copied());
