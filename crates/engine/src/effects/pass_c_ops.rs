@@ -513,7 +513,11 @@ impl EffectWindow {
                     .resolving_player()
                     .unwrap_or(crate::program::ResolvingPlayer::Controller);
                 match &spec.op {
-                    crate::toolbox::PlayerMutation::Vote { options, secret: _ } => {
+                    crate::toolbox::PlayerMutation::Vote {
+                        options,
+                        domain,
+                        secret: _,
+                    } => {
                         let initialized = self
                             .resolution_cursor()
                             .ok_or(EffectError::WrongResolutionFrame)?
@@ -529,13 +533,13 @@ impl EffectWindow {
                             }
                             let evaluated = self.evaluated_characteristics()?;
                             let mut voters = Vec::with_capacity(base_voters.len());
-                            for voter in base_voters {
+                            for voter in &base_voters {
                                 let extra: usize = evaluated
                                     .objects
                                     .values()
                                     .filter(|perm| {
                                         perm.zone == ObjectZone::Battlefield
-                                            && perm.controller == Some(voter)
+                                            && perm.controller == Some(*voter)
                                     })
                                     .flat_map(|perm| perm.active_battlefield_rules())
                                     .map(|ab| match ab {
@@ -546,13 +550,61 @@ impl EffectWindow {
                                     })
                                     .sum();
                                 for _ in 0..=extra {
-                                    voters.push(voter);
+                                    voters.push(*voter);
                                 }
+                            }
+                            let (obj_cands, player_cands, color_cands, slot_len) =
+                                match domain.as_deref() {
+                                    None => (Vec::new(), Vec::new(), Vec::new(), options.len()),
+                                    Some(crate::toolbox::VoteDomain::Named(opts)) => {
+                                        (Vec::new(), Vec::new(), Vec::new(), opts.len())
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Objects {
+                                        query,
+                                        allow_abstain,
+                                        ..
+                                    }) => {
+                                        let cands = self.eval_object_query_at(
+                                            entry.controller(),
+                                            Some(entry),
+                                            query,
+                                            self.resolution_cursor(),
+                                        )?;
+                                        let len = cands.len() + usize::from(*allow_abstain);
+                                        (cands, Vec::new(), Vec::new(), len)
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Players { .. }) => {
+                                        let len = base_voters.len();
+                                        (Vec::new(), base_voters.clone(), Vec::new(), len)
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Colors(mask)) => {
+                                        let mut cols = Vec::new();
+                                        for c in [
+                                            crate::characteristics::Color::White,
+                                            crate::characteristics::Color::Blue,
+                                            crate::characteristics::Color::Black,
+                                            crate::characteristics::Color::Red,
+                                            crate::characteristics::Color::Green,
+                                        ] {
+                                            if mask.contains(c) {
+                                                cols.push(c);
+                                            }
+                                        }
+                                        let len = cols.len();
+                                        (Vec::new(), Vec::new(), cols, len)
+                                    }
+                                };
+                            if slot_len == 0 {
+                                voters.clear();
                             }
                             if let Some(cur) = self.resolution_cursor_mut() {
                                 cur.results.pending_voters = voters.into();
-                                cur.results.vote_counts = vec![0; options.len()];
+                                cur.results.vote_counts = vec![0; slot_len];
                                 cur.results.winning_vote_option = None;
+                                cur.results.vote_object_candidates = obj_cands;
+                                cur.results.vote_player_candidates = player_cands;
+                                cur.results.vote_color_candidates = color_cands;
+                                cur.results.winning_vote_colors = crate::program::ColorMask::EMPTY;
                                 cur.results.voters_initialized = true;
                             }
                         }
@@ -564,6 +616,68 @@ impl EffectWindow {
                             .front()
                             .copied();
                         if let Some(voter) = next_voter {
+                            let (prompt_labels, index_map): (Vec<String>, Option<Vec<usize>>) =
+                                match domain.as_deref() {
+                                    None => (options.clone(), None),
+                                    Some(crate::toolbox::VoteDomain::Named(opts)) => {
+                                        (opts.clone(), None)
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Objects {
+                                        allow_abstain,
+                                        ..
+                                    }) => {
+                                        let cands = self
+                                            .resolution_cursor()
+                                            .ok_or(EffectError::WrongResolutionFrame)?
+                                            .results
+                                            .vote_object_candidates
+                                            .clone();
+                                        let mut labels: Vec<String> = cands
+                                            .iter()
+                                            .enumerate()
+                                            .map(|(i, _)| format!("object_{i}"))
+                                            .collect();
+                                        if *allow_abstain {
+                                            labels.push("none".to_owned());
+                                        }
+                                        (labels, None)
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Players { exclude_self }) => {
+                                        let players = self
+                                            .resolution_cursor()
+                                            .ok_or(EffectError::WrongResolutionFrame)?
+                                            .results
+                                            .vote_player_candidates
+                                            .clone();
+                                        let mut labels = Vec::new();
+                                        let mut map = Vec::new();
+                                        for (i, &seat) in players.iter().enumerate() {
+                                            if *exclude_self && seat == voter {
+                                                continue;
+                                            }
+                                            labels.push(format!("player_{}", seat.0));
+                                            map.push(i);
+                                        }
+                                        (labels, Some(map))
+                                    }
+                                    Some(crate::toolbox::VoteDomain::Colors(_)) => {
+                                        let cols = self
+                                            .resolution_cursor()
+                                            .ok_or(EffectError::WrongResolutionFrame)?
+                                            .results
+                                            .vote_color_candidates
+                                            .clone();
+                                        let labels =
+                                            cols.iter().map(|c| format!("{c:?}")).collect();
+                                        (labels, None)
+                                    }
+                                };
+                            if prompt_labels.is_empty() {
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.pending_voters.pop_front();
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
                             let chosen = self
                                 .resolution_cursor_mut()
                                 .and_then(|c| c.chosen_option_index.take());
@@ -572,13 +686,17 @@ impl EffectWindow {
                                     entry.id(),
                                     index,
                                     voter,
-                                    options.clone(),
+                                    prompt_labels,
                                 )?));
+                            };
+                            let mapped_idx = match &index_map {
+                                Some(map) => map.get(usize::from(idx)).copied(),
+                                None => Some(usize::from(idx)),
                             };
                             if let Some(cur) = self.resolution_cursor_mut() {
                                 cur.results.pending_voters.pop_front();
-                                if let Some(slot) =
-                                    cur.results.vote_counts.get_mut(usize::from(idx))
+                                if let Some(slot_i) = mapped_idx
+                                    && let Some(slot) = cur.results.vote_counts.get_mut(slot_i)
                                 {
                                     *slot = slot.saturating_add(1);
                                 }
@@ -591,21 +709,155 @@ impl EffectWindow {
                             .results
                             .vote_counts
                             .clone();
-                        let max_votes = counts.iter().copied().max().unwrap_or(0);
-                        let winners: Vec<usize> = counts
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, c)| **c == max_votes && max_votes > 0)
-                            .map(|(i, _)| i)
-                            .collect();
-                        let winning = if winners.len() == 1 {
-                            u8::try_from(winners[0]).ok()
-                        } else {
-                            None
-                        };
-                        if let Some(cur) = self.resolution_cursor_mut() {
-                            cur.results.winning_vote_option = winning;
-                            cur.results.voters_initialized = false;
+                        let mut emitted_options = options.clone();
+                        match domain.as_deref() {
+                            None => {
+                                let max_votes = counts.iter().copied().max().unwrap_or(0);
+                                let winners: Vec<usize> = counts
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(_, c)| **c == max_votes && max_votes > 0)
+                                    .map(|(i, _)| i)
+                                    .collect();
+                                let winning = if winners.len() == 1 {
+                                    u8::try_from(winners[0]).ok()
+                                } else {
+                                    None
+                                };
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.winning_vote_option = winning;
+                                    cur.results.voters_initialized = false;
+                                }
+                            }
+                            Some(crate::toolbox::VoteDomain::Named(opts)) => {
+                                emitted_options = opts.clone();
+                                let max_votes = counts.iter().copied().max().unwrap_or(0);
+                                let winners: Vec<usize> = counts
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(_, c)| **c == max_votes && max_votes > 0)
+                                    .map(|(i, _)| i)
+                                    .collect();
+                                let winning = if winners.len() == 1 {
+                                    u8::try_from(winners[0]).ok()
+                                } else {
+                                    None
+                                };
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.winning_vote_option = winning;
+                                    cur.results.voters_initialized = false;
+                                }
+                            }
+                            Some(crate::toolbox::VoteDomain::Objects {
+                                bind_most,
+                                bind_any,
+                                ..
+                            }) => {
+                                let cands = self
+                                    .resolution_cursor()
+                                    .ok_or(EffectError::WrongResolutionFrame)?
+                                    .results
+                                    .vote_object_candidates
+                                    .clone();
+                                let max_votes = cands
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, _)| counts.get(i).copied().unwrap_or(0))
+                                    .max()
+                                    .unwrap_or(0);
+                                let mut most_voted = Vec::new();
+                                let mut any_voted = Vec::new();
+                                for (i, &obj_id) in cands.iter().enumerate() {
+                                    let c = counts.get(i).copied().unwrap_or(0);
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Object(
+                                            obj_id,
+                                            "vote_count".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            i64::from(c),
+                                        )),
+                                    );
+                                    if c > 0 {
+                                        any_voted.push(obj_id);
+                                        if c == max_votes {
+                                            most_voted.push(obj_id);
+                                        }
+                                    }
+                                }
+                                emitted_options = cands
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, _)| format!("object_{i}"))
+                                    .collect();
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    if let Some(slot) = bind_most {
+                                        cur.env.bind(
+                                            *slot,
+                                            crate::toolbox::ExecValue::Objects(most_voted),
+                                        );
+                                    }
+                                    if let Some(slot) = bind_any {
+                                        cur.env.bind(
+                                            *slot,
+                                            crate::toolbox::ExecValue::Objects(any_voted.clone()),
+                                        );
+                                    }
+                                    cur.results.last_action_count =
+                                        Some(RulesInteger::from_usize(any_voted.len()));
+                                    cur.results.voters_initialized = false;
+                                }
+                            }
+                            Some(crate::toolbox::VoteDomain::Players { .. }) => {
+                                let players = self
+                                    .resolution_cursor()
+                                    .ok_or(EffectError::WrongResolutionFrame)?
+                                    .results
+                                    .vote_player_candidates
+                                    .clone();
+                                let mut by_player = BTreeMap::new();
+                                for (i, &seat) in players.iter().enumerate() {
+                                    let c = counts.get(i).copied().unwrap_or(0);
+                                    by_player.insert(seat, c);
+                                    self.state_tracks.set(
+                                        crate::toolbox::StateTrackKey::Player(
+                                            seat,
+                                            "vote_count".to_owned(),
+                                        ),
+                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                            i64::from(c),
+                                        )),
+                                    );
+                                }
+                                self.characteristics.record_vote_counts(by_player);
+                                emitted_options =
+                                    players.iter().map(|s| format!("player_{}", s.0)).collect();
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.voters_initialized = false;
+                                }
+                            }
+                            Some(crate::toolbox::VoteDomain::Colors(_)) => {
+                                let cols = self
+                                    .resolution_cursor()
+                                    .ok_or(EffectError::WrongResolutionFrame)?
+                                    .results
+                                    .vote_color_candidates
+                                    .clone();
+                                let max_votes = counts.iter().copied().max().unwrap_or(0);
+                                let mut winning_mask = crate::program::ColorMask::EMPTY;
+                                for (i, &col) in cols.iter().enumerate() {
+                                    let c = counts.get(i).copied().unwrap_or(0);
+                                    if c == max_votes && max_votes > 0 {
+                                        winning_mask = winning_mask
+                                            .union(crate::program::ColorMask::from_color(col));
+                                    }
+                                }
+                                emitted_options = cols.iter().map(|c| format!("{c:?}")).collect();
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.winning_vote_colors = winning_mask;
+                                    cur.results.voters_initialized = false;
+                                }
+                            }
                         }
                         let before = self.rules_snapshot(None)?;
                         self.emit_from(
@@ -618,7 +870,7 @@ impl EffectWindow {
                             ctx.append,
                             |_, _, _| {
                                 Ok(vec![RulesOccurrence::VotesCast {
-                                    options: options.clone(),
+                                    options: emitted_options.clone(),
                                     counts: counts.clone(),
                                 }])
                             },

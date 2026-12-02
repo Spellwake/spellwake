@@ -140,6 +140,9 @@ pub(crate) struct LowerCtx<'a> {
     /// Ordered vote option labels from the most recent `Vote` effect in the current body.
     #[allow(dead_code)] // Populated in effect.rs and consumed in condition.rs/value.rs.
     pub vote_option_labels: Vec<String>,
+    pub vote_most_binding: Option<BindingId>,
+    pub vote_any_binding: Option<BindingId>,
+    pub vote_loop_object_binding: Option<BindingId>,
     /// Captured `(lhs, rhs)` from an enclosing comparison for `ValueExpr::PriorDifference`.
     #[allow(dead_code)] // Populated in effect.rs and consumed in value.rs.
     pub prior_compare_diff: Option<(EngineValueExpr, EngineValueExpr)>,
@@ -256,6 +259,9 @@ impl<'a> LowerCtx<'a> {
             trigger_event_kind: None,
             entry_choice_labels: Vec::new(),
             vote_option_labels: Vec::new(),
+            vote_most_binding: None,
+            vote_any_binding: None,
+            vote_loop_object_binding: None,
             prior_compare_diff: None,
             color_loop_binding: None,
             counter_kind_binding: None,
@@ -524,6 +530,7 @@ pub(crate) struct BodyAcc {
     pub up_to_one: bool,
     pub x_target_count: bool,
     pub up_to_x_target_count: bool,
+    pub resolves_if_target_illegal: bool,
     pub instructions: Vec<Instruction>,
 }
 
@@ -543,6 +550,7 @@ impl BodyAcc {
             up_to_one: false,
             x_target_count: false,
             up_to_x_target_count: false,
+            resolves_if_target_illegal: false,
             instructions: Vec::new(),
         }
     }
@@ -1055,6 +1063,9 @@ impl BodyAcc {
         }
         if self.up_to_x_target_count {
             body = body.with_up_to_x_target_count();
+        }
+        if self.resolves_if_target_illegal {
+            body = body.with_resolves_if_target_illegal();
         }
         Ok(body)
     }

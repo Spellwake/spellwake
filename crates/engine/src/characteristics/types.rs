@@ -146,6 +146,11 @@ pub enum ResolvedDuration {
     UntilPlayerNextUpkeep {
         player: SeatId,
     },
+    /// Authored (`player: None`) or materialized duration expiring at the end of `player`'s next upkeep (Halfdane).
+    UntilEndOfNextUpkeep {
+        player: Option<SeatId>,
+        created_in_turn: Option<u64>,
+    },
     /// Authored duration bound to the resolving controller's next turn cleanup.
     ThroughControllerNextTurn,
     /// Authored duration bound to the actual source and its current control history.
@@ -249,6 +254,7 @@ impl ResolvedDuration {
             | Self::UntilPlayerNextEndStep { .. }
             | Self::UntilControllerNextUpkeep
             | Self::UntilPlayerNextUpkeep { .. }
+            | Self::UntilEndOfNextUpkeep { .. }
             | Self::ThroughControllerNextTurn
             | Self::WhileControllingAbilitySource
             | Self::WhileSourceControlled { .. }
@@ -298,6 +304,16 @@ impl ResolvedDuration {
     #[allow(dead_code)]
     pub(crate) fn expires_at_upkeep_start(&self, active: SeatId) -> bool {
         matches!(self, Self::UntilPlayerNextUpkeep { player } if *player == active)
+    }
+
+    pub(crate) fn expires_at_upkeep_end(&self, active: SeatId, current_turn: u64) -> bool {
+        matches!(
+            self,
+            Self::UntilEndOfNextUpkeep {
+                player: Some(player),
+                created_in_turn: Some(created),
+            } if *player == active && current_turn > *created
+        )
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1289,6 +1305,8 @@ pub enum ControllerSelector {
     OwnerIsSourceController,
     /// Permanents owned by an opponent of the source's controller.
     OwnerIsOpponent,
+    /// The permanent chosen as the source entered the battlefield (e.g. Tyrannical Pitlord).
+    EntryChosenPermanent,
 }
 
 /// Independent owner predicate on a [`PermanentSelector`] when both controller
@@ -4090,6 +4108,25 @@ impl EvaluatedCharacteristics {
                         rule,
                         StaticContinuousAbility::Restriction {
                             rule: StaticRestriction::ProhibitOpponentsCausingSacrifice,
+                            ..
+                        } | StaticContinuousAbility::OpponentEffectProhibition {
+                            kind: super::OpponentEffectProhibitionKind::DiscardOrSacrifice,
+                            ..
+                        }
+                    )
+                })
+        })
+    }
+
+    /// Whether a battlefield ability protects a player from opposing discard effects (Tamiyo, Collector of Tales).
+    pub(crate) fn ignores_opposing_discards(&self, player: SeatId) -> bool {
+        self.objects.values().any(|permanent| {
+            permanent.controller == Some(player)
+                && permanent.has_battlefield_rule(|rule| {
+                    matches!(
+                        rule,
+                        StaticContinuousAbility::OpponentEffectProhibition {
+                            kind: super::OpponentEffectProhibitionKind::DiscardOrSacrifice,
                             ..
                         }
                     )

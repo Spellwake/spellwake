@@ -71,6 +71,8 @@ pub enum ZoneActionKind {
 pub enum ZoneActionPredicate {
     /// Anywhere scope, deliberately unsupported by this initial slice.
     Any,
+    /// Any action except discarding a card to pay a cycling activation cost (Abandoned Sarcophagus).
+    AnyExceptCycleDiscard,
     /// Exact nonempty action set.
     OneOf(BTreeSet<ZoneActionKind>),
 }
@@ -222,8 +224,10 @@ pub(super) fn validate_ability(
     {
         return Err(DefinitionError::UnsupportedZoneReplacementScope);
     }
-    if ability.actions == ZoneActionPredicate::Any
-        && ability.destination == PublicZoneDestination::Graveyard
+    if matches!(
+        ability.actions,
+        ZoneActionPredicate::Any | ZoneActionPredicate::AnyExceptCycleDiscard
+    ) && ability.destination == PublicZoneDestination::Graveyard
         && matches!(
             ability.replace_with,
             PublicZoneDestination::Exile

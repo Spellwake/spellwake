@@ -3935,6 +3935,24 @@ impl StackWindow {
         };
         Ok(())
     }
+    /// Transition an `AllTargetsIllegal` entry into `Resolving` when the card's rules text
+    /// explicitly states that it still resolves if its target becomes illegal (Gilded Drake).
+    pub(crate) fn resolve_despite_illegal_targets(
+        &mut self,
+        id: StackEntryId,
+    ) -> Result<(), StackWindowError> {
+        let Status::AllTargetsIllegal { entry, targets } = &self.status else {
+            return Err(StackWindowError::NotResolving);
+        };
+        if entry.id != id {
+            return Err(StackWindowError::WrongResolution);
+        }
+        self.status = Status::Resolving {
+            entry: entry.clone(),
+            targets: targets.clone(),
+        };
+        Ok(())
+    }
     /// All-illegal entries do not resolve. The enclosing kernel supplies the
     /// replacement-adjusted spell exit (normally owner's graveyard), or None for an
     /// ability. This gate cannot be used to run effects or silently skip checks.

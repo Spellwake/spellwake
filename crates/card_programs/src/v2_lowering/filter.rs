@@ -8812,6 +8812,10 @@ fn lower_permanent_selector_with_zone(
             attached_to_source: true,
             ..PermanentSelector::default()
         }),
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => Ok(PermanentSelector {
+            controller: ControllerSelector::EntryChosenPermanent,
+            ..PermanentSelector::default()
+        }),
         v2::SubjectRef::Each(filter)
         | v2::SubjectRef::All(filter)
         | v2::SubjectRef::Group(filter) => {
@@ -9308,6 +9312,12 @@ fn apply_excluded_group_to_selector(
             }
             [v2::FilterPredicate::NotManaAbility] => {
                 sel.extra_flags = sel.extra_flags.union(ObjectFilterFlags::HAS_MANA_ABILITY);
+                return Ok(());
+            }
+            [v2::FilterPredicate::ManaValueOfChosenQuality] => {
+                sel.extra_flags = sel
+                    .extra_flags
+                    .union(ObjectFilterFlags::MANA_VALUE_OTHER_THAN_CHOSEN);
                 return Ok(());
             }
             [v2::FilterPredicate::Named(name)] if name.eq_ignore_ascii_case(ctx.face_name) => {

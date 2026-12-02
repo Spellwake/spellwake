@@ -253,7 +253,8 @@ native!(StaticContinuousAbility, self, {
         | Self::AsBecomesAttachedChoice { .. }
         | Self::AdditionalVotes { .. }
         | Self::CombatTargetRule { .. }
-        | Self::MustTargetFilter { .. } => false,
+        | Self::MustTargetFilter { .. }
+        | Self::OpponentEffectProhibition { .. } => false,
     };
     if rejected {
         return Err(ApplicabilityError);

@@ -32,7 +32,7 @@ pub use expr::ConditionExpr;
 pub use life_damage::{
     AdjustLifeSpec, DamageSourceQuery, DamageTargetQuery, DealDamageSpec, LibraryTopAction, LifeOp,
     MutatePlayerSpec, PlayerDesignationOp, PlayerGameOutcome, PlayerKeywordAction, PlayerMutation,
-    RandomEventOp, TurnControlScope, TurnFlowOp,
+    RandomEventOp, TurnControlScope, TurnFlowOp, VoteDomain,
 };
 pub use mutate::{
     AttachOp, ControlOp, CopyPtTransform, CounterOp, DrawCardsSpec, EachCounterKindOp,

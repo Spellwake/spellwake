@@ -31353,3 +31353,409 @@ fn lane_a_wave_a15_phyrexian_dreadnought_min_total_power_12_sacrifice() {
     assert_eq!(object(&done, 2).zone(), ObjectZone::Graveyard(ALICE));
     assert_eq!(object(&done, 3).zone(), ObjectZone::Graveyard(ALICE));
 }
+
+#[test]
+fn wave_b15_councils_judgment_object_vote_and_tamiyo_opposing_discard_prohibition() {
+    let vocab = Arc::new(test_vocab());
+
+    // Part A: Council's Judgment object-domain vote (1-1 tie exiles BOTH nonland permanents).
+    let councils_judgment = compile_card(
+        &vocab,
+        "Council's Judgment",
+        "Sorcery",
+        Some("{1}{W}{W}"),
+        None,
+        "Will of the council \u{2014} Starting with you, each player votes for a nonland permanent you don't control. Exile each permanent with the most votes or tied for most votes.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: councils_judgment,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        0,
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Alice votes for option 0, Bob votes for option 1 -> 1-1 tie, both permanents exiled.
+    while let Some(pending) = game.pending_decision() {
+        let RuleFrame::OptionIndex(choice) = pending.frame() else {
+            panic!("expected vote OptionIndex, got {:?}", pending.frame());
+        };
+        if choice.chooser() == ALICE {
+            game = reply(&game, DecisionReply::OptionIndex(0));
+        } else {
+            game = reply(&game, DecisionReply::OptionIndex(1));
+        }
+    }
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "Council's Judgment 1-1 tie must exile Bob's first permanent"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Exile,
+        "Council's Judgment 1-1 tie must exile Bob's second permanent"
+    );
+
+    // Part B: Tamiyo, Collector of Tales prevents opponents' spells from causing you to discard.
+    let tamiyo = compile_card(
+        &vocab,
+        "Tamiyo, Collector of Tales Test",
+        "Enchantment",
+        Some("{2}{G}{U}"),
+        None,
+        "Spells and abilities your opponents control can't cause you to discard cards or sacrifice permanents.",
+    );
+    let force_discard = compile_card(
+        &vocab,
+        "Mind Rot Test",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Target opponent discards a card.",
+    );
+    let alice_card = compile_card(
+        &vocab,
+        "Protected Card",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+
+    let mut tgame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tamiyo,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: alice_card,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: force_discard,
+            },
+        ],
+        &[(BOB, ManaType::Black, 1)],
+        0,
+    );
+
+    // Alice passes priority so Bob casts the instant targeting Alice.
+    tgame = pass(&tgame);
+    tgame = advance(
+        &tgame,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&tgame, 3).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    tgame = resolve_top(&tgame);
+    assert_eq!(
+        object(&tgame, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Tamiyo must prevent Bob's spell from causing Alice to discard"
+    );
+}
+
+#[test]
+fn wave_b15_gilded_drake_illegal_target_resolution_and_tomik_zoned_land_protection() {
+    let vocab = Arc::new(test_vocab());
+
+    // Part A: Gilded Drake's ETB trigger still resolves and sacrifices it when its target becomes illegal.
+    let gilded_drake = compile_card(
+        &vocab,
+        "Gilded Drake",
+        "Creature \u{2014} Bird",
+        Some("{1}{U}"),
+        Some(("3", "3")),
+        "Flying\nWhen this creature enters, exchange control of this creature and up to one target creature an opponent controls. If you don't or can't make an exchange, sacrifice this creature. This ability still resolves if its target becomes illegal.",
+    );
+    let bob_bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gilded_drake,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 1),
+            (BOB, ManaType::Black, 2),
+            (BOB, ManaType::Colourless, 1),
+        ],
+        0,
+    );
+
+    // Alice casts Gilded Drake and resolves it onto the battlefield; ETB triggers targeting Bob's Bear.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let bob_bear_id = object(&game, 2).id();
+    while let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::TriggerTarget(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::TriggerPermanentTargets(vec![TargetRef::Object(bob_bear_id)]),
+                );
+            }
+            other => panic!("unexpected frame placing Gilded Drake trigger: {other:?}"),
+        }
+    }
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    // Alice passes priority; Bob destroys his own Bear in response so Gilded Drake's target becomes illegal.
+    game = pass(&game);
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(bob_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Graveyard(BOB));
+
+    // Now Gilded Drake's ETB trigger resolves despite its target being illegal -> Gilded Drake is sacrificed!
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Gilded Drake must still resolve when its target becomes illegal and sacrifice itself"
+    );
+
+    // Part B: Tomik, Distinguished Advokist protects lands on battlefield AND land cards in graveyards from opponents.
+    let tomik = compile_card(
+        &vocab,
+        "Tomik, Distinguished Advokist",
+        "Legendary Creature \u{2014} Human Advisor",
+        Some("{W}{W}"),
+        Some(("2", "3")),
+        "Flying\nLands on the battlefield and land cards in graveyards can't be the targets of spells or abilities your opponents control.\nYour opponents can't play land cards from graveyards.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+    let stone_rain = compile_card(
+        &vocab,
+        "Stone Rain Instant Test",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Destroy target land.",
+    );
+    let gy_exile = compile_card(
+        &vocab,
+        "GY Exile Test",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Exile target card from a graveyard.",
+    );
+
+    let mut tgame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tomik,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: stone_rain,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: gy_exile,
+            },
+        ],
+        &[(BOB, ManaType::Red, 1), (BOB, ManaType::Black, 1)],
+        0,
+    );
+
+    tgame = pass(&tgame);
+    let bf_land = object(&tgame, 2).id();
+    let gy_land = object(&tgame, 3).id();
+
+    let bf_res = tgame.advance(GameInput {
+        basis: tgame.basis().clone(),
+        actor: BOB,
+        command: GameCommand::CastWithResources {
+            spell: object(&tgame, 4).id(),
+            target: Some(TargetRef::Object(bf_land)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bf_res.is_err(),
+        "Tomik must prevent Bob from targeting a land on the battlefield"
+    );
+
+    let gy_res = tgame.advance(GameInput {
+        basis: tgame.basis().clone(),
+        actor: BOB,
+        command: GameCommand::CastWithResources {
+            spell: object(&tgame, 5).id(),
+            target: Some(TargetRef::Object(gy_land)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        gy_res.is_err(),
+        "Tomik must prevent Bob from targeting a land card in a graveyard"
+    );
+}

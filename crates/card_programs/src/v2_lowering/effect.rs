@@ -4025,6 +4025,7 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
     while let Some((condition, bind_wrap, mut merged_then)) =
         effects.get(j).and_then(extract_replace_previous_owned)
     {
+        mutation::rewrite_prevent_damage_replace_previous(&current, &mut merged_then);
         // When replacing a targeted `DealDamage` with an anaphoric damage clause (e.g. Shower of
         // Coals, Sorcerer's Wand, Scepter of Empires, Chocobo Kick), carry the base target (and
         // base source if the replacement refers to it anaphorically) into `then_body` so both
@@ -9316,6 +9317,20 @@ fn lower_one_effect(
             )
         }
         v2::Effect::ApplyContinuous { effect, duration } => {
+            if let v2::StaticAbility::ProtectionFromDynamic {
+                subject: v2::SubjectRef::SelfObject,
+                predicate: v2::FilterPredicate::HasMostVotes,
+            } = effect.as_ref()
+            {
+                let dur = atoms::lower_duration(duration)?;
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::chosen_color_protection(
+                        spellwake_engine::program::ProtectionRecipients::AbilitySource,
+                        dur,
+                    ),
+                )));
+                return Ok(());
+            }
             if let v2::StaticAbility::PlayerRestriction {
                 player: v2::PlayerRef::EachOpponent,
                 restriction: v2::PlayerRestrictionKind::CantBlockWithMoreThanOne,
@@ -9688,29 +9703,7 @@ fn lower_one_effect(
             voter,
             secret,
             domain,
-        } => {
-            let voters = lower_player_selector(*voter, acc, ctx)?;
-            match domain {
-                v2::VoteDomain::NamedChoices(options) if options.len() >= 2 => {
-                    ctx.vote_option_labels = options.clone();
-                    acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
-                        voters,
-                        EnginePlayerMutation::Vote {
-                            options: options.clone(),
-                            secret: *secret,
-                        },
-                    ))));
-                    Ok(())
-                }
-                v2::VoteDomain::Player { .. }
-                | v2::VoteDomain::Object(_)
-                | v2::VoteDomain::Colors(_)
-                | v2::VoteDomain::NamedChoices(_)
-                | v2::VoteDomain::ObjectOrPlayer(_) => {
-                    Err(LoweringError::Unsupported("v2:effect-vote-domain"))
-                }
-            }
-        }
+        } => mutation::lower_vote_effect(*voter, *secret, domain, acc, ctx),
         v2::Effect::ActivateLoyaltyTwiceThisTurn {
             subject,
             additional,
@@ -10236,12 +10229,9 @@ fn lower_one_effect(
         v2::Effect::HasNoEffect(_) => Err(LoweringError::Unsupported("v2:effect-has-no-effect")),
         v2::Effect::IfDidntPay { .. } => Err(LoweringError::Unsupported("v2:effect-if-didnt-pay")),
         v2::Effect::BiddingAction(_) => Err(LoweringError::Unsupported("v2:effect-bidding-action")),
-        v2::Effect::RestrictionNote(v2::EffectRestrictionNote::NewSubtypeCantBe(name)) => {
-            mutation::apply_new_subtype_cant_be_restriction(name, acc, ctx)
+        v2::Effect::RestrictionNote(note) => {
+            mutation::lower_effect_restriction_note(note, acc, ctx)
         }
-        v2::Effect::RestrictionNote(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:effect-restriction-note",
-        )),
         v2::Effect::ActivateLimitByValue { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:effect-activate-limit-by-value",
         )),
@@ -18371,8 +18361,8 @@ fn lower_for_each(
             ))));
             Ok(())
         }
-        v2::ForEachDomain::VoteReceived(_) => {
-            Err(LoweringError::Unsupported("v2:for-each-vote-received"))
+        v2::ForEachDomain::VoteReceived(subj) => {
+            mutation::lower_for_each_vote_received(subj, body, acc, ctx)
         }
         v2::ForEachDomain::DieResultValue(_) => {
             Err(LoweringError::Unsupported("v2:for-each-die-result-value"))
@@ -18514,9 +18504,9 @@ fn lower_for_each(
         v2::ForEachDomain::ManaInActivationCost => Err(LoweringError::Unsupported(
             "v2:stage4c:for-each-mana-in-activation-cost",
         )),
-        v2::ForEachDomain::CreatureWithVotes => Err(LoweringError::Unsupported(
-            "v2:stage4c:for-each-creature-with-votes",
-        )),
+        v2::ForEachDomain::CreatureWithVotes => {
+            mutation::lower_for_each_creature_with_votes(body, acc, ctx)
+        }
     }
 }
 
@@ -19637,6 +19627,7 @@ fn subject_uses_prior_objects(s: &v2::SubjectRef) -> bool {
                 p,
                 v2::FilterPredicate::AmongPriorCards
                     | v2::FilterPredicate::AffectedByPriorAction(_)
+                    | v2::FilterPredicate::BlockedOrWasBlockedThisTurn { by: Some(_), .. }
             )
         }),
         v2::SubjectRef::Compound(parts) => parts.iter().any(subject_uses_prior_objects),
@@ -21392,7 +21383,7 @@ fn try_fuse_enters_with_counters_followup(
     let mut extra_counters = Vec::new();
     while let Some(v2::Effect::ApplyReplacement {
         replacement,
-        duration: v2::Duration::Instant,
+        duration: v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
     }) = effects.get(end)
     {
         let v2::Replacement::EntersWithCounters {

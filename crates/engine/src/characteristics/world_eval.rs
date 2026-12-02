@@ -6467,7 +6467,8 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::AsBecomesAttachedChoice { .. }
         | super::StaticContinuousAbility::AdditionalVotes { .. }
         | super::StaticContinuousAbility::CombatTargetRule { .. }
-        | super::StaticContinuousAbility::MustTargetFilter { .. } => {}
+        | super::StaticContinuousAbility::MustTargetFilter { .. }
+        | super::StaticContinuousAbility::OpponentEffectProhibition { .. } => {}
     }
     ability.validate(vocabulary)
 }

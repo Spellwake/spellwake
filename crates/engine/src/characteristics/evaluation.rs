@@ -1689,7 +1689,7 @@ pub(super) fn select_affected(
                 ControllerSelector::SelfAtMaxSpeed => {
                     object.object == source && object.controller_speed == 4
                 }
-                ControllerSelector::SourcePair => false,
+                ControllerSelector::SourcePair | ControllerSelector::EntryChosenPermanent => false,
             }
         };
     let candidates: Vec<ObjectId> = match selector.zone_scope {
@@ -2244,6 +2244,9 @@ pub(super) fn select_affected(
                         }
                         ControllerSelector::OwnerIsSourceController => object.owner == controller,
                         ControllerSelector::OwnerIsOpponent => object.owner != controller,
+                        ControllerSelector::EntryChosenPermanent => {
+                            state.and_then(|s| s.entry_chosen_permanent(source)) == Some(*id)
+                        }
                     }
                 }
                 && selector.owner.is_none_or(|owner| match owner {

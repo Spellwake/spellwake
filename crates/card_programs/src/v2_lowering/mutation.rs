@@ -8013,7 +8013,8 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         | StaticContinuousAbility::AsBecomesAttachedChoice { .. }
         | StaticContinuousAbility::AdditionalVotes { .. }
         | StaticContinuousAbility::CombatTargetRule { .. }
-        | StaticContinuousAbility::MustTargetFilter { .. } => true,
+        | StaticContinuousAbility::MustTargetFilter { .. }
+        | StaticContinuousAbility::OpponentEffectProhibition { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. }
@@ -10471,6 +10472,244 @@ pub(crate) fn try_extract_any_target_of_player_choice(
         filter::lower_target_chooser(chooser?)
     } else {
         None
+    }
+}
+
+pub(super) fn lower_vote_effect(
+    voter: v2::PlayerRef,
+    secret: bool,
+    domain: &v2::VoteDomain,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let voters = atoms::lower_player_ref(voter, acc, ctx)?;
+    match domain {
+        v2::VoteDomain::NamedChoices(options) if options.len() >= 2 => {
+            ctx.vote_option_labels = options.clone();
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                voters,
+                EnginePlayerMutation::Vote {
+                    options: options.clone(),
+                    domain: None,
+                    secret,
+                },
+            ))));
+            Ok(())
+        }
+        v2::VoteDomain::Object(flt) => {
+            let subj = v2::SubjectRef::All(flt.clone());
+            let query = atoms::lower_subject_to_query(&subj, acc, ctx)?;
+            let most_slot = ctx.alloc_binding()?;
+            let any_slot = ctx.alloc_binding()?;
+            ctx.vote_most_binding = Some(most_slot);
+            ctx.vote_any_binding = Some(any_slot);
+            let allow_abstain = secret && flt.controller.is_none() && flt.zones.is_empty();
+            acc.push(Instruction::MutatePlayer(Box::new(
+                MutatePlayerSpec::vote_domain(
+                    voters,
+                    spellwake_engine::toolbox::VoteDomain::Objects {
+                        query: Box::new(query),
+                        allow_abstain,
+                        bind_most: Some(most_slot),
+                        bind_any: Some(any_slot),
+                    },
+                    secret,
+                ),
+            )));
+            Ok(())
+        }
+        v2::VoteDomain::Player { exclude_self } => {
+            acc.push(Instruction::MutatePlayer(Box::new(
+                MutatePlayerSpec::vote_domain(
+                    voters,
+                    spellwake_engine::toolbox::VoteDomain::Players {
+                        exclude_self: *exclude_self,
+                    },
+                    secret,
+                ),
+            )));
+            Ok(())
+        }
+        v2::VoteDomain::Colors(mask) => {
+            let engine_mask = atoms::lower_color_mask(*mask);
+            if engine_mask.is_empty() {
+                return Err(LoweringError::Unsupported("v2:effect-vote-domain"));
+            }
+            acc.push(Instruction::MutatePlayer(Box::new(
+                MutatePlayerSpec::vote_domain(
+                    voters,
+                    spellwake_engine::toolbox::VoteDomain::Colors(engine_mask),
+                    secret,
+                ),
+            )));
+            Ok(())
+        }
+        v2::VoteDomain::NamedChoices(_) | v2::VoteDomain::ObjectOrPlayer(_) => {
+            Err(LoweringError::Unsupported("v2:effect-vote-domain"))
+        }
+    }
+}
+
+pub(super) fn lower_for_each_vote_received(
+    subj: &v2::SubjectRef,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let v2::SubjectRef::Player(player) = subj else {
+        return Err(LoweringError::Unsupported("v2:for-each-vote-received"));
+    };
+    let selector = match player {
+        v2::PlayerRef::You => PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+            atoms::lower_player_ref(v2::PlayerRef::EachOpponent, acc, ctx)?
+        }
+        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+            atoms::lower_player_ref(v2::PlayerRef::EachPlayer, acc, ctx)?
+        }
+        other => atoms::lower_player_ref(*other, acc, ctx)?,
+    };
+    let prev_loop = ctx.in_loop_player;
+    ctx.in_loop_player = true;
+    let inner_body = crate::v2_lowering::effect::lower_effect_body(body, ctx);
+    ctx.in_loop_player = prev_loop;
+    let inner_body = inner_body?;
+    let count_val =
+        EngineValueExpr::StateTrackInt(Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+            scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+            )),
+            name: "vote_count".to_owned(),
+        }));
+    let repeat_body = ExecutableBody::new(
+        BodyTarget::None,
+        vec![Instruction::RepeatLoop(Box::new(
+            spellwake_engine::program::RepeatLoopSpec::counted(count_val, inner_body),
+        ))],
+    );
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(selector),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(repeat_body),
+    });
+    Ok(())
+}
+
+pub(super) fn lower_for_each_creature_with_votes(
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let Some(any_slot) = ctx.vote_any_binding else {
+        return Err(LoweringError::Unsupported(
+            "v2:stage4c:for-each-creature-with-votes",
+        ));
+    };
+    let loop_slot = ctx.alloc_binding()?;
+    let prev_bound = ctx.last_moved_binding;
+    let prev_vote_loop = ctx.vote_loop_object_binding;
+    ctx.last_moved_binding = Some(loop_slot);
+    ctx.vote_loop_object_binding = Some(loop_slot);
+    let sub_body = crate::v2_lowering::effect::lower_effect_body(body, ctx);
+    ctx.last_moved_binding = prev_bound;
+    ctx.vote_loop_object_binding = prev_vote_loop;
+    let sub_body = sub_body?;
+    acc.push(Instruction::ForEach {
+        query: Box::new(ObjectQuery::Bound(any_slot)),
+        bind_item: loop_slot,
+        body: Box::new(sub_body),
+    });
+    Ok(())
+}
+
+pub(super) fn rewrite_prevent_damage_replace_previous(
+    current: &v2::Effect,
+    merged_then: &mut [v2::Effect],
+) {
+    if let v2::Effect::PreventDamage {
+        combat_only,
+        source,
+        target,
+        duration,
+        ..
+    } = current
+        && let [
+            v2::Effect::RestrictionNote(v2::EffectRestrictionNote::PreventDamageInsteadThisWay {
+                amount,
+            }),
+        ] = merged_then
+    {
+        merged_then[0] = v2::Effect::PreventDamage {
+            amount: Some(amount.clone()),
+            combat_only: *combat_only,
+            source: source.clone(),
+            target: target.clone(),
+            duration: duration.clone(),
+        };
+    }
+}
+
+pub(super) fn lower_effect_restriction_note(
+    note: &v2::EffectRestrictionNote,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    match note {
+        v2::EffectRestrictionNote::NewSubtypeCantBe(name) => {
+            apply_new_subtype_cant_be_restriction(name, acc, ctx)
+        }
+        v2::EffectRestrictionNote::ResolvesIfTargetBecomesIllegal => {
+            acc.resolves_if_target_illegal = true;
+            Ok(())
+        }
+        v2::EffectRestrictionNote::OnlyCreaturesCanBeEnchanted => {
+            for instr in acc.instructions.iter_mut().rev() {
+                if let Instruction::ZoneOp(spec) = instr
+                    && let EngineZoneDest::Battlefield { attach_to, .. } = &mut spec.destination
+                {
+                    *attach_to = Some(Box::new(ObjectQuery::zone(
+                        QueryZone::Battlefield,
+                        EngineObjectFilter::creature(),
+                    )));
+                    return Ok(());
+                }
+            }
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:effect-restriction-note",
+            ))
+        }
+        v2::EffectRestrictionNote::DamageCantBePreventedOrRedirected(subj) => {
+            let query = match subj {
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::SameTarget,
+                ) if ctx.has_object_target => ObjectQuery::Targets,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:effect-restriction-note",
+                    ));
+                }
+            };
+            let ability = StaticContinuousAbility::DamageRule {
+                id: ctx.alloc_static_id(),
+                rule: spellwake_engine::characteristics::StaticDamageRule::DamageToFilterCantBePreventedOrRedirected(
+                    Box::new(EngineObjectFilter::self_object()),
+                ),
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::static_rule(
+                    Some(query),
+                    ability,
+                    ResolvedDuration::UntilEndOfTurn,
+                ),
+            )));
+            Ok(())
+        }
+        _ => Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-restriction-note",
+        )),
     }
 }
 

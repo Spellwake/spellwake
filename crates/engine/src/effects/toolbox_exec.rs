@@ -667,37 +667,64 @@ impl EffectWindow {
                 }
             }
             ContinuousPayload::ChosenColorProtection { recipients } => {
-                let Some(color) = self
-                    .resolution_cursor_mut()
-                    .and_then(|cursor| cursor.chosen_effect_color.take())
-                else {
-                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
-                        revision: self.revision,
-                        entry: entry.id(),
-                        instruction: index,
-                        chooser: controller,
-                        colors: mana_domains::colored_mana(),
-                        split: None,
-                    });
-                    return Ok(StepOutcome::Pending(frame));
+                use crate::characteristics::Color;
+                let vote_colors = self.resolution_cursor_mut().map_or(
+                    crate::program::ColorMask::EMPTY,
+                    |cursor| {
+                        std::mem::replace(
+                            &mut cursor.results.winning_vote_colors,
+                            crate::program::ColorMask::EMPTY,
+                        )
+                    },
+                );
+                let chosen_colors: Vec<Color> = if !vote_colors.is_empty() {
+                    [
+                        Color::White,
+                        Color::Blue,
+                        Color::Black,
+                        Color::Red,
+                        Color::Green,
+                    ]
+                    .into_iter()
+                    .filter(|c| vote_colors.contains(*c))
+                    .collect()
+                } else {
+                    let Some(color) = self
+                        .resolution_cursor_mut()
+                        .and_then(|cursor| cursor.chosen_effect_color.take())
+                    else {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: controller,
+                                colors: mana_domains::colored_mana(),
+                                split: None,
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    };
+                    let color = Color::from_mana(color).ok_or(EffectError::InconsistentProgram)?;
+                    vec![color]
                 };
+                let keywords: Vec<KeywordAbility> = chosen_colors
+                    .iter()
+                    .map(|color| match color {
+                        Color::White => KeywordAbility::ProtectionFromWhite,
+                        Color::Blue => KeywordAbility::ProtectionFromBlue,
+                        Color::Black => KeywordAbility::ProtectionFromBlack,
+                        Color::Red => KeywordAbility::ProtectionFromRed,
+                        Color::Green => KeywordAbility::ProtectionFromGreen,
+                    })
+                    .collect();
                 let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())?
                 else {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 };
-                use crate::characteristics::Color;
-                let color = Color::from_mana(color).ok_or(EffectError::InconsistentProgram)?;
-                let keyword = match color {
-                    Color::White => KeywordAbility::ProtectionFromWhite,
-                    Color::Blue => KeywordAbility::ProtectionFromBlue,
-                    Color::Black => KeywordAbility::ProtectionFromBlack,
-                    Color::Red => KeywordAbility::ProtectionFromRed,
-                    Color::Green => KeywordAbility::ProtectionFromGreen,
-                };
                 let parts = crate::characteristics::ResolvedParts(vec![
                     crate::characteristics::ResolvedPart::Abilities(
-                        crate::characteristics::AbilityChange::grant_keywords([keyword]),
+                        crate::characteristics::AbilityChange::grant_keywords(keywords),
                     ),
                 ]);
                 let affected: BTreeSet<ObjectId> = match recipients {
@@ -745,11 +772,13 @@ impl EffectWindow {
                                 resolved_dur.clone(),
                             )?)
                         };
-                        self.characteristics
-                            .player_color_protection
-                            .entry(controller)
-                            .or_default()
-                            .insert(color);
+                        for &c in &chosen_colors {
+                            self.characteristics
+                                .player_color_protection
+                                .entry(controller)
+                                .or_default()
+                                .insert(c);
+                        }
                         self.emit_from(
                             EventCause::Instruction {
                                 entry: entry.id(),
@@ -771,10 +800,12 @@ impl EffectWindow {
                                         appearances,
                                     });
                                 }
-                                rows.push(RulesOccurrence::PlayerProtectionGranted {
-                                    player: controller,
-                                    color,
-                                });
+                                for &c in &chosen_colors {
+                                    rows.push(RulesOccurrence::PlayerProtectionGranted {
+                                        player: controller,
+                                        color: c,
+                                    });
+                                }
                                 Ok(rows)
                             },
                         )?;

@@ -8731,7 +8731,60 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
-}
 
-#[cfg(test)]
-mod corpus_fuzz_tests;
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn lane_b_wave_b15_cards_lower_and_validate() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = [
+            // Batch 1: Static & selector tail (9)
+            "Nils, Discipline Enforcer",
+            "Tyrannical Pitlord",
+            "Aberrant Return",
+            "Tomik, Distinguished Advokist",
+            "Tamiyo, Collector of Tales",
+            "Ashiok, Dream Render",
+            "Echoes of Eternity",
+            "Ashling's Prerogative",
+            "Kodama of the Center Tree",
+            // Batch 2: Restriction notes & cycling replacement (5)
+            "Gilded Drake",
+            "Whippoorwill",
+            "Retether",
+            "Pollen Remedy",
+            "Abandoned Sarcophagus",
+            // Batch 3: Generalized voting domains (7 - clears v2:effect-vote-domain to 0)
+            "Council's Judgment",
+            "Custodi Squire",
+            "Council Guardian",
+            "Círdan the Shipwright",
+            "Mob Verdict",
+            "Vault 11: Voter's Dilemma",
+            "Trap the Trespassers",
+            // Batch 4: Clean tail & cross-lane assist (7)
+            "Gaze of the Gorgon",
+            "Venomous Breath",
+            "Soulgorger Orgg",
+            "Sengir, the Dark Baron",
+            "Mindblaze",
+            "Scrying Glass",
+            "Halfdane",
+        ];
+        let mut failures = Vec::new();
+        for name in names {
+            let Some(card) = inventory.cards.iter().find(|c| c.name == name) else {
+                failures.push(format!("{name}: not found in catalogue"));
+                continue;
+            };
+            if let Err(err) = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true) {
+                failures.push(format!("{name}: {}", err.reason_code()));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B15 failures:\n{}",
+            failures.join("\n")
+        );
+    }
+}

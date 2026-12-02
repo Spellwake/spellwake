@@ -620,6 +620,12 @@ impl EffectWindow {
                     )
                 });
             }
+            if position.step == Step::Draw {
+                let turn_no = next.current_turn_number;
+                next.characteristics.expire_at_upkeep_end(active, turn_no);
+                next.temporary_rules
+                    .retain(|rule| !rule.duration.expires_at_upkeep_end(active, turn_no));
+            }
         }
         if let Some(ended) = previous.filter(|_| entered && !self.mana.is_empty()) {
             let before = self.rules_snapshot(Some(ended))?;

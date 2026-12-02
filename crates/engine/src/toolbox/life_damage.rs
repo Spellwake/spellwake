@@ -678,7 +678,12 @@ pub enum PlayerMutation {
         optional: bool,
     },
     /// Vote on `options` (`secret` hides votes until reveal).
-    Vote { options: Vec<String>, secret: bool },
+    /// Conduct a council/secret vote among selected players over named options or a typed [`VoteDomain`].
+    Vote {
+        options: Vec<String>,
+        domain: Option<Box<VoteDomain>>,
+        secret: bool,
+    },
     /// Offer controller to place `amount` counters on source, branching to `placed_destination` or `declined_destination`.
     OfferSourceCounters {
         amount: spellwake_contracts::RulesInteger,
@@ -860,9 +865,36 @@ impl PlayerMutation {
                 }
                 Ok(())
             }
+            Self::Vote {
+                domain: Some(domain),
+                ..
+            } => {
+                if let VoteDomain::Objects { query, .. } = domain.as_ref() {
+                    query.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
+}
+
+/// Candidate domain for `PlayerMutation::Vote` (CR 701.32).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VoteDomain {
+    /// Fixed named choices (e.g. "time" or "money").
+    Named(Vec<String>),
+    /// Objects returned by `query` (e.g. Council's Judgment, Custodi Squire, Vault 11, Trap the Trespassers).
+    Objects {
+        query: Box<crate::toolbox::ObjectQuery>,
+        allow_abstain: bool,
+        bind_most: Option<crate::toolbox::BindingId>,
+        bind_any: Option<crate::toolbox::BindingId>,
+    },
+    /// Players in the game (optionally excluding each voter themselves: Círdan, Mob Verdict).
+    Players { exclude_self: bool },
+    /// Colors in `ColorMask` (Council Guardian).
+    Colors(crate::program::ColorMask),
 }
 
 /// Specification for `Instruction::MutatePlayer`.
@@ -1166,7 +1198,23 @@ impl MutatePlayerSpec {
     pub fn vote(options: Vec<String>, secret: bool) -> Self {
         Self::new(
             PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
-            PlayerMutation::Vote { options, secret },
+            PlayerMutation::Vote {
+                options,
+                domain: None,
+                secret,
+            },
+        )
+    }
+
+    #[must_use]
+    pub fn vote_domain(players: PlayerSelector, domain: VoteDomain, secret: bool) -> Self {
+        Self::new(
+            players,
+            PlayerMutation::Vote {
+                options: Vec::new(),
+                domain: Some(Box::new(domain)),
+                secret,
+            },
         )
     }
 

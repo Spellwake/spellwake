@@ -1719,7 +1719,7 @@ impl EffectWindow {
                 crate::program::ResolvingPlayer::Controller => entry.controller(),
                 other => self.resolving_player(other)?,
             };
-            if self.player_cant_search_libraries(searcher)? {
+            if self.player_cant_search_libraries_from(searcher, Some(entry.controller()))? {
                 if let Some(cursor) = self.resolution_cursor_mut() {
                     cursor.results.last_action_succeeded = false;
                     cursor.results.last_action_count = Some(0.into());
@@ -4642,6 +4642,14 @@ impl EffectWindow {
     }
 
     pub fn player_cant_search_libraries(&self, player: SeatId) -> Result<bool, EffectError> {
+        self.player_cant_search_libraries_from(player, None)
+    }
+
+    pub fn player_cant_search_libraries_from(
+        &self,
+        player: SeatId,
+        effect_controller: Option<SeatId>,
+    ) -> Result<bool, EffectError> {
         let relation_matches = |relation: crate::program::PlayerRelation,
                                 controller: SeatId|
          -> Result<bool, EffectError> {
@@ -4681,6 +4689,20 @@ impl EffectWindow {
                         if relation_matches(*rel, controller).unwrap_or(false)
                 )
             }) {
+                return Ok(true);
+            }
+            if effect_controller == Some(player)
+                && relation_matches(crate::program::PlayerRelation::Opponent, controller)?
+                && source.has_battlefield_rule(|rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticContinuousAbility::OpponentEffectProhibition {
+                            kind: crate::characteristics::OpponentEffectProhibitionKind::SearchOwnLibrary,
+                            ..
+                        }
+                    )
+                })
+            {
                 return Ok(true);
             }
             for rule in source.active_battlefield_rules() {

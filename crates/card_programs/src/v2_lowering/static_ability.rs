@@ -4907,7 +4907,8 @@ fn temporary_static_allowed_in_context(
         | StaticContinuousAbility::IgnorableStatic { .. }
         | StaticContinuousAbility::AsBecomesAttachedChoice { .. }
         | StaticContinuousAbility::AdditionalVotes { .. }
-        | StaticContinuousAbility::MustTargetFilter { .. } => true,
+        | StaticContinuousAbility::MustTargetFilter { .. }
+        | StaticContinuousAbility::OpponentEffectProhibition { .. } => true,
         StaticContinuousAbility::ControlChangeProhibition { selector, .. }
         | StaticContinuousAbility::CombatTargetRule { selector, .. } => {
             selector_allowed_in_temp_static(selector, is_spell_body)
@@ -8415,7 +8416,8 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::AsBecomesAttachedChoice { .. }
         | StaticContinuousAbility::AdditionalVotes { .. }
         | StaticContinuousAbility::CombatTargetRule { .. }
-        | StaticContinuousAbility::MustTargetFilter { .. } => true,
+        | StaticContinuousAbility::MustTargetFilter { .. }
+        | StaticContinuousAbility::OpponentEffectProhibition { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. } => false,
@@ -9489,6 +9491,44 @@ fn lower_rule_restriction_into_program(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     match rule {
+        v2::RuleRestrictionKind::CantCauseDiscardOrSacrifice(v2::PlayerRef::You)
+            if subject.is_some_and(|s| {
+                matches!(
+                    s,
+                    v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)
+                        if is_opponent_spells_or_abilities_filter(f)
+                )
+            }) =>
+        {
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::OpponentEffectProhibition {
+                    id: ctx.alloc_static_id(),
+                    kind: spellwake_engine::characteristics::OpponentEffectProhibitionKind::DiscardOrSacrifice,
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::CantCauseSearchLibrary(v2::PlayerRef::ItsController)
+            if subject.is_some_and(|s| {
+                matches!(
+                    s,
+                    v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)
+                        if is_opponent_spells_or_abilities_filter(f)
+                )
+            }) =>
+        {
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::OpponentEffectProhibition {
+                    id: ctx.alloc_static_id(),
+                    kind: spellwake_engine::characteristics::OpponentEffectProhibitionKind::SearchOwnLibrary,
+                },
+                cond,
+            )
+        }
         v2::RuleRestrictionKind::CantBeCountered => match subject {
             None | Some(v2::SubjectRef::SelfObject) => {
                 if condition.is_some() {
@@ -9921,7 +9961,35 @@ fn lower_rule_restriction_into_program(
                         cond,
                     );
                 }
-                let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                let sel = match subject {
+                    Some(s) => lower_subject_to_zoned_permanent_selector(s, ctx)?,
+                    None => lower_opt_subject_to_permanent_selector(None, ctx)?,
+                };
+                if sel.zone_scope
+                    != spellwake_engine::characteristics::SelectorZoneScope::Battlefield
+                {
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::Restriction {
+                            id: ctx.alloc_static_id(),
+                            rule: StaticRestriction::CantBeTargetedByExtended {
+                                selector: Box::new(sel),
+                                any_spell: false,
+                                non_colors: EngineColorMask::EMPTY,
+                                opponent_spells_of_colors: EngineColorMask::EMPTY,
+                                other_auras: false,
+                                source_filter: Some(Box::new(ObjectFilter::any().opposing())),
+                                abilities_from_filter: Some(Box::new(
+                                    ObjectFilter::any().opposing(),
+                                )),
+                                only_targets_subtype: None,
+                                cant_be_enchanted: false,
+                                cant_be_equipped: false,
+                            },
+                        },
+                        cond,
+                    );
+                }
                 return push_static_ability(
                     program,
                     StaticContinuousAbility::Battlefield {
@@ -11746,7 +11814,7 @@ fn lower_bind_variable_into_program(
     } = inner
         && let Some(symbol) = lower_bound_x_attack_tax_symbol(expr)
     {
-        let effective_mana = if *per_creature {
+        let effective_mana = if *per_creature || symbol == AttackCostSymbol::CountersOnAttacker {
             match cost {
                 v2::Cost::Mana(mc) => Some(mc),
                 _ => None,
@@ -11778,6 +11846,65 @@ fn lower_bind_variable_into_program(
             );
             return Ok(());
         }
+    }
+    // Dynamic Soulshift X (e.g. Kodama of the Center Tree: "has soulshift X, where X is ...").
+    if let v2::StaticAbility::GrantKeywords {
+        subject: v2::SubjectRef::SelfObject,
+        keywords,
+        condition: None,
+    } = inner
+        && let [
+            v2::KeywordSpec {
+                kind: v2::KeywordKind::Soulshift,
+                param: Some(v2::KeywordParam::VariableX),
+            },
+        ] = keywords.as_slice()
+    {
+        let spirit_filter = v2::ObjectFilter {
+            subtypes: vec!["Spirit".to_string()],
+            zones: vec![v2::ZoneRef {
+                zone: v2::ZoneKind::Graveyard,
+                owner: v2::ZoneOwner::You,
+            }],
+            stat_bounds: vec![v2::StatBound {
+                stat: spellwake_oracle_compiler::ast::StatKind::ManaValue,
+                op: spellwake_oracle_compiler::ast::CompareOp::Le,
+                value: Box::new(expr.clone()),
+            }],
+            any_card: true,
+            ..Default::default()
+        };
+        let return_effect = v2::Effect::Optional {
+            actor: v2::PlayerRef::You,
+            body: vec![v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::You,
+                op: v2::ZoneOpKind::Move,
+                subject: v2::SubjectRef::TargetObject {
+                    filter: Box::new(spirit_filter),
+                    count: v2::TargetCount::Exact(1),
+                    another: false,
+                },
+                from: Vec::new(),
+                to: Some(v2::ZoneDest {
+                    zone: v2::ZoneKind::Hand,
+                    owner: v2::ZoneOwner::Default,
+                    library_position: None,
+                    library_order: None,
+                    under_control: None,
+                }),
+                modifiers: v2::EntryModifiers::default(),
+                except: None,
+                count: None,
+            }],
+        };
+        let body = crate::v2_lowering::effect::lower_effect_body(&[return_effect], ctx)?;
+        program.triggered.push(TriggeredAbility {
+            id: ctx.alloc_triggered_id(),
+            condition: TriggerSpec::dies(ObjectFilter::self_object()),
+            grouping: TriggerGrouping::EachOccurrence,
+            body,
+        });
+        return Ok(());
     }
     // Sliver Gravemother / Graywater's Fixer: "Each <filter> card in your graveyard has encore {X}, where X is its mana value."
     if let v2::StaticAbility::GrantKeywords {
@@ -15012,7 +15139,7 @@ fn lower_trigger_modifier_into_program(
             let triggering_source = if filter.is_empty() {
                 None
             } else {
-                Some(lower_subject_to_permanent_selector(
+                Some(lower_subject_to_zoned_permanent_selector(
                     &v2::SubjectRef::All(Box::new(filter.clone())),
                     ctx,
                 )?)

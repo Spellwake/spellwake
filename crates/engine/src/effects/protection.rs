@@ -725,6 +725,71 @@ impl EffectWindow {
         Self::protected_target_with_window(target, source, current, Some(self))
     }
 
+    /// Enforce `CantBeTargetedByExtended` rules that specify `source_filter` or
+    /// `abilities_from_filter` across both battlefield and non-battlefield zones
+    /// (e.g. Tomik, Distinguished Advokist).
+    fn zoned_target_restricted(
+        &self,
+        target_id: ObjectId,
+        source: &ProtectionSource,
+        current: &EvaluatedCharacteristics,
+    ) -> bool {
+        let Some(src_ctrl) = source.controller else {
+            return false;
+        };
+        for perm in current
+            .objects
+            .values()
+            .filter(|o| o.zone == ObjectZone::Battlefield)
+        {
+            let Some(perm_ctrl) = perm.controller else {
+                continue;
+            };
+            for rule in perm.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::Restriction {
+                    rule:
+                        crate::characteristics::StaticRestriction::CantBeTargetedByExtended {
+                            selector,
+                            source_filter,
+                            abilities_from_filter,
+                            ..
+                        },
+                    ..
+                } = rule
+                else {
+                    continue;
+                };
+                let filter_opt = if source.is_ability {
+                    abilities_from_filter.as_deref()
+                } else {
+                    source_filter.as_deref()
+                };
+                let Some(filter) = filter_opt else {
+                    continue;
+                };
+                if !crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    current,
+                    perm.object,
+                    perm_ctrl,
+                    selector,
+                    target_id,
+                    &self.name_rules,
+                ) {
+                    continue;
+                }
+                if filter == &crate::program::ObjectFilter::any().opposing() {
+                    if src_ctrl != perm_ctrl {
+                        return true;
+                    }
+                } else if filter == &crate::program::ObjectFilter::any() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub(super) fn protected_target(
         target: TargetRef,
         source: &ProtectionSource,
@@ -775,18 +840,18 @@ impl EffectWindow {
                         && object
                             .cannot_be_targeted_by_opponent_spells_of_colors
                             .matches_any(&source.colors));
-                object.zone == ObjectZone::Battlefield
-                    && (restricted_by_static
-                        || object.protected_from_source(
-                            &source.colors,
-                            &source.card_types,
-                            &source.creature_subtypes,
-                            &source.supertypes,
-                            source.mana_value.as_ref(),
-                            source.is_creature,
-                            source.controller,
-                        )
-                        || object.keywords.iter().any(|kw| {
+                window.is_some_and(|w| w.zoned_target_restricted(id, source, current))
+                    || (object.zone == ObjectZone::Battlefield
+                        && (restricted_by_static
+                            || object.protected_from_source(
+                                &source.colors,
+                                &source.card_types,
+                                &source.creature_subtypes,
+                                &source.supertypes,
+                                source.mana_value.as_ref(),
+                                source.is_creature,
+                                source.controller,
+                            ) || object.keywords.iter().any(|kw| {
                             matches!(
                                 kw,
                                 KeywordAbility::ProtectionFrom(
@@ -813,16 +878,16 @@ impl EffectWindow {
                                 )
                             )
                         })
-                        || (!hexproof_ignored
-                            && source.controller.is_some_and(|ctrl| {
-                                object.controller.is_some_and(|owner| owner != ctrl)
-                            })
-                            && object.hexproof_from_source(
-                                &source.colors,
-                                &source.card_types,
-                                &source.creature_subtypes,
-                                source.is_ability,
-                            )))
+                            || (!hexproof_ignored
+                                && source.controller.is_some_and(|ctrl| {
+                                    object.controller.is_some_and(|owner| owner != ctrl)
+                                })
+                                && object.hexproof_from_source(
+                                    &source.colors,
+                                    &source.card_types,
+                                    &source.creature_subtypes,
+                                    source.is_ability,
+                                ))))
             }),
             TargetRef::Player(player) => {
                 current

@@ -735,6 +735,19 @@ impl EffectWindow {
                 .contains(&effect_controller))
     }
 
+    pub(super) fn opposing_discard_prohibited(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        player: SeatId,
+        effect_controller: SeatId,
+    ) -> Result<bool, EffectError> {
+        Ok(evaluated.ignores_opposing_discards(player)
+            && self
+                .combat_rules
+                .opponents(self.window.participants(), player)?
+                .contains(&effect_controller))
+    }
+
     /// Send an already-chosen group through ordinary sacrifice replacement and ordering.
     pub(super) fn begin_fixed_sacrifice(
         &mut self,
