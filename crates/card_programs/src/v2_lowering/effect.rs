@@ -1103,8 +1103,8 @@ pub(crate) fn lower_effects_into(
             replacement: repl,
             duration: v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
         } = &effects[i]
-            && is_graveyard_to_exile_replacement(repl)
-            && set_last_immediate_cast_exile_on_graveyard(&mut acc.instructions)
+            && mutation::is_graveyard_to_exile_replacement(repl)
+            && mutation::set_last_immediate_cast_exile_on_graveyard(&mut acc.instructions)
         {
             i += 1;
             continue;
@@ -10629,12 +10629,13 @@ fn lower_one_effect(
             replacement: repl,
             duration,
         } => {
-            let dur =
-                if *duration == v2::Duration::Instant && is_graveyard_to_exile_replacement(repl) {
-                    ResolvedDuration::UntilEndOfTurn
-                } else {
-                    atoms::lower_duration_with_ctx(duration, ctx)?
-                };
+            let dur = if *duration == v2::Duration::Instant
+                && mutation::is_graveyard_to_exile_replacement(repl)
+            {
+                ResolvedDuration::UntilEndOfTurn
+            } else {
+                atoms::lower_duration_with_ctx(duration, ctx)?
+            };
             let is_zero_redirect = matches!(
                 repl.as_ref(),
                 v2::Replacement::DamageRule(v2::DamageReplacement::RedirectNext { amount, .. })
@@ -18592,12 +18593,9 @@ pub(super) fn lower_branch_condition(
                 ctx.last_moved_binding = Some(top_slot);
             }
         }
-        let prev_paired = ctx.paired_partner_antecedent;
-        if let Some(rel_ref) = condition::paired_partner_relation_for_cond(cond, acc, ctx) {
-            ctx.paired_partner_antecedent = Some(rel_ref);
-        }
+        let branch_scope = condition::push_branch_then_scope(cond, acc, ctx);
         let then_res = lower_effects_into(effective_then, acc, ctx);
-        ctx.paired_partner_antecedent = prev_paired;
+        condition::pop_branch_then_scope(branch_scope, ctx);
         then_res?;
         let then_moved = ctx.last_moved_binding;
         let then_unchosen = ctx.last_unchosen_binding;
@@ -20113,6 +20111,9 @@ fn lower_for_each(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if token::try_lower_for_each_copy_cast_spells(over, body, acc, ctx)? {
+        return Ok(());
+    }
     match over {
         v2::ForEachDomain::Player(player_ref) => {
             let selector = lower_player_selector(*player_ref, acc, ctx)?;
@@ -29727,41 +29728,6 @@ fn try_lower_mutate_of_chosen_player(
     Ok(false)
 }
 
-fn is_graveyard_to_exile_replacement(repl: &v2::Replacement) -> bool {
-    match repl {
-        v2::Replacement::EventInstead { event, instead } => {
-            let is_gy_event = matches!(
-                event,
-                v2::TriggerEvent::ZoneChange {
-                    to: Some(v2::ZoneKind::Graveyard),
-                    ..
-                } | v2::TriggerEvent::Dies { .. }
-            );
-            is_gy_event
-                && matches!(
-                    instead.as_slice(),
-                    [v2::Effect::ZoneOp {
-                        op: v2::ZoneOpKind::Exile { .. },
-                        ..
-                    }]
-                )
-        }
-        _ => false,
-    }
-}
-
-fn set_last_immediate_cast_exile_on_graveyard(instructions: &mut [Instruction]) -> bool {
-    for ins in instructions.iter_mut().rev() {
-        if let Instruction::StackOp(spec) = ins
-            && let StackOpKind::ImmediateCast(imm) = &mut spec.op
-        {
-            imm.exile_if_would_go_to_graveyard = true;
-            return true;
-        }
-    }
-    false
-}
-
 fn try_lower_instant_zone_cast_permission(
     effect: &v2::StaticAbility,
     acc: &mut BodyAcc,
@@ -29858,6 +29824,7 @@ fn try_lower_instant_zone_cast_permission(
     acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
         cast_spec,
     ))));
+    ctx.cast_spell_in_body = true;
     Ok(true)
 }
 
@@ -29918,7 +29885,27 @@ fn try_lower_optional_immediate_cast(
     };
     let prev_len = acc.instructions.len();
     lower_one_effect(cast_eff, acc, ctx)?;
-    if (acc.instructions.len() == prev_len + 1 || acc.instructions.len() == prev_len)
+    if acc.instructions.len() > prev_len
+        && acc.instructions[prev_len..].iter().all(|ins| {
+            matches!(
+                ins,
+                Instruction::StackOp(spec) if matches!(spec.op, StackOpKind::ImmediateCast(_))
+            )
+        })
+    {
+        for ins in &mut acc.instructions[prev_len..] {
+            if let Instruction::StackOp(spec) = ins
+                && let StackOpKind::ImmediateCast(imm) = &mut spec.op
+            {
+                imm.optional = true;
+                if let Some(extra) = &extra_cost {
+                    imm.extra_mana_cost = Some(extra.clone());
+                }
+            }
+        }
+        return Ok(Some(()));
+    }
+    if acc.instructions.len() == prev_len
         && let Some(Instruction::StackOp(spec)) = acc.instructions.last_mut()
         && let StackOpKind::ImmediateCast(imm) = &mut spec.op
     {

@@ -321,8 +321,12 @@ impl EffectWindow {
                     .to_usize()
                     .unwrap_or(0)
                     .min(64);
-                let target_entry_id = match copy_target {
-                    StackCopyTarget::ResolvingSpell => Some(entry.id()),
+                let target_entry_ids: Vec<StackEntryId> = match copy_target {
+                    StackCopyTarget::ResolvingSpell => vec![entry.id()],
+                    StackCopyTarget::CastThisResolution => self
+                        .resolution_cursor()
+                        .map(|c| c.results.cast_stack_entries_this_resolution.clone())
+                        .unwrap_or_default(),
                     StackCopyTarget::TargetSpell
                     | StackCopyTarget::TargetAbility
                     | StackCopyTarget::TargetSpellOrAbility => self
@@ -331,7 +335,9 @@ impl EffectWindow {
                         .and_then(|bound| match bound.choice().target {
                             TargetRef::Stack(id) => Some(id),
                             _ => None,
-                        }),
+                        })
+                        .into_iter()
+                        .collect(),
                     StackCopyTarget::TriggeringSpell | StackCopyTarget::TriggeringAbility => self
                         .execution_bindings(entry.id())
                         .and_then(|b| b.trigger.as_ref())
@@ -356,19 +362,26 @@ impl EffectWindow {
                                 .map(StackEntry::id),
                             _ => None,
                         })
-                        .filter(|&id| id != entry.id()),
+                        .filter(|&id| id != entry.id())
+                        .into_iter()
+                        .collect(),
                 };
                 let mut created_count = 0usize;
-                if copies > 0
-                    && let Some(target_id) = target_entry_id
-                    && let Some(target_entry) = self
+                let single_target = target_entry_ids.len() == 1;
+                for target_id in target_entry_ids {
+                    if copies == 0 {
+                        break;
+                    }
+                    let Some(target_entry) = self
                         .window
                         .entries()
                         .iter()
                         .chain(self.window.resolving())
                         .find(|e| e.id() == target_id)
                         .cloned()
-                {
+                    else {
+                        continue;
+                    };
                     let is_spell = matches!(
                         target_entry.kind(),
                         StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
@@ -379,7 +392,8 @@ impl EffectWindow {
                             .spell_object(&target_entry)
                             .and_then(|obj| self.copiable_program(obj))
                             .is_some_and(|program| program.cannot_be_copied);
-                    if !copy_prohibited
+                    if single_target
+                        && !copy_prohibited
                         && *interactive_retarget
                         && *may_choose_new_targets
                         && !*ability_mode
@@ -660,6 +674,9 @@ impl EffectWindow {
             ) => {
                 let target_entry_id = match copy_target {
                     StackCopyTarget::ResolvingSpell => Some(entry.id()),
+                    StackCopyTarget::CastThisResolution => self
+                        .resolution_cursor()
+                        .and_then(|c| c.results.cast_stack_entries_this_resolution.last().copied()),
                     StackCopyTarget::TargetSpell
                     | StackCopyTarget::TargetAbility
                     | StackCopyTarget::TargetSpellOrAbility => self
@@ -1300,6 +1317,10 @@ impl EffectWindow {
             if let Some(cursor) = self.resolution_cursor_mut() {
                 cursor.results.last_action_succeeded = true;
                 cursor.results.last_action_count = Some(1.into());
+                cursor
+                    .results
+                    .cast_stack_entries_this_resolution
+                    .push(copy_id);
                 if let Some(slot) = spec.bind_succeeded {
                     cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
                 }
@@ -1330,11 +1351,18 @@ impl EffectWindow {
                 }),
             )?
             .into_parts();
+        let cast_entry_id = cast_state.window.entries().last().map(StackEntry::id);
         *self = cast_state;
         ctx.append.append(journal);
         if let Some(cursor) = self.resolution_cursor_mut() {
             cursor.results.last_action_succeeded = true;
             cursor.results.last_action_count = Some(1.into());
+            if let Some(cast_entry_id) = cast_entry_id {
+                cursor
+                    .results
+                    .cast_stack_entries_this_resolution
+                    .push(cast_entry_id);
+            }
             if let Some(slot) = spec.bind_succeeded {
                 cursor.env.bind(slot, crate::toolbox::ExecValue::Bool(true));
             }

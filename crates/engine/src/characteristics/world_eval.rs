@@ -1199,10 +1199,17 @@ fn matches_world_clause_with_loop(
         SourceRelation::OtherThanAttachedHost => {
             ctx.state.attachments.get(&ctx.source) != Some(&TargetRef::Object(id))
         }
+        SourceRelation::OtherThanAbilitySourceAndAttachedHost => {
+            id != ctx.source
+                && ctx.state.attachments.get(&ctx.source) != Some(&TargetRef::Object(id))
+        }
         SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
             id != ctx.source
         }
         SourceRelation::OtherThanTriggerSubject => ctx.trigger_subject != Some(id),
+        SourceRelation::OtherThanAbilitySourceAndTriggerSubject => {
+            id != ctx.source && ctx.trigger_subject != Some(id)
+        }
         SourceRelation::OtherThanBound(bound) => id != bound,
     };
     if !source_ok {
@@ -3934,6 +3941,7 @@ fn eval_world_object_stat(
                 .count();
             Some(RulesInteger::from_usize(shared))
         }
+        ObjectStatKind::ExcessDamageDealtThisResolution => Some(0.into()),
     }
 }
 

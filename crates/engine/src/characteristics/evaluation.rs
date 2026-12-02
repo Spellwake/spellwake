@@ -2674,7 +2674,8 @@ fn numeric(
                             | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
                             | crate::program::ObjectStatKind::TotalToxic
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
-                            | crate::program::ObjectStatKind::SharedColorsWithSourceChosen => {
+                            | crate::program::ObjectStatKind::SharedColorsWithSourceChosen
+                            | crate::program::ObjectStatKind::ExcessDamageDealtThisResolution => {
                                 return acc;
                             }
                         };
@@ -2705,7 +2706,8 @@ fn numeric(
                             | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
                             | crate::program::ObjectStatKind::TotalToxic
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
-                            | crate::program::ObjectStatKind::SharedColorsWithSourceChosen => {
+                            | crate::program::ObjectStatKind::SharedColorsWithSourceChosen
+                            | crate::program::ObjectStatKind::ExcessDamageDealtThisResolution => {
                                 0.into()
                             }
                         },

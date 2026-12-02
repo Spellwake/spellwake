@@ -88,6 +88,10 @@ pub(crate) struct LowerCtx<'a> {
     pub attached_host_antecedent: bool,
     /// Reference for a paired-partner anaphora inside `BranchCondition(SubjectState(Paired))`.
     pub paired_partner_antecedent: Option<spellwake_engine::program::RelationReference>,
+    /// Recipient filter introduced by `BranchCondition(PriorActionMatched(ExcessDamageThisWay, filter))`.
+    pub excess_damage_filter: Option<spellwake_engine::program::ObjectFilter>,
+    /// True after an immediate-cast instruction has been lowered earlier in the current body.
+    pub cast_spell_in_body: bool,
     pub delayed_tag_key: Option<(TagKey, Option<spellwake_engine::toolbox::QueryZone>)>,
     /// Player stat compared by an enclosing strict-unique-extremum intervening-if (e.g. Wild Mammoth, Sokenzan Renegade).
     pub extremum_player_stat: Option<spellwake_engine::toolbox::PlayerExtremumStat>,
@@ -267,6 +271,8 @@ impl<'a> LowerCtx<'a> {
             last_antecedent_is_source: false,
             attached_host_antecedent: false,
             paired_partner_antecedent: None,
+            excess_damage_filter: None,
+            cast_spell_in_body: false,
             delayed_tag_key: None,
             extremum_player_stat: None,
             intervening_if_object_filter: None,

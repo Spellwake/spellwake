@@ -119,6 +119,8 @@ pub enum ObjectStatKind {
     SharedCardTypesWithSourceExiled,
     /// Number of colors this object shares with the source permanent's chosen color(s) (e.g. Tablet of the Guilds, Seal of the Guildpact).
     SharedColorsWithSourceChosen,
+    /// Excess damage dealt to this object during the current spell or ability resolution (CR 120.4a).
+    ExcessDamageDealtThisResolution,
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -3199,7 +3201,8 @@ impl ValueExpr {
                     | ObjectStatKind::TimesRegeneratedThisTurn
                     | ObjectStatKind::TotalToxic
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
-                    | ObjectStatKind::SharedColorsWithSourceChosen => {
+                    | ObjectStatKind::SharedColorsWithSourceChosen
+                    | ObjectStatKind::ExcessDamageDealtThisResolution => {
                         if facts.has_object_or_spell_target {
                             Ok(())
                         } else {

@@ -53,7 +53,8 @@ pub(in crate::effects) fn snapshot_stat(
         | ObjectStatKind::TimesRegeneratedThisTurn
         | ObjectStatKind::TotalToxic
         | ObjectStatKind::SharedCardTypesWithSourceExiled
-        | ObjectStatKind::SharedColorsWithSourceChosen => Some(RulesInteger::from(0)),
+        | ObjectStatKind::SharedColorsWithSourceChosen
+        | ObjectStatKind::ExcessDamageDealtThisResolution => Some(RulesInteger::from(0)),
     }
 }
 
@@ -118,7 +119,8 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
         | ObjectStatKind::TimesRegeneratedThisTurn
         | ObjectStatKind::TotalToxic
         | ObjectStatKind::SharedCardTypesWithSourceExiled
-        | ObjectStatKind::SharedColorsWithSourceChosen => None,
+        | ObjectStatKind::SharedColorsWithSourceChosen
+        | ObjectStatKind::ExcessDamageDealtThisResolution => None,
     }
 }
 
@@ -443,7 +445,10 @@ impl EffectWindow {
                         return false;
                     }
                 }
-                SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
+                SourceRelation::OtherThanAbilitySource
+                | SourceRelation::OtherThanTriggerSource
+                | SourceRelation::OtherThanAbilitySourceAndAttachedHost
+                | SourceRelation::OtherThanAbilitySourceAndTriggerSubject => {
                     if source == Some(snap.object) {
                         return false;
                     }
@@ -2376,7 +2381,9 @@ impl EffectWindow {
             ValueExpr::QueryAggregate { query, op } => {
                 let items = self.eval_query_with_lki(controller, entry, query, cursor)?;
                 let eval = self.evaluated_characteristics()?;
-                Ok(Some(self.eval_query_aggregate_op(&items, &eval, *op)))
+                Ok(Some(
+                    self.eval_query_aggregate_op(&items, &eval, cursor, *op),
+                ))
             }
             ValueExpr::StateTrackInt(spec) => {
                 let keys = if let Some(src) = explicit_source
@@ -2432,6 +2439,7 @@ impl EffectWindow {
             Option<&'a ObjectSnapshot>,
         )],
         eval: &'a crate::characteristics::EvaluatedCharacteristics,
+        cursor: Option<&ResolutionCursor>,
         op: crate::program::QueryAggregateOp,
     ) -> RulesInteger {
         use crate::characteristics::Color;
@@ -2474,6 +2482,15 @@ impl EffectWindow {
                 let values: Vec<RulesInteger> = items
                     .iter()
                     .filter_map(|&(id, lki, snap)| {
+                        if stat == crate::program::ObjectStatKind::ExcessDamageDealtThisResolution {
+                            let oid = id.or_else(|| snap.map(|s| s.object))?;
+                            return Some(
+                                cursor
+                                    .and_then(|c| c.results.excess_damage_by_recipient.get(&oid))
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into()),
+                            );
+                        }
                         if let Some(oid) = id
                             && let Some(live) = eval.get(oid)
                         {
@@ -2700,11 +2717,16 @@ impl EffectWindow {
                 RulesInteger::from_usize(best)
             }
             QueryAggregateOp::TotalTypesAndSubtypes => {
-                let types =
-                    self.eval_query_aggregate_op(items, eval, QueryAggregateOp::DistinctCardTypes);
+                let types = self.eval_query_aggregate_op(
+                    items,
+                    eval,
+                    cursor,
+                    QueryAggregateOp::DistinctCardTypes,
+                );
                 let subs = self.eval_query_aggregate_op(
                     items,
                     eval,
+                    cursor,
                     QueryAggregateOp::DistinctSubtypes(None),
                 );
                 types.plus(&subs)

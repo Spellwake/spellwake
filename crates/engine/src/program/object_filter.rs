@@ -854,6 +854,10 @@ pub enum SourceRelation {
     OtherThanTriggerSource,
     /// Excludes the triggering event's subject object (for example, "another creature other than that creature").
     OtherThanTriggerSubject,
+    /// Excludes both the ability's own source permanent and the permanent currently attached to it.
+    OtherThanAbilitySourceAndAttachedHost,
+    /// Excludes both the ability's own source permanent and the triggering event's subject object.
+    OtherThanAbilitySourceAndTriggerSubject,
     /// Excludes this exact permanent incarnation.
     OtherThanBound(ObjectId),
     /// Must share a current name with the ability's source permanent.
@@ -3524,6 +3528,8 @@ impl ObjectFilter {
                 c.source_relation,
                 SourceRelation::OtherThanAbilitySource
                     | SourceRelation::OtherThanAbilitySourceSharingName
+                    | SourceRelation::OtherThanAbilitySourceAndAttachedHost
+                    | SourceRelation::OtherThanAbilitySourceAndTriggerSubject
             )
         }
         any_const_clause!(self, excludes)
@@ -4368,6 +4374,11 @@ impl ObjectFilter {
                     source.attached_to
                         != Some(crate::targets::TargetRef::Object(object.object.id()))
                 }
+                SourceRelation::OtherThanAbilitySourceAndAttachedHost => {
+                    !same
+                        && source.attached_to
+                            != Some(crate::targets::TargetRef::Object(object.object.id()))
+                }
                 SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
                     !same
                 }
@@ -4388,7 +4399,8 @@ impl ObjectFilter {
                             .any(|name| object.current_names.iter().any(|other| other == name))
                 }
                 SourceRelation::MatchesNamedAgendaSlot
-                | SourceRelation::OtherThanTriggerSubject => false,
+                | SourceRelation::OtherThanTriggerSubject
+                | SourceRelation::OtherThanAbilitySourceAndTriggerSubject => false,
             };
             if !source_ok {
                 return false;

@@ -2441,7 +2441,14 @@ impl EffectWindow {
                                 }),
                             )?
                             .into_parts();
+                        let cast_entry_id = cast.window.entries().last().map(|e| e.id());
                         next = cast;
+                        if let Some(cast_entry_id) = cast_entry_id {
+                            work.cursor
+                                .results
+                                .cast_stack_entries_this_resolution
+                                .push(cast_entry_id);
+                        }
                         append.append(journal);
                     } else if is_madness {
                         next.finish_declined_madness(&work.cursor, &mut append)?;

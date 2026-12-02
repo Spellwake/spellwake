@@ -281,7 +281,7 @@ impl EffectWindow {
             };
             let max =
                 self.eval_target_bound(effective_max_bound, actor, chosen_x, kicker_count, false)?;
-            let effective_kind = if kicker_count > 0 {
+            let mut effective_kind = if kicker_count > 0 {
                 slot.kicker_widened_kind
                     .as_deref()
                     .copied()
@@ -289,6 +289,48 @@ impl EffectWindow {
             } else {
                 slot.kind
             };
+            if let Some(x_val) = chosen_x {
+                let x_u32 = x_val.to_usize().unwrap_or(0).min(u32::MAX as usize) as u32;
+                let x_u16 = x_u32.min(u16::MAX as u32) as u16;
+                let bind_filter = |f: ObjectFilter| {
+                    f.bind_mana_value_at_most_x(x_u32)
+                        .bind_power_at_most_x(x_u16)
+                };
+                effective_kind = match effective_kind {
+                    SingleTargetKind::Object { zone, filter } => SingleTargetKind::Object {
+                        zone,
+                        filter: bind_filter(filter),
+                    },
+                    SingleTargetKind::PermanentOrPlayer {
+                        permanent,
+                        opponents_only,
+                    } => SingleTargetKind::PermanentOrPlayer {
+                        permanent: bind_filter(permanent),
+                        opponents_only,
+                    },
+                    SingleTargetKind::Spell {
+                        mut filter,
+                        include_abilities,
+                    } => {
+                        filter.object = bind_filter(filter.object);
+                        SingleTargetKind::Spell {
+                            filter,
+                            include_abilities,
+                        }
+                    }
+                    SingleTargetKind::SpellOrPermanent {
+                        mut spell,
+                        permanent,
+                    } => {
+                        spell.object = bind_filter(spell.object);
+                        SingleTargetKind::SpellOrPermanent {
+                            spell,
+                            permanent: bind_filter(permanent),
+                        }
+                    }
+                    other => other,
+                };
+            }
             if let Some(affected) = slot.per_player {
                 for seat in self.apnap_affected_seats(actor, affected)? {
                     if let Some(ref cond) = slot.per_player_condition {
