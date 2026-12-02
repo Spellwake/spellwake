@@ -5578,9 +5578,33 @@ fn apply_shares_property(
                     return Ok(());
                 }
             }
-            return Err(LoweringError::Unsupported(
+            if !(property == v2::SharedProperty::ManaValue
+                && matches!(
+                    reference,
+                    v2::SubjectRef::Group(ref_flt)
+                        | v2::SubjectRef::All(ref_flt)
+                        | v2::SubjectRef::Each(ref_flt)
+                        | v2::SubjectRef::Counted { filter: ref_flt, .. }
+                        if ref_flt.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+                ))
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:filter:pred:shares-property-ref",
+                ));
+            }
+            // Fall through to `ObjectRelationPredicate` (`AnotherInBound` / `AnotherInLastMoved`).
+            return apply_relation_predicate(
+                clause,
+                property,
+                if let Some(binding) = ctx.last_moved_binding {
+                    spellwake_engine::program::RelationReference::AnotherInBound(binding)
+                } else {
+                    spellwake_engine::program::RelationReference::AnotherInLastMoved
+                },
+                negated,
+                false,
                 "v2:filter:pred:shares-property-ref",
-            ));
+            );
         };
         match stat {
             ast::StatKind::ManaValue => {
@@ -5775,6 +5799,40 @@ fn apply_shares_property(
         if plain_prior_action_ref {
             return apply_shares_property_with_last_moved(clause, property, negated);
         }
+    } else if let v2::SubjectRef::Each(ref_flt) | v2::SubjectRef::All(ref_flt) = reference
+        && ref_flt.forbidden_types.is_empty()
+        && ref_flt.forbidden_supertypes.is_empty()
+        && ref_flt.subtypes.is_empty()
+        && ref_flt.forbidden_subtypes.is_empty()
+        && ref_flt.any_colors.is_empty()
+        && ref_flt.forbidden_colors.is_empty()
+        && ref_flt.color_arity.is_none()
+        && ref_flt.owner.is_none()
+        && ref_flt.combat.is_none()
+        && ref_flt.tapped.is_none()
+        && ref_flt.required_keywords.is_empty()
+        && ref_flt.forbidden_keywords.is_empty()
+        && ref_flt.stat_bounds.is_empty()
+        && ref_flt.flags.is_empty()
+        && ref_flt.controller.is_none()
+        && ref_flt.zones.is_empty()
+        && !ref_flt.is_ability
+        && matches!(
+            ref_flt.predicates.as_slice(),
+            [v2::FilterPredicate::AffectedByPriorAction(
+                v2::PriorActionKind::TappedThisWay
+            )]
+        )
+        && (ctx.last_tapped_cost || ctx.last_moved_binding.is_some())
+    {
+        return apply_relation_predicate(
+            clause,
+            property,
+            spellwake_engine::program::RelationReference::LastMoved,
+            negated,
+            true,
+            "v2:filter:pred:shares-property-ref",
+        );
     } else if negated
         && let v2::SubjectRef::Each(ref_flt) | v2::SubjectRef::All(ref_flt) = reference
         && let Some(flag) =

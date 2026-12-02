@@ -9693,4 +9693,138 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a19_cards_lower_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-a19-inline".to_string(),
+            [0u8; 32],
+            [
+                "Angel",
+                "Cat",
+                "Dwarf",
+                "Elf",
+                "Faerie",
+                "God",
+                "Nightstalker",
+                "Noble",
+                "Warrior",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        )
+        .expect("inline vocab");
+
+        let cases = [
+            (
+                "Maralen, Fae Ascendant",
+                "Legendary Creature \u{2014} Elf Faerie Noble",
+                Some("{1}{B}{G}{U}"),
+                Some(("4", "5")),
+                "Flying\nWhenever Maralen or another Elf or Faerie you control enters, exile the top two cards of target opponent's library.\nOnce each turn, you may cast a spell with mana value less than or equal to the number of Elves and Faeries you control from among cards exiled with Maralen this turn without paying its mana cost.",
+            ),
+            (
+                "Akroma, Vision of Ixidor",
+                "Legendary Creature \u{2014} Angel",
+                Some("{5}{W}{W}"),
+                Some(("6", "6")),
+                "Flying, first strike, vigilance, trample\nAt the beginning of each combat, until end of turn, each other creature you control gets +1/+1 if it has flying, +1/+1 if it has first strike, and so on for double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, protection, reach, trample, vigilance, and partner.\nPartner",
+            ),
+            (
+                "Urborg Panther",
+                "Creature \u{2014} Nightstalker Cat",
+                Some("{2}{B}"),
+                Some(("2", "2")),
+                "{B}, Sacrifice this creature: Destroy target creature blocking it.\nSacrifice a creature named Feral Shadow, a creature named Breathstealer, and this creature: Search your library for a card named Spirit of the Night, put that card onto the battlefield, then shuffle.",
+            ),
+            (
+                "Bruenor Battlehammer",
+                "Legendary Creature \u{2014} Dwarf Warrior",
+                Some("{2}{R}{W}"),
+                Some(("5", "3")),
+                "Each creature you control gets +2/+0 for each Equipment attached to it.\nYou may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.",
+            ),
+            (
+                "Cryptic Gateway",
+                "Artifact",
+                Some("{5}"),
+                None,
+                "Tap two untapped creatures you control: You may put a creature card from your hand that shares a creature type with each creature tapped this way onto the battlefield.",
+            ),
+            (
+                "Common Cause",
+                "Enchantment",
+                Some("{2}{W}"),
+                None,
+                "Nonartifact creatures get +2/+2 as long as they all share a color.",
+            ),
+            (
+                "Vault 21: House Gambit",
+                "Enchantment \u{2014} Saga",
+                Some("{1}{R}"),
+                None,
+                "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI, II \u{2014} Discard a card, then draw a card.\nIII \u{2014} Reveal up to five nonland cards from your hand. For each of those cards that has the same mana value as another card revealed this way, create a Treasure token.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        let toralf_input = crate::custom_card::CustomCardCompileInput {
+            layout: "modal_dfc".to_string(),
+            rarity: "mythic".to_string(),
+            faces: vec![
+                crate::custom_card::CustomCardFaceRules {
+                    name: "Toralf, God of Fury".to_string(),
+                    mana_cost: Some("{2}{R}{R}".to_string()),
+                    type_line: "Legendary Creature \u{2014} God".to_string(),
+                    oracle_text: "Trample\nWhenever a creature or planeswalker an opponent controls is dealt excess noncombat damage, Toralf deals damage equal to the excess to any target other than that permanent.".to_string(),
+                    power: Some("5".to_string()),
+                    toughness: Some("4".to_string()),
+                    loyalty: None,
+                    defense: None,
+                    color_indicator: None,
+                },
+                crate::custom_card::CustomCardFaceRules {
+                    name: "Toralf's Hammer".to_string(),
+                    mana_cost: Some("{1}{R}".to_string()),
+                    type_line: "Legendary Artifact \u{2014} Equipment".to_string(),
+                    oracle_text: "Equipped creature has \"{1}{R}, {T}, Unattach Toralf's Hammer: It deals 3 damage to any target. Return Toralf's Hammer to its owner's hand.\"\nEquipped creature gets +3/+0 as long as it's legendary.\nEquip {1}{R}".to_string(),
+                    power: None,
+                    toughness: None,
+                    loyalty: None,
+                    defense: None,
+                    color_indicator: None,
+                },
+            ],
+        };
+        let toralf_res = crate::custom_card::compile_custom_card(&toralf_input, &vocab);
+        match toralf_res.program {
+            Some(prog) => {
+                if let Err(err) = prog.validate(&vocab) {
+                    failures.push(format!("Toralf: validate err = {err:?}"));
+                }
+            }
+            None => {
+                failures.push(format!("Toralf: custom err = {:?}", toralf_res.report));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A19 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

@@ -50,6 +50,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Demon".to_string(),
         "Dragon".to_string(),
         "Druid".to_string(),
+        "Dwarf".to_string(),
         "Efreet".to_string(),
         "Elemental".to_string(),
         "Elf".to_string(),
@@ -33960,5 +33961,446 @@ fn wave_c20_verdant_command_counters_loyalty_ability_and_gains_life() {
         life(&game, BOB),
         23.into(),
         "Bob must gain 3 life from Verdant Command's fourth mode"
+    );
+}
+
+#[test]
+fn wave_a19_bruenor_battlehammer_scales_pt_per_equipment_and_grants_free_first_equip() {
+    let vocab = test_vocab();
+    let bruenor = compile_card(
+        &vocab,
+        "Bruenor Battlehammer",
+        "Legendary Creature \u{2014} Dwarf Warrior",
+        Some("{2}{R}{W}"),
+        Some(("5", "3")),
+        "Each creature you control gets +2/+0 for each Equipment attached to it.\nYou may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let sword1 = compile_card(
+        &vocab,
+        "Short Sword",
+        "Artifact \u{2014} Equipment",
+        Some("{1}"),
+        None,
+        "Equipped creature gets +1/+1.\nEquip {2}",
+    );
+    let sword2 = compile_card(
+        &vocab,
+        "Second Sword",
+        "Artifact \u{2014} Equipment",
+        Some("{1}"),
+        None,
+        "Equipped creature gets +1/+1.\nEquip {2}",
+    );
+
+    // Start with only {2} generic mana: first equip is {0} (Bruenor), second equip costs {2}.
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bruenor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sword1,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sword2,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        2,
+    );
+
+    let bear_id = object(&game, 2).id();
+    let sword1_id = object(&game, 3).id();
+    let sword2_id = object(&game, 4).id();
+
+    let equip1_id = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(sword1_id)
+        .expect("sword1")
+        .printed_text
+        .activated[0]
+        .id;
+    let equip2_id = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(sword2_id)
+        .expect("sword2")
+        .printed_text
+        .activated[0]
+        .id;
+
+    // First equip activation is free ({0}) via Bruenor.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: sword1_id,
+            ability: equip1_id,
+            target: TargetRef::Object(bear_id),
+            payment: Some(ManaPayment::default()),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let evaluated1 = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval 1");
+    let bear_pt1 = evaluated1
+        .get(bear_id)
+        .expect("bear 1")
+        .power_toughness
+        .as_ref()
+        .expect("pt 1");
+    // 2/2 base + 1/1 (Short Sword) + 2/0 (Bruenor, 1 Equipment) = 5/3.
+    assert_eq!(
+        bear_pt1.derived.power,
+        5.into(),
+        "bear power with 1 Equipment under Bruenor"
+    );
+    assert_eq!(
+        bear_pt1.derived.toughness,
+        3.into(),
+        "bear toughness with 1 Equipment under Bruenor"
+    );
+
+    // Second equip activation in the same turn must pay its full {2} cost.
+    let free_second_err = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateAbility {
+            source: sword2_id,
+            ability: equip2_id,
+            target: TargetRef::Object(bear_id),
+            payment: Some(ManaPayment::default()),
+        },
+    });
+    assert!(
+        free_second_err.is_err(),
+        "second equip activation in the same turn must not be free"
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: sword2_id,
+            ability: equip2_id,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let evaluated2 = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval 2");
+    let bear_pt2 = evaluated2
+        .get(bear_id)
+        .expect("bear 2")
+        .power_toughness
+        .as_ref()
+        .expect("pt 2");
+    // 2/2 base + 2/2 (two Swords) + 4/0 (Bruenor, 2 Equipment) = 8/4.
+    assert_eq!(
+        bear_pt2.derived.power,
+        8.into(),
+        "bear power with 2 Equipment under Bruenor"
+    );
+    assert_eq!(
+        bear_pt2.derived.toughness,
+        4.into(),
+        "bear toughness with 2 Equipment under Bruenor"
+    );
+}
+
+#[test]
+fn wave_a19_common_cause_buffs_nonartifact_creatures_only_when_all_share_a_color() {
+    let vocab = test_vocab();
+    let common_cause = compile_card(
+        &vocab,
+        "Common Cause",
+        "Enchantment",
+        Some("{2}{W}"),
+        None,
+        "Nonartifact creatures get +2/+2 as long as they all share a color.",
+    );
+    let white_bear = compile_card(
+        &vocab,
+        "White Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let white_blue_bear = compile_card(
+        &vocab,
+        "Azorius Bear",
+        "Creature \u{2014} Bear",
+        Some("{W}{U}"),
+        Some(("2", "2")),
+        "",
+    );
+    let red_bear = compile_card(
+        &vocab,
+        "Red Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Case 1: White Bear + Azorius Bear share White -> both get +2/+2 (4/4).
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: common_cause,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: white_bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: white_blue_bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: red_bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+        2,
+    );
+
+    let wb_id = object(&game, 2).id();
+    let az_id = object(&game, 3).id();
+    let eval_shared = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval shared");
+    assert_eq!(
+        eval_shared
+            .get(wb_id)
+            .expect("wb")
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        4.into(),
+        "White Bear should get +2/+2 when all nonartifact creatures share white"
+    );
+    assert_eq!(
+        eval_shared
+            .get(az_id)
+            .expect("az")
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        4.into(),
+        "Azorius Bear should get +2/+2 when all nonartifact creatures share white"
+    );
+
+    // Case 2: Cast Red Bear -> now no single color is shared by all nonartifact creatures -> 2/2.
+    let rb_hand_id = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: rb_hand_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let eval_broken = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval broken");
+    assert_eq!(
+        eval_broken
+            .get(wb_id)
+            .expect("wb")
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        2.into(),
+        "Common Cause buff must turn off when a non-white red creature enters"
+    );
+    assert_eq!(
+        eval_broken
+            .get(az_id)
+            .expect("az")
+            .power_toughness
+            .as_ref()
+            .expect("pt")
+            .derived
+            .power,
+        2.into(),
+        "Common Cause buff must turn off for opponent's creature too"
+    );
+}
+
+#[test]
+fn wave_a19_akroma_vision_of_ixidor_buffs_other_creatures_per_keyword_at_combat() {
+    let vocab = test_vocab();
+    let akroma = compile_card(
+        &vocab,
+        "Akroma, Vision of Ixidor",
+        "Legendary Creature \u{2014} Angel",
+        Some("{5}{W}{W}"),
+        Some(("6", "6")),
+        "Flying, first strike, vigilance, trample\nAt the beginning of each combat, until end of turn, each other creature you control gets +1/+1 if it has flying, +1/+1 if it has first strike, and so on for double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, protection, reach, trample, vigilance, and partner.\nPartner",
+    );
+    let serra = compile_card(
+        &vocab,
+        "Serra Angel",
+        "Creature \u{2014} Angel",
+        Some("{3}{W}{W}"),
+        Some(("4", "4")),
+        "Flying, vigilance",
+    );
+    let vanilla = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: akroma,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: serra,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: vanilla,
+            },
+        ],
+        &[],
+        2,
+        Step::PrecombatMain,
+    );
+
+    // Advance from PrecombatMain into BeginningCombat so Akroma triggers.
+    game = pass(&game);
+    game = pass(&game);
+    // Resolve Akroma's combat trigger.
+    game = resolve_top(&game);
+
+    let akroma_id = object(&game, 1).id();
+    let serra_id = object(&game, 2).id();
+    let vanilla_id = object(&game, 3).id();
+    let evaluated = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval combat");
+
+    // Serra Angel has Flying + Vigilance -> +2/+2 => 6/6.
+    let serra_pt = evaluated
+        .get(serra_id)
+        .expect("serra")
+        .power_toughness
+        .as_ref()
+        .expect("pt");
+    assert_eq!(
+        serra_pt.derived.power,
+        6.into(),
+        "Serra Angel should get +2/+2 from flying + vigilance"
+    );
+    assert_eq!(
+        serra_pt.derived.toughness,
+        6.into(),
+        "Serra Angel toughness should be 6"
+    );
+
+    // Vanilla Bear has 0 keywords -> stays 2/2.
+    let vanilla_pt = evaluated
+        .get(vanilla_id)
+        .expect("vanilla")
+        .power_toughness
+        .as_ref()
+        .expect("pt");
+    assert_eq!(
+        vanilla_pt.derived.power,
+        2.into(),
+        "Vanilla creature must stay 2/2"
+    );
+
+    // Akroma ("each other creature you control") must stay 6/6.
+    let akroma_pt = evaluated
+        .get(akroma_id)
+        .expect("akroma")
+        .power_toughness
+        .as_ref()
+        .expect("pt");
+    assert_eq!(
+        akroma_pt.derived.power,
+        6.into(),
+        "Akroma must not buff herself"
     );
 }

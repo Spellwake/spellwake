@@ -1931,6 +1931,7 @@ impl EffectWindow {
                 };
             let mut increases: Vec<RulesInteger> = Vec::new();
             let mut reductions: Vec<(RulesInteger, u8)> = Vec::new();
+            let mut zero_cost_applied = false;
             let mut consumed_first_each_turn: Vec<(
                 ObjectId,
                 crate::characteristics::StaticAbilityId,
@@ -1951,6 +1952,7 @@ impl EffectWindow {
                                 minimum_total_mana,
                                 except_mana: _,
                                 first_each_turn,
+                                zero_cost,
                             },
                     } = ability
                     else {
@@ -1966,6 +1968,10 @@ impl EffectWindow {
                             return;
                         }
                         consumed_first_each_turn.push((src, *id));
+                    }
+                    if *zero_cost {
+                        zero_cost_applied = true;
+                        return;
                     }
                     let factor = if let Some(expr) = scale {
                         let ctx = crate::characteristics::WorldEvalCtx {
@@ -2019,7 +2025,11 @@ impl EffectWindow {
                     collect_modifier(ability, active.controller, active.source_object);
                 }
             }
-            let mut adjusted = quoted;
+            let mut adjusted = if zero_cost_applied {
+                crate::mana::ManaCost::free()
+            } else {
+                quoted
+            };
             for increase in increases {
                 adjusted.generic = adjusted.generic.plus(&increase);
             }

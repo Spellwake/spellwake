@@ -2363,6 +2363,105 @@ pub(crate) fn lower_activation_cost_parts(
     Vec<HybridSymbol>,
     Vec<ExtraActivationCost>,
 )> {
+    let mut expanded_owned: Option<Vec<v2::Cost>> = None;
+    let has_multi_named = cost.iter().any(|atom| match atom {
+        v2::Cost::Sacrifice {
+            count: v2::ValueExpr::Const(1),
+            filter,
+        }
+        | v2::Cost::Exile {
+            count: v2::ValueExpr::Const(1),
+            filter,
+            ..
+        } => {
+            filter
+                .predicates
+                .iter()
+                .filter(|p| matches!(p, v2::FilterPredicate::Named(_)))
+                .count()
+                >= 2
+        }
+        _ => false,
+    });
+    if has_multi_named {
+        let mut expanded = Vec::with_capacity(cost.len() + 2);
+        for atom in cost {
+            match atom {
+                v2::Cost::Sacrifice {
+                    count: v2::ValueExpr::Const(1),
+                    filter,
+                } if filter
+                    .predicates
+                    .iter()
+                    .filter(|p| matches!(p, v2::FilterPredicate::Named(_)))
+                    .count()
+                    >= 2 =>
+                {
+                    let mut base = filter.clone();
+                    let mut names = Vec::new();
+                    base.predicates.retain(|p| {
+                        if let v2::FilterPredicate::Named(n) = p {
+                            names.push(n.clone());
+                            false
+                        } else {
+                            true
+                        }
+                    });
+                    for name in names {
+                        if name == "~" {
+                            expanded.push(v2::Cost::SacrificeSelf);
+                        } else {
+                            let mut f = base.clone();
+                            f.predicates.push(v2::FilterPredicate::Named(name));
+                            expanded.push(v2::Cost::Sacrifice {
+                                count: v2::ValueExpr::Const(1),
+                                filter: f,
+                            });
+                        }
+                    }
+                }
+                v2::Cost::Exile {
+                    count: v2::ValueExpr::Const(1),
+                    filter,
+                    from,
+                } if filter
+                    .predicates
+                    .iter()
+                    .filter(|p| matches!(p, v2::FilterPredicate::Named(_)))
+                    .count()
+                    >= 2 =>
+                {
+                    let mut base = filter.clone();
+                    let mut names = Vec::new();
+                    base.predicates.retain(|p| {
+                        if let v2::FilterPredicate::Named(n) = p {
+                            names.push(n.clone());
+                            false
+                        } else {
+                            true
+                        }
+                    });
+                    for name in names {
+                        if name == "~" {
+                            expanded.push(v2::Cost::ExileSelf);
+                        } else {
+                            let mut f = base.clone();
+                            f.predicates.push(v2::FilterPredicate::Named(name));
+                            expanded.push(v2::Cost::Exile {
+                                count: v2::ValueExpr::Const(1),
+                                filter: f,
+                                from: from.clone(),
+                            });
+                        }
+                    }
+                }
+                other => expanded.push(other.clone()),
+            }
+        }
+        expanded_owned = Some(expanded);
+    }
+    let effective_cost: &[v2::Cost] = expanded_owned.as_deref().unwrap_or(cost);
+
     let mut mana = ManaCost::free();
     let mut x_symbols: u8 = 0;
     let mut hybrids: Vec<HybridSymbol> = Vec::new();
@@ -2373,7 +2472,7 @@ pub(crate) fn lower_activation_cost_parts(
     let mut exile_self = false;
     let mut non_mana: Vec<&v2::Cost> = Vec::new();
 
-    for atom in cost {
+    for atom in effective_cost {
         match atom {
             v2::Cost::Mana(mc) if !is_energy_only_mana_symbols(mc) => {
                 let (part, x, hybs, snow) = lower_v2_mana_cost(mc)?;

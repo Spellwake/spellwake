@@ -1202,6 +1202,8 @@ pub enum StaticModifierRule {
         except_mana: bool,
         /// When true, applies only to the first matching activated ability activated each turn.
         first_each_turn: bool,
+        /// When true, sets the activation's mana cost to `{0}` (alternative cost of `{0}`, e.g. Bruenor Battlehammer).
+        zero_cost: bool,
     },
     ThresholdDesignation(ThresholdDesignation),
     AdditionalBlockWhileMonarch,
@@ -2666,9 +2668,10 @@ impl StaticContinuousAbility {
                         scope,
                         delta,
                         scale,
+                        zero_cost,
                         ..
                     } => {
-                        if *delta == 0 {
+                        if *delta == 0 && !*zero_cost {
                             return Err(CharacteristicDefinitionError::EmptyParts);
                         }
                         match scope {

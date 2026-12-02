@@ -8188,6 +8188,55 @@ fn emit_player_counter_op(
     }
 }
 
+fn is_vacuous_exclude_permanent_player_condition(cond: &v2::ConditionExpr) -> bool {
+    let v2::ConditionExpr::SubjectMatches { subject, filter } = cond else {
+        return false;
+    };
+    if !matches!(
+        subject.as_ref(),
+        v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+    ) {
+        return false;
+    }
+    filter.all_types.is_empty()
+        && filter.any_types.is_empty()
+        && filter.forbidden_types.is_empty()
+        && filter.required_supertypes.is_empty()
+        && filter.forbidden_supertypes.is_empty()
+        && filter.subtypes.is_empty()
+        && filter.forbidden_subtypes.is_empty()
+        && filter.any_colors.is_empty()
+        && filter.forbidden_colors.is_empty()
+        && filter.color_arity.is_none()
+        && filter.controller.is_none()
+        && filter.owner.is_none()
+        && filter.zones.is_empty()
+        && filter.combat.is_none()
+        && filter.tapped.is_none()
+        && filter.token.is_none()
+        && filter.required_keywords.is_empty()
+        && filter.forbidden_keywords.is_empty()
+        && filter.stat_bounds.is_empty()
+        && filter.flags.is_empty()
+        && !filter.any_permanent
+        && !filter.any_card
+        && !filter.any_spell
+        && !filter.is_ability
+        && filter.predicates.len() == 1
+        && matches!(
+            &filter.predicates[0],
+            v2::FilterPredicate::Exclude(excl)
+                if matches!(
+                    excl.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatObject
+                    )
+                )
+        )
+}
+
 pub(crate) fn try_extract_permanent_or_player_target(
     subject: &v2::SubjectRef,
     ctx: &mut LowerCtx<'_>,
@@ -8220,6 +8269,18 @@ pub(crate) fn try_extract_permanent_or_player_target(
                     return Ok(None);
                 }
                 player_part = Some((true, v2::TargetCount::Exact(1)));
+            }
+            v2::SubjectRef::PlayerWithCondition {
+                player: player @ (v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent),
+                condition,
+            } if is_vacuous_exclude_permanent_player_condition(condition) => {
+                if player_part.is_some() {
+                    return Ok(None);
+                }
+                player_part = Some((
+                    *player == v2::PlayerRef::TargetOpponent,
+                    v2::TargetCount::Exact(1),
+                ));
             }
             _ => return Ok(None),
         }

@@ -1038,9 +1038,50 @@ pub(crate) fn lower_static_into_program(
             condition,
         } => {
             let selector = lower_subject_to_permanent_selector(subject, ctx)?;
-            if let Some(v2::ValueExpr::ColorCount(color_subj)) = scale.as_deref()
-                && is_own_color_count_subject(color_subj, subject)
-            {
+            let per_attached_equipment = match scale.as_deref() {
+                Some(v2::ValueExpr::Count(flt)) => {
+                    flt.all_types.is_empty()
+                        && flt.any_types.is_empty()
+                        && flt.forbidden_types.is_empty()
+                        && flt.required_supertypes.is_empty()
+                        && flt.forbidden_supertypes.is_empty()
+                        && flt.subtypes.len() == 1
+                        && flt.subtypes[0].eq_ignore_ascii_case("Equipment")
+                        && flt.forbidden_subtypes.is_empty()
+                        && flt.any_colors.is_empty()
+                        && flt.forbidden_colors.is_empty()
+                        && flt.color_arity.is_none()
+                        && flt.controller.is_none()
+                        && flt.owner.is_none()
+                        && flt.zones.is_empty()
+                        && flt.combat.is_none()
+                        && flt.tapped.is_none()
+                        && flt.token.is_none()
+                        && flt.required_keywords.is_empty()
+                        && flt.forbidden_keywords.is_empty()
+                        && flt.stat_bounds.is_empty()
+                        && flt.flags.is_empty()
+                        && !flt.any_permanent
+                        && !flt.any_card
+                        && !flt.any_spell
+                        && !flt.is_ability
+                        && matches!(
+                            flt.predicates.as_slice(),
+                            [v2::FilterPredicate::AttachedTo(host)]
+                                if matches!(
+                                    host.as_ref(),
+                                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                                )
+                        )
+                }
+                _ => false,
+            };
+            let is_own_color = matches!(
+                scale.as_deref(),
+                Some(v2::ValueExpr::ColorCount(color_subj))
+                    if is_own_color_count_subject(color_subj, subject)
+            );
+            if per_attached_equipment || is_own_color {
                 let delta_coeff = |d: v2::PtDelta| -> LowerResult<i64> {
                     match d {
                         v2::PtDelta::Fixed(k) => Ok(i64::from(k)),
@@ -1058,6 +1099,7 @@ pub(crate) fn lower_static_into_program(
                     parts.push(StaticPart::ModifyPTPerOwnColor {
                         power: RulesInteger::from(p_coeff),
                         toughness: RulesInteger::from(t_coeff),
+                        per_attached_equipment,
                     });
                 }
                 if !grant_keywords.is_empty() {
@@ -1091,8 +1133,47 @@ pub(crate) fn lower_static_into_program(
             let has_chosen_player = program_has_entry_chosen_player(program);
             let pair_res =
                 lower_static_pt_pair(*power, *toughness, scale.as_deref(), has_chosen_player, ctx);
+            let desugared_common_color: Option<v2::ConditionExpr> =
+                if let Some(v2::ConditionExpr::SharesTypeWith {
+                    subject: cs,
+                    other: co,
+                    kind: v2::SharedProperty::Color,
+                }) = condition.as_ref()
+                    && matches!(cs.as_ref(), v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them))
+                    && matches!(co.as_ref(), v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them))
+                    && let v2::SubjectRef::Group(subj_flt)
+                    | v2::SubjectRef::All(subj_flt)
+                    | v2::SubjectRef::Each(subj_flt) = subject
+                    && subj_flt.any_colors.is_empty()
+                    && subj_flt.forbidden_colors.is_empty()
+                {
+                    let colors = [
+                        spellwake_oracle_compiler::ast::ColorMask::WHITE,
+                        spellwake_oracle_compiler::ast::ColorMask::BLUE,
+                        spellwake_oracle_compiler::ast::ColorMask::BLACK,
+                        spellwake_oracle_compiler::ast::ColorMask::RED,
+                        spellwake_oracle_compiler::ast::ColorMask::GREEN,
+                    ];
+                    let mut acc: Option<v2::ConditionExpr> = None;
+                    for cm in colors {
+                        let mut f = (**subj_flt).clone();
+                        f.forbidden_colors = f.forbidden_colors.union(cm);
+                        let term = v2::ConditionExpr::Compare {
+                            lhs: Box::new(v2::ValueExpr::Count(Box::new(f))),
+                            op: spellwake_oracle_compiler::ast::CompareOp::Eq,
+                            rhs: Box::new(v2::ValueExpr::Const(0)),
+                        };
+                        acc = Some(match acc {
+                            None => term,
+                            Some(prev) => v2::ConditionExpr::Or(Box::new(prev), Box::new(term)),
+                        });
+                    }
+                    acc
+                } else {
+                    None
+                };
             let cond_res = if pair_res.is_ok() {
-                lower_opt_static_cond(condition.as_ref(), ctx)
+                lower_opt_static_cond(desugared_common_color.as_ref().or(condition.as_ref()), ctx)
             } else {
                 Ok(None)
             };
@@ -8618,9 +8699,15 @@ fn lower_granted_face_into_selector(
                         }
                         StaticPart::SetPTToOwnManaValue => StaticPart::SetPTToOwnManaValue,
                         StaticPart::SwitchPT => StaticPart::SwitchPT,
-                        StaticPart::ModifyPTPerOwnColor { power, toughness } => {
-                            StaticPart::ModifyPTPerOwnColor { power, toughness }
-                        }
+                        StaticPart::ModifyPTPerOwnColor {
+                            power,
+                            toughness,
+                            per_attached_equipment,
+                        } => StaticPart::ModifyPTPerOwnColor {
+                            power,
+                            toughness,
+                            per_attached_equipment,
+                        },
                         StaticPart::SetPT(pair)
                             if numeric_expr_is_transferable(&pair.power, ctrl_matches)
                                 && numeric_expr_is_transferable(&pair.toughness, ctrl_matches) =>
@@ -13350,6 +13437,43 @@ fn lower_zone_cast_permission_into_program(
                 return lower_play_from_zone_permission(
                     player, filter, subject, zone, false, false, true, true, false, condition,
                     program, ctx,
+                );
+            }
+            // `"You may pay {0} rather than pay the equip cost of the first equip ability you
+            // activate each turn"` (Bruenor Battlehammer).
+            if *free
+                && zone.is_none()
+                && subject.is_none()
+                && player == v2::PlayerRef::You
+                && let Some(f) = filter
+                && f.is_ability
+                && f.required_keywords == [v2::KeywordKind::Equip]
+                && f.all_types.is_empty()
+                && f.any_types.is_empty()
+                && f.forbidden_types.is_empty()
+                && f.subtypes.is_empty()
+                && f.zones.is_empty()
+                && f.predicates.is_empty()
+                && f.flags.is_empty()
+            {
+                let cond = lower_opt_static_cond(condition, ctx)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::Modifier {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticModifierRule::ActivatedAbilityCost {
+                            scope: ActivatedCostScope::Equip,
+                            controller: PlayerRelation::Controller,
+                            delta: 0,
+                            less: true,
+                            scale: None,
+                            minimum_total_mana: 0,
+                            except_mana: true,
+                            first_each_turn: true,
+                            zero_cost: true,
+                        },
+                    },
+                    cond,
                 );
             }
             let eff_exile_zone = zone.copied().or_else(|| {
@@ -18267,6 +18391,7 @@ fn lower_activation_cost_modifier_into_program(
                         except_mana: true,
                         scale: scale_expr,
                         first_each_turn: false,
+                        zero_cost: false,
                     };
                     return push_static_ability(
                         program,
@@ -18653,6 +18778,7 @@ fn lower_activation_cost_modifier_into_program(
                 minimum_total_mana: min_mana.unwrap_or(0),
                 except_mana: rule_except_mana,
                 first_each_turn,
+                zero_cost: false,
             },
         },
         cond,
