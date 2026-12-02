@@ -4839,6 +4839,25 @@ pub(super) fn match_trigger_event(
                     });
                 }
             }
+            StatusTriggerKind::BecomesPlotted => {
+                if let RulesOccurrence::ZoneChange(change) = value
+                    && change.reason == ZoneReason::Plot
+                    && let moved_id = change.after.object.id()
+                    && after.appearance(moved_id).is_some_and(|app| {
+                        subject.matches_appearance_with_names(source, controller, &app, after)
+                    })
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: after
+                            .evaluated
+                            .get(moved_id)
+                            .and_then(|v| v.controller)
+                            .or(Some(controller)),
+                        related: TriggerRelated::StateTriggerSource(moved_id),
+                    });
+                }
+            }
             StatusTriggerKind::Crewed => {
                 if let RulesOccurrence::PowerAbilityResolved {
                     source: vehicle,

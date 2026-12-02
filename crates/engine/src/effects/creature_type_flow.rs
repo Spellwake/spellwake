@@ -2401,6 +2401,7 @@ impl EffectWindow {
                         Some(k) => self.source_counter_value_at_resolution(entry, *k),
                         None => {
                             let source_id = match entry.kind() {
+                                StackKind::CardSpell(source) => *source,
                                 StackKind::ActivatedAbility { source }
                                 | StackKind::TriggeredAbility { source } => source.id(),
                                 _ => return Err(EffectError::InconsistentProgram),

@@ -394,6 +394,41 @@ pub(crate) fn lower_effects_into(
         // 0a00b. Fuse `[Optional(EachPlayer, [Draw(up_to: limit)]), ForEach(CardLessThanDrawn { limit }, [AdjustLife(ThatPlayer, Gain, k)])]`
         //        (e.g. Truce, Temporary Truce: "Each player may draw up to two cards. For each card
         //        less than two a player draws this way, that player gains 2 life.").
+        if let v2::Effect::Optional { .. } = &effects[i]
+            && let Some(v2::Effect::IfPrevious {
+                succeeded: true,
+                body: prev_body,
+            }) = effects.get(i + 1)
+            && !prev_body.is_empty()
+            && let Some(v2::Effect::ForEach {
+                over: v2::ForEachDomain::EachPlayerWhoCant(cant_player),
+                ..
+            }) = effects.get(i + 2)
+            && matches!(
+                prev_body.last(),
+                Some(
+                    v2::Effect::Optional { actor, .. }
+                        | v2::Effect::ZoneOp { actor, .. }
+                        | v2::Effect::MutatePlayer { player: actor, .. }
+                ) if actor == cant_player
+                    || (*actor == v2::PlayerRef::EachPlayer
+                        && *cant_player == v2::PlayerRef::EachOpponent)
+            )
+        {
+            let mut combined_body = prev_body.clone();
+            combined_body.push(effects[i + 2].clone());
+            let pair = [
+                effects[i].clone(),
+                v2::Effect::IfPrevious {
+                    succeeded: true,
+                    body: combined_body,
+                },
+            ];
+            lower_effects_into(&pair, acc, ctx)?;
+            i += 3;
+            continue;
+        }
+
         if let v2::Effect::Optional {
             actor: v2::PlayerRef::EachPlayer,
             body: opt_body,
@@ -9659,7 +9694,19 @@ fn lower_one_effect(
                     return Ok(());
                 }
             }
+            let prev_ac_len = acc.instructions.len();
             static_ability::lower_temporary_static(effect, dur, acc, ctx)?;
+            if !ctx.in_trigger && matches!(acc.target, BodyTarget::Player { .. }) {
+                for ins in &mut acc.instructions[prev_ac_len..] {
+                    if let Instruction::ApplyContinuous(spec) = ins
+                        && let ContinuousPayload::TemporaryRule(rule) = &mut spec.payload
+                        && let TemporaryRuleKind::NextSpellModifier { player, .. } = rule.as_mut()
+                        && *player == ResolvingPlayer::UniqueRelatedPlayer
+                    {
+                        *player = ResolvingPlayer::TargetPlayer;
+                    }
+                }
+            }
             Ok(())
         }
         v2::Effect::ApplyReplacement {
@@ -9715,6 +9762,78 @@ fn lower_one_effect(
                 }
             } else {
                 replacement::lower_temporary_replacement(repl, dur, acc, ctx)?;
+            }
+            // If a temporary `ReplaceWithBody` event replacement reads `EventValue(ChosenX)`,
+            // capture `ChosenX` into a source-scoped state track now and restore resolution X
+            // when the replacement body executes (e.g. Aladdin's Lamp).
+            if matches!(
+                repl.as_ref(),
+                v2::Replacement::NextDrawInstead { .. } | v2::Replacement::EventInstead { .. }
+            ) {
+                let mut capture_key: Option<StateTrackKeySpec> = None;
+                for ins in &mut acc.instructions[prev_len..] {
+                    if let Instruction::ApplyContinuous(spec) = ins
+                        && let ContinuousPayload::TemporaryRule(rule) = &mut spec.payload
+                        && let TemporaryRuleKind::TemporaryStatic { ability, .. } = rule.as_mut()
+                        && let StaticContinuousAbility::EventReplacement {
+                            action:
+                                spellwake_engine::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                    body,
+                                    ..
+                                },
+                            ..
+                        } = ability.as_mut()
+                        && body.instructions.iter().any(|b_ins| match b_ins {
+                            Instruction::ZoneOp(z) => matches!(
+                                &z.source,
+                                ObjectQuery::ZoneScan {
+                                    slice: QuerySlice::Top(v)
+                                        | QuerySlice::Bottom(v),
+                                    ..
+                                } if v.is_chosen_x()
+                            ),
+                            Instruction::DrawCards(d) => d.amount.is_chosen_x(),
+                            _ => false,
+                        })
+                    {
+                        let key = match &capture_key {
+                            Some(k) => k.clone(),
+                            None => {
+                                let slot = ctx.alloc_binding()?;
+                                let k = StateTrackKeySpec {
+                                    scope: StateTrackScope::Player(Box::new(
+                                        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                                    )),
+                                    name: format!("v2:rep_x:{}", slot.0),
+                                };
+                                capture_key = Some(k.clone());
+                                k
+                            }
+                        };
+                        for b_ins in &mut body.instructions {
+                            b_ins.shift_jumps(1, 0);
+                        }
+                        body.instructions.insert(
+                            0,
+                            Instruction::MutatePlayer(Box::new(
+                                MutatePlayerSpec::bind_resolution_x(
+                                    EngineValueExpr::StateTrackInt(Box::new(key)),
+                                ),
+                            )),
+                        );
+                    }
+                }
+                if let Some(key) = capture_key {
+                    acc.instructions.insert(
+                        prev_len,
+                        Instruction::UpdateStateTrack {
+                            key: Box::new(key),
+                            op: StateTrackOp::SetInt(Box::new(EngineValueExpr::event(
+                                EventValueKind::ChosenX,
+                            ))),
+                        },
+                    );
+                }
             }
             if is_zero_redirect {
                 for ins in &mut acc.instructions[prev_len..] {
@@ -11014,7 +11133,16 @@ fn lower_deal_damage(
         );
     let prev_self_ant = ctx.self_antecedent;
     let prev_obj_target = ctx.has_object_target;
-    if matches!(source, v2::SubjectRef::SelfObject)
+    if (matches!(acc.target, BodyTarget::MultiTarget(_))
+        || (!ctx.is_spell_body && !ctx.in_trigger && ctx.last_moved_binding.is_none()))
+        && matches!(
+            source,
+            v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+        )
+    {
+        ctx.has_object_target = false;
+        ctx.self_antecedent = true;
+    } else if matches!(source, v2::SubjectRef::SelfObject)
         && !ctx.has_object_target
         && ctx.last_moved_binding.is_none()
         && !ctx.trigger_has_object_subject
@@ -14759,6 +14887,29 @@ fn try_fuse_for_each_player_who_cant(
         p == *cant_player
             || (p == v2::PlayerRef::EachPlayer && *cant_player == v2::PlayerRef::EachOpponent)
     };
+    if let v2::Effect::IfPrevious {
+        succeeded: true,
+        body: prev_body,
+    } = &effects[i]
+        && !prev_body.is_empty()
+        && matches!(
+            prev_body.last(),
+            Some(
+                v2::Effect::Optional { actor, .. }
+                    | v2::Effect::ZoneOp { actor, .. }
+                    | v2::Effect::MutatePlayer { player: actor, .. }
+            ) if first_player_matches(*actor)
+        )
+    {
+        let mut combined_body = prev_body.clone();
+        combined_body.push(effects[i + 1].clone());
+        let wrapped = v2::Effect::IfPrevious {
+            succeeded: true,
+            body: combined_body,
+        };
+        lower_one_effect(&wrapped, acc, ctx)?;
+        return Ok(Some(i + 2));
+    }
     let (first_actor, first_effs_raw): (v2::PlayerRef, Vec<v2::Effect>) = match &effects[i] {
         v2::Effect::ZoneOp { actor, op, .. }
             if first_player_matches(*actor)
@@ -20113,11 +20264,13 @@ fn lower_delayed_trigger(
             } else {
                 None
             };
+            let capture_target_player = matches!(acc.target, BodyTarget::Player { .. })
+                && effects_mention_player_pred(body, &|p| p == v2::PlayerRef::ThatPlayer);
             let captured_ctrl_track = if tagged_antecedent.is_none()
                 && step_owner.is_none()
                 && acc.target_set
                 && !ctx.in_loop_player
-                && effects_mention_its_controller(body)
+                && (effects_mention_its_controller(body) || capture_target_player)
                 && let Some(ctrl_rp) = resolving_player_for_body_target(&acc.target)
             {
                 let track_slot = ctx.alloc_binding()?;
@@ -20152,6 +20305,9 @@ fn lower_delayed_trigger(
                 for eff in &mut rewritten {
                     rewrite_loop_effect(eff, v2::PlayerRef::ItsController);
                     rewrite_loop_effect(eff, v2::PlayerRef::ThatSpellController);
+                    if capture_target_player {
+                        rewrite_loop_effect(eff, v2::PlayerRef::ThatPlayer);
+                    }
                 }
                 let prev_loop = ctx.in_loop_player;
                 ctx.in_loop_player = true;
@@ -20443,7 +20599,112 @@ fn lower_delayed_event_trigger(
             .events
             .iter()
             .all(trigger::trigger_event_is_stack_entry);
-    let lowered = trigger::lower_trigger_events(trig_spec, ctx);
+    // When the outer body targets a player (e.g. Great Train Heist: "Choose target opponent.
+    // Whenever a creature you control deals combat damage to that player this turn, ..."),
+    // mark the targeted player with a per-player state track, widen the trigger recipient to
+    // `EachOpponent`/`EachPlayer`, and gate the delayed trigger body on `UniqueRelatedPlayer`
+    // having that state track set.
+    let delayed_damage_target_player_track: Option<StateTrackKeySpec> = if !bind_target
+        && acc.target_set
+        && matches!(acc.target, BodyTarget::Player { .. })
+        && !trig_spec.events.is_empty()
+        && trig_spec.events.iter().all(|ev| {
+            matches!(
+                ev,
+                v2::TriggerEvent::DealsDamage {
+                    target: Some(v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)),
+                    ..
+                }
+            )
+        }) {
+        let track_slot = ctx.alloc_binding()?;
+        let key_name = format!("v2:delayed-dmg-player:{}", track_slot.0);
+        acc.push(Instruction::UpdateStateTrack {
+            key: Box::new(StateTrackKeySpec {
+                scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::TargetPlayer,
+                ))),
+                name: key_name.clone(),
+            }),
+            op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+        });
+        Some(StateTrackKeySpec {
+            scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                ResolvingPlayer::UniqueRelatedPlayer,
+            ))),
+            name: key_name,
+        })
+    } else {
+        None
+    };
+
+    let rewritten_trig_spec;
+    let effective_trig_spec = if delayed_damage_target_player_track.is_some() {
+        let widened_player = match acc.target {
+            BodyTarget::Player {
+                opponents_only: true,
+            } => v2::PlayerRef::EachOpponent,
+            _ => v2::PlayerRef::EachPlayer,
+        };
+        rewritten_trig_spec = v2::TriggerSpec {
+            events: trig_spec
+                .events
+                .iter()
+                .map(|ev| match ev {
+                    v2::TriggerEvent::DealsDamage {
+                        combat_only,
+                        noncombat_only,
+                        source,
+                        target: Some(v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)),
+                    } => v2::TriggerEvent::DealsDamage {
+                        combat_only: *combat_only,
+                        noncombat_only: *noncombat_only,
+                        source: source.clone(),
+                        target: Some(v2::SubjectRef::Player(widened_player)),
+                    },
+                    other => other.clone(),
+                })
+                .collect(),
+            intervening_if: trig_spec.intervening_if.clone(),
+        };
+        &rewritten_trig_spec
+    } else if bind_target
+        && trig_spec.events.iter().any(|ev| {
+            matches!(
+                ev,
+                v2::TriggerEvent::DealsDamage {
+                    target: Some(t),
+                    ..
+                } if is_target_anaphora(t)
+            )
+        })
+    {
+        rewritten_trig_spec = v2::TriggerSpec {
+            events: trig_spec
+                .events
+                .iter()
+                .map(|ev| match ev {
+                    v2::TriggerEvent::DealsDamage {
+                        combat_only,
+                        noncombat_only,
+                        source,
+                        target: Some(t),
+                    } if is_target_anaphora(t) => v2::TriggerEvent::DealsDamage {
+                        combat_only: *combat_only,
+                        noncombat_only: *noncombat_only,
+                        source: source.clone(),
+                        target: Some(v2::SubjectRef::SelfObject),
+                    },
+                    other => other.clone(),
+                })
+                .collect(),
+            intervening_if: trig_spec.intervening_if.clone(),
+        };
+        &rewritten_trig_spec
+    } else {
+        trig_spec
+    };
+    let lowered = trigger::lower_trigger_events(effective_trig_spec, ctx);
     if ctx.delayed_tag_key.is_none()
         && let Ok((ref specs, grouping, _)) = lowered
     {
@@ -20465,7 +20726,24 @@ fn lower_delayed_event_trigger(
     ctx.last_moved_binding = prev_last_moved;
 
     let (mut specs, _grouping, intervening) = lowered?;
-    let sub_body = sub_body_res?;
+    let mut sub_body = sub_body_res?;
+    if let Some(track_key) = delayed_damage_target_player_track {
+        for b_ins in &mut sub_body.instructions {
+            b_ins.shift_jumps(1, 0);
+        }
+        let end_idx = sub_body.instructions.len() + 1;
+        sub_body.instructions.insert(
+            0,
+            Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::StateTrackInt(Box::new(track_key))),
+                    op: Comparison::GreaterOrEqual,
+                    right: Box::new(EngineValueExpr::literal(1)),
+                }),
+                destination: end_idx,
+            },
+        );
+    }
     if let Some(cond) = intervening {
         let cond_expr = EngineConditionExpr::Compare {
             left: Box::new(cond.left),
@@ -23365,17 +23643,33 @@ fn effects_mention_its_owner(effects: &[v2::Effect]) -> bool {
 }
 
 fn effects_mention_its_controller(effects: &[v2::Effect]) -> bool {
-    let is_ctrl = |p: v2::PlayerRef| {
+    effects_mention_player_pred(effects, &|p| {
         matches!(
             p,
             v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController
         )
-    };
+    })
+}
+
+fn effects_mention_player_pred(
+    effects: &[v2::Effect],
+    is_ctrl: &impl Fn(v2::PlayerRef) -> bool,
+) -> bool {
     effects.iter().any(|eff| match eff {
-        v2::Effect::ZoneOp { actor, subject, .. } => {
-            is_ctrl(*actor) || subject_mentions_player_pred(subject, &is_ctrl)
+        v2::Effect::ZoneOp {
+            actor, subject, to, ..
+        } => {
+            is_ctrl(*actor)
+                || subject_mentions_player_pred(subject, is_ctrl)
+                || to.as_ref().is_some_and(|dest| {
+                    dest.under_control.is_some_and(|zo| match zo {
+                        v2::ZoneOwner::ThatPlayer => is_ctrl(v2::PlayerRef::ThatPlayer),
+                        v2::ZoneOwner::ItsController => is_ctrl(v2::PlayerRef::ItsController),
+                        _ => false,
+                    })
+                })
         }
-        v2::Effect::DealDamage { target, .. } => subject_mentions_player_pred(target, &is_ctrl),
+        v2::Effect::DealDamage { target, .. } => subject_mentions_player_pred(target, is_ctrl),
         v2::Effect::AdjustLife { player, .. }
         | v2::Effect::MutatePlayer { player, .. }
         | v2::Effect::CreateToken {
