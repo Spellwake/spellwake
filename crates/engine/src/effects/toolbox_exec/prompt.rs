@@ -799,6 +799,17 @@ impl EffectWindow {
             }
             PromptChoiceReply::PlaneswalkerType(pw) => {
                 chosen_count = 1;
+                if let crate::stack_window::StackKind::ActivatedAbility { source }
+                | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .entry_planeswalker_types
+                        .insert(source.id(), pw);
+                } else if let crate::stack_window::StackKind::CardSpell(id) = entry.kind() {
+                    self.characteristics
+                        .entry_planeswalker_types
+                        .insert(*id, pw);
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.env
                         .bind(spec.bind_to, ExecValue::CardName(pw.label().to_owned()));

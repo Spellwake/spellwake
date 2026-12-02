@@ -2859,9 +2859,33 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::ProtectionFromDynamic { .. } => Err(LoweringError::Unsupported(
             "v2:static-protection-from-dynamic",
         )),
-        v2::StaticAbility::ActivateGrantedAbilitiesOnceEachTurn => Err(LoweringError::Unsupported(
-            "v2:static-activate-granted-once-each-turn",
-        )),
+        v2::StaticAbility::ActivateGrantedAbilitiesOnceEachTurn => {
+            let mut upgraded = false;
+            for ab in program
+                .continuous
+                .iter_mut()
+                .chain(program.additional_battlefield_abilities.iter_mut())
+            {
+                if let StaticContinuousAbility::Battlefield { parts, .. } = ab {
+                    for part in &mut parts.0 {
+                        if let StaticPart::InheritZoneAbilities { scope, .. } = part
+                            && *scope
+                                == spellwake_engine::characteristics::InheritAbilityScope::Activated
+                        {
+                            *scope = spellwake_engine::characteristics::InheritAbilityScope::ActivatedOnceEachTurn;
+                            upgraded = true;
+                        }
+                    }
+                }
+            }
+            if upgraded {
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:static-activate-granted-once-each-turn",
+                ))
+            }
+        }
         v2::StaticAbility::SpendAnyColorForGrantedAbilities => push_static_ability(
             program,
             StaticContinuousAbility::Modifier {
@@ -5483,6 +5507,67 @@ fn is_per_blocker_scale_expr(scale: &v2::ValueExpr) -> bool {
             .any(|p| matches!(p, v2::FilterPredicate::BlockingTarget(_)))
 }
 
+fn try_lower_combat_declaration_extra_cost(
+    cost: &v2::Cost,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<spellwake_engine::activated::ExtraActivationCost>> {
+    match cost {
+        v2::Cost::Sacrifice {
+            count: v2::ValueExpr::Const(n),
+            filter,
+        } if *n > 0 => {
+            let Some(n_u8) = u8::try_from(*n).ok().and_then(NonZeroU8::new) else {
+                return Ok(None);
+            };
+            let (cleaned, maybe_chooser) = super::filter::split_of_chosen_player(filter);
+            let effective = if matches!(
+                maybe_chooser,
+                Some(
+                    v2::PlayerRef::You
+                        | v2::PlayerRef::ItsController
+                        | v2::PlayerRef::ThatPlayer
+                        | v2::PlayerRef::ThatObjectController
+                )
+            ) {
+                &cleaned
+            } else {
+                filter
+            };
+            let ef = lower_object_filter(effective, ctx)?;
+            Ok(Some(
+                spellwake_engine::activated::ExtraActivationCost::SacrificePermanent {
+                    filter: ef,
+                    count: Some(n_u8),
+                },
+            ))
+        }
+        v2::Cost::ReturnToHand { subject } => {
+            let (filter, n) = match subject {
+                v2::SubjectRef::Group(f) => (f.as_ref(), NonZeroU8::MIN),
+                v2::SubjectRef::Counted { filter, count, .. } => {
+                    let v2::ValueExpr::Const(n) = &count.count else {
+                        return Ok(None);
+                    };
+                    let Some(n_u8) = u8::try_from(*n).ok().and_then(NonZeroU8::new) else {
+                        return Ok(None);
+                    };
+                    (filter.as_ref(), n_u8)
+                }
+                _ => return Ok(None),
+            };
+            let ef = lower_object_filter(filter, ctx)?;
+            Ok(Some(
+                spellwake_engine::activated::ExtraActivationCost::BouncePermanent {
+                    filter: ef,
+                    count: n,
+                    exclude_source: false,
+                },
+            ))
+        }
+        _ => Ok(None),
+    }
+}
+
 pub(super) fn try_lower_combat_declaration_tax_cost(
     cost: &v2::Cost,
     scale: Option<&v2::ValueExpr>,
@@ -5878,6 +5963,38 @@ fn lower_grant_keywords_into_program(
                 },
                 cond,
             )?;
+        }
+        return Ok(());
+    }
+
+    // Compound subjects (e.g. "Artifact cards and red creature cards in your hand have warp {2}{R}"):
+    // propagate any trailing zone specifier to earlier zoneless card filters and lower each branch.
+    if let v2::SubjectRef::Compound(subs) = subject
+        && !subs.is_empty()
+    {
+        let trailing_zones = subs.last().and_then(|last| match last {
+            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)
+                if !f.zones.is_empty() =>
+            {
+                Some(f.zones.clone())
+            }
+            _ => None,
+        });
+        for sub in subs {
+            let mut sub_cloned = sub.clone();
+            if let Some(ref tz) = trailing_zones
+                && let v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) =
+                    &mut sub_cloned
+                && f.zones.is_empty()
+            {
+                f.zones = tz.clone();
+            }
+            let part = v2::StaticAbility::GrantKeywords {
+                subject: sub_cloned,
+                keywords: keywords.to_vec(),
+                condition: condition.cloned(),
+            };
+            lower_static_into_program(&part, program, ctx)?;
         }
         return Ok(());
     }
@@ -7428,7 +7545,10 @@ fn numeric_expr_is_transferable(expr: &NumericExpression, controller_matches_sou
             | StaticZone::OwnGraveyard
             | StaticZone::OwnHand
             | StaticZone::OwnExile => controller_matches_source,
-            StaticZone::LinkedExile | StaticZone::SourceObject | StaticZone::ChosenObject => false,
+            StaticZone::LinkedExile
+            | StaticZone::AllExile
+            | StaticZone::SourceObject
+            | StaticZone::ChosenObject => false,
         },
         NumericExpression::Count { selector, .. } => {
             permanent_selector_is_transferable(selector, controller_matches_source)
@@ -9770,6 +9890,114 @@ fn lower_rule_restriction_into_program(
             }
             _ => Err(LoweringError::Unsupported("v2:static-rule-cant-be-cast")),
         },
+        v2::RuleRestrictionKind::CantAttack
+        | v2::RuleRestrictionKind::CantBlock
+        | v2::RuleRestrictionKind::CantAttackOrBlock
+            if let Some(v2::ConditionExpr::Not(inner)) = condition
+                && let v2::ConditionExpr::PlayerPaysCost {
+                    player:
+                        v2::PlayerRef::You
+                        | v2::PlayerRef::ItsController
+                        | v2::PlayerRef::ThatObjectController
+                        | v2::PlayerRef::ThatPlayer,
+                    cost,
+                    scale,
+                } = inner.as_ref() =>
+        {
+            let applies_to_attack = matches!(
+                rule,
+                v2::RuleRestrictionKind::CantAttack | v2::RuleRestrictionKind::CantAttackOrBlock
+            );
+            let applies_to_block = matches!(
+                rule,
+                v2::RuleRestrictionKind::CantBlock | v2::RuleRestrictionKind::CantAttackOrBlock
+            );
+            let prev_self = ctx.self_antecedent;
+            ctx.self_antecedent = true;
+            let tax_opt = try_lower_combat_declaration_tax_cost(
+                cost,
+                scale.as_deref(),
+                applies_to_block && !applies_to_attack,
+                ctx,
+            )?;
+            let extra_opt = if tax_opt.is_none() {
+                try_lower_combat_declaration_extra_cost(cost, ctx)?
+            } else {
+                None
+            };
+            ctx.self_antecedent = prev_self;
+            if let Some((generic_mana, life)) = tax_opt {
+                let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: sel,
+                        parts: StaticParts(vec![StaticPart::CombatDeclarationTax(Box::new(
+                            CombatDeclarationTax {
+                                applies_to_attack,
+                                applies_to_block,
+                                opposing_filter: None,
+                                taxes_blockers_of_self: false,
+                                defender_scope:
+                                    spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
+                                generic_mana,
+                                life,
+                                extra_cost: None,
+                                tax_controller: None,
+                                tax_source: None,
+                            },
+                        ))]),
+                    },
+                    None,
+                );
+            }
+            if let Some(extra) = extra_opt {
+                let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: sel,
+                        parts: StaticParts(vec![StaticPart::CombatDeclarationTax(Box::new(
+                            CombatDeclarationTax {
+                                applies_to_attack,
+                                applies_to_block,
+                                opposing_filter: None,
+                                taxes_blockers_of_self: false,
+                                defender_scope:
+                                    spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
+                                generic_mana: None,
+                                life: None,
+                                extra_cost: Some(Box::new(extra)),
+                                tax_controller: None,
+                                tax_source: None,
+                            },
+                        ))]),
+                    },
+                    None,
+                );
+            }
+            let restriction = match rule {
+                v2::RuleRestrictionKind::CantAttack => BlockingRestriction::CannotAttack,
+                v2::RuleRestrictionKind::CantBlock => BlockingRestriction::CannotBlock,
+                v2::RuleRestrictionKind::CantAttackOrBlock => {
+                    BlockingRestriction::CannotAttackOrBlock
+                }
+                _ => unreachable!(),
+            };
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    parts: StaticParts(vec![StaticPart::BlockingRestriction(restriction)]),
+                },
+                cond,
+            )
+        }
         v2::RuleRestrictionKind::CantAttackUnless(unless_cond)
         | v2::RuleRestrictionKind::CantBlockUnless(unless_cond)
         | v2::RuleRestrictionKind::CantAttackOrBlockUnless(unless_cond) => {
@@ -9801,6 +10029,11 @@ fn lower_rule_restriction_into_program(
                     applies_to_block && !applies_to_attack,
                     ctx,
                 )?;
+                let extra_opt = if tax_opt.is_none() {
+                    try_lower_combat_declaration_extra_cost(cost, ctx)?
+                } else {
+                    None
+                };
                 ctx.self_antecedent = prev_self;
                 if let Some((generic_mana, life)) = tax_opt {
                     let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
@@ -9820,6 +10053,32 @@ fn lower_rule_restriction_into_program(
                                     generic_mana,
                                     life,
                                     extra_cost: None,
+                                    tax_controller: None,
+                                    tax_source: None,
+                                },
+                            ))]),
+                        },
+                        cond,
+                    );
+                }
+                if let Some(extra) = extra_opt {
+                    let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                    let cond = lower_opt_static_cond(condition, ctx)?;
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::Battlefield {
+                            id: ctx.alloc_static_id(),
+                            selector: sel,
+                            parts: StaticParts(vec![StaticPart::CombatDeclarationTax(Box::new(
+                                CombatDeclarationTax {
+                                    applies_to_attack,
+                                    applies_to_block,
+                                    opposing_filter: None,
+                                    taxes_blockers_of_self: false,
+                                    defender_scope: spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
+                                    generic_mana: None,
+                                    life: None,
+                                    extra_cost: Some(Box::new(extra)),
                                     tax_controller: None,
                                     tax_source: None,
                                 },
@@ -18837,7 +19096,8 @@ fn lower_has_abilities_of_into_program(
         }
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject,
-        ) => (StaticZone::LinkedExile, ObjectFilter::any()),
+        )
+        | v2::SubjectRef::ExiledCardsUsedToCraft => (StaticZone::LinkedExile, ObjectFilter::any()),
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::SameTarget
             | v2::AnaphoraRef::ThatPermanent
@@ -19262,6 +19522,19 @@ fn lower_permanent_next_spell_modifier(
                 {
                     let ab = lower_spell_affinity_discount(matching, aff_flt, ctx)?;
                     push_static_ability(program, ab, Some(first_spell_cond.clone()))?;
+                } else if let Some(grant) = try_lower_granted_spell_keyword(kw, ctx)? {
+                    push_static_ability(
+                        program,
+                        StaticContinuousAbility::CastPermission {
+                            id: ctx.alloc_static_id(),
+                            permission: CastPermissionRule::GrantSpellAbility {
+                                any_player,
+                                matching,
+                                grant: Box::new(grant),
+                            },
+                        },
+                        Some(first_spell_cond.clone()),
+                    )?;
                 } else {
                     for engine_kw in lower_keyword_abilities(kw, ctx)? {
                         push_static_ability(
@@ -19685,6 +19958,15 @@ fn lower_same_is_true_for_from_preceding(
         return Err(LoweringError::Unsupported("v2:static-same-is-true-for"));
     }
     for kw in keywords {
+        if kw.param.is_none()
+            && matches!(
+                kw.kind,
+                v2::KeywordKind::Protection | v2::KeywordKind::Landwalk
+            )
+            && try_lower_inherited_keyword_family_static(subject, prev_cond, kw.kind, program, ctx)?
+        {
+            continue;
+        }
         let (new_cond, changed) = substitute_keyword_in_condition(prev_cond, prev_kw.kind, kw.kind);
         if !changed {
             return Err(LoweringError::Unsupported("v2:static-same-is-true-for"));
@@ -19697,6 +19979,193 @@ fn lower_same_is_true_for_from_preceding(
         lower_static_into_program(&cloned, program, ctx)?;
     }
     Ok(())
+}
+
+fn extract_donor_zone_and_filter_for_keyword_family(
+    cond: &v2::ConditionExpr,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(StaticZone, ObjectFilter)>> {
+    let mut flt = match cond {
+        v2::ConditionExpr::InZone { subject, zone } => match subject.as_ref() {
+            v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
+                let mut cloned = f.as_ref().clone();
+                if cloned.zones.is_empty() {
+                    cloned.zones.push(*zone);
+                }
+                cloned
+            }
+            _ => return Ok(None),
+        },
+        v2::ConditionExpr::HasKeyword { subject, .. } => match subject.as_ref() {
+            v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
+                f.as_ref().clone()
+            }
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    flt.required_keywords.clear();
+    let has_exiled_this_way = flt.predicates.iter().any(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+        )
+    });
+    let has_counter_predicate = flt
+        .predicates
+        .iter()
+        .any(|p| matches!(p, v2::FilterPredicate::HasCounterKind(_)));
+    let is_linked_exile = flt.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+        || (has_exiled_this_way && !has_counter_predicate)
+        || flt
+            .predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards));
+    let zone = if is_linked_exile {
+        flt.zones.clear();
+        flt.flags = v2::FilterFlags(flt.flags.0 & !v2::FilterFlags::EXILED_WITH_SELF.0);
+        flt.predicates.retain(|p| {
+            !matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+                    | v2::FilterPredicate::AmongPriorCards
+            )
+        });
+        StaticZone::LinkedExile
+    } else if has_exiled_this_way && has_counter_predicate {
+        flt.zones.clear();
+        flt.predicates.retain(|p| {
+            !matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+            )
+        });
+        StaticZone::AllExile
+    } else if let [zr] = flt.zones.as_slice() {
+        let z = match (zr.zone, zr.owner) {
+            (v2::ZoneKind::Graveyard, v2::ZoneOwner::You) => StaticZone::OwnGraveyard,
+            (v2::ZoneKind::Graveyard, _) => StaticZone::AllGraveyards,
+            (v2::ZoneKind::Exile, v2::ZoneOwner::You) => StaticZone::OwnExile,
+            (v2::ZoneKind::Exile, _) => StaticZone::AllExile,
+            (v2::ZoneKind::Hand, v2::ZoneOwner::You | v2::ZoneOwner::Default) => {
+                StaticZone::OwnHand
+            }
+            (v2::ZoneKind::Battlefield, _) => {
+                if flt.controller == Some(ControllerRelation::You) {
+                    flt.controller = None;
+                    StaticZone::ControlledBattlefield
+                } else {
+                    StaticZone::AnyBattlefield
+                }
+            }
+            _ => return Ok(None),
+        };
+        flt.zones.clear();
+        z
+    } else if flt.zones.is_empty() {
+        if flt.controller == Some(ControllerRelation::You) {
+            flt.controller = None;
+            StaticZone::ControlledBattlefield
+        } else {
+            StaticZone::AnyBattlefield
+        }
+    } else {
+        return Ok(None);
+    };
+    let ef = if flt.is_empty() {
+        ObjectFilter::any()
+    } else {
+        lower_object_filter(&flt, ctx)?
+    };
+    Ok(Some((zone, ef)))
+}
+
+fn try_lower_inherited_keyword_family_static(
+    subject: &v2::SubjectRef,
+    prev_cond: &v2::ConditionExpr,
+    kind: v2::KeywordKind,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let scope = match kind {
+        v2::KeywordKind::Protection => {
+            spellwake_engine::characteristics::InheritAbilityScope::ProtectionKeywords
+        }
+        v2::KeywordKind::Landwalk => {
+            spellwake_engine::characteristics::InheritAbilityScope::LandwalkKeywords
+        }
+        _ => return Ok(false),
+    };
+    let Some((zone, ef)) = extract_donor_zone_and_filter_for_keyword_family(prev_cond, ctx)? else {
+        return Ok(false);
+    };
+    let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+    push_static_ability(
+        program,
+        StaticContinuousAbility::Battlefield {
+            id: ctx.alloc_static_id(),
+            selector: sel,
+            parts: StaticParts(vec![StaticPart::InheritZoneAbilities {
+                zone,
+                filter: Box::new(ef),
+                scope,
+            }]),
+        },
+        None,
+    )?;
+    Ok(true)
+}
+
+pub(crate) fn try_lower_inherited_keyword_family_effect(
+    prev: &v2::Effect,
+    kind: v2::KeywordKind,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let scope = match kind {
+        v2::KeywordKind::Protection => {
+            spellwake_engine::characteristics::InheritAbilityScope::ProtectionKeywords
+        }
+        v2::KeywordKind::Landwalk => {
+            spellwake_engine::characteristics::InheritAbilityScope::LandwalkKeywords
+        }
+        _ => return Ok(false),
+    };
+    let (cond, subject, duration) = match prev {
+        v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } if else_body.is_empty() && then_body.len() == 1 => match &then_body[0] {
+            v2::Effect::MutateObject {
+                subject,
+                mutation: v2::ObjectMutation::GrantKeywords(_),
+                duration,
+            } => (condition, subject, duration),
+            _ => return Ok(false),
+        },
+        _ => return Ok(false),
+    };
+    let Some((zone, ef)) = extract_donor_zone_and_filter_for_keyword_family(cond, ctx)? else {
+        return Ok(false);
+    };
+    let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+    let dur = super::atoms::lower_duration_with_ctx(duration, ctx)?;
+    acc.push(Instruction::ApplyContinuous(Box::new(
+        ApplyContinuousSpec::temporary_rule(
+            TemporaryRuleKind::temporary_static(StaticContinuousAbility::Battlefield {
+                id: ctx.alloc_static_id(),
+                selector: sel,
+                parts: StaticParts(vec![StaticPart::InheritZoneAbilities {
+                    zone,
+                    filter: Box::new(ef),
+                    scope,
+                }]),
+            }),
+            dur,
+        ),
+    )));
+    Ok(true)
 }
 
 fn is_plain_snow_source_filter(flt: &v2::ObjectFilter) -> bool {
@@ -20836,8 +21305,9 @@ fn try_lower_granted_spell_keyword(
             _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
         },
         v2::KeywordKind::Embalm => match &kw.param {
+            None => Ok(Some(GrantedSpellKeyword::Embalm(None))),
             Some(v2::KeywordParam::Cost(costs)) => match extract_single_fixed_mana_cost(costs) {
-                Some(res) => Ok(Some(GrantedSpellKeyword::Embalm(res?))),
+                Some(res) => Ok(Some(GrantedSpellKeyword::Embalm(Some(res?)))),
                 None => Err(LoweringError::Unsupported("v2:keyword:parameterized")),
             },
             _ => Err(LoweringError::Unsupported("v2:keyword:parameterized")),

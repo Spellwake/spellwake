@@ -301,6 +301,22 @@ pub(crate) fn lower_temporary_replacement(
                     StaticDamageRecipient::BoundTarget(s1),
                     DamageRedirectTarget::BoundTarget(s2),
                 )
+            } else if let v2::SubjectRef::TargetObject {
+                filter,
+                count,
+                another,
+            } = to
+                && crate::v2_lowering::atoms::has_target_filter_extras(filter, *count, ctx)
+                && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+            {
+                register_damage_subject_target(from, acc, ctx)?;
+                let slot_id = crate::v2_lowering::atoms::register_target_object_slot(
+                    filter, *count, *another, acc, ctx,
+                )?;
+                (
+                    lower_damage_recipient(from, ctx)?,
+                    DamageRedirectTarget::BoundTarget(slot_id),
+                )
             } else {
                 register_damage_subject_target(from, acc, ctx)?;
                 register_damage_subject_target(to, acc, ctx)?;
@@ -509,6 +525,22 @@ pub(crate) fn lower_temporary_replacement(
                 (
                     StaticDamageRecipient::BoundTarget(s1),
                     DamageRedirectTarget::BoundTarget(s2),
+                )
+            } else if let v2::SubjectRef::TargetObject {
+                filter,
+                count,
+                another,
+            } = to
+                && crate::v2_lowering::atoms::has_target_filter_extras(filter, *count, ctx)
+                && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+            {
+                register_damage_subject_target(from, acc, ctx)?;
+                let slot_id = crate::v2_lowering::atoms::register_target_object_slot(
+                    filter, *count, *another, acc, ctx,
+                )?;
+                (
+                    lower_damage_recipient(from, ctx)?,
+                    DamageRedirectTarget::BoundTarget(slot_id),
                 )
             } else {
                 register_damage_subject_target(from, acc, ctx)?;
@@ -1531,10 +1563,26 @@ fn lower_replacement_with_condition(
         v2::Replacement::LandEnterWithExcessSacrifice { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:replacement-land-enter-with-excess-sacrifice",
         )),
-        v2::Replacement::DamageToPlaneswalkerLeavesOneLoyalty { .. } => {
-            Err(LoweringError::Unsupported(
-                "v2:stage4c:replacement-damage-to-planeswalker-leaves-one-loyalty",
-            ))
+        v2::Replacement::DamageToPlaneswalkerLeavesOneLoyalty { filter } => {
+            let ef = crate::v2_lowering::filter::lower_object_filter(filter, ctx)?;
+            let cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::DamageRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticDamageRule::ModifyDamage {
+                        source: None,
+                        source_controller: PlayerRelation::AnyParticipant,
+                        recipient: StaticDamageRecipient::MatchingPermanent(ef),
+                        kind: StaticDamageKind::Any,
+                        op: StaticDamageOp::LeaveOneLoyalty,
+                    },
+                },
+                cond,
+            )
         }
         v2::Replacement::DamageHealsPreviousDamage { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:replacement-damage-heals-previous-damage",

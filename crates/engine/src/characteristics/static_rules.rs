@@ -440,7 +440,7 @@ pub enum GrantedSpellKeyword {
     Evoke(crate::mana::ManaCost),
     Emerge(crate::mana::ManaCost),
     EmergeEqualToManaCost,
-    Embalm(crate::mana::ManaCost),
+    Embalm(Option<crate::mana::ManaCost>),
     Offspring(crate::mana::ManaCost),
     WebSlinging(crate::mana::ManaCost),
     Ripple(u8),
@@ -600,6 +600,9 @@ pub enum StaticDamageOp {
     /// Non-prevention damage replacement (CR 614.1 / 615.1): replaces the damage event with an inline body
     /// (bypassing "damage can't be prevented").
     ReplaceWithBody(Box<crate::program::ExecutableBody>),
+    /// Replacement effect capping damage dealt to a planeswalker so at least one loyalty counter remains
+    /// (CR 614.1, e.g. Deification).
+    LeaveOneLoyalty,
 }
 
 /// Destination recipient for generalized damage redirection (CR 614.9).

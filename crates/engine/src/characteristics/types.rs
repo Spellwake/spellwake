@@ -655,6 +655,44 @@ pub enum KeywordAbility {
     /// Wildcard matcher/grant for any landwalk keyword ability.
     AnyLandwalk,
 }
+
+impl KeywordAbility {
+    /// Returns true if this keyword is any concrete protection ability (CR 702.16).
+    #[must_use]
+    pub const fn is_protection(self) -> bool {
+        matches!(
+            self,
+            Self::ProtectionFromWhite
+                | Self::ProtectionFromBlue
+                | Self::ProtectionFromBlack
+                | Self::ProtectionFromRed
+                | Self::ProtectionFromGreen
+                | Self::ProtectionFromMulticolored
+                | Self::ProtectionFromSubtype(_)
+                | Self::ProtectionFrom(_)
+        )
+    }
+
+    /// Returns true if this keyword is any concrete landwalk ability (CR 702.14).
+    #[must_use]
+    pub const fn is_landwalk(self) -> bool {
+        matches!(
+            self,
+            Self::Plainswalk
+                | Self::Islandwalk
+                | Self::Swampwalk
+                | Self::Mountainwalk
+                | Self::Forestwalk
+                | Self::Desertwalk
+                | Self::NonbasicLandwalk
+                | Self::LegendaryLandwalk
+                | Self::SnowLandwalk
+                | Self::SnowForestwalk
+                | Self::SnowSwampwalk
+                | Self::ArtifactLandwalk
+        )
+    }
+}
 /// Scope of activated abilities suppressed on a permanent by a layer-6 ability effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActivationSuppression {
@@ -1582,6 +1620,8 @@ pub enum StaticZone {
     AnyBattlefield,
     /// Cards owned by the source controller in exile.
     OwnExile,
+    /// Cards owned by any player in exile.
+    AllExile,
     /// Cards exiled with / imprinted by the ability source.
     LinkedExile,
     /// The ability source permanent itself (e.g. Kasmina, Enigma Sage).
@@ -1595,12 +1635,18 @@ pub enum StaticZone {
 pub enum InheritAbilityScope {
     /// All activated abilities (including mana abilities and loyalty abilities).
     Activated,
+    /// All activated abilities, each restricted to once per turn (e.g. Locus of Enlightenment).
+    ActivatedOnceEachTurn,
     /// Only loyalty abilities (e.g. Kasmina, Enigma Sage; Carth).
     LoyaltyOnly,
     /// Activated abilities except loyalty abilities (e.g. Scheming Fence).
     ActivatedExceptLoyalty,
     /// Both activated and triggered abilities (e.g. Idris, Soul of the TARDIS; Koh, the Face Stealer).
     ActivatedAndTriggered,
+    /// All protection keyword abilities (CR 702.16) from matching donors.
+    ProtectionKeywords,
+    /// All landwalk keyword abilities (CR 702.14) from matching donors.
+    LandwalkKeywords,
 }
 
 /// Player-level scalar statistic evaluated by [`NumericExpression::PlayerStat`].

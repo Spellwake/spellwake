@@ -1442,6 +1442,54 @@ pub(crate) fn lower_value_expr(
                 Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
             }
         }
+        v2::ValueExpr::ManaByPlayerThisWay { lost: false, .. } => {
+            if let Some(binding) = ctx.last_paid_mana_binding {
+                Ok(EngineValueExpr::BoundInt(binding))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+            }
+        }
+        v2::ValueExpr::ManaGroupSpentToCast(mana) => {
+            let mut single: Option<(spellwake_engine::mana::ManaType, u16)> = None;
+            let mut valid = !mana.symbols.is_empty();
+            for sym in &mana.symbols {
+                let mt = match sym {
+                    v2::ManaSymbol::White => Some(spellwake_engine::mana::ManaType::White),
+                    v2::ManaSymbol::Blue => Some(spellwake_engine::mana::ManaType::Blue),
+                    v2::ManaSymbol::Black => Some(spellwake_engine::mana::ManaType::Black),
+                    v2::ManaSymbol::Red => Some(spellwake_engine::mana::ManaType::Red),
+                    v2::ManaSymbol::Green => Some(spellwake_engine::mana::ManaType::Green),
+                    v2::ManaSymbol::Colorless => Some(spellwake_engine::mana::ManaType::Colourless),
+                    _ => None,
+                };
+                match (mt, single) {
+                    (Some(t), None) => single = Some((t, 1)),
+                    (Some(t), Some((prev, n))) if t == prev => single = Some((prev, n + 1)),
+                    _ => {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+            if valid && let Some((mt, count)) = single {
+                let base = EngineValueExpr::SourceState(SourceStateExpr::ManaSpentFromTrait(
+                    spellwake_engine::program::ManaSourceTrait::ManaType(mt),
+                ));
+                if count == 1 {
+                    Ok(base)
+                } else if let Some(divisor) = NonZeroU16::new(count) {
+                    Ok(EngineValueExpr::DivConst {
+                        expr: Box::new(base),
+                        divisor,
+                        round_up: false,
+                    })
+                } else {
+                    Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+                }
+            } else {
+                Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+            }
+        }
         v2::ValueExpr::VotesCount { .. }
         | v2::ValueExpr::ModesChosenCount(_)
         | v2::ValueExpr::ManaSymbolSpentOnX(_)
@@ -1452,13 +1500,12 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::SharedCardTypesWithExiledBySelf
         | v2::ValueExpr::GreatestNotedNumber
         | v2::ValueExpr::ExtremeChosenNumber(_)
-        | v2::ValueExpr::ManaGroupSpentToCast(_)
         | v2::ValueExpr::MatchingChosenColorsCount(_)
         | v2::ValueExpr::KeywordNumericValue { .. }
         | v2::ValueExpr::ManaColorsSpentThisWay(_)
         | v2::ValueExpr::DevotionToChosenColor
         | v2::ValueExpr::MinimumDeckSize
-        | v2::ValueExpr::ManaByPlayerThisWay { .. } => {
+        | v2::ValueExpr::ManaByPlayerThisWay { lost: true, .. } => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
         }
         v2::ValueExpr::OpponentsDealtDamageThisWay { combat_only } => {

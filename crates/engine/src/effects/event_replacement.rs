@@ -2845,9 +2845,30 @@ impl EffectWindow {
                             }
                         }
                         crate::toolbox::SubtypeChoiceKind::BasicLand
-                        | crate::toolbox::SubtypeChoiceKind::Land
-                        | crate::toolbox::SubtypeChoiceKind::Planeswalker => {
+                        | crate::toolbox::SubtypeChoiceKind::Land => {
                             if let Some(src) = rep.source {
+                                self.characteristics.entry_option_choices.insert(src, 0);
+                            }
+                        }
+                        crate::toolbox::SubtypeChoiceKind::Planeswalker => {
+                            if let Some(src) = rep.source {
+                                let chosen_pw = self
+                                    .window
+                                    .cards()
+                                    .iter()
+                                    .filter(|c| {
+                                        c.zone() == ObjectZone::Battlefield
+                                            && c.controller() == Some(rep.controller)
+                                    })
+                                    .filter_map(|c| c.card_id())
+                                    .filter_map(|cid| self.programs.get(&cid))
+                                    .find_map(|prog| {
+                                        prog.planeswalker_subtypes.iter().next().copied()
+                                    })
+                                    .unwrap_or(crate::program::PlaneswalkerSubtype::Ajani);
+                                self.characteristics
+                                    .entry_planeswalker_types
+                                    .insert(src, chosen_pw);
                                 self.characteristics.entry_option_choices.insert(src, 0);
                             }
                         }

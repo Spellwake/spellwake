@@ -6849,14 +6849,22 @@ fn lower_inline_pay_cost(
                     ManaCost::free(),
                     EngineValueExpr::BoundInt(slot),
                     prompt_idx + 1,
-                    prompt_idx + 2,
+                    prompt_idx + 3,
                 ),
             )));
             acc.push(Instruction::BindEnv {
                 binding: ok,
                 value: Box::new(ExecValue::Bool(true)),
             });
+            acc.push(Instruction::Jump {
+                destination: prompt_idx + 4,
+            });
+            acc.push(Instruction::BindEnv {
+                binding: slot,
+                value: Box::new(ExecValue::Int(RulesInteger::from(0))),
+            });
             ctx.last_succeeded_binding = Some(ok);
+            ctx.last_paid_mana_binding = Some(slot);
             Ok(())
         }
         v2::Cost::PayObjectManaCost { subject, reduction } => {
@@ -10079,4 +10087,121 @@ fn is_sacrifice_creature_gain_life_draw_emblem_face(face: &v2::CompiledFaceV2) -
             },
         ]
     )
+}
+
+/// Extract a non-controller [`spellwake_engine::program::TargetChooser`] when a `Compound` damage
+/// target represents "any target of an opponent's/their choice" (e.g. Cuombajj Witches, Karplusan
+/// Minotaur, Pandemonium).
+pub(crate) fn try_extract_any_target_of_player_choice(
+    parts: &[v2::SubjectRef],
+) -> Option<spellwake_engine::program::TargetChooser> {
+    if parts.len() < 2 {
+        return None;
+    }
+    let mut chooser: Option<v2::PlayerRef> = None;
+    let mut has_player = false;
+    let mut has_creature = false;
+    for part in parts {
+        match part {
+            v2::SubjectRef::PlayerWithCondition {
+                player: v2::PlayerRef::TargetPlayer,
+                condition,
+            } => {
+                let v2::ConditionExpr::SubjectMatches { subject, filter } = condition.as_ref()
+                else {
+                    return None;
+                };
+                if !matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+                ) {
+                    return None;
+                }
+                let (cleaned, maybe_p) = filter::split_of_chosen_player(filter);
+                let p = maybe_p?;
+                if !cleaned.is_empty() {
+                    return None;
+                }
+                if let Some(prev) = chooser
+                    && prev != p
+                {
+                    return None;
+                }
+                chooser = Some(p);
+                has_player = true;
+            }
+            v2::SubjectRef::TargetObject {
+                filter,
+                count: v2::TargetCount::Exact(1),
+                another: false,
+            } => {
+                let (cleaned, maybe_p) = filter::split_of_chosen_player(filter);
+                let p = maybe_p?;
+                let only_any_target_types = cleaned.all_types.is_empty()
+                    && cleaned.forbidden_types.is_empty()
+                    && cleaned.required_supertypes.is_empty()
+                    && cleaned.forbidden_supertypes.is_empty()
+                    && cleaned.subtypes.is_empty()
+                    && cleaned.forbidden_subtypes.is_empty()
+                    && cleaned.any_colors.is_empty()
+                    && cleaned.forbidden_colors.is_empty()
+                    && cleaned.color_arity.is_none()
+                    && cleaned.controller.is_none()
+                    && cleaned.owner.is_none()
+                    && cleaned.zones.is_empty()
+                    && cleaned.combat.is_none()
+                    && cleaned.tapped.is_none()
+                    && cleaned.token.is_none()
+                    && cleaned.required_keywords.is_empty()
+                    && cleaned.forbidden_keywords.is_empty()
+                    && cleaned.stat_bounds.is_empty()
+                    && cleaned.flags.is_empty()
+                    && cleaned.predicates.is_empty()
+                    && !cleaned.any_types.is_empty();
+                if !only_any_target_types {
+                    return None;
+                }
+                if let Some(prev) = chooser
+                    && prev != p
+                {
+                    return None;
+                }
+                chooser = Some(p);
+                has_creature = true;
+            }
+            _ => return None,
+        }
+    }
+    if has_player && has_creature {
+        filter::lower_target_chooser(chooser?)
+    } else {
+        None
+    }
+}
+
+pub(super) fn apply_new_subtype_cant_be_restriction(
+    name: &str,
+    acc: &mut BodyAcc,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<()> {
+    let Some(ct_id) = ctx.vocab.resolve_label(name) else {
+        return Err(LoweringError::Unsupported(
+            "v2:stage4c:effect-restriction-note",
+        ));
+    };
+    for instr in acc.instructions.iter_mut().rev() {
+        if let Instruction::PromptChoice(spec) = instr
+            && let spellwake_engine::toolbox::PromptDomain::Subtype {
+                kind: spellwake_engine::toolbox::SubtypeChoiceKind::Creature,
+                excluding,
+                ..
+            } = &mut spec.domain
+        {
+            excluding.insert(ct_id);
+            return Ok(());
+        }
+    }
+    Err(LoweringError::Unsupported(
+        "v2:stage4c:effect-restriction-note",
+    ))
 }

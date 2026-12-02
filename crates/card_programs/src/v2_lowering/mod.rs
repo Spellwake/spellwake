@@ -8124,6 +8124,52 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn lane_b_wave_b13_cards_lower_and_validate() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = [
+            "The Twelfth Doctor",
+            "Anhelo, the Painter",
+            "Ashad, the Lone Cyberman",
+            "Death-Mask Duplicant",
+            "Cairn Wanderer",
+            "Eater of Virtue",
+            "Altar of the Wretched // Wretched Bonemass",
+            "Rayami, First of the Fallen",
+            "Concerted Effort",
+            "The Enigma Jewel // Locus of Enlightenment",
+            "Deification",
+            "Odric, Master Tactician",
+            "Brutal Hordechief",
+            "Clay Champion",
+            "Nova Pentacle",
+            "Cuombajj Witches",
+            "Karplusan Minotaur",
+            "Pandemonium",
+            "Flooded Woodlands",
+            "Reclamation",
+            "Artificial Evolution",
+            "Comeuppance",
+        ];
+        let mut failures = Vec::new();
+        for name in names {
+            let Some(card) = inventory.cards.iter().find(|c| c.name == name) else {
+                failures.push(format!("{name}: not found in catalogue"));
+                continue;
+            };
+            if let Err(err) = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true) {
+                failures.push(format!("{name}: {}", err.reason_code()));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B13 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
 
 #[cfg(test)]
