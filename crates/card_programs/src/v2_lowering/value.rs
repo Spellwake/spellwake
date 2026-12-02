@@ -1385,6 +1385,21 @@ pub(crate) fn lower_value_expr(
                 .ok_or(LoweringError::Unsupported("v2:value:unsupported-pillar5"))?;
             Ok(EngineValueExpr::EventValue(EventValueKind::VoteCount(idx)))
         }
+        v2::ValueExpr::VotesCount {
+            option_name: None,
+            for_player: Some(player),
+        } => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:value:unsupported-pillar5"))?;
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                    )),
+                    name: "vote_count".to_owned(),
+                },
+            )))
+        }
         v2::ValueExpr::PlayersWhoLostGame => {
             Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
                 ResolvingPlayer::Controller,
@@ -1890,14 +1905,32 @@ pub(crate) fn lower_value_expr(
                 ),
             })
         }
+        v2::ValueExpr::LifeTotalAtTurnStart(player) => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:value"))?;
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                    )),
+                    name: "life_at_turn_start".to_owned(),
+                },
+            )))
+        }
+        v2::ValueExpr::LifeLostWhenEntered(_) => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                    ObjectQuery::Source,
+                )),
+                name: "life_lost_on_entry".to_owned(),
+            },
+        ))),
         v2::ValueExpr::StickerStatTotal { .. }
         | v2::ValueExpr::HighestNotedNumberForCardsNamed(_)
         | v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
         | v2::ValueExpr::GreatestStoredResultsOfSameValue(_)
         | v2::ValueExpr::DieRollResultIndex(_)
         | v2::ValueExpr::DieRollMatchingCount { .. }
-        | v2::ValueExpr::LifeTotalAtTurnStart(_)
-        | v2::ValueExpr::LifeLostWhenEntered(_)
         | v2::ValueExpr::ManaProducedBySubject(_)
         | v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)
@@ -2150,6 +2183,16 @@ fn lower_prior_action_count(
 ) -> LowerResult<EngineValueExpr> {
     match kind {
         v2::PriorActionKind::ThatMany => {
+            if let Some(slot) = ctx.vote_loop_object_binding {
+                return Ok(EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                            ObjectQuery::Bound(slot),
+                        )),
+                        name: "vote_count".to_owned(),
+                    },
+                )));
+            }
             if ctx.last_moved_binding.is_none() {
                 if let Some(ev) = ctx.trigger_damage_event {
                     Ok(EngineValueExpr::EventValue(ev))

@@ -521,6 +521,21 @@ impl ActiveDamageBatch {
         }
     }
 
+    pub(crate) fn disallow_prevention_to(&mut self, recipients: &BTreeSet<ObjectId>) {
+        if recipients.is_empty() {
+            return;
+        }
+        for component in self.components.values_mut() {
+            if let DamageRecipient::Creature(id)
+            | DamageRecipient::Planeswalker(id)
+            | DamageRecipient::Battle(id) = component.attempt.target
+                && recipients.contains(&id)
+            {
+                component.preventable = false;
+            }
+        }
+    }
+
     pub(crate) fn disallow_all_prevention(&mut self) {
         for component in self.components.values_mut() {
             component.preventable = false;

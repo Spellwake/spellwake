@@ -2046,6 +2046,10 @@ struct ResolutionResults {
     chosen_option_index: Option<u8>,
     vote_counts: Vec<u16>,
     winning_vote_option: Option<u8>,
+    vote_object_candidates: Vec<ObjectId>,
+    vote_player_candidates: Vec<SeatId>,
+    vote_color_candidates: Vec<crate::characteristics::Color>,
+    winning_vote_colors: crate::program::ColorMask,
     pending_voters: std::collections::VecDeque<SeatId>,
     voters_initialized: bool,
     pending_option_players: std::collections::VecDeque<SeatId>,
@@ -2112,6 +2116,10 @@ impl Default for ResolutionResults {
             chosen_option_index: None,
             vote_counts: Vec::new(),
             winning_vote_option: None,
+            vote_object_candidates: Vec::new(),
+            vote_player_candidates: Vec::new(),
+            vote_color_candidates: Vec::new(),
+            winning_vote_colors: crate::program::ColorMask::EMPTY,
             pending_voters: std::collections::VecDeque::new(),
             voters_initialized: false,
             pending_option_players: std::collections::VecDeque::new(),
@@ -4653,6 +4661,14 @@ impl EffectWindow {
             .turns_started_by_seat
             .entry(active)
             .or_insert(0) += 1;
+        for seat in next.window.participants().iter().copied() {
+            if let Some(total) = next.life.get(seat) {
+                next.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Player(seat, "life_at_turn_start".to_owned()),
+                    crate::toolbox::StateTrackValue::Int(total.clone()),
+                );
+            }
+        }
         next.attack_directions.retain(|(controller, _)| {
             *controller != active && !next.skipped_turns.contains(controller)
         });
@@ -6994,6 +7010,13 @@ impl EffectWindow {
                     player: entry.controller(),
                 })
             }
+            ResolvedDuration::UntilEndOfNextUpkeep {
+                player: None,
+                created_in_turn: None,
+            } => Some(ResolvedDuration::UntilEndOfNextUpkeep {
+                player: Some(entry.controller()),
+                created_in_turn: Some(self.current_turn_number),
+            }),
             ResolvedDuration::WhileControllingAbilitySource => {
                 let (StackKind::ActivatedAbility { source }
                 | StackKind::TriggeredAbility { source }) = entry.kind()
@@ -7200,6 +7223,10 @@ impl EffectWindow {
                 ControllerSelector::EnchantedPlayer => rule_source
                     .and_then(|src| evaluated.get(src))
                     .is_some_and(|src| src.attached_to == Some(TargetRef::Player(seat))),
+                ControllerSelector::EntryChosenPermanent => {
+                    rule_source.and_then(|src| self.characteristics.entry_chosen_permanent(src))
+                        == Some(object)
+                }
             }
         };
         let zone_ok = match selector.zone_scope {
@@ -7260,6 +7287,10 @@ impl EffectWindow {
             ControllerSelector::EnchantedPlayer => rule_source
                 .and_then(|src| evaluated.get(src))
                 .is_some_and(|src| src.attached_to == Some(TargetRef::Player(entering_controller))),
+            ControllerSelector::EntryChosenPermanent => {
+                rule_source.and_then(|src| self.characteristics.entry_chosen_permanent(src))
+                    == Some(object)
+            }
         };
         if !ctrl_ok {
             return false;
@@ -8532,32 +8563,41 @@ impl EffectWindow {
             .permission()
             == ResolutionPermission::AllTargetsIllegal
         {
-            if next.mutating_spell(&entry).is_some()
-                || (matches!(entry.kind(), StackKind::CardSpell(object) if next.characteristics.bestowed_spells.remove(object)))
+            if next
+                .payloads
+                .get(&entry.id())
+                .and_then(StackPayload::body)
+                .is_some_and(|b| b.resolves_if_target_illegal)
             {
-                next.window.resolve_as_untargeted_permanent(entry.id())?;
-                return next.resolve_permanent_entry(&entry);
+                next.window.resolve_despite_illegal_targets(entry.id())?;
+            } else {
+                if next.mutating_spell(&entry).is_some()
+                    || (matches!(entry.kind(), StackKind::CardSpell(object) if next.characteristics.bestowed_spells.remove(object)))
+                {
+                    next.window.resolve_as_untargeted_permanent(entry.id())?;
+                    return next.resolve_permanent_entry(&entry);
+                }
+                let mut append = RulesJournal::default();
+                next.complete_at_cut(
+                    &entry,
+                    crate::occurrence::EntryCompletion::AllTargetsIllegal,
+                    next.entry_exit(&entry, false),
+                    &mut append,
+                )?;
+                return Ok(RuleProgress::new(
+                    next,
+                    RuleResult::Complete {
+                        checks: CheckJournal::default(),
+                        completion: RuleCompletion::Resolution,
+                        declarations: vec![],
+                        assignments: vec![],
+                        journal: DamageJournal::default(),
+                        permanent_entry: None,
+                        draws: DrawJournal::default(),
+                    },
+                    append,
+                ));
             }
-            let mut append = RulesJournal::default();
-            next.complete_at_cut(
-                &entry,
-                crate::occurrence::EntryCompletion::AllTargetsIllegal,
-                next.entry_exit(&entry, false),
-                &mut append,
-            )?;
-            return Ok(RuleProgress::new(
-                next,
-                RuleResult::Complete {
-                    checks: CheckJournal::default(),
-                    completion: RuleCompletion::Resolution,
-                    declarations: vec![],
-                    assignments: vec![],
-                    journal: DamageJournal::default(),
-                    permanent_entry: None,
-                    draws: DrawJournal::default(),
-                },
-                append,
-            ));
         }
         if let Some(frame) = next.mutation_frame() {
             return Ok(RuleProgress::new(
@@ -13361,7 +13401,7 @@ impl EffectWindow {
             .flags
             .contains(ObjectFilterFlags::BLOCKED_BY_TARGET_THIS_TURN)
         {
-            let target_ids: Vec<ObjectId> = resolving_target_id()
+            let mut target_ids: Vec<ObjectId> = resolving_target_id()
                 .into_iter()
                 .chain(self.window.resolving().into_iter().flat_map(|entry| {
                     entry
@@ -13374,6 +13414,9 @@ impl EffectWindow {
                         })
                 }))
                 .collect();
+            if target_ids.is_empty() {
+                target_ids.extend(self.object_tags.objects_with_label_prefix("v2:delayed:"));
+            }
             let blocked_by_target = target_ids.iter().any(|&tid| {
                 self.characteristics.was_blocked_by_this_turn(id, tid)
                     || self.combat.as_ref().is_some_and(|combat| {
@@ -13390,7 +13433,7 @@ impl EffectWindow {
             .flags
             .contains(ObjectFilterFlags::BLOCKED_OR_BLOCKED_BY_TARGET_THIS_TURN)
         {
-            let target_ids: Vec<ObjectId> = resolving_target_id()
+            let mut target_ids: Vec<ObjectId> = resolving_target_id()
                 .into_iter()
                 .chain(self.window.resolving().into_iter().flat_map(|entry| {
                     entry
@@ -13403,6 +13446,9 @@ impl EffectWindow {
                         })
                 }))
                 .collect();
+            if target_ids.is_empty() {
+                target_ids.extend(self.object_tags.objects_with_label_prefix("v2:delayed:"));
+            }
             let interacted = target_ids.iter().any(|&tid| {
                 self.characteristics.was_blocked_by_this_turn(id, tid)
                     || self.characteristics.was_blocked_by_this_turn(tid, id)

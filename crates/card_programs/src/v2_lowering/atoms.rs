@@ -1981,8 +1981,11 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
         v2::Duration::DuringThatCombat => {
             Err(LoweringError::Unsupported("v2:duration:during-that-combat"))
         }
+        v2::Duration::UntilEndOfYourNextUpkeep => Ok(ResolvedDuration::UntilEndOfNextUpkeep {
+            player: None,
+            created_in_turn: None,
+        }),
         v2::Duration::UntilTurnedFaceDown(_)
-        | v2::Duration::UntilEndOfYourNextUpkeep
         | v2::Duration::UntilPlayerCastsSpell { .. }
         | v2::Duration::UntilRollAtMostWhileVisitingAttractions { .. }
         | v2::Duration::UntilEndOfTurnOrAnyPlayerRolls(_)
@@ -2127,8 +2130,8 @@ pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulseP
                 )),
             }
         }
+        v2::Duration::UntilEndOfYourNextUpkeep => Ok(ImpulsePlayDuration::UntilNextUpkeep),
         v2::Duration::UntilTurnedFaceDown(_)
-        | v2::Duration::UntilEndOfYourNextUpkeep
         | v2::Duration::UntilPlayerCastsSpell { .. }
         | v2::Duration::UntilRollAtMostWhileVisitingAttractions { .. }
         | v2::Duration::UntilEndOfTurnOrAnyPlayerRolls(_)
@@ -4853,6 +4856,20 @@ pub(crate) fn lower_subject_to_query(
                 Ok(ObjectQuery::Bound(chosen))
             } else {
                 Err(LoweringError::Unsupported("v2:subject:one-pile"))
+            }
+        }
+        v2::SubjectRef::All(f)
+        | v2::SubjectRef::Group(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Counted { filter: f, .. }
+            if f.predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::HasMostVotes)) =>
+        {
+            if let Some(slot) = ctx.vote_most_binding {
+                Ok(ObjectQuery::Bound(slot))
+            } else {
+                Err(LoweringError::Unsupported("v2:filter:pred:has-most-votes"))
             }
         }
         v2::SubjectRef::All(f)

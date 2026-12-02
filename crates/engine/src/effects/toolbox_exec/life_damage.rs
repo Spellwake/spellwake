@@ -79,6 +79,25 @@ impl EffectWindow {
             LifeOp::Set(expr) => {
                 let amt = self.resolve_value_expr(controller, expr)?;
                 if !seats.is_empty() {
+                    if let Some(src) = match entry.kind() {
+                        crate::stack_window::StackKind::ActivatedAbility { source }
+                        | crate::stack_window::StackKind::TriggeredAbility { source } => {
+                            Some(source.id())
+                        }
+                        crate::stack_window::StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    } && seats.len() == 1
+                        && let Some(old_life) = self.life.get(seats[0])
+                    {
+                        let lost = old_life.minus(&amt).max(0.into());
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Object(
+                                src,
+                                "life_lost_on_entry".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(lost),
+                        );
+                    }
                     let adjustments: BTreeMap<SeatId, LifeAdjustment> = seats
                         .iter()
                         .copied()

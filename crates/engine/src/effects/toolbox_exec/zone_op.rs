@@ -409,6 +409,25 @@ impl EffectWindow {
         if matches!(
             spec.destination,
             ZoneDest::Graveyard {
+                semantics: GraveyardSemantics::Discard
+            }
+        ) && !candidates.is_empty()
+        {
+            let pre_eval = self.evaluated_characteristics()?;
+            let mut filtered = Vec::with_capacity(candidates.len());
+            for id in candidates {
+                if let Some(owner) = self.window.cards().get(id).map(|c| c.owner())
+                    && self.opposing_discard_prohibited(&pre_eval, owner, controller)?
+                {
+                    continue;
+                }
+                filtered.push(id);
+            }
+            candidates = filtered;
+        }
+        if matches!(
+            spec.destination,
+            ZoneDest::Graveyard {
                 semantics: GraveyardSemantics::Sacrifice
             }
         ) && !candidates.is_empty()
@@ -734,6 +753,12 @@ impl EffectWindow {
                             let _ = self.window.enter_tapped(id);
                             continue;
                         }
+                    }
+                    if matches!(semantics, GraveyardSemantics::Discard)
+                        && let Some(owner) = self.window.cards().get(id).map(|c| c.owner())
+                        && self.opposing_discard_prohibited(&evaluated, owner, controller)?
+                    {
+                        continue;
                     }
                     if matches!(semantics, GraveyardSemantics::Sacrifice) {
                         if evaluated.sacrifice_prohibited(id) {
@@ -1383,13 +1408,16 @@ impl EffectWindow {
                         .into_iter()
                         .next(),
                 };
-                let attach_host = match attach_to {
-                    Some(q) => self
-                        .eval_object_query_at(controller, Some(entry), q, self.resolution_cursor())?
-                        .into_iter()
-                        .next(),
-                    None => None,
+                let attach_hosts: Vec<ObjectId> = match attach_to {
+                    Some(q) => self.eval_object_query_at(
+                        controller,
+                        Some(entry),
+                        q,
+                        self.resolution_cursor(),
+                    )?,
+                    None => Vec::new(),
                 };
+                let attach_host = attach_hosts.first().copied();
                 let mut evaluated_counters: Vec<(CounterKind, RulesInteger)> = Vec::new();
                 for (ck, expr) in entering_counters {
                     let amt = self.resolve_value_expr_with_source(
@@ -1472,6 +1500,18 @@ impl EffectWindow {
                             continue;
                         }
                         let seat = explicit_ctrl.unwrap_or_else(|| obj.owner());
+                        if attach_to.is_some()
+                            && let Some(view) = eval_entry.get(id)
+                            && matches!(
+                                view.attachment_kind.or_else(|| self.attachment_kind(id)),
+                                Some(crate::attachment::AttachmentKind::Aura(_))
+                            )
+                            && !attach_hosts.iter().any(|&host| {
+                                self.aura_can_enchant_object(view, host, seat, &eval_entry)
+                            })
+                        {
+                            continue;
+                        }
                         to_move.push((id, ObjectDestination::Battlefield { controller: seat }));
                     }
                 }
@@ -1614,7 +1654,31 @@ impl EffectWindow {
                                 }
                             }
                         }
-                        if let Some(host) = attach_host {
+                        if let Some(host) = attach_hosts
+                            .iter()
+                            .copied()
+                            .find(|&h| {
+                                self.evaluated_characteristics().ok().is_some_and(|ev| {
+                                    ev.get(new_id).is_some_and(|v| {
+                                        if matches!(
+                                            v.attachment_kind
+                                                .or_else(|| self.attachment_kind(new_id)),
+                                            Some(crate::attachment::AttachmentKind::Aura(_))
+                                        ) {
+                                            self.aura_can_enchant_object(
+                                                v,
+                                                h,
+                                                v.controller.unwrap_or(controller),
+                                                &ev,
+                                            )
+                                        } else {
+                                            true
+                                        }
+                                    })
+                                })
+                            })
+                            .or(attach_host)
+                        {
                             let _ =
                                 self.attach_if_legal(entry.id(), new_id, TargetRef::Object(host));
                         }

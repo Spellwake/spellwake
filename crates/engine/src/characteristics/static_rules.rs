@@ -1474,6 +1474,20 @@ pub enum StaticContinuousAbility {
         chooser: crate::program::PlayerRelation,
         filter: Box<crate::program::ObjectFilter>,
     },
+    /// Spells and abilities opponents control cannot cause certain actions (Tamiyo, Ashiok).
+    OpponentEffectProhibition {
+        id: StaticAbilityId,
+        kind: OpponentEffectProhibitionKind,
+    },
+}
+
+/// Which action spells and abilities opponents control cannot cause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpponentEffectProhibitionKind {
+    /// Opponents' spells and abilities cannot cause the source's controller to discard cards or sacrifice permanents (Tamiyo, Collector of Tales).
+    DiscardOrSacrifice,
+    /// Opponents' spells and abilities cannot cause their controller to search their library (Ashiok, Dream Render).
+    SearchOwnLibrary,
 }
 
 /// Static combat-target rule evaluated during attacker declaration.
@@ -1521,7 +1535,8 @@ impl StaticContinuousAbility {
             | Self::AsBecomesAttachedChoice { id, .. }
             | Self::AdditionalVotes { id, .. }
             | Self::CombatTargetRule { id, .. }
-            | Self::MustTargetFilter { id, .. } => *id,
+            | Self::MustTargetFilter { id, .. }
+            | Self::OpponentEffectProhibition { id, .. } => *id,
         }
     }
 
@@ -1550,7 +1565,8 @@ impl StaticContinuousAbility {
             | Self::AsBecomesAttachedChoice { id, .. }
             | Self::AdditionalVotes { id, .. }
             | Self::CombatTargetRule { id, .. }
-            | Self::MustTargetFilter { id, .. } => *id = new_id,
+            | Self::MustTargetFilter { id, .. }
+            | Self::OpponentEffectProhibition { id, .. } => *id = new_id,
         }
         self
     }
@@ -1576,7 +1592,8 @@ impl StaticContinuousAbility {
             | Self::AsBecomesAttachedChoice { .. }
             | Self::AdditionalVotes { .. }
             | Self::CombatTargetRule { .. }
-            | Self::MustTargetFilter { .. } => true,
+            | Self::MustTargetFilter { .. }
+            | Self::OpponentEffectProhibition { .. } => true,
             Self::CostModifier { modifier, .. } => !matches!(
                 modifier,
                 SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
@@ -1665,6 +1682,7 @@ impl StaticContinuousAbility {
                 | Self::AdditionalVotes { .. }
                 | Self::CombatTargetRule { .. }
                 | Self::MustTargetFilter { .. }
+                | Self::OpponentEffectProhibition { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
                         | StaticDrawRule::AllPlayersNoMaximumHandSize
@@ -2475,7 +2493,8 @@ impl StaticContinuousAbility {
             Self::IgnoreOpponentsPlayerHexproof { .. }
             | Self::ManaSpendConversion { .. }
             | Self::AsBecomesAttachedChoice { .. }
-            | Self::AdditionalVotes { .. } => {
+            | Self::AdditionalVotes { .. }
+            | Self::OpponentEffectProhibition { .. } => {
                 return Ok(());
             }
             Self::CombatTargetRule { selector, .. } => {

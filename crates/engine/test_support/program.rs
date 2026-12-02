@@ -7636,7 +7636,7 @@ impl ZoneReplacementWire {
 }
 /// Complete generic native definition data; this grants no profile admission.
 pub fn zone_replacements(values: &[ZoneReplacementAbility]) -> Value {
-    json!(values.iter().map(|value|json!({"id":value.id.0,"actions":match &value.actions {ZoneActionPredicate::Any=>json!({"tag":"Any"}),ZoneActionPredicate::OneOf(actions)=>json!({"tag":"OneOf","actions":actions.iter().map(|action|format!("{action:?}")).collect::<Vec<_>>()})},"objects":format!("{:?}",value.objects),"subject":format!("{:?}",value.subject),"destination":format!("{:?}",value.destination),"replace_with":format!("{:?}",value.replace_with),"choice":format!("{:?}",value.choice)})).collect::<Vec<_>>())
+    json!(values.iter().map(|value|json!({"id":value.id.0,"actions":match &value.actions {ZoneActionPredicate::Any=>json!({"tag":"Any"}),ZoneActionPredicate::AnyExceptCycleDiscard=>json!({"tag":"AnyExceptCycleDiscard"}),ZoneActionPredicate::OneOf(actions)=>json!({"tag":"OneOf","actions":actions.iter().map(|action|format!("{action:?}")).collect::<Vec<_>>()})},"objects":format!("{:?}",value.objects),"subject":format!("{:?}",value.subject),"destination":format!("{:?}",value.destination),"replace_with":format!("{:?}",value.replace_with),"choice":format!("{:?}",value.choice)})).collect::<Vec<_>>())
 }
 #[derive(Deserialize)]
 enum CastCostCountWire {
@@ -9114,6 +9114,12 @@ pub fn duration(value: ResolvedDuration) -> Value {
         ResolvedDuration::UntilPlayerNextUpkeep { player } => {
             json!({"tag":"UntilPlayerNextUpkeep","player":player.0})
         }
+        ResolvedDuration::UntilEndOfNextUpkeep {
+            player,
+            created_in_turn,
+        } => {
+            json!({"tag":"UntilEndOfNextUpkeep","player":player.map(|p| p.0),"created_in_turn":created_in_turn})
+        }
         ResolvedDuration::WhileTargetHasCounter(kind) => {
             json!({"tag":"WhileTargetHasCounter","kind":format!("{kind:?}")})
         }
@@ -9172,6 +9178,7 @@ fn selector(value: &PermanentSelector) -> Value {
             ControllerSelector::EnchantedPlayer => "EnchantedPlayer",
             ControllerSelector::OwnerIsSourceController => "OwnerIsSourceController",
             ControllerSelector::OwnerIsOpponent => "OwnerIsOpponent",
+            ControllerSelector::EntryChosenPermanent => "EntryChosenPermanent",
         },
         "exclude_source":value.exclude_source,
     });
@@ -10312,6 +10319,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
             filter,
         } => {
             return json!({"tag":"MustTargetFilter","id":id.0,"chooser":format!("{chooser:?}"),"filter":format!("{filter:?}")});
+        }
+        StaticContinuousAbility::OpponentEffectProhibition { id, kind } => {
+            return json!({"tag":"OpponentEffectProhibition","id":id.0,"kind":format!("{kind:?}")});
         }
     };
     let parts = parts.0.iter().map(|part| match part {

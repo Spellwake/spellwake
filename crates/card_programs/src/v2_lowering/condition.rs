@@ -4464,6 +4464,37 @@ pub(crate) fn lower_resolution_condition(
                 (false, false) => Err(LoweringError::Unsupported("v2:stage4c:cond")),
             }
         }
+        v2::ConditionExpr::LibraryContainsExactChosenCount { player, filter } => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
+            let ef = super::filter::lower_object_filter(filter, ctx)?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::QueryCount(Box::new(
+                    spellwake_engine::toolbox::ObjectQuery::zone(
+                        spellwake_engine::toolbox::QueryZone::Library(Box::new(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                        )),
+                        ef,
+                    ),
+                )),
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::EventValue(EventValueKind::ChosenNumber),
+            })
+        }
+        v2::ConditionExpr::RevealedExactChosenCount { player: _, filter } => {
+            let Some(slot) = ctx.last_moved_binding else {
+                return Err(LoweringError::Unsupported("v2:stage4c:cond"));
+            };
+            let ef = super::filter::lower_object_filter(filter, ctx)?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::BoundCount {
+                    binding: slot,
+                    filter: Some(Box::new(ef)),
+                },
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::EventValue(EventValueKind::ChosenNumber),
+            })
+        }
         v2::ConditionExpr::RolledExactValueCount { .. }
         | v2::ConditionExpr::CycledCardNamedThisGame { .. }
         | v2::ConditionExpr::PlayerRemovedLoyaltyCountersToActivate { .. }
@@ -4473,7 +4504,6 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::EachOpponentChoseOption(_)
         | v2::ConditionExpr::EntersAsFilter(_)
         | v2::ConditionExpr::SubjectExploited(_, _)
-        | v2::ConditionExpr::LibraryContainsExactChosenCount { .. }
         | v2::ConditionExpr::PlayerPaidOnlyCost { .. }
         | v2::ConditionExpr::SubjectUnattachedFrom(_)
         | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(_)
@@ -4481,7 +4511,6 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::RemovedFromDraftWithCardsNamed { .. }
         | v2::ConditionExpr::SubjectNotTurnedFaceUp(_)
         | v2::ConditionExpr::CostPaidTimesAtLeast { .. }
-        | v2::ConditionExpr::RevealedExactChosenCount { .. }
         | v2::ConditionExpr::PutIntoZoneUntilFilterOrCount { .. }
         | v2::ConditionExpr::CantPerformAction { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:cond"))
@@ -6600,9 +6629,17 @@ fn lower_condition_flag(
                 ),
             ))))
         }
+        v2::ConditionFlag::NoCreatureGotVotes => {
+            let Some(slot) = ctx.vote_most_binding else {
+                return Err(LoweringError::Unsupported("v2:stage4c:cond-flag"));
+            };
+            Ok(rc_eq_zero(EngineValueExpr::BoundCount {
+                binding: slot,
+                filter: None,
+            }))
+        }
         v2::ConditionFlag::WonBidding
         | v2::ConditionFlag::ChoicesMatch
-        | v2::ConditionFlag::NoCreatureGotVotes
         | v2::ConditionFlag::IsFirstEndStepOfTurn
         | v2::ConditionFlag::BothTargetsStillLegal
         | v2::ConditionFlag::PlayerDoesEither
@@ -7128,11 +7165,22 @@ fn lower_player_check_condition(
                 "v2:cond:player:life-less-than-half-starting-other",
             )),
         },
+        v2::PlayerConditionKind::ReceivedNoVotes => {
+            let rp = lower_world_resolving_player(player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:cond:player:unsupported-pillar5"))?;
+            Ok(rc_eq_zero(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                    )),
+                    name: "vote_count".to_owned(),
+                },
+            ))))
+        }
         v2::PlayerConditionKind::RolledDoubles
         | v2::PlayerConditionKind::GuessedCorrectly
         | v2::PlayerConditionKind::AttackingPlayer(_)
         | v2::PlayerConditionKind::HasInitiativeOrAttackingHasInitiative
-        | v2::PlayerConditionKind::ReceivedNoVotes
         | v2::PlayerConditionKind::ChoseLowestNumber
         | v2::PlayerConditionKind::ExiledTwoCardsWithSameName
         | v2::PlayerConditionKind::PlayedOrCastThisWay { .. } => Err(LoweringError::Unsupported(

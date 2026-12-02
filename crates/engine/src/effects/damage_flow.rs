@@ -1121,6 +1121,23 @@ impl EffectWindow {
         });
         if self.damage_state.prevention_disallowed_this_turn || static_no_prevent {
             batch.disallow_all_prevention();
+        } else {
+            let mut unpreventable_recipients = BTreeSet::new();
+            for active in &self.temporary_rules {
+                if let Some(crate::characteristics::StaticContinuousAbility::DamageRule {
+                    rule:
+                        crate::characteristics::StaticDamageRule::DamageToFilterCantBePreventedOrRedirected(
+                            _,
+                        ),
+                    ..
+                }) = self.active_temporary_static(active, &evaluated)
+                {
+                    unpreventable_recipients.extend(active.resolved_objects.iter().copied());
+                }
+            }
+            if !unpreventable_recipients.is_empty() {
+                batch.disallow_prevention_to(&unpreventable_recipients);
+            }
         }
         batch.set_recipient_controllers(&controllers);
         let parent = match self.pending_work.take() {

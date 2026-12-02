@@ -937,6 +937,10 @@ impl ZoneReplacementBatch {
                     )))
             && match &definition.actions {
                 ZoneActionPredicate::Any => true,
+                ZoneActionPredicate::AnyExceptCycleDiscard => !matches!(
+                    candidate.reason,
+                    crate::occurrence::ZoneReason::CycleDiscard { .. }
+                ),
                 ZoneActionPredicate::OneOf(actions) => actions.contains(&candidate.action),
             }
             && match definition.objects {

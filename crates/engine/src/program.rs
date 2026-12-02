@@ -4099,6 +4099,8 @@ pub struct ExecutableBody {
     up_to_one_target: bool,
     pub targets_must_differ_in_controller: bool,
     pub targets_must_share_card_type: bool,
+    /// When true, this body still resolves even if its target becomes illegal (Gilded Drake).
+    pub resolves_if_target_illegal: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -4906,7 +4908,15 @@ impl ExecutableBody {
             up_to_one_target: false,
             targets_must_differ_in_controller: false,
             targets_must_share_card_type: false,
+            resolves_if_target_illegal: false,
         }
+    }
+
+    /// Mark that this ability still resolves even if its target becomes illegal (Gilded Drake).
+    #[must_use]
+    pub fn with_resolves_if_target_illegal(mut self) -> Self {
+        self.resolves_if_target_illegal = true;
+        self
     }
 
     /// Require distinct permanent targets in this clause to be controlled by different players.
@@ -6117,8 +6127,12 @@ impl ExecutableBody {
                             facts.chose_player = true;
                             None
                         }
-                        crate::toolbox::PlayerMutation::Vote { options, .. } => {
-                            if options.len() < 2 || options.len() > usize::from(u8::MAX) {
+                        crate::toolbox::PlayerMutation::Vote {
+                            options, domain, ..
+                        } => {
+                            if domain.is_none()
+                                && (options.len() < 2 || options.len() > usize::from(u8::MAX))
+                            {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
                             None
@@ -9864,7 +9878,8 @@ impl ExecutableBody {
                     | StaticContinuousAbility::IgnorableStatic { .. }
                     | StaticContinuousAbility::AsBecomesAttachedChoice { .. }
                     | StaticContinuousAbility::AdditionalVotes { .. }
-                    | StaticContinuousAbility::MustTargetFilter { .. } => true,
+                    | StaticContinuousAbility::MustTargetFilter { .. }
+                    | StaticContinuousAbility::OpponentEffectProhibition { .. } => true,
                     StaticContinuousAbility::ControlChangeProhibition { selector, .. }
                     | StaticContinuousAbility::CombatTargetRule { selector, .. } => {
                         selector_allowed(selector)

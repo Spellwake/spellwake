@@ -1613,6 +1613,16 @@ impl CharacteristicState {
         self.expire_effects_matching(|duration| duration.expires_at_upkeep_start(active))
     }
 
+    pub(crate) fn expire_at_upkeep_end(
+        &mut self,
+        active: crate::priority::SeatId,
+        current_turn: u64,
+    ) -> Vec<ContinuousEffectId> {
+        self.expire_effects_matching(|duration| {
+            duration.expires_at_upkeep_end(active, current_turn)
+        })
+    }
+
     pub(crate) fn expire_at_skipped_turns(
         &mut self,
         skipped: &BTreeSet<SeatId>,

@@ -6401,6 +6401,28 @@ fn lower_event_instead_into_program(
         }
         return Ok(());
     }
+    if matches!(
+        condition,
+        Some(v2::ConditionExpr::Not(inner))
+            if matches!(
+                inner.as_ref(),
+                v2::ConditionExpr::EventCheck(v2::EventCheckKind::KeywordCostPaid(
+                    v2::KeywordKind::Cycling
+                ))
+            )
+    ) && let Some((mut ability, extra)) =
+        try_lower_zone_replacement(event, instead, is_permanent, ctx)?
+        && ability.actions == ZoneActionPredicate::Any
+        && ability.destination == PublicZoneDestination::Graveyard
+    {
+        ability.actions = ZoneActionPredicate::AnyExceptCycleDiscard;
+        let id = ability.id;
+        program.zone_replacements.push(ability);
+        if let Some(ex) = extra {
+            program.zone_replacement_extras.insert(id, ex);
+        }
+        return Ok(());
+    }
     if condition.is_none()
         && let Some((ability, extra)) =
             try_lower_zone_replacement(event, instead, is_permanent, ctx)?
