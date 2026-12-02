@@ -118,19 +118,45 @@ impl EffectWindow {
         } else {
             0
         };
-        let mut adjusted_price;
-        let price = if morph_delta != 0 {
-            adjusted_price = base_price.clone();
+        let mut adjusted_price = base_price.clone();
+        if morph_delta != 0 {
             let next_generic = adjusted_price.generic.plus(&morph_delta.into());
             adjusted_price.generic = if next_generic.is_positive() {
                 next_generic
             } else {
                 0.into()
             };
-            &adjusted_price
+        }
+        let chosen_x = if let Some(FaceUpAbility::MorphVariableX { x_count, .. }) = rule {
+            let x_mult = usize::from((*x_count).max(1));
+            if let Some(pay) = payment {
+                let offered = pay
+                    .spend
+                    .iter()
+                    .fold(RulesInteger::from(0), |acc, s| acc.plus(&s.amount));
+                let required_base = adjusted_price
+                    .required
+                    .values()
+                    .fold(adjusted_price.generic.clone(), |acc, v| acc.plus(v));
+                let extra = offered.minus(&required_base);
+                let extra_usize = extra.to_usize().ok_or(EffectError::InsufficientMana)?;
+                if extra_usize % x_mult != 0 {
+                    return Err(EffectError::InsufficientMana);
+                }
+                let x = extra_usize / x_mult;
+                if extra_usize > 0 {
+                    adjusted_price.generic = adjusted_price
+                        .generic
+                        .plus(&RulesInteger::from_usize(extra_usize));
+                }
+                Some(RulesInteger::from_usize(x))
+            } else {
+                Some(RulesInteger::from(0))
+            }
         } else {
-            base_price
+            None
         };
+        let price = &adjusted_price;
         let extra_costs = rule.map_or(&[][..], FaceUpAbility::extra_costs);
         if extra_costs.is_empty() && !selected_objects.is_empty() {
             return Err(EffectError::InvalidCastResource);
@@ -227,6 +253,7 @@ impl EffectWindow {
                 before: Box::new(prior),
                 after: Box::new(after),
                 ability,
+                chosen_x: chosen_x.clone(),
             });
             Ok(records)
         })?;

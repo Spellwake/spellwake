@@ -2261,7 +2261,7 @@ pub(crate) fn lower_resolving_player(
                 match &acc.target {
                     BodyTarget::Player { .. } => Ok(ResolvingPlayer::TargetPlayer),
                     BodyTarget::Object {
-                        zone: TargetZone::Battlefield,
+                        zone: TargetZone::Battlefield | TargetZone::BattlefieldOrAnyGraveyard,
                         ..
                     }
                     | BodyTarget::SpellOrPermanent { .. }
@@ -4362,10 +4362,17 @@ fn lower_target_object_filter(
             return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
         }
 
+        let mut loyalty_only = false;
         let extra_preds: Vec<&v2::FilterPredicate> = filter
             .predicates
             .iter()
-            .filter(|p| !matches!(p, v2::FilterPredicate::NotManaAbility))
+            .filter(|p| {
+                if matches!(p, v2::FilterPredicate::LoyaltyAbility) {
+                    loyalty_only = true;
+                    return false;
+                }
+                !matches!(p, v2::FilterPredicate::NotManaAbility)
+            })
             .collect();
 
         // Preserve unambiguous "ability that targets each/all permanent(s) you control"
@@ -4459,6 +4466,14 @@ fn lower_target_object_filter(
             return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
         };
 
+        if loyalty_only {
+            if single_target_only || controller != ControllerFilter::Any {
+                return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
+            }
+            return Ok(BodyTarget::StackEntry(StackTargetKind::LoyaltyAbility {
+                source_filter,
+            }));
+        }
         if source_filter.is_none() && !single_target_only {
             match controller {
                 ControllerFilter::Any => return Ok(BodyTarget::SINGLE_STACK_ENTRY),
@@ -4932,6 +4947,33 @@ pub(crate) fn lower_compound_target(
                     common_tc = Some(tc);
                 }
                 (Some(z), Some(t)) if z == zone && t == tc => {}
+                (Some(TargetZone::Battlefield), Some(t))
+                    if matches!(
+                        zone,
+                        TargetZone::AnyGraveyard {
+                            opponents_only: false
+                        }
+                    ) && t == tc =>
+                {
+                    common_zone = Some(TargetZone::BattlefieldOrAnyGraveyard);
+                }
+                (
+                    Some(TargetZone::AnyGraveyard {
+                        opponents_only: false,
+                    }),
+                    Some(t),
+                ) if zone == TargetZone::Battlefield && t == tc => {
+                    common_zone = Some(TargetZone::BattlefieldOrAnyGraveyard);
+                }
+                (Some(TargetZone::BattlefieldOrAnyGraveyard), Some(t))
+                    if (zone == TargetZone::Battlefield
+                        || matches!(
+                            zone,
+                            TargetZone::AnyGraveyard {
+                                opponents_only: false
+                            }
+                        ))
+                        && t == tc => {}
                 _ => {
                     all_ok = false;
                     break;

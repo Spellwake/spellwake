@@ -983,6 +983,7 @@ pub enum RulesOccurrence {
         before: Box<SupportedAppearance>,
         after: Box<SupportedAppearance>,
         ability: usize,
+        chosen_x: Option<RulesInteger>,
     },
     TurnedFaceUpByEffect {
         before: Box<SupportedAppearance>,
@@ -2281,6 +2282,7 @@ pub(crate) struct TriggerState {
     waiting: BTreeMap<TriggerInstanceId, WaitingInstance>,
     triggering_causes:
         BTreeMap<TriggerInstanceId, (crate::program::TriggeredAbilityCause, ObjectId)>,
+    turned_face_up_chosen_x: BTreeMap<TriggerInstanceId, RulesInteger>,
     speed_waiting: BTreeMap<TriggerInstanceId, SeatId>,
     monarch_waiting: BTreeMap<TriggerInstanceId, (SeatId, Option<SeatId>)>,
     emblem_waiting: BTreeMap<TriggerInstanceId, WaitingEmblem>,
@@ -2321,6 +2323,7 @@ impl Default for TriggerState {
             next_wave: 1,
             waiting: BTreeMap::new(),
             triggering_causes: BTreeMap::new(),
+            turned_face_up_chosen_x: BTreeMap::new(),
             speed_waiting: BTreeMap::new(),
             monarch_waiting: BTreeMap::new(),
             emblem_waiting: BTreeMap::new(),
@@ -2838,6 +2841,29 @@ impl TriggerState {
     ) -> Option<(crate::program::TriggeredAbilityCause, ObjectId)> {
         self.triggering_causes.remove(&id)
     }
+
+    pub(crate) fn take_turned_face_up_chosen_x(
+        &mut self,
+        id: TriggerInstanceId,
+    ) -> Option<RulesInteger> {
+        self.turned_face_up_chosen_x.remove(&id)
+    }
+}
+
+fn turned_face_up_x_for_causes(
+    causes: &TriggerCauseSet,
+    occurrences: &[EventOccurrence],
+) -> Option<RulesInteger> {
+    for member in causes.members() {
+        if let Some(recorded) = occurrences.iter().find(|row| row.id == member.occurrence)
+            && let RulesOccurrence::TurnedFaceUp {
+                chosen_x: Some(x), ..
+            } = &recorded.value
+        {
+            return Some(x.clone());
+        }
+    }
+    None
 }
 
 fn classify_triggering_cause(
@@ -3308,6 +3334,11 @@ impl TriggerState {
                         instance.source.object.id(),
                     ) {
                         self.triggering_causes.insert(instance.id, cause);
+                        if let Some(x) =
+                            turned_face_up_x_for_causes(&instance.causes, &event.occurrences)
+                        {
+                            self.turned_face_up_chosen_x.insert(instance.id, x);
+                        }
                     }
                     discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                 }
@@ -3463,6 +3494,11 @@ impl TriggerState {
                         instance.source.object.id(),
                     ) {
                         self.triggering_causes.insert(instance.id, cause);
+                        if let Some(x) =
+                            turned_face_up_x_for_causes(&instance.causes, &event.occurrences)
+                        {
+                            self.turned_face_up_chosen_x.insert(instance.id, x);
+                        }
                     }
                     discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                 }
@@ -3576,6 +3612,11 @@ impl TriggerState {
                         instance.source.object.id(),
                     ) {
                         self.triggering_causes.insert(instance.id, cause);
+                        if let Some(x) =
+                            turned_face_up_x_for_causes(&instance.causes, &event.occurrences)
+                        {
+                            self.turned_face_up_chosen_x.insert(instance.id, x);
+                        }
                     }
                     discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                 }
@@ -3626,6 +3667,11 @@ impl TriggerState {
                         instance.source.object.id(),
                     ) {
                         self.triggering_causes.insert(instance.id, cause);
+                        if let Some(x) =
+                            turned_face_up_x_for_causes(&instance.causes, &event.occurrences)
+                        {
+                            self.turned_face_up_chosen_x.insert(instance.id, x);
+                        }
                     }
                     discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                 }
@@ -4016,6 +4062,11 @@ impl TriggerState {
                         instance.source.object.id(),
                     ) {
                         self.triggering_causes.insert(instance.id, cause);
+                        if let Some(x) =
+                            turned_face_up_x_for_causes(&instance.causes, &event.occurrences)
+                        {
+                            self.turned_face_up_chosen_x.insert(instance.id, x);
+                        }
                     }
                     discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                 }

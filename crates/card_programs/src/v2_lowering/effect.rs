@@ -657,6 +657,74 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // Defer kicker target-count widening (`Choose target X` -> `If kicked, instead choose any number`)
+        // to `card.rs::try_lower_multi_target_spell_fallback` so unkicked and kicked branches lower cleanly.
+        if let v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::You,
+            kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::TargetObject { count: c1, .. }),
+        } = &effects[i]
+            && let Some(v2::Effect::BranchCondition {
+                condition: v2::ConditionExpr::Flag(v2::ConditionFlag::WasKicked),
+                then_body,
+                else_body,
+            }) = effects.get(i + 1)
+            && else_body.is_empty()
+            && let [v2::Effect::ReplacePrevious(repl)] = then_body.as_slice()
+            && let [
+                v2::Effect::PromptChoice {
+                    chooser: v2::PlayerRef::You,
+                    kind:
+                        v2::ChoiceKind::ChooseObject(v2::SubjectRef::TargetObject { count: c2, .. }),
+                },
+            ] = repl.as_slice()
+            && c1 != c2
+        {
+            return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
+        }
+
+        // 3a2a1c. Fuse `[PromptChoice(ChooseObject(TargetObject)), ZoneOp(Move, Each(matching_type))]`
+        //         (e.g. The Eagles Are Coming!) where "Return each chosen creature" refers to the targeted objects.
+        if let v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::You,
+            kind:
+                v2::ChoiceKind::ChooseObject(
+                    target_subj @ v2::SubjectRef::TargetObject {
+                        filter: base_flt, ..
+                    },
+                ),
+        } = &effects[i]
+            && let Some(v2::Effect::ZoneOp {
+                actor,
+                op: v2::ZoneOpKind::Move,
+                subject: v2::SubjectRef::Each(move_flt),
+                from,
+                to,
+                modifiers,
+                except,
+                count: zcount,
+            }) = effects.get(i + 1)
+            && move_flt.any_types == base_flt.any_types
+            && move_flt.all_types == base_flt.all_types
+            && move_flt.predicates.is_empty()
+            && move_flt.controller.is_none()
+            && move_flt.owner.is_none()
+            && move_flt.zones.is_empty()
+        {
+            let fused_move = v2::Effect::ZoneOp {
+                actor: *actor,
+                op: v2::ZoneOpKind::Move,
+                subject: target_subj.clone(),
+                from: from.clone(),
+                to: to.clone(),
+                modifiers: modifiers.clone(),
+                except: except.clone(),
+                count: zcount.clone(),
+            };
+            lower_step_with_target_dispatch(&fused_move, acc, ctx)?;
+            i += 2;
+            continue;
+        }
+
         // 1. Fuse `[base_effect, BranchCondition { cond, then: [ReplacePrevious(alt), ..], else: [] }]`.
         if let Some((mut rewritten, mut next_i)) = try_fuse_replace_previous(effects, i) {
             // If a trailing search tail (`[Reveal?, Move|Exile?, deferrable?, Shuffle, post-shuffle Move-to-top?]`)
@@ -1192,6 +1260,81 @@ pub(crate) fn lower_effects_into(
             };
             lower_step_with_target_dispatch(&fused, acc, ctx)?;
             i += 2;
+            continue;
+        }
+
+        // 3a2a1b. Fuse `[ScopedDuration(dur, [DelayedTrigger(Event(SpellCast), [ZoneOp(ExileUntilReveal)])]),
+        //                 ScopedDuration(dur2, [Optional([GrantPlayPermission(ThatCard)])]),
+        //                 ZoneOp(Move, Each(ExiledThisWay))]` (e.g. Codie, Vociferous Codex).
+        if let v2::Effect::ScopedDuration {
+            duration: sd_dur,
+            body: sd_body,
+        } = &effects[i]
+            && let [
+                v2::Effect::DelayedTrigger {
+                    trigger: dt @ v2::DelayedTriggerKind::Event(ev),
+                    body: dt_body,
+                },
+            ] = sd_body.as_slice()
+            && matches!(ev.events.as_slice(), [v2::TriggerEvent::SpellCast { .. }])
+            && matches!(
+                dt_body.as_slice(),
+                [v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::ExileUntilReveal { .. },
+                    ..
+                }]
+            )
+            && let Some(
+                cast_step @ v2::Effect::ScopedDuration {
+                    body: cast_body, ..
+                },
+            ) = effects.get(i + 1)
+            && matches!(
+                cast_body.as_slice(),
+                [v2::Effect::Optional { body: opt_body, .. }]
+                    if matches!(
+                        opt_body.as_slice(),
+                        [v2::Effect::MutatePlayer {
+                            mutation: v2::PlayerMutation::GrantPlayPermission { subject, .. },
+                            ..
+                        }] if matches!(
+                            subject.as_ref(),
+                            v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard)
+                        )
+                    )
+            )
+        {
+            let mut combined = dt_body.clone();
+            combined.push(cast_step.clone());
+            let mut consumed = 2usize;
+            if let Some(
+                bottom_step @ v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::Move,
+                    subject: v2::SubjectRef::Each(ef),
+                    ..
+                },
+            ) = effects.get(i + 2)
+                && ef.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::AffectedByPriorAction(
+                            v2::PriorActionKind::ExiledThisWay
+                        )
+                    )
+                })
+            {
+                combined.push(bottom_step.clone());
+                consumed = 3;
+            }
+            let fused = v2::Effect::ScopedDuration {
+                duration: sd_dur.clone(),
+                body: vec![v2::Effect::DelayedTrigger {
+                    trigger: dt.clone(),
+                    body: combined,
+                }],
+            };
+            lower_step_with_target_dispatch(&fused, acc, ctx)?;
+            i += consumed;
             continue;
         }
 
@@ -12071,6 +12214,35 @@ fn lower_prevent_damage_inner(
         return Ok(());
     }
 
+    if let Some(v2::SubjectRef::Compound(parts)) = target
+        && let [first, second] = parts.as_slice()
+        && matches!(first, v2::SubjectRef::TargetObject { .. })
+        && matches!(second, v2::SubjectRef::Each(_) | v2::SubjectRef::All(_))
+        && source.is_none()
+    {
+        lower_prevent_damage_inner(
+            amount,
+            combat_only,
+            source,
+            Some(first),
+            duration,
+            false,
+            acc,
+            ctx,
+        )?;
+        lower_prevent_damage_inner(
+            amount,
+            combat_only,
+            source,
+            Some(second),
+            duration,
+            false,
+            acc,
+            ctx,
+        )?;
+        return Ok(());
+    }
+
     let mut divided = false;
     let recipient = match target {
         None => StaticDamageRecipient::Any,
@@ -12638,7 +12810,78 @@ fn lower_prompt_choice(
                     ));
                 }
             };
-            let bodies: Vec<Vec<v2::Effect>> = modes.iter().map(|m| m.body.clone()).collect();
+            let bodies: Vec<Vec<v2::Effect>> = modes
+                .iter()
+                .map(|m| {
+                    if !matches!(
+                        chooser,
+                        v2::PlayerRef::AnyOpponent | v2::PlayerRef::ChosenPlayer
+                    ) {
+                        return m.body.clone();
+                    }
+                    m.body
+                        .iter()
+                        .map(|eff| match eff {
+                            v2::Effect::ZoneOp {
+                                actor,
+                                op,
+                                subject:
+                                    v2::SubjectRef::TargetObject {
+                                        filter,
+                                        count,
+                                        another,
+                                    },
+                                from,
+                                to,
+                                modifiers,
+                                except,
+                                count: zcount,
+                            } if filter.controller == Some(ast::ControllerRelation::ThatPlayer) => {
+                                let mut f = (**filter).clone();
+                                f.controller = Some(ast::ControllerRelation::Opponent);
+                                v2::Effect::ZoneOp {
+                                    actor: *actor,
+                                    op: op.clone(),
+                                    subject: v2::SubjectRef::TargetObject {
+                                        filter: Box::new(f),
+                                        count: *count,
+                                        another: *another,
+                                    },
+                                    from: from.clone(),
+                                    to: to.clone(),
+                                    modifiers: modifiers.clone(),
+                                    except: except.clone(),
+                                    count: zcount.clone(),
+                                }
+                            }
+                            v2::Effect::ZoneOp {
+                                actor,
+                                op,
+                                subject: v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer),
+                                from,
+                                to,
+                                modifiers,
+                                except,
+                                count: zcount,
+                            } => v2::Effect::ZoneOp {
+                                actor: if *actor == v2::PlayerRef::ThatPlayer {
+                                    v2::PlayerRef::ChosenPlayer
+                                } else {
+                                    *actor
+                                },
+                                op: op.clone(),
+                                subject: v2::SubjectRef::Player(v2::PlayerRef::ChosenPlayer),
+                                from: from.clone(),
+                                to: to.clone(),
+                                modifiers: modifiers.clone(),
+                                except: except.clone(),
+                                count: zcount.clone(),
+                            },
+                            other => other.clone(),
+                        })
+                        .collect()
+                })
+                .collect();
             lower_option_branches(
                 chooser_sel,
                 &bodies,
@@ -13008,6 +13251,28 @@ fn lower_prompt_choice(
                         ctx.last_moved_binding = Some(slot.bind_to);
                         ctx.has_object_target = true;
                     }
+                    return Ok(());
+                }
+                v2::SubjectRef::TargetObject {
+                    filter,
+                    count,
+                    another,
+                } if matches!(
+                    chooser,
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::ChosenPlayer
+                ) && filter.controller == Some(ast::ControllerRelation::ThatPlayer) =>
+                {
+                    let mut f = (**filter).clone();
+                    f.controller = Some(ast::ControllerRelation::Opponent);
+                    let rewritten = v2::SubjectRef::TargetObject {
+                        filter: Box::new(f),
+                        count: *count,
+                        another: *another,
+                    };
+                    let (bt, tc) = atoms::lower_subject_to_target(&rewritten, ctx)?;
+                    acc.register_target(bt, tc)?;
+                    sync_ctx_target_flags(acc, ctx);
+                    ctx.last_moved_binding = None;
                     return Ok(());
                 }
                 v2::SubjectRef::TargetObject {

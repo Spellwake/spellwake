@@ -33731,3 +33731,234 @@ fn wave_b17_taste_of_paradise_multikicker_and_dracoplasm_as_enters_lki_pt() {
     assert_eq!(object(&dgame, 1).zone(), ObjectZone::Graveyard(ALICE));
     assert_eq!(object(&dgame, 2).zone(), ObjectZone::Graveyard(ALICE));
 }
+
+#[test]
+fn wave_c20_warbreak_trumpeter_morph_variable_x_creates_x_goblins() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c20-morph".to_string(),
+            [0u8; 32],
+            vec!["Goblin".to_string()],
+        )
+        .expect("vocab"),
+    );
+    let trumpeter = compile_card(
+        &vocab,
+        "Warbreak Trumpeter",
+        "Creature — Goblin",
+        Some("{R}"),
+        Some(("1", "1")),
+        "Morph {X}{X}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, create X 1/1 red Goblin creature tokens.",
+    );
+
+    let mut game = start_game(
+        vocab.clone(),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: trumpeter,
+        }],
+        &[(ALICE, ManaType::Red, 5), (ALICE, ManaType::Colourless, 4)],
+    );
+
+    // Cast Warbreak Trumpeter face down as a 2/2 Morph creature for {3}.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastFaceDown {
+            spell: object(&game, 1).id(),
+            kind: spellwake_engine::face_down::FaceDownKind::Morph,
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let perm_id = object(&game, 1).id();
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    // Invalid odd extra mana ({3}{R} for {X}{X}{R}) must be rejected atomically.
+    let bad_res = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::TurnFaceUp {
+            permanent: perm_id,
+            ability: 0,
+            payment: pay_mana(&[(ManaType::Red, 4)]),
+            selected_objects: Vec::new(),
+        },
+    });
+    assert!(
+        bad_res.is_err(),
+        "Morph {{X}}{{X}}{{R}} must reject non-even extra mana payment"
+    );
+
+    // Pay {4}{R} (X = 2) to turn Warbreak Trumpeter face up.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::TurnFaceUp {
+            permanent: perm_id,
+            ability: 0,
+            payment: pay_mana(&[(ManaType::Red, 5)]),
+            selected_objects: Vec::new(),
+        },
+    )
+    .into_state();
+    // Resolve the "When this creature is turned face up, create X 1/1 red Goblin creature tokens" trigger.
+    game = resolve_top(&game);
+    if let Some(pending) = game.pending_decision()
+        && let spellwake_engine::game::RuleFrame::TimestampOrder(order) = pending.frame()
+    {
+        let ids = order.members().iter().map(|m| m.member).collect();
+        game = reply(&game, DecisionReply::TimestampOrder(ids));
+    }
+
+    let goblin_tokens = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.id() != perm_id)
+        .filter(|c| {
+            game.execution()
+                .current_characteristics(c.id())
+                .ok()
+                .flatten()
+                .is_some_and(|ch| ch.controller == Some(ALICE) && ch.is_creature())
+        })
+        .count();
+    assert_eq!(
+        goblin_tokens, 2,
+        "Turning Warbreak Trumpeter face up with X=2 must create exactly 2 Goblin tokens"
+    );
+}
+
+#[test]
+fn wave_c20_verdant_command_counters_loyalty_ability_and_gains_life() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c20-loyalty".to_string(),
+            [0u8; 32],
+            vec!["Squirrel".to_string()],
+        )
+        .expect("vocab"),
+    );
+    let verdant_command = compile_card(
+        &vocab,
+        "Verdant Command",
+        "Instant",
+        Some("{1}{G}{G}"),
+        None,
+        "Choose two —\n• Target player creates two tapped 1/1 green Squirrel creature tokens.\n• Counter target loyalty ability of a planeswalker.\n• Exile target card from a graveyard.\n• Target player gains 3 life.",
+    );
+    let pw_input = spellwake_card_programs::custom_card::CustomCardCompileInput {
+        layout: "normal".to_string(),
+        rarity: "mythic".to_string(),
+        faces: vec![spellwake_card_programs::custom_card::CustomCardFaceRules {
+            name: "Test Walker".to_string(),
+            mana_cost: Some("{2}{W}".to_string()),
+            type_line: "Legendary Planeswalker — Jace".to_string(),
+            oracle_text: "+1: You gain 5 life.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: Some("3".to_string()),
+            defense: None,
+            color_indicator: None,
+        }],
+    };
+    let test_walker = *spellwake_card_programs::custom_card::compile_custom_card(&pw_input, &vocab)
+        .program
+        .expect("test walker should compile");
+
+    let mut game = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: test_walker,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: verdant_command,
+            },
+        ],
+        &[(ALICE, ManaType::White, 3), (BOB, ManaType::Green, 3)],
+    );
+
+    // Alice casts Test Walker so it enters the battlefield with 3 loyalty counters.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&game, 1).id(),
+            payment: pay_mana(&[(ManaType::White, 3)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Alice activates her planeswalker's +1: You gain 5 life loyalty ability.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&game, 1).id(),
+            ability: first_activated_id(&game, 1),
+            payment: None,
+        },
+    )
+    .into_state();
+    // Alice passes priority to Bob while the loyalty ability is on the stack.
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+    let loyalty_entry = game
+        .execution()
+        .window()
+        .entries()
+        .last()
+        .expect("loyalty ability should be on stack")
+        .id();
+
+    // Bob casts Verdant Command choosing mode 1 (Counter target loyalty ability) and mode 3 (Target player gains 3 life).
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                modes: vec![
+                    spellwake_engine::mana::CastMode {
+                        mode: 1,
+                        target: Some(TargetRef::Stack(loyalty_entry)),
+                        targets: Vec::new(),
+                    },
+                    spellwake_engine::mana::CastMode {
+                        mode: 3,
+                        target: Some(TargetRef::Player(BOB)),
+                        targets: Vec::new(),
+                    },
+                ],
+                mana: pay_mana(&[(ManaType::Green, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        life(&game, ALICE),
+        20.into(),
+        "Alice's +1 loyalty ability must be countered by Verdant Command"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        23.into(),
+        "Bob must gain 3 life from Verdant Command's fourth mode"
+    );
+}

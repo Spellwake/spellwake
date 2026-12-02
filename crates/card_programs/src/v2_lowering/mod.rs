@@ -9517,4 +9517,180 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_c20_cards_compile_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-c20".to_string(),
+            [0u8; 32],
+            vec![
+                "Bird".to_string(),
+                "Book".to_string(),
+                "Cleric".to_string(),
+                "Construct".to_string(),
+                "Goblin".to_string(),
+                "Human".to_string(),
+                "Insect".to_string(),
+                "Mercenary".to_string(),
+                "Soldier".to_string(),
+                "Squirrel".to_string(),
+                "Villain".to_string(),
+            ],
+        )
+        .expect("vocab");
+        type WaveC20Case<'a> = (
+            &'a str,
+            &'a str,
+            Option<&'a str>,
+            Option<(&'a str, &'a str)>,
+            Option<&'a str>,
+            &'a str,
+        );
+        let cases: &[WaveC20Case<'_>] = &[
+            (
+                "Verdant Command",
+                "Instant",
+                Some("{1}{G}{G}"),
+                None,
+                None,
+                "Choose two \u{2014}\n\u{2022} Target player creates two tapped 1/1 green Squirrel creature tokens.\n\u{2022} Counter target loyalty ability of a planeswalker.\n\u{2022} Exile target card from a graveyard.\n\u{2022} Target player gains 3 life.",
+            ),
+            (
+                "Warbreak Trumpeter",
+                "Creature \u{2014} Goblin",
+                Some("{R}"),
+                Some(("1", "1")),
+                None,
+                "Morph {X}{X}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, create X 1/1 red Goblin creature tokens.",
+            ),
+            (
+                "Bane of the Living",
+                "Creature \u{2014} Insect",
+                Some("{2}{B}{B}"),
+                Some(("4", "3")),
+                None,
+                "Morph {X}{B}{B} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, all creatures get -X/-X until end of turn.",
+            ),
+            (
+                "Jaya Ballard",
+                "Legendary Planeswalker \u{2014} Jaya",
+                Some("{2}{R}{R}{R}"),
+                None,
+                Some("5"),
+                "+1: Add {R}{R}{R}. Spend this mana only to cast instant or sorcery spells.\n+1: Discard up to three cards, then draw that many cards.\n\u{2212}8: You get an emblem with \"You may cast instant and sorcery spells from your graveyard. If a spell cast this way would be put into your graveyard, exile it instead.\"",
+            ),
+            (
+                "Glacial Plating",
+                "Snow Enchantment \u{2014} Aura",
+                Some("{2}{W}{W}"),
+                None,
+                None,
+                "Enchant creature\nCumulative upkeep {S} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it. {S} can be paid with one mana from a snow source.)\nEnchanted creature gets +3/+3 for each age counter on this Aura.",
+            ),
+            (
+                "Cover of Winter",
+                "Snow Enchantment",
+                Some("{2}{W}"),
+                None,
+                None,
+                "Cumulative upkeep {S} (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it. {S} can be paid with one mana from a snow source.)\nIf a creature would deal combat damage to you and/or one or more creatures you control, prevent X of that damage, where X is the number of age counters on this enchantment.\n{S}: Put an age counter on this enchantment.",
+            ),
+            (
+                "Echo Chamber",
+                "Artifact",
+                Some("{4}"),
+                None,
+                None,
+                "{4}, {T}: An opponent chooses target creature they control. Create a token that's a copy of that creature. That token gains haste until end of turn. Exile the token at the beginning of the next end step. Activate only as a sorcery.",
+            ),
+            (
+                "Fatal Lore",
+                "Sorcery",
+                Some("{2}{B}{B}"),
+                None,
+                None,
+                "An opponent chooses one \u{2014}\n\u{2022} You draw three cards.\n\u{2022} You destroy up to two target creatures that player controls. They can't be regenerated. That player draws up to three cards.",
+            ),
+            (
+                "Wojek Apothecary",
+                "Creature \u{2014} Human Cleric",
+                Some("{2}{W}{W}"),
+                Some(("1", "1")),
+                None,
+                "Radiance \u{2014} {T}: Prevent the next 1 damage that would be dealt to target creature and each other creature that shares a color with it this turn.",
+            ),
+            (
+                "Taskmaster, Mercenary Mimic",
+                "Legendary Creature \u{2014} Human Mercenary Villain",
+                Some("{2}{U}{B}"),
+                Some(("3", "3")),
+                None,
+                "Photographic Reflexes \u{2014} At the beginning of your first main phase, until your next turn, Taskmaster becomes a copy of up to one target creature on the battlefield or creature card in a graveyard, except his name is Taskmaster, Mercenary Mimic and he's a legendary Human Mercenary Villain creature.",
+            ),
+            (
+                "Codie, Vociferous Codex",
+                "Legendary Artifact Creature \u{2014} Book Construct",
+                Some("{3}"),
+                Some(("1", "4")),
+                None,
+                "You can't cast permanent spells.\n{4}, {T}: Add {W}{U}{B}{R}{G}. When you next cast a spell this turn, exile cards from the top of your library until you exile an instant or sorcery card with lesser mana value. Until end of turn, you may cast that card without paying its mana cost. Put each other card exiled this way on the bottom of your library in a random order.",
+            ),
+            (
+                "The Eagles Are Coming!",
+                "Instant",
+                Some("{W}"),
+                None,
+                None,
+                "Kicker {2}{W}{W} (You may pay an additional {2}{W}{W} as you cast this spell.)\nChoose target creature you own. If this spell was kicked, instead choose any number of target creatures you own. Return each chosen creature to your hand. At the beginning of the next upkeep, create a 4/4 white Bird Soldier creature token with flying for each creature returned to your hand this way.",
+            ),
+        ];
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, loyalty, oracle) in cases {
+            if let Some(loy) = loyalty {
+                let input = crate::custom_card::CustomCardCompileInput {
+                    layout: "normal".to_string(),
+                    rarity: "mythic".to_string(),
+                    faces: vec![crate::custom_card::CustomCardFaceRules {
+                        name: name.to_string(),
+                        mana_cost: mana_cost.map(str::to_string),
+                        type_line: type_line.to_string(),
+                        oracle_text: oracle.to_string(),
+                        power: None,
+                        toughness: None,
+                        loyalty: Some(loy.to_string()),
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                };
+                let res = crate::custom_card::compile_custom_card(&input, &vocab);
+                match res.program {
+                    Some(prog) => {
+                        if let Err(err) = prog.validate(&vocab) {
+                            failures.push(format!("{name}: validate err = {err:?}"));
+                        }
+                    }
+                    None => {
+                        failures.push(format!("{name}: lower err = {:?}", res.report.diagnostics))
+                    }
+                }
+                continue;
+            }
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave C20 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

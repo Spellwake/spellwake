@@ -1519,6 +1519,80 @@ impl EffectWindow {
             Instruction::PromptChoice(spec)
                 if matches!(
                     spec.domain,
+                    crate::toolbox::PromptDomain::SnowManaPayment { .. }
+                ) =>
+            {
+                let crate::toolbox::PromptDomain::SnowManaPayment {
+                    amount,
+                    paid_destination,
+                    declined_destination,
+                } = &spec.domain
+                else {
+                    unreachable!();
+                };
+                let payer = self
+                    .eval_player_selector_at(
+                        controller,
+                        Some(entry),
+                        &spec.chooser,
+                        self.resolution_cursor(),
+                    )?
+                    .into_iter()
+                    .next()
+                    .unwrap_or(controller);
+                let needed_val =
+                    self.resolve_value_expr_at(controller, amount, self.resolution_cursor())?;
+                let mut needed = needed_val.max(RulesInteger::from(0));
+                let mut spend = Vec::new();
+                for mana_type in crate::mana::ManaType::ALL {
+                    if !needed.is_positive() {
+                        break;
+                    }
+                    let available_unrestricted = self.unrestricted_mana(payer, mana_type);
+                    let snow_in_pool = self
+                        .floating_mana
+                        .source_traits
+                        .get(&(payer, mana_type))
+                        .map_or_else(
+                            || RulesInteger::from(0),
+                            |traits| {
+                                traits
+                                    .counts
+                                    .get(&crate::program::ManaSourceTrait::Snow)
+                                    .cloned()
+                                    .unwrap_or_else(|| RulesInteger::from(0))
+                            },
+                        );
+                    let available_snow = snow_in_pool.min(available_unrestricted);
+                    if available_snow.is_positive() {
+                        let take = needed.clone().min(available_snow);
+                        spend.push(crate::mana::ManaSpend {
+                            mana_type,
+                            amount: take.clone(),
+                        });
+                        needed = needed.minus(&take);
+                    }
+                }
+                if needed.is_positive() {
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_action_succeeded = false;
+                    }
+                    self.set_instruction(*declined_destination)?;
+                } else {
+                    if !spend.is_empty() {
+                        self.spend_mana_lots(payer, &spend, &[], None)?;
+                        self.debit_mana(payer, &spend);
+                    }
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.last_action_succeeded = true;
+                    }
+                    self.set_instruction(*paid_destination)?;
+                }
+                Ok(StepOutcome::Continue)
+            }
+            Instruction::PromptChoice(spec)
+                if matches!(
+                    spec.domain,
                     crate::toolbox::PromptDomain::ManaPayment { .. }
                 ) =>
             {

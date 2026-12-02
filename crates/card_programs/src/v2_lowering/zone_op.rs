@@ -2945,7 +2945,7 @@ fn build_source_and_selection(
             ctx.has_object_target = true;
             ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
             let owner_zone = match zone {
-                TargetZone::Battlefield => {
+                TargetZone::Battlefield | TargetZone::BattlefieldOrAnyGraveyard => {
                     QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Bound(player_slot)))
                 }
                 TargetZone::OwnGraveyard

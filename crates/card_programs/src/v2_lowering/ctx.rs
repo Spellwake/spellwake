@@ -2217,12 +2217,18 @@ pub(crate) fn build_kicker_widened_body(
     };
     let base_kind = body_target_to_single_kind(&base.target)?;
     let widened_kind = body_target_to_single_kind(&widened.target)?;
-    if base_kind == widened_kind {
+    let (min_b, max_b) = body_bounds_to_target_bounds(&base);
+    let (_, w_max_b) = body_bounds_to_target_bounds(&widened);
+    if base_kind == widened_kind && max_b == w_max_b {
         return None;
     }
-    let (min_b, max_b) = body_bounds_to_target_bounds(&base);
-    let slot = TargetSlotSpec::new(base_kind, min_b, max_b, PROMOTED_SLOT_BINDING)
-        .with_kicker_widened_kind(widened_kind);
+    let mut slot = TargetSlotSpec::new(base_kind, min_b, max_b.clone(), PROMOTED_SLOT_BINDING);
+    if base_kind != widened_kind {
+        slot = slot.with_kicker_widened_kind(widened_kind);
+    }
+    if max_b != w_max_b {
+        slot = slot.with_kicker_widened_max(w_max_b);
+    }
     let mut instructions = base.instructions;
     let rewrote = if is_player_single_kind(&slot.kind) {
         rewrite_instructions_legacy_player_target(&mut instructions, PROMOTED_SLOT_BINDING)
@@ -2327,7 +2333,7 @@ pub(crate) fn build_kicker_widened_divided_damage_body(
     let kicked_max = max_targets
         .map(TargetBound::Fixed)
         .unwrap_or(TargetBound::AnyNumber);
-    let slot = TargetSlotSpec::new(base_kind, min_b, max_b, PROMOTED_SLOT_BINDING)
+    let slot = TargetSlotSpec::new(base_kind, min_b, max_b.clone(), PROMOTED_SLOT_BINDING)
         .with_kicker_widened_kind(kicked_kind)
         .with_kicker_widened_max(kicked_max);
     let total_expr = EngineValueExpr::Conditional {

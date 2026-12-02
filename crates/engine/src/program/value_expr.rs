@@ -3678,7 +3678,8 @@ impl ValueExpr {
                                         ..
                                     }
                                     | TriggerEvent::StatusChanged {
-                                        kind: crate::program::StatusTriggerKind::BecomesMonstrous,
+                                        kind: crate::program::StatusTriggerKind::BecomesMonstrous
+                                            | crate::program::StatusTriggerKind::TurnsFaceUp,
                                         ..
                                     }
                             ))

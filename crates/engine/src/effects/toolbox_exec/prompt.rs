@@ -607,7 +607,9 @@ impl EffectWindow {
                     min_per_pile: *min_per_pile,
                 }
             }
-            PromptDomain::ManaPayment { .. } => return Err(EffectError::InconsistentProgram),
+            PromptDomain::ManaPayment { .. } | PromptDomain::SnowManaPayment { .. } => {
+                return Err(EffectError::InconsistentProgram);
+            }
         })
     }
 

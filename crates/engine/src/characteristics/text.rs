@@ -801,6 +801,9 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     crate::toolbox::PromptDomain::ManaPayment { extra_generic, .. } => {
                         rewrite_amount(extra_generic);
                     }
+                    crate::toolbox::PromptDomain::SnowManaPayment { amount, .. } => {
+                        rewrite_amount(amount);
+                    }
                     crate::toolbox::PromptDomain::Players { .. }
                     | crate::toolbox::PromptDomain::Options { .. }
                     | crate::toolbox::PromptDomain::Color { .. }

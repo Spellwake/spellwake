@@ -118,6 +118,13 @@ pub enum PromptDomain {
         declined_destination: usize,
         from_object: Option<ObjectQuery>,
     },
+    /// Attempt to pay `amount` snow mana (`{S}`) from the chooser's mana pool,
+    /// jumping to `paid_destination` if paid or `declined_destination` if unable to pay.
+    SnowManaPayment {
+        amount: Box<ValueExpr>,
+        paid_destination: usize,
+        declined_destination: usize,
+    },
 }
 
 impl PromptDomain {
@@ -230,6 +237,7 @@ impl PromptDomain {
             Self::Number { min, max } => min.uses_target() || max.uses_target(),
             Self::Partition { query, .. } => query.uses_target(),
             Self::ManaPayment { extra_generic, .. } => extra_generic.uses_target(),
+            Self::SnowManaPayment { amount, .. } => amount.uses_target(),
             Self::Options { .. }
             | Self::Color { .. }
             | Self::CardType { .. }
@@ -298,6 +306,11 @@ impl PromptDomain {
             }
             Self::ManaPayment { extra_generic, .. } => {
                 extra_generic
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+            }
+            Self::SnowManaPayment { amount, .. } => {
+                amount
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
             }
@@ -424,6 +437,31 @@ impl PromptChoiceSpec {
                 paid_destination,
                 declined_destination,
                 from_object: None,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: BindingId(0),
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: Vec::new(),
+        }
+    }
+
+    /// Construct a snow mana payment step attempting to debit `amount` snow mana from `payer`,
+    /// jumping to `paid_destination` on success or `declined_destination` if insufficient snow mana.
+    #[must_use]
+    pub fn pay_snow_mana(
+        payer: crate::program::ResolvingPlayer,
+        amount: ValueExpr,
+        paid_destination: usize,
+        declined_destination: usize,
+    ) -> Self {
+        Self {
+            chooser: PlayerSelector::Resolving(payer),
+            domain: PromptDomain::SnowManaPayment {
+                amount: Box::new(amount),
+                paid_destination,
+                declined_destination,
             },
             category: ChoiceCategory::Generic,
             bind_to: BindingId(0),

@@ -3621,6 +3621,7 @@ impl EffectWindow {
                     .as_ref()
                     .and_then(|ctx| ctx.resolution_x.clone())
             })
+            .or_else(|| self.triggers.take_turned_face_up_chosen_x(waiting_id))
         {
             self.window.set_chosen_x(entry, x)?;
         }
@@ -15065,6 +15066,29 @@ impl EffectWindow {
                         filter, p, controller, source, &excluded, evaluated,
                     )
                 }
+                TargetZone::BattlefieldOrAnyGraveyard => {
+                    let TargetRef::Object(id) = target else {
+                        return false;
+                    };
+                    let Some(card) = self.window.cards().get(id) else {
+                        return false;
+                    };
+                    if card.zone() != ObjectZone::Battlefield
+                        && !matches!(card.zone(), ObjectZone::Graveyard(_))
+                    {
+                        return false;
+                    }
+                    if filter == crate::program::ObjectFilter::any() {
+                        return true;
+                    }
+                    let Some(p) = evaluated.get(id) else {
+                        return false;
+                    };
+                    let excluded = BTreeSet::new();
+                    self.matches_object_filter_with_source(
+                        filter, p, controller, source, &excluded, evaluated,
+                    )
+                }
                 TargetZone::RecentlyDiscardedOrFromLibrary => {
                     let TargetRef::Object(id) = target else {
                         return false;
@@ -15238,6 +15262,43 @@ impl EffectWindow {
                             }
                         }
                         true
+                    }))
+                }
+                StackTargetKind::LoyaltyAbility { source_filter } => {
+                    matches!(target, TargetRef::Stack(id) if self.window.entries().iter().any(|ability| {
+                        if ability.id() != id {
+                            return false;
+                        }
+                        let StackKind::ActivatedAbility { source: source_obj } = ability.kind() else {
+                            return false;
+                        };
+                        let is_loyalty = matches!(
+                            self.payloads.get(&id),
+                            Some(StackPayload::Instructions(payload)) if payload.activated_as_loyalty
+                        );
+                        if !is_loyalty {
+                            return false;
+                        }
+                        if let Some(src_filter) = source_filter {
+                            let source_id = source_obj.id();
+                            let excluded = BTreeSet::new();
+                            if let Some(obj) = evaluated.get(source_id) {
+                                self.matches_object_filter_with_source(
+                                    src_filter, obj, controller, source, &excluded, evaluated,
+                                )
+                            } else if let Some(StackPayload::Instructions(payload)) =
+                                self.payloads.get(&ability.id())
+                                && let Some(lki) = payload.source_lki.as_deref()
+                            {
+                                self.matches_object_filter_with_source(
+                                    src_filter, lki, controller, source, &excluded, evaluated,
+                                )
+                            } else {
+                                false
+                            }
+                        } else {
+                            true
+                        }
                     }))
                 }
                 StackTargetKind::TargetingControlledPermanent => self

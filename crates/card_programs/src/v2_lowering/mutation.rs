@@ -6913,6 +6913,74 @@ fn lower_inline_pay_cost(
             ctx.last_energy_paid = true;
             Ok(())
         }
+        v2::Cost::Mana(mc)
+            if !mc.symbols.is_empty()
+                && mc
+                    .symbols
+                    .iter()
+                    .all(|sym| matches!(sym, v2::ManaSymbol::Snow)) =>
+        {
+            let count = i64::try_from(mc.symbols.len())
+                .map_err(|_| LoweringError::Unsupported("v2:mana:snow-overflow"))?;
+            let payer_rp = atoms::lower_resolving_player(player, acc, ctx)?;
+            let ok = ctx.alloc_binding()?;
+            let bind_false_idx = acc.instructions.len();
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(false)),
+            });
+            let prompt_idx = bind_false_idx + 1;
+            acc.push(Instruction::PromptChoice(Box::new(
+                PromptChoiceSpec::pay_snow_mana(
+                    payer_rp,
+                    EngineValueExpr::literal(count),
+                    prompt_idx + 1,
+                    prompt_idx + 2,
+                ),
+            )));
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(true)),
+            });
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
+        }
+        v2::Cost::ScaledMana { base, scale }
+            if !base.symbols.is_empty()
+                && base
+                    .symbols
+                    .iter()
+                    .all(|sym| matches!(sym, v2::ManaSymbol::Snow)) =>
+        {
+            let unit = i64::try_from(base.symbols.len())
+                .map_err(|_| LoweringError::Unsupported("v2:mana:snow-overflow"))?;
+            let scale_expr = crate::v2_lowering::value::lower_value_expr(scale, ctx)?;
+            let amt = if unit == 1 {
+                scale_expr
+            } else {
+                EngineValueExpr::Scale {
+                    expr: Box::new(scale_expr),
+                    factor: unit.into(),
+                }
+            };
+            let payer_rp = atoms::lower_resolving_player(player, acc, ctx)?;
+            let ok = ctx.alloc_binding()?;
+            let bind_false_idx = acc.instructions.len();
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(false)),
+            });
+            let prompt_idx = bind_false_idx + 1;
+            acc.push(Instruction::PromptChoice(Box::new(
+                PromptChoiceSpec::pay_snow_mana(payer_rp, amt, prompt_idx + 1, prompt_idx + 2),
+            )));
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(true)),
+            });
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
+        }
         v2::Cost::Mana(_) | v2::Cost::ScaledMana { .. } => {
             if let v2::Cost::Mana(mc) = cost
                 && let Some(expanded) = expand_hybrid_mana_cost(mc)

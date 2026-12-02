@@ -4055,6 +4055,7 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
             before,
             after,
             ability,
+            chosen_x: _,
         } => {
             json!({"tag":"TurnedFaceUp","before":appearance(before),"after":appearance(after),"ability":ability})
         }
