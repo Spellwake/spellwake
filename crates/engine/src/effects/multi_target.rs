@@ -627,6 +627,15 @@ impl EffectWindow {
                             .opponents(self.window.participants(), actor)
                             .is_ok_and(|ops| ops.contains(&seat))
                 }
+                PlayerTargetFilter::LostLifeThisTurn => self
+                    .characteristics
+                    .life_lost_this_turn
+                    .get(&seat)
+                    .is_some_and(RulesInteger::is_positive),
+                PlayerTargetFilter::ExcludeSourceOwner => source_ctx
+                    .id
+                    .and_then(|src| self.window.cards().get(src))
+                    .is_some_and(|card| card.owner() != seat),
                 PlayerTargetFilter::DealtCombatDamageBySourceThisTurn => {
                     source_ctx.id.is_some_and(|src| {
                         self.combat_damaged_players_by_source

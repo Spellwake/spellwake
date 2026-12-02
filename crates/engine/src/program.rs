@@ -1724,6 +1724,8 @@ pub enum TempPlayerRestrictionKind {
     CantBecomeMonarch,
     PlaysWithHandRevealed,
     CantPlayFromHand,
+    /// The controller of the temporary rule can't attack the affected players (e.g. Call for Aid).
+    CantBeAttackedByController,
 }
 
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).

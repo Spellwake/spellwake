@@ -3475,6 +3475,60 @@ pub(crate) fn lower_temporary_static(
             Ok(())
         }
         v2::StaticAbility::RuleRestriction {
+            subject: Some(v2::SubjectRef::Compound(parts)),
+            rule:
+                v2::RuleRestrictionKind::CanBeTargetedIgnoringHexproof {
+                    by: v2::PlayerRef::You,
+                    hexproof: true,
+                    shroud: false,
+                },
+            condition: None,
+        } => {
+            let mut include_opponents_player = false;
+            let mut perm_parts = Vec::new();
+            for part in parts {
+                if matches!(
+                    part,
+                    v2::SubjectRef::Player(
+                        v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent,
+                    )
+                ) {
+                    include_opponents_player = true;
+                } else {
+                    perm_parts.push(part);
+                }
+            }
+            if !include_opponents_player || perm_parts.is_empty() {
+                return Err(LoweringError::Unsupported("v2:subject:player-as-object"));
+            }
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static(
+                        StaticContinuousAbility::IgnoreOpponentsPlayerHexproof {
+                            id: ctx.alloc_static_id(),
+                        },
+                    ),
+                    duration.clone(),
+                ),
+            )));
+            for part in perm_parts {
+                let sel = lower_subject_to_permanent_selector(part, ctx)?;
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
+                            id: ctx.alloc_static_id(),
+                            rule: StaticRestriction::IgnoreOpponentsHexproof {
+                                selector: Box::new(sel),
+                                include_shroud: false,
+                            },
+                        }),
+                        duration.clone(),
+                    ),
+                )));
+            }
+            Ok(())
+        }
+        v2::StaticAbility::RuleRestriction {
             subject: Some(v2::SubjectRef::SelfObject),
             rule:
                 v2::RuleRestrictionKind::DamageToFilterCantBePreventedOrRedirected {
@@ -21907,7 +21961,7 @@ fn extract_single_fixed_mana_cost(costs: &[v2::Cost]) -> Option<LowerResult<Mana
     }
 }
 
-fn extract_escape_cost_for_grant(costs: &[v2::Cost]) -> LowerResult<(ManaCost, u8)> {
+pub(crate) fn extract_escape_cost_for_grant(costs: &[v2::Cost]) -> LowerResult<(ManaCost, u8)> {
     let mut mana: Option<ManaCost> = None;
     let mut exile: Option<u8> = None;
     for atom in costs {

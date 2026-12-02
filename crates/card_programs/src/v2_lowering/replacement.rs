@@ -5128,6 +5128,57 @@ fn lower_damage_replacement_rule(
                     }
                 }
 
+                // Reflexive trigger when damage is prevented (e.g. Phyrexian Vindicator):
+                // emit `EmitReflexiveTrigger` inside `PreventAndFollowup::InlineBody`, which
+                // forwards the prevented damage amount as `chosen_x` on the reflexive trigger.
+                if let [
+                    v2::Effect::DelayedTrigger {
+                        trigger: v2::DelayedTriggerKind::WhenDamagePrevented,
+                        body: refl_effects,
+                    },
+                ] = rider.as_slice()
+                {
+                    let mut rewritten = refl_effects.clone();
+                    rewrite_prevented_damage_count_to_x(&mut rewritten);
+                    let prev_in_trigger = ctx.in_trigger;
+                    let prev_trigger_has_obj = ctx.trigger_has_object_subject;
+                    ctx.in_trigger = true;
+                    ctx.trigger_has_object_subject = false;
+                    let trig_res = lower_effect_body(&rewritten, ctx);
+                    ctx.in_trigger = prev_in_trigger;
+                    ctx.trigger_has_object_subject = prev_trigger_has_obj;
+                    let trig_body = trig_res?;
+                    let inline_body = ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::EmitReflexiveTrigger {
+                            body: Box::new(trig_body),
+                        }],
+                    );
+                    let op = StaticDamageOp::PreventAndFollowup {
+                        mode: DamagePreventMode::All,
+                        followup: DamagePreventFollowup::InlineBody(Box::new(inline_body)),
+                    };
+                    return if let Some(cond) = condition {
+                        let sc = lower_static_source_condition(cond, ctx)?;
+                        Ok(StaticDamageRule::ConditionalModifyDamage {
+                            condition: Box::new(sc),
+                            source: None,
+                            source_controller: PlayerRelation::AnyParticipant,
+                            recipient,
+                            kind: StaticDamageKind::Any,
+                            op,
+                        })
+                    } else {
+                        Ok(StaticDamageRule::ModifyDamage {
+                            source: None,
+                            source_controller: PlayerRelation::AnyParticipant,
+                            recipient,
+                            kind: StaticDamageKind::Any,
+                            op,
+                        })
+                    };
+                }
+
                 let folded_rider: Vec<v2::Effect> = rider
                     .iter()
                     .flat_map(|eff| {
@@ -6438,6 +6489,23 @@ fn is_guaranteed_creature_recipient(target: &v2::SubjectRef, is_self_creature: b
             types == AstCardTypeMask::CREATURE
         }
         _ => false,
+    }
+}
+
+fn rewrite_prevented_damage_count_to_x(effects: &mut [v2::Effect]) {
+    for eff in effects {
+        if let v2::Effect::DealDamage { amount, .. } = eff
+            && matches!(
+                amount,
+                v2::ValueExpr::PriorActionCount(
+                    v2::PriorActionKind::DealtDamageThisWay
+                        | v2::PriorActionKind::DamagePreventedThisWay
+                        | v2::PriorActionKind::ThatMany
+                )
+            )
+        {
+            *amount = v2::ValueExpr::Var(v2::VarName::X);
+        }
     }
 }
 

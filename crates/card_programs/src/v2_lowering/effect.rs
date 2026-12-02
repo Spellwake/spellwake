@@ -890,6 +890,20 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2z5. Fuse `[ForEach(Count(N), [RollDie { sides, count: 1 }]), ForEach(DieResultParity { odd }, body)...]`
+        //      into a single `RepeatLoop` whose `RollDie` attaches odd/even `DieRollBand`s (Attempted Murder, Clown Car).
+        if let Some(next_i) = try_fuse_roll_die_parity_loops(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
+        // 2z6. Fuse `[BranchCondition(cond, [CreateToken(missing P/T)]), MutateObject(It, SetDynamicBasePT, Permanent)]`
+        //      (Kalitas, Bloodchief of Ghet) and `[PromptChoice(Modal), CreateToken(missing P/T)]` (Outlaws' Merriment).
+        if let Some(next_i) = try_fuse_missing_pt_token(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 3a. Fuse `[GrantPlayPermission, SpendManaAsAnyType]` (directly or via `ScopedDuration`).
         if let Some(next_i) = try_fuse_grant_play_with_any_color(effects, i, acc, ctx)? {
             i = next_i;
@@ -2497,21 +2511,39 @@ fn try_split_multi_target_compound_effect(eff: &v2::Effect) -> Option<Vec<v2::Ef
             modifiers,
             except,
             count,
-        } if parts.len() >= 2 && parts.iter().all(is_single_target_compound_part) => Some(
-            parts
-                .iter()
-                .map(|part| v2::Effect::ZoneOp {
-                    actor: *actor,
-                    op: op.clone(),
-                    subject: part.clone(),
-                    from: from.clone(),
-                    to: to.clone(),
-                    modifiers: modifiers.clone(),
-                    except: except.clone(),
-                    count: count.clone(),
+        } if parts.len() >= 2 && parts.iter().all(is_single_target_compound_part) => {
+            let shared_from: Vec<v2::ZoneRef> = if !from.is_empty() {
+                from.clone()
+            } else if let Some(v2::SubjectRef::TargetObject { filter: last_f, .. }) = parts.last()
+                && !last_f.zones.is_empty()
+                && parts.iter().all(|p| {
+                    matches!(
+                        p,
+                        v2::SubjectRef::TargetObject { filter, .. }
+                            if filter.zones.is_empty() || filter.zones == last_f.zones
+                    )
                 })
-                .collect(),
-        ),
+            {
+                last_f.zones.clone()
+            } else {
+                Vec::new()
+            };
+            Some(
+                parts
+                    .iter()
+                    .map(|part| v2::Effect::ZoneOp {
+                        actor: *actor,
+                        op: op.clone(),
+                        subject: part.clone(),
+                        from: shared_from.clone(),
+                        to: to.clone(),
+                        modifiers: modifiers.clone(),
+                        except: except.clone(),
+                        count: count.clone(),
+                    })
+                    .collect(),
+            )
+        }
         v2::Effect::MutateObject {
             subject: v2::SubjectRef::Compound(parts),
             mutation,
@@ -4697,6 +4729,326 @@ fn effective_grant_play_duration<'a>(
     } else {
         merge_scoped_duration(outer_duration, inner_dur)
     }
+}
+
+fn try_fuse_roll_die_parity_loops(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let v2::Effect::ForEach {
+        over: v2::ForEachDomain::Count(count_expr),
+        body: roll_body,
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::MutatePlayer {
+            player,
+            mutation: v2::PlayerMutation::RollDie { sides, count: 1 },
+            duration: v2::Duration::Instant,
+        },
+    ] = roll_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    let Some(nz_sides) = std::num::NonZeroU16::new(u16::from(*sides)) else {
+        return Ok(None);
+    };
+    if *sides < 2 || *sides > 20 {
+        return Ok(None);
+    }
+
+    let mut odd_body_ir: Option<&[v2::Effect]> = None;
+    let mut even_body_ir: Option<&[v2::Effect]> = None;
+    let mut consumed = i + 1;
+    while let Some(v2::Effect::ForEach {
+        over: v2::ForEachDomain::DieResultParity { odd },
+        body,
+    }) = effects.get(consumed)
+    {
+        if *odd {
+            if odd_body_ir.is_some() {
+                break;
+            }
+            odd_body_ir = Some(body.as_slice());
+        } else {
+            if even_body_ir.is_some() {
+                break;
+            }
+            even_body_ir = Some(body.as_slice());
+        }
+        consumed += 1;
+    }
+    if consumed == i + 1 {
+        return Ok(None);
+    }
+
+    let lower_band_body = |effs: &[v2::Effect],
+                           outer_target: &BodyTarget,
+                           outer_target_set: bool,
+                           ctx: &mut LowerCtx<'_>|
+     -> LowerResult<ExecutableBody> {
+        let mut band_acc = BodyAcc::new();
+        if outer_target_set {
+            band_acc.target = outer_target.clone();
+            band_acc.target_set = true;
+        }
+        let saved_ctx = CtxFlowSnapshot::capture(ctx);
+        lower_effects_into(effs, &mut band_acc, ctx)?;
+        saved_ctx.restore(ctx);
+        if band_acc.target != *outer_target {
+            return Err(LoweringError::Unsupported("v2:for-each-die-result-parity"));
+        }
+        Ok(ExecutableBody::new(BodyTarget::None, band_acc.instructions))
+    };
+
+    register_value_expr_player_targets(count_expr, acc, ctx)?;
+    let count_val = value::lower_value_expr(count_expr, ctx)?;
+    let rp = atoms::lower_resolving_player(*player, acc, ctx)?;
+    let odd_body = match odd_body_ir {
+        Some(effs) => Some(lower_band_body(effs, &acc.target, acc.target_set, ctx)?),
+        None => None,
+    };
+    let even_body = match even_body_ir {
+        Some(effs) => Some(lower_band_body(effs, &acc.target, acc.target_set, ctx)?),
+        None => None,
+    };
+
+    let mut bands = Vec::new();
+    for face in 1..=u16::from(*sides) {
+        let maybe_body = if face % 2 == 1 {
+            odd_body.as_ref()
+        } else {
+            even_body.as_ref()
+        };
+        if let Some(body) = maybe_body {
+            bands.push(spellwake_engine::program::DieRollBand {
+                min: face,
+                max: face,
+                body: body.clone(),
+            });
+        }
+    }
+
+    let iter_body = ExecutableBody::new(
+        BodyTarget::None,
+        vec![Instruction::MutatePlayer(Box::new(
+            MutatePlayerSpec::roll_die(
+                rp,
+                nz_sides,
+                EngineValueExpr::literal(1),
+                spellwake_engine::program::DieRollMode::Sum,
+                bands,
+            ),
+        ))],
+    );
+    acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+        count_val, iter_body,
+    ))));
+    Ok(Some(consumed))
+}
+
+/// Normalize `[PromptChoice(Modal { count, modes }), CreateToken { power: None, toughness: None, .. }]`
+/// (e.g. Outlaws' Merriment) by distributing the base token characteristics into each modal mode.
+pub(crate) fn try_normalize_modal_base_token(effects: &[v2::Effect]) -> Option<Vec<v2::Effect>> {
+    let [
+        v2::Effect::PromptChoice {
+            chooser,
+            kind: v2::ChoiceKind::Modal { count, modes },
+        },
+        v2::Effect::CreateToken {
+            controller,
+            count: token_count,
+            spec:
+                v2::TokenSpec::Creature {
+                    power: None,
+                    toughness: None,
+                    colors: base_colors,
+                    card_types: base_types,
+                    subtypes: base_subtypes,
+                    keywords: base_keywords,
+                    abilities: base_abilities,
+                },
+            modifiers: base_mods,
+        },
+    ] = effects
+    else {
+        return None;
+    };
+    if modes.is_empty() {
+        return None;
+    }
+    let mut fused_modes = Vec::with_capacity(modes.len());
+    for mode in modes {
+        match mode.body.as_slice() {
+            [
+                v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                    mutation:
+                        v2::ObjectMutation::BecomeCreatureTypes {
+                            subtypes,
+                            add_types,
+                            base_pt: Some((p, t)),
+                            keywords,
+                            ..
+                        },
+                    ..
+                },
+            ] => {
+                let mut merged_subtypes = base_subtypes.clone();
+                merged_subtypes.extend(subtypes.iter().cloned());
+                let mut merged_keywords = base_keywords.clone();
+                merged_keywords.extend(keywords.iter().cloned());
+                fused_modes.push(v2::ModalMode {
+                    body: vec![v2::Effect::CreateToken {
+                        controller: *controller,
+                        count: token_count.clone(),
+                        spec: v2::TokenSpec::Creature {
+                            power: Some(v2::ValueExpr::Const(*p)),
+                            toughness: Some(v2::ValueExpr::Const(*t)),
+                            colors: *base_colors,
+                            card_types: base_types.union(*add_types),
+                            subtypes: merged_subtypes,
+                            keywords: merged_keywords,
+                            abilities: base_abilities.clone(),
+                        },
+                        modifiers: base_mods.clone(),
+                    }],
+                });
+            }
+            [
+                v2::Effect::CreateToken {
+                    controller: mode_ctrl,
+                    count: mode_count,
+                    spec:
+                        v2::TokenSpec::Creature {
+                            power: Some(p),
+                            toughness: Some(t),
+                            colors,
+                            card_types,
+                            subtypes,
+                            keywords,
+                            abilities,
+                        },
+                    modifiers,
+                },
+            ] => {
+                let mut merged_subtypes = base_subtypes.clone();
+                merged_subtypes.extend(subtypes.iter().cloned());
+                let mut merged_keywords = base_keywords.clone();
+                merged_keywords.extend(keywords.iter().cloned());
+                let mut merged_abilities = base_abilities.clone();
+                merged_abilities.extend(abilities.iter().cloned());
+                fused_modes.push(v2::ModalMode {
+                    body: vec![v2::Effect::CreateToken {
+                        controller: *mode_ctrl,
+                        count: mode_count.clone(),
+                        spec: v2::TokenSpec::Creature {
+                            power: Some(p.clone()),
+                            toughness: Some(t.clone()),
+                            colors: colors.union(*base_colors),
+                            card_types: card_types.union(*base_types),
+                            subtypes: merged_subtypes,
+                            keywords: merged_keywords,
+                            abilities: merged_abilities,
+                        },
+                        modifiers: modifiers.clone(),
+                    }],
+                });
+            }
+            _ => return None,
+        }
+    }
+    Some(vec![v2::Effect::PromptChoice {
+        chooser: *chooser,
+        kind: v2::ChoiceKind::Modal {
+            count: *count,
+            modes: fused_modes,
+        },
+    }])
+}
+
+fn try_fuse_missing_pt_token(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(next) = effects.get(i + 1) else {
+        return Ok(None);
+    };
+
+    // Case A: `[BranchCondition(cond, [CreateToken { power: None, toughness: None }]), MutateObject(It, SetDynamicBasePT, Permanent)]`
+    //         (Kalitas, Bloodchief of Ghet).
+    if let v2::Effect::BranchCondition {
+        condition,
+        then_body,
+        else_body,
+    } = &effects[i]
+        && else_body.is_empty()
+        && let [
+            v2::Effect::CreateToken {
+                controller,
+                count,
+                spec:
+                    v2::TokenSpec::Creature {
+                        power: None,
+                        toughness: None,
+                        colors,
+                        card_types,
+                        subtypes,
+                        keywords,
+                        abilities,
+                    },
+                modifiers,
+            },
+        ] = then_body.as_slice()
+        && let v2::Effect::MutateObject {
+            subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatToken),
+            mutation:
+                v2::ObjectMutation::SetDynamicBasePT {
+                    power,
+                    toughness,
+                    add_types,
+                    keep_existing_types: true,
+                },
+            duration: v2::Duration::Permanent | v2::Duration::Instant,
+        } = next
+        && add_types.is_empty()
+    {
+        let fused = v2::Effect::BranchCondition {
+            condition: condition.clone(),
+            then_body: vec![v2::Effect::CreateToken {
+                controller: *controller,
+                count: count.clone(),
+                spec: v2::TokenSpec::Creature {
+                    power: Some(power.clone()),
+                    toughness: Some(toughness.clone()),
+                    colors: *colors,
+                    card_types: *card_types,
+                    subtypes: subtypes.clone(),
+                    keywords: keywords.clone(),
+                    abilities: abilities.clone(),
+                },
+                modifiers: modifiers.clone(),
+            }],
+            else_body: Vec::new(),
+        };
+        lower_step_with_target_dispatch(&fused, acc, ctx)?;
+        return Ok(Some(i + 2));
+    }
+
+    // Case B: `[PromptChoice(Modal { count, modes }), CreateToken { power: None, toughness: None, colors, card_types, .. }]`
+    //         (Outlaws' Merriment).
+    if let Some(fused_slice) = try_normalize_modal_base_token(&effects[i..i + 2]) {
+        lower_step_with_target_dispatch(&fused_slice[0], acc, ctx)?;
+        return Ok(Some(i + 2));
+    }
+
+    Ok(None)
 }
 
 fn try_fuse_grant_play_with_any_color(
@@ -9074,6 +9426,53 @@ fn lower_one_effect(
                     )));
                     return Ok(());
                 }
+            }
+            if let v2::StaticAbility::PlayerCantSacrificeSubject {
+                player: v2::PlayerRef::You,
+                subject,
+                condition: None,
+            } = effect.as_ref()
+            {
+                let query = mutation::lower_mutation_subject_query_pub(subject, acc, ctx)?;
+                let grant_cant_sac = StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: spellwake_engine::characteristics::StaticRestriction::CannotBeSacrificed(
+                        Box::new(spellwake_engine::characteristics::PermanentSelector {
+                            controller:
+                                spellwake_engine::characteristics::ControllerSelector::SourceItself,
+                            ..spellwake_engine::characteristics::PermanentSelector::default()
+                        }),
+                    ),
+                };
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::resolved_parts(
+                        query,
+                        ResolvedPartsSpec(vec![ResolvedPartSpec::GrantStatic(Box::new(
+                            grant_cant_sac,
+                        ))]),
+                        dur,
+                    ),
+                )));
+                return Ok(());
+            }
+            if let v2::StaticAbility::RuleRestriction {
+                subject: Some(v2::SubjectRef::Player(player_ref)),
+                rule: v2::RuleRestrictionKind::CantAttack,
+                condition: None,
+            } = effect.as_ref()
+                && !is_you_or_your_planeswalkers_attack_target(&v2::SubjectRef::Player(*player_ref))
+            {
+                let rp = atoms::lower_resolving_player(*player_ref, acc, ctx)?;
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::TemporaryPlayerRestriction {
+                            players: AffectedPlayers::One(rp),
+                            kind: spellwake_engine::program::TempPlayerRestrictionKind::CantBeAttackedByController,
+                        },
+                        dur,
+                    ),
+                )));
+                return Ok(());
             }
             if let v2::StaticAbility::RuleRestriction {
                 subject: Some(subj),
@@ -14774,6 +15173,8 @@ fn is_anaphoric_enters_tapped_and_attacking(
             | v2::AnaphoraRef::Them
             | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::ThoseTokens
+            | v2::AnaphoraRef::TheCopy
+            | v2::AnaphoraRef::TheCopies
             | v2::AnaphoraRef::ThatCard
             | v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThoseCreatures
@@ -15021,6 +15422,144 @@ fn try_fuse_enters_tapped_and_attacking_followup(
                 });
             patch_emitted_attacking_defender(&mut acc.instructions[start..], &def_sel, def_scope);
         }
+        return Ok(Some(i + 2));
+    }
+    if let v2::Effect::Optional {
+        actor: v2::PlayerRef::You,
+        body: opt_body,
+    } = &effects[i]
+        && let [
+            v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::You,
+                op: v2::ZoneOpKind::Move,
+                subject: v2::SubjectRef::Group(move_filter),
+                from: move_from,
+                to: Some(move_dest),
+                modifiers: move_mods,
+                except: None,
+                count: None,
+            },
+        ] = opt_body.as_slice()
+        && move_dest.zone == v2::ZoneKind::Battlefield
+        && matches!(move_dest.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You)
+        && move_dest.under_control.is_none()
+        && !move_mods.tapped
+        && !move_mods.attacking
+        && !move_mods.face_down
+        && !move_mods.transformed
+        && move_mods.with_counter.is_none()
+        && move_mods.attached_to.is_none()
+        && let Some(src_zone) = move_from.first().or_else(|| move_filter.zones.first())
+        && src_zone.zone == v2::ZoneKind::Hand
+        && matches!(src_zone.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+        && let v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::SubjectMatches {
+                    subject: cond_subj,
+                    filter: cond_filter,
+                },
+            then_body,
+            else_body,
+        } = next
+        && matches!(
+            cond_subj.as_ref(),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::It)
+        )
+        && else_body.is_empty()
+        && then_body.len() == 1
+        && let Some((defending, or_pw)) = is_anaphoric_enters_tapped_and_attacking(&then_body[0])
+    {
+        let mut clean_move = move_filter.clone();
+        clean_move.zones.clear();
+        let eng_move_filter = super::filter::lower_object_filter(&clean_move, ctx)?;
+        let eng_cond_filter = super::filter::lower_object_filter(cond_filter, ctx)?;
+        let chosen_slot = ctx.alloc_binding()?;
+        acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            domain: PromptDomain::Objects {
+                query: ObjectQuery::ZoneScan {
+                    zone: QueryZone::Hand(Box::new(PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ))),
+                    filter: Box::new(eng_move_filter),
+                    slice: QuerySlice::All,
+                },
+                min: Box::new(EngineValueExpr::literal(0)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                max_total_power: None,
+                hidden: false,
+                append_bindings: false,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: chosen_slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: Vec::new(),
+        })));
+        let def_sel = match defending {
+            Some(def_player) => Some(lower_player_selector(def_player, acc, ctx)?),
+            None => None,
+        };
+        let _ = or_pw;
+        let mut tapped_spec = ZoneOpSpec::move_all(
+            ObjectQuery::Bound(chosen_slot),
+            EngineZoneDest::Battlefield {
+                controller: ZoneController::Player(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                ))),
+                tapped: true,
+                attacking: true,
+                face_down: None,
+                transformed: false,
+                attach_to: None,
+                entering_counters: Vec::new(),
+            },
+        );
+        tapped_spec.attacking_defender = def_sel;
+        let normal_spec = ZoneOpSpec::move_all(
+            ObjectQuery::Bound(chosen_slot),
+            EngineZoneDest::Battlefield {
+                controller: ZoneController::Player(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                ))),
+                tapped: false,
+                attacking: false,
+                face_down: None,
+                transformed: false,
+                attach_to: None,
+                entering_counters: Vec::new(),
+            },
+        );
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+                ResolutionCondition {
+                    left: EngineValueExpr::BoundCount {
+                        binding: chosen_slot,
+                        filter: Some(Box::new(eng_cond_filter)),
+                    },
+                    comparison: Comparison::GreaterOrEqual,
+                    right: EngineValueExpr::literal(1),
+                },
+            ))),
+            destination: 0,
+        });
+        acc.push(Instruction::ZoneOp(Box::new(tapped_spec)));
+        let jump_idx = acc.instructions.len();
+        acc.push(Instruction::Jump { destination: 0 });
+        let else_pc = acc.instructions.len();
+        acc.push(Instruction::ZoneOp(Box::new(normal_spec)));
+        let end_pc = acc.instructions.len();
+        if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[branch_idx]
+        {
+            *destination = else_pc;
+        }
+        if let Instruction::Jump { destination } = &mut acc.instructions[jump_idx] {
+            *destination = end_pc;
+        }
+        ctx.last_moved_binding = Some(chosen_slot);
         return Ok(Some(i + 2));
     }
     Ok(None)
@@ -17675,6 +18214,25 @@ fn lower_for_each(
         v2::ForEachDomain::ColorAmong(f) => lower_for_each_color_among(f, body, acc, ctx),
         v2::ForEachDomain::CardType => lower_for_each_card_type(body, acc, ctx),
         v2::ForEachDomain::EachOpponentWithCondition(cond) => {
+            if let v2::ConditionExpr::PlayerCheck {
+                player: v2::PlayerRef::TargetPlayer,
+                kind: v2::PlayerConditionKind::LostLifeThisTurn,
+            } = cond
+            {
+                let slot = ctx.alloc_binding()?;
+                acc.register_multi_slot(TargetSlotSpec::single(
+                    SingleTargetKind::PlayerFiltered(PlayerTargetFilter::LostLifeThisTurn),
+                    slot,
+                ))?;
+                ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                return lower_for_each_over_player_selector(
+                    v2::PlayerRef::TargetPlayer,
+                    PlayerSelector::Group(AffectedPlayers::BoundSlot(slot)),
+                    body,
+                    acc,
+                    ctx,
+                );
+            }
             if condition::scan_condition_player_target(cond).is_some() {
                 return Err(LoweringError::Unsupported(
                     "v2:for-each-opponent-with-condition",
@@ -18368,13 +18926,53 @@ fn lower_for_each_players_matching(
                 slot,
             ))?;
             ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
-            lower_for_each_over_player_selector(
+            let prev_self = ctx.self_antecedent;
+            ctx.self_antecedent = true;
+            let res = lower_for_each_over_player_selector(
                 v2::PlayerRef::ThatPlayer,
                 PlayerSelector::Group(AffectedPlayers::BoundSlot(slot)),
                 body,
                 acc,
                 ctx,
-            )
+            );
+            ctx.self_antecedent = prev_self;
+            res
+        }
+        v2::SubjectRef::PlayerWithCondition {
+            player: v2::PlayerRef::TargetPlayer,
+            condition,
+        } if matches!(
+            condition.as_ref(),
+            v2::ConditionExpr::SubjectMatches { subject, filter }
+                if matches!(subject.as_ref(), v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer))
+                    && filter.all_types.is_empty()
+                    && filter.any_types.is_empty()
+                    && filter.forbidden_types.is_empty()
+                    && filter.predicates.len() == 1
+                    && matches!(
+                        &filter.predicates[0],
+                        v2::FilterPredicate::Exclude(excl)
+                            if matches!(excl.as_ref(), v2::SubjectRef::Player(v2::PlayerRef::ItsOwner))
+                    )
+        ) =>
+        {
+            let slot = ctx.alloc_binding()?;
+            acc.register_multi_slot(TargetSlotSpec::single(
+                SingleTargetKind::PlayerFiltered(PlayerTargetFilter::ExcludeSourceOwner),
+                slot,
+            ))?;
+            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+            let prev_self = ctx.self_antecedent;
+            ctx.self_antecedent = true;
+            let res = lower_for_each_over_player_selector(
+                v2::PlayerRef::ThatPlayer,
+                PlayerSelector::Group(AffectedPlayers::BoundSlot(slot)),
+                body,
+                acc,
+                ctx,
+            );
+            ctx.self_antecedent = prev_self;
+            res
         }
         v2::SubjectRef::PlayerWithCondition { player, condition } => {
             lower_for_each_players_with_condition(*player, condition, body, acc, ctx)

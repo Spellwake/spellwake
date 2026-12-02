@@ -556,6 +556,53 @@ pub(crate) fn lower_object_mutation(
                     ctx,
                 );
             }
+            if face.is_ok()
+                && face.abilities.is_empty()
+                && face.spell_effects.is_empty()
+                && face.statics.is_empty()
+                && face.replacements.is_empty()
+                && let [
+                    v2::KeywordSpec {
+                        kind: v2::KeywordKind::Escape,
+                        param: Some(v2::KeywordParam::Cost(costs)),
+                    },
+                ] = face.keywords.as_slice()
+                && let v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) =
+                    subject
+                && f.zones.len() == 1
+                && f.zones[0].zone == v2::ZoneKind::Graveyard
+                && matches!(
+                    f.zones[0].owner,
+                    v2::ZoneOwner::You | v2::ZoneOwner::Default
+                )
+            {
+                let (cost, exile) = super::static_ability::extract_escape_cost_for_grant(costs)?;
+                let mut spell_f = f.clone();
+                spell_f.zones.clear();
+                let matching = super::filter::lower_spell_filter(&spell_f, ctx)?;
+                let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+                let static_rule = StaticContinuousAbility::CastPermission {
+                    id: ctx.alloc_static_id(),
+                    permission:
+                        spellwake_engine::characteristics::CastPermissionRule::GrantSpellAbility {
+                            any_player: false,
+                            matching,
+                            grant: Box::new(
+                                spellwake_engine::characteristics::GrantedSpellKeyword::Escape {
+                                    cost,
+                                    exile,
+                                },
+                            ),
+                        },
+                };
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::temporary_static(static_rule),
+                        dur,
+                    ),
+                )));
+                return Ok(());
+            }
             if matches!(duration, v2::Duration::Permanent | v2::Duration::Instant)
                 && is_created_token_anaphora_subject(subject)
                 && try_fold_aura_token_ability(face, acc, ctx)?
@@ -8071,7 +8118,7 @@ fn extract_self_zone_cast_permission(
             v2::StaticAbility::ZoneCastPermission {
                 player,
                 filter: None,
-                subject: Some(v2::SubjectRef::SelfObject),
+                subject: None | Some(v2::SubjectRef::SelfObject),
                 zone: Some(zone_ref),
                 mode,
                 condition: None,
@@ -8322,6 +8369,14 @@ fn lower_granted_static_into_parts(
             "v2:grant-ability-static-unsupported",
         )),
     }
+}
+
+pub(crate) fn lower_mutation_subject_query_pub(
+    subject: &v2::SubjectRef,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ObjectQuery> {
+    lower_mutation_subject_query(subject, acc, ctx)
 }
 
 fn lower_mutation_subject_query(

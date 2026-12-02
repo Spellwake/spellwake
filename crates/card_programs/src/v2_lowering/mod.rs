@@ -8442,6 +8442,170 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_c_wave_17_batch() {
+        let mut members: Vec<String> = [
+            "Advisor",
+            "Beast",
+            "Bird",
+            "Cleric",
+            "Clown",
+            "Druid",
+            "Elemental",
+            "Elf",
+            "Germ",
+            "Goblin",
+            "Hero",
+            "Horror",
+            "Human",
+            "Mount",
+            "Ninja",
+            "Phyrexian",
+            "Robot",
+            "Rogue",
+            "Shaman",
+            "Soldier",
+            "Spirit",
+            "Vampire",
+            "Villain",
+            "Warrior",
+            "Zombie",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("v2-w17-test-vocab".to_string(), [0u8; 32], members)
+                .expect("w17 vocab");
+        let cases = [
+            (
+                "Rise from the Wreck",
+                "Sorcery",
+                Some("{2}{G}"),
+                None,
+                "Return up to one target creature card, up to one target Mount card, up to one target Vehicle card, and up to one target creature card with no abilities from your graveyard to your hand.",
+            ),
+            (
+                "Kotose, the Silent Spider",
+                "Legendary Creature — Human Ninja",
+                Some("{3}{U}{B}"),
+                Some(("4", "4")),
+                "When Kotose enters, exile target card other than a basic land card from an opponent's graveyard. Search that player's graveyard, hand, and library for any number of cards with the same name as that card and exile them. Then that player shuffles. For as long as you control Kotose, you may play one of the exiled cards, and you may spend mana as though it were mana of any color to cast it.",
+            ),
+            (
+                "Attempted Murder",
+                "Sorcery",
+                Some("{X}{U}{B}"),
+                None,
+                "Choose target creature. Roll X six-sided dice. For each even result, put two -1/-1 counters on that creature. For each odd result, create a 1/2 blue Bird creature token with flying named Storm Crow.",
+            ),
+            (
+                "Clown Car",
+                "Artifact — Vehicle",
+                Some("{X}"),
+                Some(("1", "1")),
+                "When this Vehicle enters, roll X six-sided dice. For each odd result, create a 1/1 white Clown Robot artifact creature token. For each even result, put a +1/+1 counter on this Vehicle.\nCrew 2",
+            ),
+            (
+                "Living Laser",
+                "Legendary Creature — Elemental Villain",
+                Some("{2}{R}"),
+                Some(("3", "1")),
+                "Haste\nWhenever Living Laser attacks, for each card you've discarded this turn, create a token that's a copy of Living Laser, except the token isn't legendary. The tokens enter tapped and attacking. Exile the tokens at the beginning of the next end step.",
+            ),
+            (
+                "Summoner's Grimoire",
+                "Artifact — Book Equipment",
+                Some("{3}{G}"),
+                None,
+                "Job select\nEquipped creature is a Shaman in addition to its other types and has \"Whenever this creature attacks, you may put a creature card from your hand onto the battlefield. If that card is an enchantment card, it enters tapped and attacking.\"\nAbraxas — Equip {3}",
+            ),
+            (
+                "Kalitas, Bloodchief of Ghet",
+                "Legendary Creature — Vampire Warrior",
+                Some("{5}{B}{B}"),
+                Some(("5", "5")),
+                "{B}{B}{B}, {T}: Destroy target creature. If that creature dies this way, create a black Vampire creature token. Its power is equal to that creature's power and its toughness is equal to that creature's toughness.",
+            ),
+            (
+                "Outlaws' Merriment",
+                "Enchantment",
+                Some("{1}{R}{W}{W}"),
+                None,
+                "At the beginning of your upkeep, choose one at random. Create a red and white creature token with those characteristics.\n• 3/1 Human Warrior with trample and haste.\n• 2/1 Human Cleric with lifelink and haste.\n• 1/2 Human Rogue with haste and \"When this token enters, it deals 1 damage to any target.\"",
+            ),
+            (
+                "Kethis, the Hidden Hand",
+                "Legendary Creature — Elf Advisor",
+                Some("{W}{B}{G}"),
+                Some(("3", "4")),
+                "Legendary spells you cast cost {1} less to cast.\nExile two legendary cards from your graveyard: Until end of turn, each legendary card in your graveyard gains \"You may play this card from your graveyard.\"",
+            ),
+            (
+                "The Grim Captain's Locker",
+                "Legendary Artifact",
+                Some("{3}{B}"),
+                None,
+                "{T}: Surveil 1.\n{T}: Until end of turn, each creature card in your graveyard gains \"Escape—{3}{B}, Exile four other cards from your graveyard.\"",
+            ),
+            (
+                "Rix Maadi Guildmage",
+                "Creature — Human Shaman",
+                Some("{B}{R}"),
+                Some(("2", "2")),
+                "{B}{R}: Target blocking creature gets -1/-1 until end of turn.\n{B}{R}: Target player who lost life this turn loses 1 life.",
+            ),
+            (
+                "Crown of Doom",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "Whenever a creature attacks you or a planeswalker you control, it gets +2/+0 until end of turn.\n{2}: Target player other than this artifact's owner gains control of it. Activate only during your turn.",
+            ),
+            (
+                "Phyrexian Vindicator",
+                "Creature — Phyrexian Horror",
+                Some("{W}{W}{W}{W}"),
+                Some(("5", "5")),
+                "Flying\nIf damage would be dealt to this creature, prevent that damage. When damage is prevented this way, this creature deals that much damage to any other target.",
+            ),
+            (
+                "Call for Aid",
+                "Sorcery",
+                Some("{4}{R}"),
+                None,
+                "Gain control of all creatures target opponent controls until end of turn. Untap those creatures. They gain haste until end of turn. You can't attack that player this turn. You can't sacrifice those creatures this turn.",
+            ),
+            (
+                "Detection Tower",
+                "Land",
+                None,
+                None,
+                "{T}: Add {C}.\n{1}, {T}: Until end of turn, your opponents and creatures your opponents control with hexproof can be the targets of spells and abilities you control as though they didn't have hexproof.",
+            ),
+        ];
+        let mut failures: Vec<String> = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let spec = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_inventory(&spec, None, &vocab, true) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 17 (C17) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
 
 #[cfg(test)]
