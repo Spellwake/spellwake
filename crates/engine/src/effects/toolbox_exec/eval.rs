@@ -717,33 +717,72 @@ impl EffectWindow {
     ) -> Result<Vec<SeatId>, EffectError> {
         let mut out = Vec::new();
         match selector {
-            PlayerSelector::LifeExtremum { base, highest } => {
+            PlayerSelector::StatExtremum {
+                base,
+                stat,
+                highest,
+            } => {
+                use crate::toolbox::PlayerExtremumStat;
                 let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
-                let mut best_life: Option<RulesInteger> = None;
-                for seat in &candidates {
-                    if let Some(life) = self.life_total(*seat) {
-                        best_life = Some(match best_life {
-                            None => life.clone(),
+                let evaluated = if matches!(stat, PlayerExtremumStat::ControlledObjects(_)) {
+                    Some(self.evaluated_characteristics()?)
+                } else {
+                    None
+                };
+                let source_id = self.entry_source_object(entry);
+                let excluded = BTreeSet::new();
+                let mut scored: Vec<(SeatId, RulesInteger)> = Vec::with_capacity(candidates.len());
+                let mut best: Option<RulesInteger> = None;
+                for seat in candidates {
+                    let val = match stat {
+                        PlayerExtremumStat::LifeTotal => self.life_total(seat).cloned(),
+                        PlayerExtremumStat::CardsInHand => Some(RulesInteger::from_usize(
+                            self.window
+                                .cards()
+                                .iter()
+                                .filter(|obj| obj.zone() == ObjectZone::Hand(seat))
+                                .count(),
+                        )),
+                        PlayerExtremumStat::ControlledObjects(filter) => {
+                            let eval = evaluated.as_ref().expect("evaluated above");
+                            let n = eval
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    o.zone == ObjectZone::Battlefield
+                                        && o.controller == Some(seat)
+                                        && self.matches_object_filter(
+                                            **filter, o, seat, source_id, &excluded, eval,
+                                        )
+                                })
+                                .count();
+                            Some(RulesInteger::from_usize(n))
+                        }
+                    };
+                    if let Some(val) = val {
+                        best = Some(match best {
+                            None => val.clone(),
                             Some(cur) if *highest => {
-                                if life > &cur {
-                                    life.clone()
+                                if val > cur {
+                                    val.clone()
                                 } else {
                                     cur
                                 }
                             }
                             Some(cur) => {
-                                if life < &cur {
-                                    life.clone()
+                                if val < cur {
+                                    val.clone()
                                 } else {
                                     cur
                                 }
                             }
                         });
+                        scored.push((seat, val));
                     }
                 }
-                if let Some(target_life) = best_life {
-                    for seat in candidates {
-                        if self.life_total(seat) == Some(&target_life) {
+                if let Some(target_val) = best {
+                    for (seat, val) in scored {
+                        if val == target_val {
                             out.push(seat);
                         }
                     }
@@ -1855,6 +1894,16 @@ impl EffectWindow {
         let source_id = explicit_source.or_else(|| self.entry_source_object(entry));
         match cond {
             ConditionExpr::Always(v) => Ok(*v),
+            ConditionExpr::PlayerCount {
+                selector,
+                op,
+                count,
+            } => {
+                let seats = self.eval_player_selector_at(controller, entry, selector, cursor)?;
+                let actual = RulesInteger::from_usize(seats.len());
+                let target = RulesInteger::from(i64::from(*count));
+                Ok(op.evaluate(&actual, &target))
+            }
             ConditionExpr::TargetIsPlayer => {
                 if let Some(assessment) = self.window.target_assessment() {
                     let mode = cursor.and_then(|c| self.instruction_mode(c.entry, c.instruction));

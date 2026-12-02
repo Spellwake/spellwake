@@ -32,7 +32,7 @@ fn setup_discard(target: bool, competing: bool) -> GameState {
             BTreeSet::new(),
         );
     }
-    source.program.madness = Some(ManaCost::one(ManaType::Green));
+    source.program.madness = Some(ManaCost::one(ManaType::Green).into());
     if competing {
         use spellwake_engine::program::*;
         let other = cards.iter_mut().find(|c| c.card == CardId(90)).unwrap();
@@ -168,7 +168,7 @@ fn cycling_a_madness_card_preserves_the_cycling_discard_and_stacks_both_abilitie
     let mut cards = seeds();
     cards.retain(|c| matches!(c.card.0, 1 | 98 | 99));
     let card = cards.iter_mut().find(|c| c.card == CardId(1)).unwrap();
-    card.program.madness = Some(ManaCost::free());
+    card.program.madness = Some(ManaCost::free().into());
     let ability = ActivatedAbilityId(4);
     card.program
         .activated
@@ -210,7 +210,7 @@ fn cleanup_discard_can_create_a_madness_trigger_before_the_extra_cleanup() {
             1,
         ));
     }
-    cards[0].program.madness = Some(ManaCost::free());
+    cards[0].program.madness = Some(ManaCost::free().into());
     let game = initialize(Some(Step::End), cards, vec![]).into_state();
     let end = resolve(&game).into_state();
     let p = end.pending_decision().expect("cleanup hand-size decision");

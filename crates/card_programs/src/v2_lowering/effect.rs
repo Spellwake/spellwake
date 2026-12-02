@@ -314,6 +314,11 @@ pub(crate) fn lower_effects_into(
         return Ok(());
     }
 
+    if try_lower_extremum_tie_choice_effects(effects, acc, ctx)?
+        || try_lower_conditional_replace_previous_target_pair(effects, acc, ctx)?
+    {
+        return Ok(());
+    }
     let mut i = 0;
     let mut process_start = 0;
     let mut last_multi_player_group: Option<v2::PlayerRef> = None;
@@ -18719,6 +18724,9 @@ fn lower_delayed_event_trigger(
                     | v2::AnaphoraRef::ThatCreature
                     | v2::AnaphoraRef::ThatPermanent
                     | v2::AnaphoraRef::ThatObject
+                    | v2::AnaphoraRef::ThoseCreatures
+                    | v2::AnaphoraRef::ThosePermanents
+                    | v2::AnaphoraRef::ChosenObject
             )
         )
     };
@@ -19905,6 +19913,39 @@ fn try_fuse_temp_cast_permission_riders(
             lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
             return Ok(Some(i + 2));
         }
+        if kw.kind == v2::KeywordKind::Escape
+            && let v2::StaticAbility::KeywordCostFormula {
+                keyword: v2::KeywordKind::Escape,
+                extra_cost: Some(costs),
+            } = next_st.as_ref()
+            && let [v2::Cost::Exile { count, .. }] = costs.as_slice()
+            && let Some(exile) = value::lower_value_const(count).and_then(|n| u8::try_from(n).ok())
+            && exile > 0
+            && let v2::Effect::MutateObject {
+                subject, duration, ..
+            } = &effects[i]
+        {
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let target_query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            let mut kw_set = BTreeSet::new();
+            kw_set.insert(
+                spellwake_engine::characteristics::KeywordAbility::EscapeEqualToManaCost { exile },
+            );
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    target_query,
+                    spellwake_engine::characteristics::ResolvedPartsSpec(vec![
+                        spellwake_engine::characteristics::ResolvedPartSpec::Abilities(
+                            spellwake_engine::characteristics::AbilityChange::grant_keywords(
+                                kw_set,
+                            ),
+                        ),
+                    ]),
+                    dur,
+                ),
+            )));
+            return Ok(Some(i + 2));
+        }
     }
 
     // 2. `[ScopedDuration(UntilEndOfTurn, body), BranchCondition(PriorActionMatched(CastThisWay), then_body)]`
@@ -20390,7 +20431,10 @@ fn merge_scoped_duration<'a>(
         || inner == outer
         || (matches!(
             inner,
-            v2::Duration::UntilEndOfTurn | v2::Duration::UntilEndOfCombat
+            v2::Duration::UntilEndOfTurn
+                | v2::Duration::UntilEndOfCombat
+                | v2::Duration::DuringThatCombat
+                | v2::Duration::DuringNextCombatOf(_)
         ) && matches!(
             outer,
             v2::Duration::UntilEndOfCombat
@@ -23557,7 +23601,9 @@ fn is_supported_inline_prevent_condition(cond: &EngineConditionExpr) -> bool {
         | EngineConditionExpr::ControlsSameNameCount { .. }
         | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_)
         | EngineConditionExpr::TurnDamageSources { .. } => true,
-        EngineConditionExpr::HasTag { .. } | EngineConditionExpr::TargetIsPlayer => false,
+        EngineConditionExpr::HasTag { .. }
+        | EngineConditionExpr::TargetIsPlayer
+        | EngineConditionExpr::PlayerCount { .. } => false,
     }
 }
 
@@ -26263,7 +26309,7 @@ fn rewrite_player_selector_target_refs(
             rewrite_player_selector_target_refs(base, slot, is_player_slot);
             rewrite_condition_target_refs(condition, slot, is_player_slot);
         }
-        PlayerSelector::LifeExtremum { base, .. } => {
+        PlayerSelector::StatExtremum { base, .. } => {
             rewrite_player_selector_target_refs(base, slot, is_player_slot);
         }
         PlayerSelector::Bound(_)
@@ -26384,6 +26430,9 @@ fn rewrite_condition_target_refs(
         | EngineConditionExpr::ControlsSameNameCount { .. }
         | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_)
         | EngineConditionExpr::TurnDamageSources { .. } => {}
+        EngineConditionExpr::PlayerCount { selector, .. } => {
+            rewrite_player_selector_target_refs(selector, slot, is_player_slot);
+        }
     }
 }
 
@@ -28259,4 +28308,436 @@ fn lower_guess_effect(
     })));
     ctx.last_guess_binding = Some(result_slot);
     Ok(())
+}
+
+/// Lower `[extremum action, BranchCondition(TiedForExtremeStat, [ChooseObject(OneOfThem(1)), ...])]`
+/// into an exact `PromptChoice(min=1, max=1, auto_resolve_trivial=true)` over the extremum set
+/// followed by the action on the chosen binding (CR-exact for both unique extremum and tied
+/// extremum, e.g. Loxodon Peacekeeper, Purging Scythe).
+fn try_lower_extremum_tie_choice_effects(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    use spellwake_engine::program::DamageAmountSpec;
+    use spellwake_engine::toolbox::{
+        ChoiceCategory, ControlOp, DamageSourceQuery, DamageTargetQuery, DealDamageSpec,
+        MutateObjectSpec, ObjectMutation, ObjectQuery, PlayerExtremumStat, PromptChoiceSpec,
+        PromptDomain, ZoneSelection,
+    };
+    let [
+        first,
+        v2::Effect::BranchCondition {
+            condition: v2::ConditionExpr::EventCheck(v2::EventCheckKind::TiedForExtremeStat { .. }),
+            then_body,
+            else_body,
+        },
+    ] = effects
+    else {
+        return Ok(false);
+    };
+    if !else_body.is_empty() {
+        return Ok(false);
+    }
+    // Pattern A: Loxodon Peacekeeper — lowest-life player gains control of this creature;
+    // on tie, you choose one of them and that player gains control.
+    if let v2::Effect::MutateObject {
+        subject: v2::SubjectRef::SelfObject,
+        mutation:
+            v2::ObjectMutation::GainControl {
+                controller:
+                    ctrl @ (v2::PlayerRef::LowestLifePlayer | v2::PlayerRef::HighestLifePlayer),
+            },
+        duration,
+    } = first
+        && let [
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::OneOfThem(cnt)),
+            },
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::SelfObject,
+                mutation:
+                    v2::ObjectMutation::GainControl {
+                        controller: v2::PlayerRef::ThatPlayer | v2::PlayerRef::ChosenPlayer,
+                    },
+                duration: dur2,
+            },
+        ] = then_body.as_slice()
+        && value::lower_value_const(cnt) == Some(1)
+        && duration == dur2
+    {
+        let resolved_dur = atoms::lower_duration(duration)?;
+        let slot = ctx.alloc_binding()?;
+        let selector = PlayerSelector::StatExtremum {
+            base: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            stat: PlayerExtremumStat::LifeTotal,
+            highest: matches!(ctrl, v2::PlayerRef::HighestLifePlayer),
+        };
+        acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            domain: PromptDomain::Players {
+                selector,
+                min: 1,
+                max: 1,
+                random: false,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: true,
+            option_branches: Vec::new(),
+        })));
+        acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec {
+            source: ObjectQuery::Source,
+            selection: ZoneSelection::All,
+            op: ObjectMutation::Control(ControlOp::Gain {
+                controller: PlayerSelector::Bound(slot),
+                duration: resolved_dur,
+            }),
+            bind_mutated: None,
+            bind_succeeded: None,
+        })));
+        return Ok(true);
+    }
+    // Pattern B: Purging Scythe — deal damage to the creature with least/greatest stat;
+    // on tie, you choose one of them.
+    if let v2::Effect::DealDamage {
+        source: v2::SubjectRef::SelfObject,
+        target: v2::SubjectRef::Group(flt),
+        amount,
+        divided_by: None,
+    } = first
+        && let [
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::OneOfThem(cnt)),
+            },
+        ] = then_body.as_slice()
+        && value::lower_value_const(cnt) == Some(1)
+        && flt.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::GreatestStat { .. } | v2::FilterPredicate::LeastStat { .. }
+            )
+        })
+    {
+        let ef = filter::lower_object_filter(flt, ctx)?;
+        let amt = value::lower_value_expr(amount, ctx)?;
+        let slot = ctx.alloc_binding()?;
+        let query = ObjectQuery::ZoneScan {
+            zone: QueryZone::Battlefield,
+            filter: Box::new(ef),
+            slice: QuerySlice::All,
+        };
+        acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            domain: PromptDomain::Objects {
+                query,
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                max_total_power: None,
+                hidden: false,
+                append_bindings: false,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: true,
+            option_branches: Vec::new(),
+        })));
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::Objects(ObjectQuery::Bound(slot)),
+            DamageAmountSpec::Expr(amt),
+        ))));
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Lower 2-effect `[base_effect, BranchCondition(cond, [ReplacePrevious(alt)])]` patterns that
+/// share target slots across both branches (Sundering Stroke, Court of Cunning, Chocobo Kick).
+fn try_lower_conditional_replace_previous_target_pair(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    use spellwake_engine::program::{
+        DamageAmountSpec, MultiTargetSpec, SingleTargetKind, TargetBound, TargetSlotSpec,
+        TargetZone,
+    };
+    use spellwake_engine::toolbox::{
+        DamageSourceQuery, DamageTargetQuery, DealDamageSpec, ObjectQuery, ZoneOpSpec,
+        ZoneSelection,
+    };
+    let [
+        first,
+        v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        },
+    ] = effects
+    else {
+        return Ok(false);
+    };
+    if !else_body.is_empty() || acc.target_set {
+        return Ok(false);
+    }
+    let [v2::Effect::ReplacePrevious(alt_effects)] = then_body.as_slice() else {
+        return Ok(false);
+    };
+
+    // 1. Sundering Stroke: DealDamage(AnyTargetCounted UpTo(N), amt, divided_by: Some(You))
+    //    + BranchCondition(cond, [ReplacePrevious([DealDamage(Compound([ThosePermanents, EachPlayer]), alt_amt, divided_by: None)])])
+    if let v2::Effect::DealDamage {
+        source: v2::SubjectRef::SelfObject,
+        target:
+            v2::SubjectRef::AnyTargetCounted {
+                count: v2::TargetCount::UpTo(max_t),
+                another: false,
+            },
+        amount: base_amt,
+        divided_by: Some(v2::PlayerRef::You),
+    } = first
+        && let [
+            v2::Effect::DealDamage {
+                source: v2::SubjectRef::SelfObject,
+                target: v2::SubjectRef::Compound(_),
+                amount: alt_amt,
+                divided_by: None,
+            },
+        ] = alt_effects.as_slice()
+        && let (Some(base_n), Some(alt_n)) = (
+            value::lower_value_const(base_amt),
+            value::lower_value_const(alt_amt),
+        )
+        && base_n > 0
+        && alt_n > 0
+    {
+        let cond_expr = condition::lower_condition_expr(condition, ctx)?;
+        let slot = ctx.alloc_binding()?;
+        acc.target = BodyTarget::MultiTarget(Box::new(
+            MultiTargetSpec::new(vec![TargetSlotSpec::new(
+                SingleTargetKind::SINGLE_ANY_TARGET,
+                TargetBound::Fixed(1),
+                TargetBound::Fixed(*max_t),
+                slot,
+            )])
+            .with_division_slot(0, EngineValueExpr::literal(i64::from(base_n))),
+        ));
+        acc.target_set = true;
+        let branch_idx = acc.instructions.len();
+        // BranchCondition jumps to `destination` when condition is FALSE.
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(cond_expr),
+            destination: branch_idx + 3,
+        });
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::BoundTargets(slot),
+            DamageAmountSpec::Expr(EngineValueExpr::literal(i64::from(alt_n))),
+        ))));
+        acc.push(Instruction::Jump {
+            destination: branch_idx + 4,
+        });
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            DamageSourceQuery::EntrySource,
+            DamageTargetQuery::Divided {
+                total: Box::new(EngineValueExpr::literal(i64::from(base_n))),
+                max_targets: Some(*max_t),
+            },
+            DamageAmountSpec::Expr(EngineValueExpr::literal(i64::from(base_n))),
+        ))));
+        return Ok(true);
+    }
+
+    // 2. Court of Cunning: ZoneOp(Mill, Targeted(AnyPlayer, AnyNumber), count: c1)
+    //    + BranchCondition(cond, [ReplacePrevious([mill c2 for each of those players])])
+    if let v2::Effect::ZoneOp {
+        op: v2::ZoneOpKind::Mill,
+        subject:
+            v2::SubjectRef::Player(v2::PlayerRef::Targeted {
+                scope,
+                count: v2::PlayerTargetCount::AnyNumber,
+                filter: v2::PlayerTargetFilter::Any,
+            }),
+        count: Some(base_cnt),
+        ..
+    } = first
+        && let Some(alt_mill_cnt) = extract_replace_previous_mill_count(alt_effects)
+        && let (Some(base_n), Some(alt_n)) = (
+            value::lower_value_const(&base_cnt.count),
+            value::lower_value_const(&alt_mill_cnt),
+        )
+        && base_n > 0
+        && alt_n > 0
+    {
+        let cond_expr = condition::lower_condition_expr(condition, ctx)?;
+        let slot = ctx.alloc_binding()?;
+        let kind = match scope {
+            v2::PlayerTargetScope::Opponent => SingleTargetKind::SINGLE_OPPONENT,
+            v2::PlayerTargetScope::AnyPlayer => SingleTargetKind::SINGLE_PLAYER,
+        };
+        acc.target =
+            BodyTarget::MultiTarget(Box::new(MultiTargetSpec::new(vec![TargetSlotSpec::new(
+                kind,
+                TargetBound::Fixed(0),
+                TargetBound::AnyNumber,
+                slot,
+            )])));
+        acc.target_set = true;
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(cond_expr),
+            destination: branch_idx + 3,
+        });
+        acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+            ObjectQuery::ZoneScan {
+                zone: QueryZone::Library(Box::new(PlayerSelector::Bound(slot))),
+                filter: Box::new(EngineObjectFilter::any()),
+                slice: QuerySlice::Top(Box::new(EngineValueExpr::literal(i64::from(alt_n)))),
+            },
+            ZoneSelection::All,
+            EngineZoneDest::Graveyard {
+                semantics: spellwake_engine::toolbox::GraveyardSemantics::Mill,
+            },
+        ))));
+        acc.push(Instruction::Jump {
+            destination: branch_idx + 4,
+        });
+        acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+            ObjectQuery::ZoneScan {
+                zone: QueryZone::Library(Box::new(PlayerSelector::Bound(slot))),
+                filter: Box::new(EngineObjectFilter::any()),
+                slice: QuerySlice::Top(Box::new(EngineValueExpr::literal(i64::from(base_n)))),
+            },
+            ZoneSelection::All,
+            EngineZoneDest::Graveyard {
+                semantics: spellwake_engine::toolbox::GraveyardSemantics::Mill,
+            },
+        ))));
+        return Ok(true);
+    }
+
+    // 3. Chocobo Kick: TargetObject(f1) deals damage equal to its power to TargetObject(f2)
+    //    + BranchCondition(Kicked, [ReplacePrevious([deals twice that much damage])])
+    if let v2::Effect::DealDamage {
+        source:
+            v2::SubjectRef::TargetObject {
+                filter: src_flt,
+                count: v2::TargetCount::Exact(1),
+                another: false,
+            },
+        target:
+            v2::SubjectRef::TargetObject {
+                filter: dst_flt,
+                count: v2::TargetCount::Exact(1),
+                another: false,
+            },
+        amount:
+            v2::ValueExpr::ObjectStat {
+                subject: amt_subj,
+                stat: spellwake_oracle_compiler::ast::StatKind::Power,
+            },
+        divided_by: None,
+    } = first
+        && let [
+            v2::Effect::DealDamage {
+                amount: alt_amt,
+                divided_by: None,
+                ..
+            },
+        ] = alt_effects.as_slice()
+        && matches!(
+            amt_subj.as_ref(),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature)
+        )
+        && is_double_prior_amount_expr(alt_amt)
+    {
+        let cond_expr = condition::lower_condition_expr(condition, ctx)?;
+        let src_ef = filter::lower_object_filter(src_flt, ctx)?;
+        let dst_ef = filter::lower_object_filter(dst_flt, ctx)?;
+        let src_slot = ctx.alloc_binding()?;
+        let dst_slot = ctx.alloc_binding()?;
+        acc.target = BodyTarget::MultiTarget(Box::new(MultiTargetSpec::new(vec![
+            TargetSlotSpec::new(
+                SingleTargetKind::Object {
+                    zone: TargetZone::Battlefield,
+                    filter: src_ef,
+                },
+                TargetBound::Fixed(1),
+                TargetBound::Fixed(1),
+                src_slot,
+            ),
+            TargetSlotSpec::new(
+                SingleTargetKind::Object {
+                    zone: TargetZone::Battlefield,
+                    filter: dst_ef,
+                },
+                TargetBound::Fixed(1),
+                TargetBound::Fixed(1),
+                dst_slot,
+            ),
+        ])));
+        acc.target_set = true;
+        let base_power = EngineValueExpr::ObjectStat {
+            subject: spellwake_engine::program::ValueObjectRef::BoundObject(src_slot),
+            stat: spellwake_engine::program::ObjectStatKind::Power,
+        };
+        let doubled_power = base_power.clone().scaled(2);
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(cond_expr),
+            destination: branch_idx + 3,
+        });
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            DamageSourceQuery::Objects(ObjectQuery::Bound(src_slot)),
+            DamageTargetQuery::Objects(ObjectQuery::Bound(dst_slot)),
+            DamageAmountSpec::Expr(doubled_power),
+        ))));
+        acc.push(Instruction::Jump {
+            destination: branch_idx + 4,
+        });
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            DamageSourceQuery::Objects(ObjectQuery::Bound(src_slot)),
+            DamageTargetQuery::Objects(ObjectQuery::Bound(dst_slot)),
+            DamageAmountSpec::Expr(base_power),
+        ))));
+        return Ok(true);
+    }
+
+    Ok(false)
+}
+
+fn extract_replace_previous_mill_count(effects: &[v2::Effect]) -> Option<v2::ValueExpr> {
+    match effects {
+        [
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Mill,
+                count: Some(cs),
+                ..
+            },
+        ] => Some(cs.count.clone()),
+        [
+            v2::Effect::ForEach {
+                over: v2::ForEachDomain::PlayersMatching { .. },
+                body,
+            },
+        ] => extract_replace_previous_mill_count(body),
+        _ => None,
+    }
+}
+
+fn is_double_prior_amount_expr(expr: &v2::ValueExpr) -> bool {
+    matches!(
+        expr,
+        v2::ValueExpr::Mul(lhs, rhs)
+            if matches!(lhs.as_ref(), v2::ValueExpr::Const(2))
+                || matches!(rhs.as_ref(), v2::ValueExpr::Const(2))
+    )
 }

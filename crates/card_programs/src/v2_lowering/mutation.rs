@@ -2906,6 +2906,15 @@ fn lower_player_mutation_inner(
                 )));
                 return Ok(());
             }
+            if is_sacrifice_creature_gain_life_draw_emblem_face(face) {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::emblem(
+                        ps,
+                        EmblemDefinition::SacrificeCreatureGainLifeDraw,
+                    ),
+                )));
+                return Ok(());
+            }
             let granted = ctx.with_granted_ability_ctx(false, |inner_ctx| {
                 card::lower_granted_face(face, inner_ctx)
             })?;
@@ -9769,4 +9778,64 @@ fn try_enable_copy_retarget(ins: &mut Instruction) -> bool {
         }
         _ => false,
     }
+}
+
+fn is_sacrifice_creature_gain_life_draw_emblem_face(face: &v2::CompiledFaceV2) -> bool {
+    if !face.is_ok()
+        || !face.keywords.is_empty()
+        || !face.spell_effects.is_empty()
+        || !face.statics.is_empty()
+        || !face.replacements.is_empty()
+    {
+        return false;
+    }
+    let [
+        v2::Ability::Activated {
+            cost,
+            body,
+            restrictions,
+        },
+    ] = face.abilities.as_slice()
+    else {
+        return false;
+    };
+    if !restrictions.is_empty() {
+        return false;
+    }
+    let [v2::Cost::Mana(mc), v2::Cost::Sacrifice { count, filter }] = cost.as_slice() else {
+        return false;
+    };
+    if mc.symbols != [v2::ManaSymbol::Generic(1), v2::ManaSymbol::Black] {
+        return false;
+    }
+    if value::lower_value_const(count) != Some(1)
+        || filter.any_types != spellwake_oracle_compiler::ast::CardTypeMask::CREATURE
+    {
+        return false;
+    }
+    let inner_body: &[v2::Effect] = match body.as_slice() {
+        [
+            v2::Effect::BindVariable {
+                var: v2::VarName::X,
+                body: inner,
+                ..
+            },
+        ] => inner.as_slice(),
+        other => other,
+    };
+    matches!(
+        inner_body,
+        [
+            v2::Effect::AdjustLife {
+                player: v2::PlayerRef::You,
+                op: v2::LifeOp::Gain,
+                ..
+            },
+            v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::You,
+                op: v2::ZoneOpKind::Draw,
+                ..
+            },
+        ]
+    )
 }

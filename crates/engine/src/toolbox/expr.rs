@@ -75,6 +75,12 @@ pub enum ConditionExpr {
         op: Comparison,
         count: u16,
     },
+    /// Compare the number of seats resolved by `selector` against `count`.
+    PlayerCount {
+        selector: Box<PlayerSelector>,
+        op: Comparison,
+        count: u16,
+    },
     /// True while the source Aura or Equipment is attached to a permanent matching `selector`.
     AttachedHostMatches(Box<PermanentSelector>),
     /// True when the previous turn's cast pattern matches `expected` (Innistrad transform triggers).
@@ -670,6 +676,7 @@ impl ConditionExpr {
             | Self::ControlsMeldPair
             | Self::AnyOpponentLostLifeAtLeast(_) => false,
             Self::TargetIsPlayer => true,
+            Self::PlayerCount { selector, .. } => selector.uses_target(),
             Self::Compare { left, right, .. } => left.uses_target() || right.uses_target(),
             Self::Resolution(cond) => cond.left.uses_target() || cond.right.uses_target(),
             Self::NonEmpty(q) | Self::HasTag { query: q, .. } => q.uses_target(),
@@ -709,6 +716,7 @@ impl ConditionExpr {
                 true
             }
             Self::SelectorCount { selector, .. } => selector_uses_source(selector),
+            Self::PlayerCount { .. } => false,
             Self::Compare { left, right, .. } => {
                 left.references_ability_source() || right.references_ability_source()
             }
@@ -738,6 +746,7 @@ impl ConditionExpr {
             | Self::RoomDoorUnlocked(_)
             | Self::ClassLevel { .. }
             | Self::SelectorCount { .. }
+            | Self::PlayerCount { .. }
             | Self::AttachedHostMatches(_)
             | Self::PreviousTurnCasts(_)
             | Self::TriggeringAbilityNotMana
@@ -973,6 +982,15 @@ impl ConditionExpr {
                     selector,
                 );
             }
+            Self::PlayerCount { selector, .. } => {
+                if let PlayerSelector::StatExtremum {
+                    stat: crate::toolbox::PlayerExtremumStat::ControlledObjects(filter),
+                    ..
+                } = selector.as_mut()
+                {
+                    filter.rewrite_creature_type(from, to);
+                }
+            }
             Self::ControlsSameNameCount { filter, .. }
             | Self::AllMatch { filter, .. }
             | Self::AnyMatch { filter, .. } => {
@@ -1035,6 +1053,7 @@ impl ConditionExpr {
                     _ => DefinitionError::InvalidInstruction,
                 })
             }
+            Self::PlayerCount { selector, .. } => selector.validate_vocabulary(vocabulary),
             Self::ControlsSameNameCount { filter, minimum } => {
                 if *minimum == 0 {
                     return Err(DefinitionError::InvalidInstruction);
@@ -1091,6 +1110,9 @@ impl ConditionExpr {
             } => Err(CharacteristicDefinitionError::ContradictorySelector),
             Self::SelectorCount { selector, .. } | Self::AttachedHostMatches(selector) => {
                 selector.validate(vocabulary)
+            }
+            Self::PlayerCount { selector, .. } => {
+                selector.validate_vocabulary(vocabulary).map_err(map_err)
             }
             Self::Compare { left, right, .. } => {
                 left.validate_world_condition(vocabulary).map_err(map_err)?;
@@ -1155,6 +1177,7 @@ impl ConditionExpr {
                     _ => DefinitionError::InvalidInstruction,
                 })
             }
+            Self::PlayerCount { selector, .. } => selector.validate_vocabulary(vocabulary),
             Self::ControlsSameNameCount { filter, minimum } => {
                 if *minimum == 0 {
                     return Err(DefinitionError::InvalidInstruction);

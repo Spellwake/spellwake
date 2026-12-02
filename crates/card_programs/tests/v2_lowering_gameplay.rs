@@ -26693,5 +26693,224 @@ fn wave_b10_ignorable_static_leonin_arbiter_gameplay() {
     );
 }
 
+#[test]
+fn wave_c12_unique_max_player_stat_extremum_upkeep_control_transfer() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    if !members.iter().any(|m| m == "Dog") {
+        members.push("Dog".to_string());
+    }
+    members.sort();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let wild_dogs = compile_card(
+        &vocab,
+        "Wild Dogs",
+        "Creature — Dog",
+        Some("{G}"),
+        Some(("2", "1")),
+        "At the beginning of your upkeep, if a player has more life than each other player, the player with the most life gains control of this creature.
+Cycling {2}",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Zero Bolt",
+        "Instant",
+        Some("{0}"),
+        None,
+        "Zero Bolt deals 3 damage to any target.",
+    );
+
+    let game = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wild_dogs,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[],
+        20,
+    );
+
+    let dogs_id = object(&game, 1).id();
+    let bolt_id = object(&game, 2).id();
+
+    let mut game = game;
+    for _ in 0..80 {
+        if matches!(
+            game.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            game = pass(&game);
+        }
+        if game.execution().window().active_player() == ALICE
+            && game.turn().expect("turn").position().step
+                == spellwake_engine::turn::Step::PrecombatMain
+            && game.turn().expect("turn").position().number >= 3
+        {
+            break;
+        }
+    }
+    assert_eq!(
+        game.execution()
+            .current_characteristics(dogs_id)
+            .expect("chars")
+            .expect("on battlefield")
+            .controller,
+        Some(ALICE),
+        "tied life totals must not trigger Wild Dogs control transfer"
+    );
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    let mut game = resolve_top(&game);
+    assert_eq!(game.execution().life_total(ALICE), Some(&17.into()));
+    assert_eq!(game.execution().life_total(BOB), Some(&20.into()));
+
+    let start_turn = game.turn().expect("turn").position().number;
+    for _ in 0..100 {
+        if matches!(
+            game.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            game = pass(&game);
+        }
+        if game.execution().window().active_player() == ALICE
+            && game.turn().expect("turn").position().step
+                == spellwake_engine::turn::Step::PrecombatMain
+            && game.turn().expect("turn").position().number > start_turn
+        {
+            break;
+        }
+    }
+    assert_eq!(
+        game.execution()
+            .current_characteristics(dogs_id)
+            .expect("chars")
+            .expect("on battlefield")
+            .controller,
+        Some(BOB),
+        "Wild Dogs must transfer control to Bob when Bob uniquely has the most life"
+    );
+}
+
+#[test]
+fn wave_c12_loxodon_peacekeeper_lowest_life_auto_resolves_and_transfers_control() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    for extra in ["Elephant", "Soldier"] {
+        if !members.iter().any(|m| m == extra) {
+            members.push(extra.to_string());
+        }
+    }
+    members.sort();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let peacekeeper = compile_card(
+        &vocab,
+        "Loxodon Peacekeeper",
+        "Creature — Elephant Soldier",
+        Some("{1}{W}"),
+        Some(("4", "4")),
+        "At the beginning of your upkeep, the player with the lowest life total gains control of this creature. If two or more players are tied for lowest life total, you choose one of them, and that player gains control of this creature.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let game = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: peacekeeper,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        20,
+    );
+
+    let pk_id = object(&game, 1).id();
+    let bolt_id = object(&game, 2).id();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let mut game = resolve_top(&game);
+    assert_eq!(game.execution().life_total(BOB), Some(&17.into()));
+
+    let start_turn = game.turn().expect("turn").position().number;
+    for _ in 0..100 {
+        if matches!(
+            game.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            game = pass(&game);
+        }
+        if game.execution().window().active_player() == ALICE
+            && game.turn().expect("turn").position().step
+                == spellwake_engine::turn::Step::PrecombatMain
+            && game.turn().expect("turn").position().number > start_turn
+        {
+            break;
+        }
+    }
+    assert_eq!(
+        game.execution()
+            .current_characteristics(pk_id)
+            .expect("chars")
+            .expect("on battlefield")
+            .controller,
+        Some(BOB),
+        "Loxodon Peacekeeper must transfer control to Bob when Bob uniquely has the lowest life"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

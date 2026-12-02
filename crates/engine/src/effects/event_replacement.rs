@@ -101,6 +101,7 @@ fn is_supported_inline_condition(cond: &crate::toolbox::ConditionExpr) -> bool {
         crate::toolbox::ConditionExpr::RoomDoorUnlocked(_)
         | crate::toolbox::ConditionExpr::ClassLevel { .. }
         | crate::toolbox::ConditionExpr::SelectorCount { .. }
+        | crate::toolbox::ConditionExpr::PlayerCount { .. }
         | crate::toolbox::ConditionExpr::AttachedHostMatches(_)
         | crate::toolbox::ConditionExpr::PreviousTurnCasts(_)
         | crate::toolbox::ConditionExpr::TriggeringAbilityNotMana
@@ -2145,6 +2146,7 @@ impl EffectWindow {
             crate::toolbox::ConditionExpr::RoomDoorUnlocked(_)
             | crate::toolbox::ConditionExpr::ClassLevel { .. }
             | crate::toolbox::ConditionExpr::SelectorCount { .. }
+            | crate::toolbox::ConditionExpr::PlayerCount { .. }
             | crate::toolbox::ConditionExpr::AttachedHostMatches(_)
             | crate::toolbox::ConditionExpr::PreviousTurnCasts(_)
             | crate::toolbox::ConditionExpr::TriggeringAbilityNotMana

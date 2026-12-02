@@ -2640,18 +2640,37 @@ pub(crate) fn lower_player_ref(
         v2::PlayerRef::EachOtherPlayer => {
             Ok(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
         }
-        v2::PlayerRef::LowestLifePlayer => Ok(PlayerSelector::LifeExtremum {
+        v2::PlayerRef::LowestLifePlayer => Ok(PlayerSelector::StatExtremum {
             base: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            stat: spellwake_engine::toolbox::PlayerExtremumStat::LifeTotal,
             highest: false,
         }),
-        v2::PlayerRef::HighestLifePlayer => Ok(PlayerSelector::LifeExtremum {
+        v2::PlayerRef::HighestLifePlayer => Ok(PlayerSelector::StatExtremum {
             base: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            stat: spellwake_engine::toolbox::PlayerExtremumStat::LifeTotal,
             highest: true,
         }),
-        v2::PlayerRef::OpponentWithMostLife => Ok(PlayerSelector::LifeExtremum {
+        v2::PlayerRef::OpponentWithMostLife => Ok(PlayerSelector::StatExtremum {
             base: Box::new(PlayerSelector::Group(AffectedPlayers::EachOpponent)),
+            stat: spellwake_engine::toolbox::PlayerExtremumStat::LifeTotal,
             highest: true,
         }),
+        v2::PlayerRef::OpponentWithMostCardsInHand => Ok(PlayerSelector::StatExtremum {
+            base: Box::new(PlayerSelector::Group(AffectedPlayers::EachOpponent)),
+            stat: spellwake_engine::toolbox::PlayerExtremumStat::CardsInHand,
+            highest: true,
+        }),
+        v2::PlayerRef::MostObjectsPlayer | v2::PlayerRef::EachPlayerWithHighest => {
+            if let Some(stat) = ctx.extremum_player_stat.clone() {
+                Ok(PlayerSelector::StatExtremum {
+                    base: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+                    stat,
+                    highest: true,
+                })
+            } else {
+                Err(LoweringError::Unsupported("v2:player:most-objects"))
+            }
+        }
         v2::PlayerRef::EachOtherOpponent => {
             if ctx.in_trigger && ctx.trigger_has_participant {
                 Ok(PlayerSelector::EachOtherOpponent)
@@ -5147,6 +5166,21 @@ pub(crate) fn lower_anaphora_to_query(
                 )
             {
                 return Ok(ObjectQuery::Source);
+            }
+            if let Some(flt) = ctx.intervening_if_object_filter
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::Them
+                        | v2::AnaphoraRef::ThosePermanents
+                        | v2::AnaphoraRef::ThoseCreatures
+                        | v2::AnaphoraRef::ThoseCards
+                )
+            {
+                return Ok(ObjectQuery::ZoneScan {
+                    zone: QueryZone::Battlefield,
+                    filter: Box::new(flt),
+                    slice: QuerySlice::All,
+                });
             }
             Err(LoweringError::Unsupported("v2:subject:unbound-anaphora"))
         }

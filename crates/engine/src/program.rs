@@ -23,6 +23,32 @@ pub struct MiracleCost {
     pub x_symbols: u8,
 }
 
+/// Printed madness alternative cost (CR 702.35): mana, optional X symbols, and optional life payment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MadnessCost {
+    pub mana: ManaCost,
+    pub x_symbols: u8,
+    pub life: u16,
+}
+
+impl MadnessCost {
+    /// Fixed mana-only madness cost.
+    #[must_use]
+    pub const fn mana(mana: ManaCost) -> Self {
+        Self {
+            mana,
+            x_symbols: 0,
+            life: 0,
+        }
+    }
+}
+
+impl From<ManaCost> for MadnessCost {
+    fn from(mana: ManaCost) -> Self {
+        Self::mana(mana)
+    }
+}
+
 /// An optional additional mana cost identified by its position in the printed definition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AdditionalCastCost {
@@ -4164,6 +4190,9 @@ fn validate_toolbox_condition_expr(
         ConditionExpr::Not(c) => {
             validate_toolbox_condition_expr(c, context, target, definitely_exiled_target)
         }
+        ConditionExpr::PlayerCount { selector, .. } => {
+            validate_toolbox_player_selector(selector, context, target, definitely_exiled_target)
+        }
     }
 }
 
@@ -4186,7 +4215,7 @@ fn validate_toolbox_player_selector(
         PlayerSelector::EachOtherOpponent => {
             ResolvingPlayer::UniqueRelatedPlayer.validate(context, target, definitely_exiled_target)
         }
-        PlayerSelector::LifeExtremum { base, .. } => {
+        PlayerSelector::StatExtremum { base, .. } => {
             validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
         PlayerSelector::Filtered { base, condition } => {
@@ -9562,9 +9591,11 @@ impl ExecutableBody {
                 one_shot,
                 players,
             } => {
-                if let Some(p) = players {
-                    p.validate(context, &self.target, facts.definitely_exiled_target)?;
-                }
+                let players_fam = if let Some(p) = players {
+                    p.validate(context, &self.target, facts.definitely_exiled_target)?
+                } else {
+                    None
+                };
                 if *one_shot
                     && !matches!(
                         ability.as_ref(),
@@ -9788,9 +9819,9 @@ impl ExecutableBody {
                         }
                         _ => {}
                     }
-                    fam
+                    toolbox_merge_family(players_fam, fam)?
                 } else {
-                    None
+                    players_fam
                 }
             }
             TemporaryRuleKind::PreventDamageShield {
@@ -11024,7 +11055,7 @@ pub struct Program {
     /// Mana price for plotting this card from hand (CR 702.170).
     pub plot: Option<ManaCost>,
     /// Alternative mana cost offered by a discard replaced by madness.
-    pub madness: Option<ManaCost>,
+    pub madness: Option<MadnessCost>,
     pub miracle: Option<MiracleCost>,
     /// This exact face can be cast from its owner’s face-up exile.
     pub cast_from_own_exile: bool,
@@ -12059,7 +12090,7 @@ impl Program {
         if self
             .madness
             .as_ref()
-            .is_some_and(|cost| !cost.valid() || self.has_type(CardType::Land))
+            .is_some_and(|cost| !cost.mana.valid() || self.has_type(CardType::Land))
         {
             return Err(DefinitionError::CastingCost);
         }

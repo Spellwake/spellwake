@@ -395,6 +395,7 @@ fn rewrite_condition_expr(
         | crate::toolbox::ConditionExpr::PreviousTurnCasts(_)
         | crate::toolbox::ConditionExpr::TriggeringAbilityNotMana
         | crate::toolbox::ConditionExpr::ControlsMeldPair
+        | crate::toolbox::ConditionExpr::PlayerCount { .. }
         | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_)
         | crate::toolbox::ConditionExpr::TurnDamageSources { .. } => {}
         crate::toolbox::ConditionExpr::SelectorCount { selector, .. }

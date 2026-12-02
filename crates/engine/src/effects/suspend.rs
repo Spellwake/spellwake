@@ -864,8 +864,10 @@ impl EffectWindow {
                 Some(
                     program
                         .madness
-                        .clone()
-                        .ok_or(EffectError::InconsistentProgram)?,
+                        .as_ref()
+                        .ok_or(EffectError::InconsistentProgram)?
+                        .mana
+                        .clone(),
                 )
             } else {
                 None
@@ -881,6 +883,11 @@ impl EffectWindow {
                     .miracle
                     .as_ref()
                     .is_some_and(|price| price.x_symbols != 0))
+                || (ability == ExileCastAbility::Madness
+                    && program
+                        .madness
+                        .as_ref()
+                        .is_some_and(|price| price.x_symbols != 0))
                 || (ability == ExileCastAbility::Impulse && program.x_mana_symbols != 0)
                 || program.x_mana_symbols == 0
                     && (program

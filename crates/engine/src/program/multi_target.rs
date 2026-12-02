@@ -907,8 +907,11 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
             collect_player_selector_bindings(base, out);
             collect_condition_bindings(condition, out);
         }
-        PlayerSelector::LifeExtremum { base, .. } => {
+        PlayerSelector::StatExtremum { base, stat, .. } => {
             collect_player_selector_bindings(base, out);
+            if let crate::toolbox::PlayerExtremumStat::ControlledObjects(filter) = stat {
+                collect_object_filter_bindings(filter, out);
+            }
         }
         PlayerSelector::Group(crate::program::AffectedPlayers::BoundSlot(id)) => {
             out.insert(*id);
@@ -1055,6 +1058,9 @@ fn collect_condition_bindings(cond: &ConditionExpr, out: &mut BTreeSet<BindingId
         | ConditionExpr::ControlsSameNameCount { .. }
         | ConditionExpr::AnyOpponentLostLifeAtLeast(_)
         | ConditionExpr::TurnDamageSources { .. } => {}
+        ConditionExpr::PlayerCount { selector, .. } => {
+            collect_player_selector_bindings(selector, out);
+        }
     }
 }
 

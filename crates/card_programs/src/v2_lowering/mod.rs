@@ -4421,7 +4421,7 @@ mod tests {
     fn lane_a_wave_a7_value_filter_condition_sweep() {
         let vocab = test_vocab();
         #[allow(clippy::type_complexity)]
-        let cases: &[(&str, &str, Option<&str>, Option<(&str, &str)>, &str)] = &[
+        let cases = &[
             // ObjectTurnHistory::AttackedBattleThisTurn
             (
                 "War Historian",
@@ -6044,6 +6044,224 @@ Descend 8 — Whenever you draw a card, if there are eight or more permanent car
         assert!(
             failures.is_empty(),
             "Lane C Wave 11 (C11) failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    #[test]
+    fn wave_c12_cross_lane_sweep_lower_and_validate() {
+        let mut members: Vec<String> = test_vocab().members().to_vec();
+        for extra in [
+            "Dog",
+            "Ogre",
+            "Samurai",
+            "Mercenary",
+            "Elephant",
+            "Bird",
+            "Beast",
+            "Wizard",
+            "Soldier",
+            "Zombie",
+            "Demon",
+            "Human",
+            "Rebel",
+            "Alien",
+            "Hero",
+            "Nixilis",
+        ] {
+            if !members.iter().any(|m| m == extra) {
+                members.push(extra.to_string());
+            }
+        }
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("test-c12".to_string(), [0u8; 32], members).expect("vocab");
+        let cases = &[
+            (
+                "Tamiyo, Field Researcher",
+                "Legendary Planeswalker — Tamiyo",
+                Some("{1}{G}{W}{U}"),
+                None,
+                "+1: Choose up to two target creatures. Until your next turn, whenever either of those creatures deals combat damage, you draw a card.
+−2: Tap up to two target nonland permanents. They don't untap during their controller's next untap step.
+−7: Draw three cards. You get an emblem with \"You may cast spells from your hand without paying their mana costs.\"",
+            ),
+            (
+                "Wild Dogs",
+                "Creature — Dog",
+                Some("{G}"),
+                Some(("2", "1")),
+                "At the beginning of your upkeep, if a player has more life than each other player, the player with the most life gains control of this creature.
+Cycling {2}",
+            ),
+            (
+                "Ghazbán Ogre",
+                "Creature — Ogre",
+                Some("{G}"),
+                Some(("2", "2")),
+                "At the beginning of your upkeep, if a player has more life than each other player, the player with the most life gains control of this creature.",
+            ),
+            (
+                "Sokenzan Renegade",
+                "Creature — Ogre Samurai Mercenary",
+                Some("{2}{R}"),
+                Some(("3", "3")),
+                "Bushido 1
+At the beginning of your upkeep, if a player has more cards in hand than each other player, the player who has the most cards in hand gains control of this creature.",
+            ),
+            (
+                "Wild Mammoth",
+                "Creature — Elephant",
+                Some("{2}{G}"),
+                Some(("3", "4")),
+                "At the beginning of your upkeep, if a player controls more creatures than each other player, the player who controls the most creatures gains control of this creature.",
+            ),
+            (
+                "Thoughtbound Primoc",
+                "Creature — Bird Beast",
+                Some("{2}{R}"),
+                Some(("2", "3")),
+                "Flying
+At the beginning of your upkeep, if a player controls more Wizards than each other player, the player who controls the most Wizards gains control of this creature.",
+            ),
+            (
+                "Loxodon Peacekeeper",
+                "Creature — Elephant Soldier",
+                Some("{1}{W}"),
+                Some(("4", "4")),
+                "At the beginning of your upkeep, the player with the lowest life total gains control of this creature. If two or more players are tied for lowest life total, you choose one of them, and that player gains control of this creature.",
+            ),
+            (
+                "Purging Scythe",
+                "Artifact",
+                Some("{5}"),
+                None,
+                "At the beginning of your upkeep, this artifact deals 2 damage to the creature with the least toughness. If two or more creatures are tied for least toughness, you choose one of them.",
+            ),
+            (
+                "From Under the Floorboards",
+                "Sorcery",
+                Some("{3}{B}{B}"),
+                None,
+                "Madness {X}{B}{B}
+Create three 2/2 black Zombie creature tokens tapped and you gain 3 life. If this spell's madness cost was paid, instead create X of those tokens tapped and you gain X life.",
+            ),
+            (
+                "Welcome to the Fold",
+                "Sorcery",
+                Some("{2}{U}{U}"),
+                None,
+                "Madness {X}{U}{U}
+Gain control of target creature if its toughness is 2 or less. If this spell's madness cost was paid, instead gain control of that creature if its toughness is X or less.",
+            ),
+            (
+                "Shadowgrange Archfiend",
+                "Creature — Demon",
+                Some("{6}{B}"),
+                Some(("8", "4")),
+                "When this creature enters, each opponent sacrifices a creature with the greatest power among creatures they control. You gain life equal to the greatest power among creatures sacrificed this way.
+Madness—{2}{B}, Pay 8 life.",
+            ),
+            (
+                "Confession Dial",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "When this artifact enters, surveil 3.
+{T}: Target legendary creature card in your graveyard gains escape until end of turn. The escape cost is equal to its mana cost plus exile four other cards from your graveyard.",
+            ),
+            (
+                "Desdemona, Freedom's Edge",
+                "Legendary Creature — Human Rebel",
+                Some("{1}{R}{W}"),
+                Some(("3", "3")),
+                "Vigilance
+Whenever Desdemona attacks, target creature card in your graveyard that's an artifact or that has mana value 3 or less gains escape until end of turn. The escape cost is equal to its mana cost plus exile three other cards from your graveyard.",
+            ),
+            (
+                "Ob Nixilis of the Black Oath",
+                "Legendary Planeswalker — Nixilis",
+                Some("{3}{B}{B}"),
+                None,
+                "+2: Each opponent loses 1 life. You gain life equal to the life lost this way.
+−2: Create a 5/5 black Demon creature token with flying. You lose 2 life.
+−8: You get an emblem with \"{1}{B}, Sacrifice a creature: You gain X life and draw X cards, where X is the sacrificed creature's power.\"
+Ob Nixilis of the Black Oath can be your commander.",
+            ),
+            (
+                "Sundering Stroke",
+                "Sorcery",
+                Some("{6}{R}"),
+                None,
+                "Sundering Stroke deals 7 damage divided as you choose among one, two, or three targets. If at least seven red mana was spent to cast this spell, instead Sundering Stroke deals 7 damage to each of those permanents and/or players.",
+            ),
+            (
+                "Court of Cunning",
+                "Enchantment",
+                Some("{1}{U}{U}"),
+                None,
+                "When this enchantment enters, you become the monarch.
+At the beginning of your upkeep, any number of target players each mill two cards. If you're the monarch, each of those players mills ten cards instead.",
+            ),
+            (
+                "Chocobo Kick",
+                "Sorcery",
+                Some("{1}{G}"),
+                None,
+                "Kicker—Return a land you control to its owner's hand.
+Target creature you control deals damage equal to its power to target creature an opponent controls. If this spell was kicked, the creature you control deals twice that much damage instead.",
+            ),
+            (
+                "Haphazard Bombardment",
+                "Enchantment",
+                Some("{5}{R}"),
+                None,
+                "When this enchantment enters, choose four nonenchantment permanents you don't control and put an aim counter on each of them.
+At the beginning of your end step, if two or more permanents you don't control have an aim counter on them, destroy one of those permanents at random.",
+            ),
+        ];
+        let mut failures: Vec<String> = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in cases {
+            if type_line.contains("Planeswalker") {
+                let input = crate::custom_card::CustomCardCompileInput {
+                    layout: "normal".to_string(),
+                    rarity: "mythic".to_string(),
+                    faces: vec![crate::custom_card::CustomCardFaceRules {
+                        name: name.to_string(),
+                        mana_cost: mana_cost.map(ToString::to_string),
+                        type_line: type_line.to_string(),
+                        oracle_text: oracle.to_string(),
+                        power: None,
+                        toughness: None,
+                        loyalty: Some("4".to_string()),
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                };
+                let compiled = crate::custom_card::compile_custom_card(&input, &vocab);
+                if compiled.program.is_none() {
+                    failures.push(format!(
+                        "{name}: custom compile failed: {:?}",
+                        compiled.report.diagnostics
+                    ));
+                }
+            } else {
+                let spec = test_card(name, type_line, mana_cost, pt, oracle);
+                match compile_v2_with_inventory(&spec, None, &vocab, true) {
+                    Ok(prog) => {
+                        if let Err(err) = prog.validate(&vocab) {
+                            failures.push(format!("{name}: validate err = {err:?}"));
+                        }
+                    }
+                    Err(err) => {
+                        failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                    }
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 12 (C12) failures:\n{}",
             failures.join("\n")
         );
     }
