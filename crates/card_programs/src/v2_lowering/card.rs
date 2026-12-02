@@ -108,7 +108,8 @@ fn granted_extra_cost_is_safe(
 ) -> bool {
     match cost {
         spellwake_engine::activated::ExtraActivationCost::PaySnowMana(_)
-        | spellwake_engine::activated::ExtraActivationCost::Unattach { self_source: true } => true,
+        | spellwake_engine::activated::ExtraActivationCost::Unattach { self_source: true }
+        | spellwake_engine::activated::ExtraActivationCost::TapPermanent { .. } => true,
         // When the granted ability already taps the equipped creature (`{T}` via `ab.cost.tap`),
         // an additional `TapSource` extra cost unambiguously taps the granting Equipment
         // (e.g. Fishing Pole: "{1}, {T}, Tap Fishing Pole: ...").

@@ -9134,6 +9134,10 @@ pub fn duration(value: ResolvedDuration) -> Value {
             "kind": "DuringPlayerSelectorNextTurn",
             "selector": format!("{sel:?}"),
         }),
+        ResolvedDuration::WhileBound(bound) => json!({
+            "kind": "WhileBound",
+            "bound": format!("{bound:?}"),
+        }),
     }
 }
 fn name_part<T>(value: &NameOperation<T>, operand: impl Fn(&T) -> Value) -> Value {

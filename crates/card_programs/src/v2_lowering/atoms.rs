@@ -1928,6 +1928,37 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
                     watched: None,
                 });
             }
+            if matches!(cond.as_ref(), v2::ConditionExpr::SubjectAttachedTo { .. })
+                || matches!(
+                    cond.as_ref(),
+                    v2::ConditionExpr::SubjectMatches { filter, .. }
+                        if filter
+                            .predicates
+                            .iter()
+                            .any(|p| matches!(p, v2::FilterPredicate::AttachedTo(_)))
+                )
+            {
+                return Ok(ResolvedDuration::WhileBound(
+                    spellwake_engine::characteristics::ResolvedBoundDuration::WhileAttached {
+                        attachment: None,
+                    },
+                ));
+            }
+            if matches!(
+                cond.as_ref(),
+                v2::ConditionExpr::PlayerCheck {
+                    player: v2::PlayerRef::ThatPlayer
+                        | v2::PlayerRef::TargetOpponent
+                        | v2::PlayerRef::TargetPlayer,
+                    kind: v2::PlayerConditionKind::IsMonarch,
+                }
+            ) {
+                return Ok(ResolvedDuration::WhileBound(
+                    spellwake_engine::characteristics::ResolvedBoundDuration::WhilePlayerIsMonarch {
+                        player: None,
+                    },
+                ));
+            }
             Err(LoweringError::Unsupported("v2:duration:for-as-long-as"))
         }
         v2::Duration::Instant => Ok(ResolvedDuration::NoStatedDuration),
@@ -5596,6 +5627,17 @@ pub(crate) fn lower_anaphora_to_query(
                 && matches!(anaph, v2::AnaphoraRef::Them | v2::AnaphoraRef::ThoseCards)
             {
                 return Ok(ObjectQuery::LinkedExile { group: None });
+            }
+            if ctx.last_exiled_cost
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatObject
+                        | v2::AnaphoraRef::It
+                )
+            {
+                return Ok(ObjectQuery::LastMoved);
             }
             Err(LoweringError::Unsupported("v2:subject:unbound-anaphora"))
         }

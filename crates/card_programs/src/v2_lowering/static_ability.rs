@@ -12002,6 +12002,41 @@ fn lower_bind_variable_into_program(
             ctx,
         );
     }
+    // Target-stat activation cost reduction (e.g. Belt of Giant Strength:
+    // "Equip {10}. This ability costs {X} less to activate, where X is the power of the creature it targets.")
+    if let v2::StaticAbility::ActivationCostModifier {
+        scope: v2::ActivationCostScope::ThisAbility | v2::ActivationCostScope::SelfEquip { .. },
+        less: true,
+        delta,
+        scale: None,
+        min_mana: None,
+        condition: None,
+        ..
+    } = inner
+        && matches!(delta.symbols.as_slice(), [v2::ManaSymbol::VariableX])
+        && let v2::ValueExpr::ObjectStat { subject, stat } = expr
+        && let v2::SubjectRef::Group(flt) = subject.as_ref()
+        && flt
+            .predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::TargetOfSpell))
+        && let Some(last_ab) = program.activated.last()
+    {
+        let stat_kind = match stat {
+            StatKind::Power => spellwake_engine::program::ObjectStatKind::Power,
+            StatKind::Toughness => spellwake_engine::program::ObjectStatKind::Toughness,
+            StatKind::ManaValue => spellwake_engine::program::ObjectStatKind::ManaValue,
+            _ => return Err(LoweringError::Unsupported("v2:value:object-stat-subject")),
+        };
+        program.activation_tables.cost_reductions.insert(
+            last_ab.id,
+            EngineValueExpr::ObjectStat {
+                subject: spellwake_engine::program::ValueObjectRef::TriggerSubject,
+                stat: stat_kind,
+            },
+        );
+        return Ok(());
+    }
     // Kentaro, the Smiling Cat: "You may pay {X} rather than pay the mana cost for <filter> spells you cast, where X is that spell's mana value."
     if let v2::StaticAbility::ZoneCastPermission {
         player,
@@ -20424,6 +20459,17 @@ fn lower_optional_additional_cast_costs(
         return Err(LoweringError::Unsupported(
             "v2:static-optional-additional-cost",
         ));
+    }
+    if let [v2::Cost::PayCostAnyNumberOfTimes(inner)] = costs
+        && let v2::Cost::Mana(mc) = inner.as_ref()
+    {
+        let mana = lower_v2_fixed_mana_cost(mc)?;
+        if mana.total() > RulesInteger::from(0) {
+            program
+                .additional_cast_costs
+                .push(AdditionalCastCost::Multikicker(mana));
+            return Ok(());
+        }
     }
     if let [v2::Cost::Mana(mc)] = costs {
         let (mana, x, hybrids, snow) = lower_v2_mana_cost(mc)?;

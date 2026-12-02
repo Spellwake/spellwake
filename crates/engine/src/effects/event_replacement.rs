@@ -239,7 +239,6 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
         Instruction::ZoneOp(spec) => {
             is_supported_inline_zone_selection(&spec.selection)
                 && is_supported_inline_object_query(&spec.source)
-                && spec.bind_snapshots.is_none()
                 && spec
                     .shuffle_library
                     .as_ref()
@@ -449,10 +448,12 @@ struct InlineReplacementEnv {
     subject: Option<ObjectId>,
     target: Option<TargetRef>,
     bindings: BTreeMap<crate::toolbox::BindingId, Vec<ObjectId>>,
+    snapshots: BTreeMap<crate::toolbox::BindingId, Vec<crate::toolbox::ObjectSnapshot>>,
     player_bindings: BTreeMap<crate::toolbox::BindingId, Vec<SeatId>>,
     int_bindings: BTreeMap<crate::toolbox::BindingId, RulesInteger>,
     bool_bindings: BTreeMap<crate::toolbox::BindingId, bool>,
     last_moved: Vec<ObjectId>,
+    last_moved_snapshots: Vec<crate::toolbox::ObjectSnapshot>,
     revealed: Vec<ObjectId>,
     last_action_count: Option<usize>,
 }
@@ -2064,6 +2065,169 @@ impl EffectWindow {
                 .get(binding)
                 .cloned()
                 .unwrap_or_else(|| 0.into())),
+            ValueExpr::ZoneAggregate {
+                zone: crate::program::ValueZone::LastMoved,
+                stat,
+                op,
+                ..
+            } => {
+                let snaps = inline_env.last_moved_snapshots.as_slice();
+                let vals: Vec<RulesInteger> = snaps
+                    .iter()
+                    .filter_map(|s| match stat {
+                        crate::program::ObjectStatKind::Power
+                        | crate::program::ObjectStatKind::BasePower => s.power.clone(),
+                        crate::program::ObjectStatKind::Toughness
+                        | crate::program::ObjectStatKind::BaseToughness => s.toughness.clone(),
+                        crate::program::ObjectStatKind::ManaValue => Some(s.mana_value.clone()),
+                        crate::program::ObjectStatKind::ColorCount => {
+                            Some(RulesInteger::from_usize(s.colors.len()))
+                        }
+                        crate::program::ObjectStatKind::Loyalty => s
+                            .counters
+                            .get(&CounterKind::Loyalty)
+                            .cloned()
+                            .or_else(|| Some(0.into())),
+                        _ => None,
+                    })
+                    .collect();
+                let agg = match op {
+                    crate::program::StatAggregate::Sum => vals
+                        .into_iter()
+                        .fold(RulesInteger::from(0), |a, b| a.plus(&b)),
+                    crate::program::StatAggregate::Max => vals
+                        .into_iter()
+                        .max()
+                        .unwrap_or_else(|| RulesInteger::from(0)),
+                    crate::program::StatAggregate::Min => vals
+                        .into_iter()
+                        .min()
+                        .unwrap_or_else(|| RulesInteger::from(0)),
+                    crate::program::StatAggregate::CountDistinct => {
+                        let distinct: BTreeSet<RulesInteger> = vals.into_iter().collect();
+                        RulesInteger::from_usize(distinct.len())
+                    }
+                };
+                Ok(agg)
+            }
+            ValueExpr::ZoneAggregate {
+                zone: crate::program::ValueZone::Bound(binding),
+                stat,
+                op,
+                ..
+            } => {
+                let snaps = inline_env
+                    .snapshots
+                    .get(binding)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let vals: Vec<RulesInteger> = snaps
+                    .iter()
+                    .filter_map(|s| match stat {
+                        crate::program::ObjectStatKind::Power
+                        | crate::program::ObjectStatKind::BasePower => s.power.clone(),
+                        crate::program::ObjectStatKind::Toughness
+                        | crate::program::ObjectStatKind::BaseToughness => s.toughness.clone(),
+                        crate::program::ObjectStatKind::ManaValue => Some(s.mana_value.clone()),
+                        crate::program::ObjectStatKind::ColorCount => {
+                            Some(RulesInteger::from_usize(s.colors.len()))
+                        }
+                        crate::program::ObjectStatKind::Loyalty => s
+                            .counters
+                            .get(&CounterKind::Loyalty)
+                            .cloned()
+                            .or_else(|| Some(0.into())),
+                        _ => None,
+                    })
+                    .collect();
+                let agg = match op {
+                    crate::program::StatAggregate::Sum => vals
+                        .into_iter()
+                        .fold(RulesInteger::from(0), |a, b| a.plus(&b)),
+                    crate::program::StatAggregate::Max => vals
+                        .into_iter()
+                        .max()
+                        .unwrap_or_else(|| RulesInteger::from(0)),
+                    crate::program::StatAggregate::Min => vals
+                        .into_iter()
+                        .min()
+                        .unwrap_or_else(|| RulesInteger::from(0)),
+                    crate::program::StatAggregate::CountDistinct => {
+                        let distinct: BTreeSet<RulesInteger> = vals.into_iter().collect();
+                        RulesInteger::from_usize(distinct.len())
+                    }
+                };
+                Ok(agg)
+            }
+            ValueExpr::BoundStat { binding, stat, op } => {
+                let mut vals: Vec<RulesInteger> = Vec::new();
+                if let Some(snaps) = inline_env.snapshots.get(binding) {
+                    for s in snaps {
+                        let v = match stat {
+                            crate::program::ObjectStatKind::Power => s.power.clone(),
+                            crate::program::ObjectStatKind::Toughness => s.toughness.clone(),
+                            crate::program::ObjectStatKind::ManaValue => Some(s.mana_value.clone()),
+                            crate::program::ObjectStatKind::ColorCount => {
+                                Some(RulesInteger::from_usize(s.colors.len()))
+                            }
+                            crate::program::ObjectStatKind::BasePower => s.power.clone(),
+                            crate::program::ObjectStatKind::BaseToughness => s.toughness.clone(),
+                            crate::program::ObjectStatKind::Loyalty => s
+                                .counters
+                                .get(&CounterKind::Loyalty)
+                                .cloned()
+                                .or_else(|| Some(0.into())),
+                            _ => None,
+                        };
+                        if let Some(val) = v {
+                            vals.push(val);
+                        }
+                    }
+                } else if let Some(ids) = inline_env.bindings.get(binding) {
+                    let evaluated = self.evaluated_characteristics()?;
+                    for &id in ids {
+                        if let Some(s) = self.capture_object_snapshot(id, &evaluated) {
+                            let v = match stat {
+                                crate::program::ObjectStatKind::Power
+                                | crate::program::ObjectStatKind::BasePower => s.power,
+                                crate::program::ObjectStatKind::Toughness
+                                | crate::program::ObjectStatKind::BaseToughness => s.toughness,
+                                crate::program::ObjectStatKind::ManaValue => Some(s.mana_value),
+                                crate::program::ObjectStatKind::ColorCount => {
+                                    Some(RulesInteger::from_usize(s.colors.len()))
+                                }
+                                crate::program::ObjectStatKind::Loyalty => s
+                                    .counters
+                                    .get(&CounterKind::Loyalty)
+                                    .cloned()
+                                    .or_else(|| Some(0.into())),
+                                _ => None,
+                            };
+                            if let Some(val) = v {
+                                vals.push(val);
+                            }
+                        }
+                    }
+                }
+                let agg = match op {
+                    crate::program::StatAggregate::Sum => vals
+                        .into_iter()
+                        .fold(RulesInteger::from(0), |a, b| a.plus(&b)),
+                    crate::program::StatAggregate::Max => vals
+                        .into_iter()
+                        .max()
+                        .unwrap_or_else(|| RulesInteger::from(0)),
+                    crate::program::StatAggregate::Min => vals
+                        .into_iter()
+                        .min()
+                        .unwrap_or_else(|| RulesInteger::from(0)),
+                    crate::program::StatAggregate::CountDistinct => {
+                        let distinct: BTreeSet<RulesInteger> = vals.into_iter().collect();
+                        RulesInteger::from_usize(distinct.len())
+                    }
+                };
+                Ok(agg)
+            }
             ValueExpr::BoundCount { binding, filter } => {
                 let Some(ids) = inline_env.bindings.get(binding) else {
                     return Ok(0.into());
@@ -3588,6 +3752,7 @@ impl EffectWindow {
                                     continuous: vec![(**rule).clone()],
                                     static_conditions: std::collections::BTreeMap::new(),
                                     triggered: Vec::new(),
+                                    activated: Vec::new(),
                                 }
                             }
                             _ => return Err(EffectError::InconsistentProgram),
@@ -3746,10 +3911,10 @@ impl EffectWindow {
                                 self.eval_inline_object_query(sel, rep, event_amount, inline_env)?
                                     .into_iter()
                                     .filter(|id| {
-                                        self.window
-                                            .cards()
-                                            .get(*id)
-                                            .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                                        Some(*id) == rep.source
+                                            || self.window.cards().get(*id).is_some_and(|c| {
+                                                c.zone() == ObjectZone::Battlefield
+                                            })
                                     })
                                     .collect()
                             } else {
@@ -3793,15 +3958,17 @@ impl EffectWindow {
                                             power,
                                             toughness,
                                         } => {
-                                            let p = self.resolve_inline_value_expr(
+                                            let p = self.resolve_inline_value_expr_env(
                                                 rep,
                                                 power,
                                                 event_amount,
+                                                inline_env,
                                             )?;
-                                            let t = self.resolve_inline_value_expr(
+                                            let t = self.resolve_inline_value_expr_env(
                                                 rep,
                                                 toughness,
                                                 event_amount,
+                                                inline_env,
                                             )?;
                                             parts_vec.push(
                                                 crate::characteristics::ResolvedPart::SetPT(
@@ -3813,10 +3980,11 @@ impl EffectWindow {
                                             );
                                         }
                                         crate::characteristics::ResolvedPartSpec::SetPower(expr) => {
-                                            let p = self.resolve_inline_value_expr(
+                                            let p = self.resolve_inline_value_expr_env(
                                                 rep,
                                                 expr,
                                                 event_amount,
+                                                inline_env,
                                             )?;
                                             parts_vec.push(
                                                 crate::characteristics::ResolvedPart::SetPower(p),
@@ -3825,10 +3993,11 @@ impl EffectWindow {
                                         crate::characteristics::ResolvedPartSpec::SetToughness(
                                             expr,
                                         ) => {
-                                            let t = self.resolve_inline_value_expr(
+                                            let t = self.resolve_inline_value_expr_env(
                                                 rep,
                                                 expr,
                                                 event_amount,
+                                                inline_env,
                                             )?;
                                             parts_vec.push(
                                                 crate::characteristics::ResolvedPart::SetToughness(
@@ -3873,6 +4042,12 @@ impl EffectWindow {
                                     }
                                     _ => crate::characteristics::ResolvedDuration::NoStatedDuration,
                                 };
+                                let all_on_bf = affected.iter().all(|id| {
+                                    self.window
+                                        .cards()
+                                        .get(*id)
+                                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                                });
                                 let before = self.rules_snapshot(None)?;
                                 let effect = self.characteristics.add_effect_for_objects(
                                     synthetic_entry,
@@ -3880,24 +4055,26 @@ impl EffectWindow {
                                     parts,
                                     dur,
                                 )?;
-                                self.emit_from(
-                                    cause.clone(),
-                                    &before,
-                                    None,
-                                    append,
-                                    |previous, current, _| {
-                                        let appearances =
-                                            occurrence_flow::characteristic_appearance_changes(
-                                                previous,
-                                                current,
-                                                effect.affected.iter().copied(),
-                                            )?;
-                                        Ok(vec![RulesOccurrence::ContinuousEffectCreated {
-                                            effect,
-                                            appearances,
-                                        }])
-                                    },
-                                )?;
+                                if all_on_bf {
+                                    self.emit_from(
+                                        cause.clone(),
+                                        &before,
+                                        None,
+                                        append,
+                                        |previous, current, _| {
+                                            let appearances =
+                                                occurrence_flow::characteristic_appearance_changes(
+                                                    previous,
+                                                    current,
+                                                    effect.affected.iter().copied(),
+                                                )?;
+                                            Ok(vec![RulesOccurrence::ContinuousEffectCreated {
+                                                effect,
+                                                appearances,
+                                            }])
+                                        },
+                                    )?;
+                                }
                             }
                         }
                         _ => {}
@@ -4030,6 +4207,26 @@ impl EffectWindow {
                             (candidates[..n].to_vec(), candidates[n..].to_vec())
                         }
                     };
+                    let pre_move_snapshots = if !targets.is_empty() {
+                        let evaluated = self.evaluated_characteristics()?;
+                        targets
+                            .iter()
+                            .filter_map(|&id| self.capture_object_snapshot(id, &evaluated))
+                            .collect::<Vec<_>>()
+                    } else {
+                        Vec::new()
+                    };
+                    if let Some(slot) = spec.bind_snapshots {
+                        inline_env
+                            .snapshots
+                            .insert(slot, pre_move_snapshots.clone());
+                    }
+                    if let Some(slot) = spec.bind_moved {
+                        inline_env
+                            .snapshots
+                            .insert(slot, pre_move_snapshots.clone());
+                    }
+                    inline_env.last_moved_snapshots = pre_move_snapshots;
                     let result_ids: Vec<ObjectId> = match &spec.destination {
                         crate::toolbox::ZoneDest::None => targets,
                         crate::toolbox::ZoneDest::Battlefield {

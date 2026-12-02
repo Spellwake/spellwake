@@ -9466,4 +9466,55 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn lane_b_wave_b17_cards_lower_and_validate() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = [
+            // Batch 1: Entry-copy type replacement & conditional keyword grants (4)
+            "Machine God's Effigy",
+            "Imposter Mech",
+            "Flesh Duplicate",
+            "Moritte of the Frost",
+            // Batch 2: Emblems with activated abilities & graveyard cast-exile folding (2)
+            "Jaya Ballard",
+            "Karn, Living Legacy",
+            // Batch 3: Runtime-bound ForAsLongAs durations (2)
+            "Eriette, the Beguiler",
+            "Garland, Royal Kidnapper",
+            // Batch 4: Activation object-mana costs, target-stat reduction, repeatable cast cost & craft stat (5)
+            "Back from the Brink",
+            "Merseine",
+            "Belt of Giant Strength",
+            "Jade Seedstones // Jadeheart Attendant",
+            "Taste of Paradise",
+            // Batch 5: As-enters LKI snapshot binding & cast-time creature type choice (2)
+            "Dracoplasm",
+            "Caller of the Hunt",
+            // Batch 6: Die-roll state tracks, loyalty removal, exploit, unattach subtype, adapt & reflect replacements (6)
+            "Luck Bobblehead",
+            "Way of the Mind Sculptor",
+            "Silumgar Scavenger",
+            "Shuriken",
+            "Biomancer's Familiar",
+            "Eye for an Eye",
+        ];
+        let mut failures = Vec::new();
+        for name in names {
+            let Some(card) = inventory.cards.iter().find(|c| c.name == name) else {
+                failures.push(format!("{name}: not found in catalogue"));
+                continue;
+            };
+            if let Err(err) = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true) {
+                failures.push(format!("{name}: {}", err.reason_code()));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B17 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

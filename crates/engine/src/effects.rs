@@ -7039,6 +7039,56 @@ impl EffectWindow {
                 player: Some(entry.controller()),
                 created_in_turn: Some(self.current_turn_number),
             }),
+            ResolvedDuration::WhileBound(
+                crate::characteristics::ResolvedBoundDuration::WhileAttached { attachment: None },
+            ) => {
+                let Some(att) = self
+                    .execution_bindings(entry.id())
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| {
+                        t.causes
+                            .members()
+                            .iter()
+                            .find_map(crate::occurrence::TriggerCauseMember::subject_object_id)
+                    })
+                else {
+                    return Ok(None);
+                };
+                let evaluated = self.evaluated_characteristics()?;
+                let still_attached = evaluated
+                    .get(att)
+                    .is_some_and(|o| o.zone == ObjectZone::Battlefield && o.attached_to.is_some());
+                if !still_attached {
+                    return Ok(None);
+                }
+                Some(ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::WhileAttached {
+                        attachment: Some(att),
+                    },
+                ))
+            }
+            ResolvedDuration::WhileBound(
+                crate::characteristics::ResolvedBoundDuration::WhilePlayerIsMonarch {
+                    player: None,
+                },
+            ) => {
+                let seat = self
+                    .execution_bindings(entry.id())
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| t.causes.members().iter().find_map(|m| m.related_player))
+                    .or(self.characteristics.monarch);
+                let Some(seat) = seat else {
+                    return Ok(None);
+                };
+                if self.characteristics.monarch != Some(seat) {
+                    return Ok(None);
+                }
+                Some(ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::WhilePlayerIsMonarch {
+                        player: Some(seat),
+                    },
+                ))
+            }
             ResolvedDuration::WhileControllingAbilitySource => {
                 let (StackKind::ActivatedAbility { source }
                 | StackKind::TriggeredAbility { source }) = entry.kind()
@@ -8813,6 +8863,13 @@ impl EffectWindow {
         {
             destination = redirect;
         }
+        let carried_as_enters_effects =
+            if destination == crate::program::PublicZoneDestination::Battlefield {
+                self.characteristics
+                    .take_resolved_effects_for_object(object)
+            } else {
+                Vec::new()
+            };
         let movement = self
             .complete_at_cut(
                 entry,
@@ -8831,6 +8888,12 @@ impl EffectWindow {
                 movement.before.id(),
                 movement.after.id(),
             );
+            for (parts, dur) in carried_as_enters_effects {
+                let mut affected = BTreeSet::new();
+                affected.insert(movement.after.id());
+                self.characteristics
+                    .add_effect_for_objects(entry.id(), affected, parts, dur)?;
+            }
         }
         Ok(RuleProgress::new(
             self,

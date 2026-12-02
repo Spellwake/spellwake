@@ -1412,6 +1412,18 @@ impl EffectWindow {
         } else {
             quoted
         };
+        let first_target_obj = match target.or_else(|| match &origin {
+            ActivationOrigin::PermanentTargets(targets)
+            | ActivationOrigin::SelectedCostWithTargets { targets, .. }
+                if targets.len() == 1 =>
+            {
+                targets.first().copied()
+            }
+            _ => None,
+        }) {
+            Some(TargetRef::Object(id)) => Some(id),
+            _ => None,
+        };
         let quoted = if granting_effect.is_none()
             && let Some(reduction_expr) = current
                 .printed_text
@@ -1432,7 +1444,7 @@ impl EffectWindow {
                 source,
                 controller: actor,
                 name_rules: &self.name_rules,
-                trigger_subject: None,
+                trigger_subject: first_target_obj,
                 related_player: None,
                 defending_player: None,
             };
@@ -1559,6 +1571,48 @@ impl EffectWindow {
                 .minus(&i64::from(*discount).into())
                 .max(0.into());
             reduced
+        } else {
+            quoted
+        };
+        let quoted = if granting_effect.is_none()
+            && let Some(obj_cost_src) = current
+                .printed_text
+                .activation_tables
+                .pay_object_mana_cost
+                .get(&selected.id)
+        {
+            let ref_obj = match obj_cost_src {
+                crate::activated::ObjectManaCostSource::EnchantedObject => {
+                    match current.attached_to {
+                        Some(TargetRef::Object(host)) => Some(host),
+                        _ => None,
+                    }
+                }
+                crate::activated::ObjectManaCostSource::ExiledCostCard => match &origin {
+                    ActivationOrigin::SelectedCost { objects, .. }
+                    | ActivationOrigin::SelectedCostWithTargets { objects, .. } => {
+                        objects.first().copied()
+                    }
+                    _ => None,
+                },
+            };
+            if let Some(ref_id) = ref_obj
+                && let Some(extra_mana) =
+                    self.copiable_program(ref_id).and_then(|p| match &p.kind {
+                        crate::program::ProgramKind::Permanent(perm) => perm.casting_cost.clone(),
+                        crate::program::ProgramKind::Spell(spell) => Some(spell.cost.clone()),
+                    })
+            {
+                let mut combined = quoted;
+                combined.generic = combined.generic.plus(&extra_mana.generic);
+                for (mt, qty) in extra_mana.required {
+                    let entry = combined.required.entry(mt).or_insert_with(|| 0.into());
+                    *entry = entry.plus(&qty);
+                }
+                combined
+            } else {
+                quoted
+            }
         } else {
             quoted
         };

@@ -3789,6 +3789,17 @@ impl SplitCard {
                             .mana_cost_reductions
                             .insert(new_id, v.clone());
                     }
+                    if let Some(v) = self
+                        .right
+                        .activation_tables
+                        .pay_object_mana_cost
+                        .get(&old_id)
+                    {
+                        combined
+                            .activation_tables
+                            .pay_object_mana_cost
+                            .insert(new_id, *v);
+                    }
                     if let Some(v) = self.right.activation_tables.cost_increases.get(&old_id) {
                         combined
                             .activation_tables
@@ -7740,6 +7751,7 @@ impl ExecutableBody {
                                     continuous,
                                     static_conditions,
                                     triggered,
+                                    activated,
                                 } => {
                                     for (id, cond) in static_conditions {
                                         if !continuous.iter().any(|ab| ab.id() == *id)
@@ -7753,9 +7765,20 @@ impl ExecutableBody {
                                     if label.trim().is_empty()
                                         || (continuous.is_empty()
                                             && triggered.is_empty()
-                                            )
+                                            && activated.is_empty())
                                     {
                                         return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    for act in activated {
+                                        if !act.ability.mana_cost.valid() {
+                                            return Err(DefinitionError::InvalidInstruction);
+                                        }
+                                        act.ability
+                                            .body
+                                            .validate_in(vocabulary, BodyContext::ACTIVATED)?;
+                                        for ec in &act.extra_costs {
+                                            ec.validate(vocabulary)?;
+                                        }
                                     }
                                     let mut static_ids = BTreeSet::new();
                                     for ability in continuous {
@@ -9804,6 +9827,7 @@ impl ExecutableBody {
                         ability.as_ref(),
                         crate::characteristics::StaticContinuousAbility::EventReplacement { .. }
                             | crate::characteristics::StaticContinuousAbility::DrawRule { .. }
+                            | crate::characteristics::StaticContinuousAbility::DamageRule { .. }
                     )
                 {
                     return Err(DefinitionError::InvalidInstruction);
@@ -11181,6 +11205,9 @@ pub struct ActivationTables {
     >,
     /// Generic mana cost reduction when activating an ability targeting a permanent matching `ObjectFilter`.
     pub target_cost_reductions: BTreeMap<crate::activated::ActivatedAbilityId, (ObjectFilter, u8)>,
+    /// Dynamic mana cost equal to the printed mana cost of a referenced object (e.g. Back from the Brink, Merseine).
+    pub pay_object_mana_cost:
+        BTreeMap<crate::activated::ActivatedAbilityId, crate::activated::ObjectManaCostSource>,
     /// Signed loyalty costs keyed by activated ability; represented but admission is gated.
     pub loyalty_costs: BTreeMap<crate::activated::ActivatedAbilityId, i32>,
     /// Loyalty abilities whose printed cost is −X, keyed by ability identity.
@@ -13437,7 +13464,15 @@ impl Program {
             return Err(DefinitionError::InvalidInstruction);
         }
         for expr in self.activation_tables.cost_reductions.values() {
-            expr.validate_world_expr(vocabulary)?;
+            if !matches!(
+                expr,
+                ValueExpr::ObjectStat {
+                    subject: ValueObjectRef::TriggerSubject,
+                    ..
+                }
+            ) {
+                expr.validate_world_expr(vocabulary)?;
+            }
         }
         for (mana, cond) in self.activation_tables.mana_cost_reductions.values() {
             if !mana.valid() || mana.total() == 0.into() {

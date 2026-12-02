@@ -87,6 +87,7 @@ impl EffectWindow {
                         continuous: vec![(**rule).clone()],
                         static_conditions: std::collections::BTreeMap::new(),
                         triggered: Vec::new(),
+                        activated: Vec::new(),
                     }
                 }
                 _ => return Err(EffectError::InconsistentProgram),

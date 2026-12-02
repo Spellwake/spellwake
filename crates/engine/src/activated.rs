@@ -9,6 +9,16 @@ use crate::{
     stack_window::StackEntryId,
 };
 
+/// Dynamic mana cost equal to the printed mana cost of a referenced object
+/// (e.g. Back from the Brink, Merseine).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectManaCostSource {
+    /// Printed mana cost of the card exiled as part of this ability's activation cost.
+    ExiledCostCard,
+    /// Printed mana cost of the permanent this Aura/Equipment is attached to.
+    EnchantedObject,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ActivatedAbilityId(pub u64);
 

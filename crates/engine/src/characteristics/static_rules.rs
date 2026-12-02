@@ -553,8 +553,12 @@ pub enum StaticDamageKind {
 pub enum DamagePreventMode {
     All,
     UpTo(u8),
-    Half { round_up: bool },
+    Half {
+        round_up: bool,
+    },
     UpToSourceCounters(crate::effects::CounterKind),
+    /// Prevent zero damage while passing the full damage amount to `followup` (e.g. Eye for an Eye).
+    NoneReflect,
 }
 
 /// Immediate followup applied after damage is prevented by [`StaticDamageOp::PreventAndFollowup`].

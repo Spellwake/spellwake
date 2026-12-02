@@ -444,7 +444,39 @@ pub(crate) fn lower_activated_ability(
         let mut filtered_costs: Vec<v2::Cost> = Vec::with_capacity(cost.len());
         let mut put_zone_costs: Vec<spellwake_engine::activated::PutZoneActivationCost> =
             Vec::new();
+        let mut pay_object_mana_cost: Option<spellwake_engine::activated::ObjectManaCostSource> =
+            None;
         for c in cost {
+            if let v2::Cost::PayObjectManaCost {
+                subject,
+                reduction: None,
+            } = c
+            {
+                let src = match subject {
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent
+                        | v2::AnaphoraRef::EquippedCreature,
+                    ) => Some(spellwake_engine::activated::ObjectManaCostSource::EnchantedObject),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatObject,
+                    ) if cost
+                        .iter()
+                        .any(|other| matches!(other, v2::Cost::Exile { .. })) =>
+                    {
+                        Some(spellwake_engine::activated::ObjectManaCostSource::ExiledCostCard)
+                    }
+                    _ => None,
+                };
+                if let Some(src) = src
+                    && pay_object_mana_cost.replace(src).is_none()
+                {
+                    continue;
+                }
+            }
             if let v2::Cost::ScaledMana { base, scale } = c
                 && let Ok(unit) = lower_pure_generic_discount_u8(Some(base))
             {
@@ -478,6 +510,9 @@ pub(crate) fn lower_activated_ability(
         }
         let (mana_cost, source_cost, hybrids, extra_costs) =
             lower_activation_cost_parts(&filtered_costs, from_graveyard, ctx)?;
+        if cost.iter().any(|c| matches!(c, v2::Cost::Exile { .. })) {
+            ctx.last_exiled_cost = true;
+        }
         if let Some(only_mt) = spend_only_color_on_x {
             let has_snow = extra_costs
                 .iter()
@@ -728,6 +763,12 @@ pub(crate) fn lower_activated_ability(
                 .activation_tables
                 .put_zone_costs
                 .insert(id, put_zone_costs);
+        }
+        if let Some(src) = pay_object_mana_cost {
+            program
+                .activation_tables
+                .pay_object_mana_cost
+                .insert(id, src);
         }
         if let Some(tred) = inline_target_cost_reduction {
             program
@@ -1957,6 +1998,16 @@ pub(crate) fn lower_additional_cast_costs(
     let mut idx = 0;
     while idx < costs.len() {
         let atom = &costs[idx];
+        // "As an additional cost to cast this spell, choose a creature type" on a permanent
+        // (e.g. Caller of the Hunt): record the chosen creature type via `EntryTap::ChooseCreatureType`.
+        if let v2::Cost::ChooseCharacteristic(v2::CharacteristicKind::CreatureType) = atom
+            && let ProgramKind::Permanent(perm) = &mut program.kind
+            && perm.entry_tap.is_none()
+        {
+            perm.entry_tap = Some(spellwake_engine::land::EntryTap::ChooseCreatureType);
+            idx += 1;
+            continue;
+        }
         // "Behold a <filter> and exile it": compiled as `[Behold(filter), ExileSelf]` or
         // `[BeholdCount { count, filter }, ExileSelf]`. Lower to exiling that many matching
         // permanents you control or cards from your hand.

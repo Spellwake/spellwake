@@ -6993,7 +6993,6 @@ fn is_supported_inline_replacement_body_with(
         Instruction::ZoneOp(spec) => {
             is_supported_inline_zone_selection(&spec.selection)
                 && query_ok(&spec.source)
-                && spec.bind_snapshots.is_none()
                 && spec
                     .shuffle_library
                     .as_ref()
@@ -7120,6 +7119,9 @@ fn is_supported_inline_replacement_body_with(
                                 spellwake_engine::characteristics::ResolvedPartSpec::Abilities(_)
                                     | spellwake_engine::characteristics::ResolvedPartSpec::Type(_)
                                     | spellwake_engine::characteristics::ResolvedPartSpec::SetPT(_)
+                                    | spellwake_engine::characteristics::ResolvedPartSpec::SetPTExpr { .. }
+                                    | spellwake_engine::characteristics::ResolvedPartSpec::SetPower(_)
+                                    | spellwake_engine::characteristics::ResolvedPartSpec::SetToughness(_)
                                     | spellwake_engine::characteristics::ResolvedPartSpec::ModifyPT(_)
                                     | spellwake_engine::characteristics::ResolvedPartSpec::Color(_)
                                     | spellwake_engine::characteristics::ResolvedPartSpec::BlockingRestriction(_)
@@ -9489,4 +9491,87 @@ fn build_damaged_by_matching_dies_exile(
         from_zone: None,
         cast_from_exile: false,
     })
+}
+
+/// Lower extended `Effect::NextTimeReplacement` patterns (e.g. Biomancer's Familiar, Eye for an Eye).
+pub(crate) fn lower_next_time_replacement_ext(
+    event: &v2::TriggerEvent,
+    instead: &[v2::Effect],
+    dur: ResolvedDuration,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if let v2::TriggerEvent::SubjectState {
+        subject,
+        event: v2::SubjectTriggerKind::Adapts,
+    } = event
+    {
+        let query = crate::v2_lowering::atoms::lower_subject_to_query(subject, acc, ctx)?;
+        acc.push(Instruction::UpdateStateTrack {
+            key: Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(query)),
+                name: "adapt_ignore_plus_one".to_owned(),
+            }),
+            op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                EngineValueExpr::literal(1),
+            )),
+        });
+        return Ok(());
+    }
+    // Eye for an Eye: "The next time a source of your choice would deal damage to you this turn,
+    // instead that source deals that much damage to you and ~ deals that much damage to that source's controller."
+    if let v2::TriggerEvent::DealsDamage {
+        combat_only,
+        noncombat_only,
+        source: Some(src_subj),
+        target: Some(v2::SubjectRef::Player(v2::PlayerRef::You)),
+    } = event
+        && let v2::SubjectRef::Group(src_flt) = src_subj
+        && src_flt
+            .predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::OfPlayerChoice(v2::PlayerRef::You)))
+        && instead.iter().any(|eff| {
+            matches!(
+                eff,
+                v2::Effect::DealDamage {
+                    source: v2::SubjectRef::SelfObject,
+                    target: v2::SubjectRef::Player(_),
+                    ..
+                }
+            )
+        })
+    {
+        let kind = if *combat_only {
+            StaticDamageKind::CombatOnly
+        } else if *noncombat_only {
+            StaticDamageKind::NoncombatOnly
+        } else {
+            StaticDamageKind::Any
+        };
+        acc.push(Instruction::ApplyContinuous(Box::new(
+            ApplyContinuousSpec::temporary_rule(
+                TemporaryRuleKind::one_shot_event_replacement(
+                    StaticContinuousAbility::DamageRule {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticDamageRule::ModifyDamage {
+                            source: None,
+                            source_controller: PlayerRelation::AnyParticipant,
+                            recipient: StaticDamageRecipient::Controller,
+                            kind,
+                            op: StaticDamageOp::PreventAndFollowup {
+                                mode: DamagePreventMode::NoneReflect,
+                                followup: DamagePreventFollowup::DealPreventedToSourceController,
+                            },
+                        },
+                    },
+                ),
+                dur,
+            ),
+        )));
+        return Ok(());
+    }
+    Err(LoweringError::Unsupported(
+        "v2:effect-next-time-replacement",
+    ))
 }
