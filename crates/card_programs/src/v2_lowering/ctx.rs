@@ -86,6 +86,8 @@ pub(crate) struct LowerCtx<'a> {
     pub self_antecedent: bool,
     pub last_antecedent_is_source: bool,
     pub attached_host_antecedent: bool,
+    /// Reference for a paired-partner anaphora inside `BranchCondition(SubjectState(Paired))`.
+    pub paired_partner_antecedent: Option<spellwake_engine::program::RelationReference>,
     pub delayed_tag_key: Option<(TagKey, Option<spellwake_engine::toolbox::QueryZone>)>,
     /// Player stat compared by an enclosing strict-unique-extremum intervening-if (e.g. Wild Mammoth, Sokenzan Renegade).
     pub extremum_player_stat: Option<spellwake_engine::toolbox::PlayerExtremumStat>,
@@ -264,6 +266,7 @@ impl<'a> LowerCtx<'a> {
             self_antecedent: false,
             last_antecedent_is_source: false,
             attached_host_antecedent: false,
+            paired_partner_antecedent: None,
             delayed_tag_key: None,
             extremum_player_stat: None,
             intervening_if_object_filter: None,

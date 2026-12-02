@@ -16,7 +16,7 @@ use spellwake_engine::{
         DamagePreventMode, LibraryTopPermission, ReplaceableEvent, ResolvedDuration,
         ResolvedPartSpec, ResolvedPartsSpec, StaticAbilityId, StaticContinuousAbility,
         StaticDamageKind, StaticDamageOp, StaticDamageRecipient, StaticDamageRule,
-        StaticModifierRule, StaticReplacementAction,
+        StaticReplacementAction,
     },
     damage::{
         DamageSourceChoiceFilter, PreventionRecipientSpec, PreventionSourceSpec, TurnPreventionSpec,
@@ -10868,49 +10868,7 @@ fn lower_one_effect(
         v2::Effect::ActivateLoyaltyTwiceThisTurn {
             subject,
             additional,
-        } => {
-            let is_all_your_planeswalkers = match subject {
-                None => true,
-                Some(
-                    v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f),
-                ) => {
-                    f.all_types.union(f.any_types) == ast::CardTypeMask::PLANESWALKER
-                        && matches!(f.controller, None | Some(ast::ControllerRelation::You))
-                        && f.owner.is_none()
-                        && f.forbidden_types.is_empty()
-                        && f.subtypes.is_empty()
-                        && f.forbidden_subtypes.is_empty()
-                        && f.predicates.is_empty()
-                        && f.flags.is_empty()
-                        && f.zones.is_empty()
-                }
-                _ => false,
-            };
-            if !is_all_your_planeswalkers {
-                return Err(LoweringError::Unsupported(
-                    "v2:effect-activate-loyalty-twice-scoped-subject",
-                ));
-            }
-            if *additional {
-                for _ in 0..2 {
-                    acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
-                        PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                        EnginePlayerMutation::TurnFlow(TurnFlowOp::AdditionalLoyaltyActivation),
-                    ))));
-                }
-            } else {
-                acc.push(Instruction::ApplyContinuous(Box::new(
-                    ApplyContinuousSpec::temporary_rule(
-                        TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
-                            id: ctx.alloc_static_id(),
-                            rule: StaticModifierRule::TwiceLoyaltyPerTurn { self_only: false },
-                        }),
-                        ResolvedDuration::UntilEndOfTurn,
-                    ),
-                )));
-            }
-            Ok(())
-        }
+        } => mutation::lower_activate_loyalty_twice(subject.as_ref(), *additional, acc, ctx),
         v2::Effect::EntersTappedAndAttacking {
             actor,
             subject,
@@ -18627,7 +18585,13 @@ pub(super) fn lower_branch_condition(
                 ctx.last_moved_binding = Some(top_slot);
             }
         }
-        lower_effects_into(effective_then, acc, ctx)?;
+        let prev_paired = ctx.paired_partner_antecedent;
+        if let Some(rel_ref) = condition::paired_partner_relation_for_cond(cond, acc, ctx) {
+            ctx.paired_partner_antecedent = Some(rel_ref);
+        }
+        let then_res = lower_effects_into(effective_then, acc, ctx);
+        ctx.paired_partner_antecedent = prev_paired;
+        then_res?;
         let then_moved = ctx.last_moved_binding;
         let then_unchosen = ctx.last_unchosen_binding;
         let then_succeeded = ctx.last_succeeded_binding;

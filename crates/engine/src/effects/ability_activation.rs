@@ -753,15 +753,16 @@ impl EffectWindow {
                             && self
                                 .active_temporary_static(active, &evaluated)
                                 .is_some_and(|ab| {
-                                    matches!(
-                                        ab,
+                                    match ab {
                                         crate::characteristics::StaticContinuousAbility::Modifier {
-                                            rule: crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
-                                                self_only: false,
-                                            },
+                                            rule:
+                                                crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
+                                                    self_only,
+                                                },
                                             ..
-                                        }
-                                    )
+                                        } => !self_only || active.source_object == Some(source),
+                                        _ => false,
+                                    }
                                 })
                     }))
             {

@@ -12647,3 +12647,55 @@ pub(super) fn lower_exchange_text_box(
     )));
     Ok(())
 }
+
+pub(super) fn lower_activate_loyalty_twice(
+    subject: Option<&v2::SubjectRef>,
+    additional: bool,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx,
+) -> Result<(), LoweringError> {
+    let self_only = match subject {
+        None => Some(false),
+        Some(v2::SubjectRef::SelfObject) if !additional => Some(true),
+        Some(v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f))
+            if f.all_types.union(f.any_types) == ast::CardTypeMask::PLANESWALKER
+                && matches!(f.controller, None | Some(ast::ControllerRelation::You))
+                && f.owner.is_none()
+                && f.forbidden_types.is_empty()
+                && f.subtypes.is_empty()
+                && f.forbidden_subtypes.is_empty()
+                && f.predicates.is_empty()
+                && f.flags.is_empty()
+                && f.zones.is_empty() =>
+        {
+            Some(false)
+        }
+        _ => None,
+    };
+    let Some(self_only) = self_only else {
+        return Err(LoweringError::Unsupported(
+            "v2:effect-activate-loyalty-twice-scoped-subject",
+        ));
+    };
+    if additional {
+        for _ in 0..2 {
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                EnginePlayerMutation::TurnFlow(
+                    spellwake_engine::toolbox::TurnFlowOp::AdditionalLoyaltyActivation,
+                ),
+            ))));
+        }
+    } else {
+        acc.push(Instruction::ApplyContinuous(Box::new(
+            ApplyContinuousSpec::temporary_rule(
+                TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::TwiceLoyaltyPerTurn { self_only },
+                }),
+                ResolvedDuration::UntilEndOfTurn,
+            ),
+        )));
+    }
+    Ok(())
+}

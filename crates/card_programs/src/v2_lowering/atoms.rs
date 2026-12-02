@@ -5629,6 +5629,27 @@ pub(crate) fn lower_anaphora_to_query(
             if let Some(binding) = ctx.in_loop_object {
                 return Ok(ObjectQuery::Bound(binding));
             }
+            if let Some(rel_ref) = ctx.paired_partner_antecedent
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatObject
+                )
+            {
+                return Ok(ObjectQuery::ZoneScan {
+                    zone: QueryZone::Battlefield,
+                    filter: Box::new(EngineObjectFilter::creature().with_relation_predicate(
+                        spellwake_engine::program::ObjectRelationPredicate {
+                            property: spellwake_engine::program::SharedObjectProperty::PairedWith,
+                            reference: rel_ref,
+                            negated: false,
+                            match_all: false,
+                        },
+                    )),
+                    slice: QuerySlice::All,
+                });
+            }
             // An immediate follow-up to `CreateTokens` (e.g. "Target player creates a token.
             // Sacrifice it" or "Create a token. Put a counter on it.") refers to the created
             // token rather than an earlier unconsumed target.

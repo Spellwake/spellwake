@@ -60,6 +60,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Construct".to_string(),
         "Demon".to_string(),
         "Dragon".to_string(),
+        "Drone".to_string(),
         "Druid".to_string(),
         "Dwarf".to_string(),
         "Efreet".to_string(),
@@ -62934,4 +62935,820 @@ fn lane_c_w32_feature4_hostile_negotiations_and_phyrexian_portal_two_piles() {
         in_lib, 7,
         "remaining 5 cards of other pile + 2 untouched library cards = 7 in library"
     );
+}
+
+#[test]
+fn wave_b29_kaito_scoped_twice_loyalty_per_turn() {
+    let vocab = test_vocab();
+    let kaito_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000b291".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000b292".to_string()),
+        name: "Kaito, Dancing Shadow".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Kaito, Dancing Shadow".to_string(),
+            type_line: Some("Legendary Planeswalker — Kaito".to_string()),
+            oracle_text: Some(
+                "Whenever one or more creatures you control deal combat damage to a player, you may return one of them to its owner's hand. If you do, you may activate loyalty abilities of Kaito twice this turn rather than only once.\n\
+                 +1: Up to one target creature can't attack or block until your next turn.\n\
+                 0: Draw a card.\n\
+                 −2: Create a 2/2 colorless Drone artifact creature token with deathtouch and \"When this token leaves the battlefield, each opponent loses 2 life and you gain 2 life.\""
+                    .to_string(),
+            ),
+            mana_cost: Some("{2}{U}{B}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let kaito_inv = spellwake_content::Inventory::single_custom(
+        kaito_card,
+        vec![Some("3".to_string())],
+        vec![None],
+        None,
+        vec!["U".to_string(), "B".to_string()],
+    );
+    let kaito = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &kaito_inv.cards[0],
+        Some(&kaito_inv),
+        &vocab,
+        true,
+    )
+    .expect("Kaito must compile");
+    kaito.validate(&vocab).expect("Kaito must validate");
+
+    let other_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000b293".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000b294".to_string()),
+        name: "Jace, Test Walker".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Jace, Test Walker".to_string(),
+            type_line: Some("Legendary Planeswalker — Jace".to_string()),
+            oracle_text: Some("0: Draw a card.".to_string()),
+            mana_cost: Some("{2}{U}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let other_inv = spellwake_content::Inventory::single_custom(
+        other_card,
+        vec![Some("3".to_string())],
+        vec![None],
+        None,
+        vec!["U".to_string()],
+    );
+    let other_walker = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &other_inv.cards[0],
+        Some(&other_inv),
+        &vocab,
+        true,
+    )
+    .expect("Other walker must compile");
+    other_walker
+        .validate(&vocab)
+        .expect("Other walker must validate");
+
+    let kaito_draw_ab = kaito
+        .activation_tables
+        .loyalty_costs
+        .iter()
+        .find_map(|(&id, &cost)| (cost == 0).then_some(id))
+        .expect("Kaito 0 loyalty ability");
+    let other_draw_ab = other_walker
+        .activation_tables
+        .loyalty_costs
+        .iter()
+        .find_map(|(&id, &cost)| (cost == 0).then_some(id))
+        .expect("Other walker 0 loyalty ability");
+
+    let bear = compile_card(
+        &vocab,
+        "Hasty Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+
+    let mut g = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: kaito,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: other_walker,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 2),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        10,
+    );
+
+    let kaito_hand = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: kaito_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Black, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let other_hand = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: other_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let kaito_id = object(&g, 1).id();
+    let other_id = object(&g, 2).id();
+    let bear_id = object(&g, 3).id();
+
+    // Advance from PrecombatMain -> BeginningCombat -> DeclareAttackers and attack Bob with Bear.
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = pass(&g);
+    }
+    assert_eq!(
+        g.turn().expect("turn").position().step,
+        Step::DeclareAttackers
+    );
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Pay attack costs (none), pass priority into DeclareBlockers, declare no blockers.
+
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        g.turn().expect("turn").position().step,
+        Step::DeclareBlockers
+    );
+    if g.pending_decision().is_some() {
+        g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+    }
+
+    // Pass to CombatDamage: Bear deals 2 to Bob, Kaito trigger fires.
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(g.turn().expect("turn").position().step, Step::CombatDamage);
+    assert_eq!(life(&g, BOB), 18.into());
+
+    // Resolve Kaito trigger: choose Yes on optional bounce and pick Bear.
+    g = pass(&g);
+    g = pass(&g);
+    assert!(g.pending_decision().is_some());
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bear_id])),
+        );
+    }
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Hand(ALICE));
+
+    // Advance to PostcombatMain.
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        g = pass(&g);
+    }
+    let hand_before = hand_count(&g, ALICE);
+
+    // 1st Kaito activation succeeds.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: kaito_id,
+            ability: kaito_draw_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(hand_count(&g, ALICE), hand_before + 1);
+
+    // 2nd Kaito activation succeeds (scoped temporary rule allows twice this turn).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: kaito_id,
+            ability: kaito_draw_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(hand_count(&g, ALICE), hand_before + 2);
+
+    // 3rd Kaito activation must be rejected.
+    let third_kaito = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: kaito_id,
+            ability: kaito_draw_ab,
+            payment: None,
+        },
+    });
+    assert!(
+        third_kaito.is_err(),
+        "3rd loyalty activation on Kaito must fail"
+    );
+
+    // Other planeswalker gets only 1 activation (Kaito's rule is self_only: true).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: other_id,
+            ability: other_draw_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(hand_count(&g, ALICE), hand_before + 3);
+
+    let second_other = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: other_id,
+            ability: other_draw_ab,
+            payment: None,
+        },
+    });
+    assert!(
+        second_other.is_err(),
+        "2nd loyalty activation on another planeswalker must fail (Kaito rule is scoped to Kaito)"
+    );
+}
+
+#[test]
+fn wave_b29_jin_sakai_sole_attacker_at_defending_player() {
+    let vocab = test_vocab();
+    let jin = compile_card(
+        &vocab,
+        "Jin Sakai, Ghost of Tsushima",
+        "Legendary Creature — Human Samurai",
+        Some("{1}{W}{U}{B}"),
+        Some(("2", "4")),
+        "Whenever Jin Sakai deals combat damage to a player, draw a card.\n\
+         Whenever a creature you control attacks a player, if no other creatures are attacking that player, choose one —\n\
+         • Standoff — It gains double strike until end of turn.\n\
+         • Ghost — It can't be blocked this turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Hasty Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+
+    // Case A: Sole attacker at Bob -> Jin Sakai trigger fires; choose Standoff (Double Strike) -> 4 damage.
+    {
+        let mut g = start_game_at(
+            vocab.clone(),
+            vec![
+                SeedCard {
+                    card: CardId(1),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: jin.clone(),
+                },
+                SeedCard {
+                    card: CardId(2),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: bear.clone(),
+                },
+            ],
+            &[],
+            8,
+            Step::BeginningCombat,
+        );
+        let bear_id = object(&g, 2).id();
+        g = pass(&g);
+        g = pass(&g);
+        assert_eq!(
+            g.turn().expect("turn").position().step,
+            Step::DeclareAttackers
+        );
+        g = reply(
+            &g,
+            DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+                attacker: bear_id,
+                defender: BOB,
+                defending_planeswalker: None,
+            }]),
+        );
+        if g.pending_decision().is_some() {
+            g = reply(
+                &g,
+                DecisionReply::TriggerModes(vec![spellwake_engine::mana::CastMode {
+                    mode: 0,
+                    target: None,
+                    targets: Vec::new(),
+                }]),
+            );
+        }
+        assert!(
+            !g.execution().window().entries().is_empty(),
+            "Jin Sakai trigger must go on the stack for a sole attacker"
+        );
+        g = resolve_top(&g);
+        assert!(
+            g.execution()
+                .evaluated_characteristics()
+                .expect("eval")
+                .get(bear_id)
+                .expect("bear")
+                .has_keyword(spellwake_engine::characteristics::KeywordAbility::DoubleStrike),
+            "sole attacker must gain double strike from Standoff mode"
+        );
+    }
+
+    // Case B: Two creatures attack Bob -> Jin Sakai intervening-if is false, trigger does not fire.
+    {
+        let mut g = start_game_at(
+            vocab,
+            vec![
+                SeedCard {
+                    card: CardId(1),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: jin,
+                },
+                SeedCard {
+                    card: CardId(2),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: bear.clone(),
+                },
+                SeedCard {
+                    card: CardId(3),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: bear,
+                },
+            ],
+            &[],
+            8,
+            Step::BeginningCombat,
+        );
+        let bear1 = object(&g, 2).id();
+        let bear2 = object(&g, 3).id();
+        g = pass(&g);
+        g = pass(&g);
+        assert_eq!(
+            g.turn().expect("turn").position().step,
+            Step::DeclareAttackers
+        );
+        g = reply(
+            &g,
+            DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bear1,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bear2,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+            ]),
+        );
+
+        assert!(
+            g.execution().window().entries().is_empty(),
+            "Jin Sakai trigger must NOT fire when two creatures attack the same player"
+        );
+    }
+}
+
+#[test]
+fn wave_b29_joint_assault_non_self_paired_partner_buff() {
+    let vocab = test_vocab();
+    let joint_assault = compile_card(
+        &vocab,
+        "Joint Assault",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Target creature gets +2/+2 until end of turn. If it's paired with a creature, that creature also gets +2/+2 until end of turn.",
+    );
+    let soulbond_dude = compile_card(
+        &vocab,
+        "Nearheath Pilgrim",
+        "Creature — Human Cleric",
+        Some("{1}{W}"),
+        Some(("2", "1")),
+        "Soulbond (You may pair this creature with another unpaired creature when either enters. They remain paired for as long as you control both of them.)\n\
+         As long as this creature is paired with another creature, both creatures have lifelink.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Case A: Target Grizzly Bears (paired with Nearheath Pilgrim); both get +2/+2, unpaired Bear stays 2/2.
+    {
+        let mut g = start_game(
+            vocab.clone(),
+            vec![
+                SeedCard {
+                    card: CardId(1),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: bear.clone(),
+                },
+                SeedCard {
+                    card: CardId(2),
+                    owner: ALICE,
+                    destination: ObjectDestination::Hand,
+                    program: soulbond_dude,
+                },
+                SeedCard {
+                    card: CardId(3),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: bear.clone(),
+                },
+                SeedCard {
+                    card: CardId(4),
+                    owner: ALICE,
+                    destination: ObjectDestination::Hand,
+                    program: joint_assault.clone(),
+                },
+            ],
+            &[
+                (ALICE, ManaType::White, 1),
+                (ALICE, ManaType::Colourless, 1),
+                (ALICE, ManaType::Green, 1),
+            ],
+        );
+        let paired_bear = object(&g, 1).id();
+        let pilgrim_hand = object(&g, 2).id();
+        let unpaired_bear = object(&g, 3).id();
+        let assault_id = object(&g, 4).id();
+
+        // Cast Nearheath Pilgrim and pair it with paired_bear via Soulbond ETB trigger.
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: pilgrim_hand,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state();
+        g = resolve_top(&g); // Pilgrim enters, Soulbond trigger goes on stack
+        g = pass(&g);
+        g = pass(&g);
+        if g.pending_decision().is_some() {
+            g = reply(&g, DecisionReply::SelectResolution(vec![paired_bear]));
+        }
+        let pilgrim_bf = object(&g, 2).id();
+
+        // Cast Joint Assault targeting paired_bear (the NON-soulbond partner).
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: assault_id,
+                target: Some(TargetRef::Object(paired_bear)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 1)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state();
+        g = resolve_top(&g);
+
+        let eval = g.execution().evaluated_characteristics().expect("eval");
+        assert_eq!(
+            eval.get(paired_bear)
+                .expect("bear")
+                .power_toughness
+                .as_ref()
+                .unwrap()
+                .derived
+                .power,
+            4.into()
+        );
+        assert_eq!(
+            eval.get(paired_bear)
+                .expect("bear")
+                .power_toughness
+                .as_ref()
+                .unwrap()
+                .derived
+                .toughness,
+            4.into()
+        );
+        assert_eq!(
+            eval.get(pilgrim_bf)
+                .expect("pilgrim")
+                .power_toughness
+                .as_ref()
+                .unwrap()
+                .derived
+                .power,
+            4.into()
+        );
+        assert_eq!(
+            eval.get(pilgrim_bf)
+                .expect("pilgrim")
+                .power_toughness
+                .as_ref()
+                .unwrap()
+                .derived
+                .toughness,
+            3.into()
+        );
+        assert_eq!(
+            eval.get(unpaired_bear)
+                .expect("unpaired")
+                .power_toughness
+                .as_ref()
+                .unwrap()
+                .derived
+                .power,
+            2.into()
+        );
+        assert_eq!(
+            eval.get(unpaired_bear)
+                .expect("unpaired")
+                .power_toughness
+                .as_ref()
+                .unwrap()
+                .derived
+                .toughness,
+            2.into()
+        );
+    }
+
+    // Case B: Target an unpaired creature -> only that creature gets +2/+2.
+    {
+        let mut g = start_game(
+            vocab,
+            vec![
+                SeedCard {
+                    card: CardId(1),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: bear.clone(),
+                },
+                SeedCard {
+                    card: CardId(2),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: bear,
+                },
+                SeedCard {
+                    card: CardId(3),
+                    owner: ALICE,
+                    destination: ObjectDestination::Hand,
+                    program: joint_assault,
+                },
+            ],
+            &[(ALICE, ManaType::Green, 1)],
+        );
+        let target_bear = object(&g, 1).id();
+        let other_bear = object(&g, 2).id();
+        let assault_id = object(&g, 3).id();
+
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: assault_id,
+                target: Some(TargetRef::Object(target_bear)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 1)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state();
+        g = resolve_top(&g);
+
+        let eval = g.execution().evaluated_characteristics().expect("eval");
+        assert_eq!(
+            eval.get(target_bear)
+                .expect("target")
+                .power_toughness
+                .as_ref()
+                .unwrap()
+                .derived
+                .power,
+            4.into()
+        );
+        assert_eq!(
+            eval.get(other_bear)
+                .expect("other")
+                .power_toughness
+                .as_ref()
+                .unwrap()
+                .derived
+                .power,
+            2.into()
+        );
+    }
+}
+
+#[test]
+fn wave_b29_aetherplasm_enters_blocking_attacker() {
+    let vocab = test_vocab();
+    let aetherplasm = compile_card(
+        &vocab,
+        "Aetherplasm",
+        "Creature — Illusion",
+        Some("{2}{U}{U}"),
+        Some(("1", "1")),
+        "Whenever this creature blocks a creature, you may return this creature to its owner's hand. If you do, you may put a creature card from your hand onto the battlefield blocking that creature.",
+    );
+    let attacker = compile_card(
+        &vocab,
+        "Hasty Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "Haste",
+    );
+    let fattie = compile_card(
+        &vocab,
+        "Goliath Bear",
+        "Creature — Bear",
+        Some("{4}{G}"),
+        Some(("5", "5")),
+        "",
+    );
+
+    let mut g = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attacker,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: aetherplasm,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: fattie,
+            },
+        ],
+        &[],
+        8,
+        Step::BeginningCombat,
+    );
+
+    let attacker_id = object(&g, 1).id();
+    let aetherplasm_id = object(&g, 2).id();
+    let fattie_hand = object(&g, 3).id();
+
+    // Alice attacks Bob with Hill Giant (3/3).
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        g.turn().expect("turn").position().step,
+        Step::DeclareAttackers
+    );
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: attacker_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Bob blocks Hill Giant with Aetherplasm (1/1).
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        g.turn().expect("turn").position().step,
+        Step::DeclareBlockers
+    );
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: aetherplasm_id,
+            attacker: attacker_id,
+        }]),
+    );
+
+    // Resolve Aetherplasm's blocks trigger: Yes to bounce, Yes to put Goliath Bear from hand blocking Hill Giant.
+    assert!(!g.execution().window().entries().is_empty());
+    g = pass(&g);
+    g = pass(&g);
+    assert!(g.pending_decision().is_some());
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert!(g.pending_decision().is_some());
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![fattie_hand])),
+        );
+    }
+
+    // Aetherplasm is back in Bob's hand; Goliath Bear is on the battlefield blocking Hill Giant!
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Hand(BOB));
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+    let fattie_bf = object(&g, 3).id();
+    let combat = g.execution().combat().expect("still in combat");
+    assert!(
+        combat
+            .blocker(fattie_bf)
+            .is_some_and(|b| b.attackers().contains(&attacker_id)),
+        "Goliath Bear must enter the battlefield blocking Hill Giant (CR 509.5g)"
+    );
+
+    // Advance to CombatDamage: Goliath Bear (5/5) kills Hill Giant (3/3), Bob takes 0 combat damage!
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(g.turn().expect("turn").position().step, Step::CombatDamage);
+    assert_eq!(life(&g, BOB), 20.into());
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
 }

@@ -1390,6 +1390,14 @@ impl ObjectFilterFlags {
     }
 
     #[must_use]
+    pub const fn difference(self, other: Self) -> Self {
+        Self {
+            lo: self.lo & !other.lo,
+            hi: self.hi & !other.hi,
+        }
+    }
+
+    #[must_use]
     pub const fn contains(self, flag: Self) -> bool {
         (self.lo & flag.lo) == flag.lo && (self.hi & flag.hi) == flag.hi
     }
@@ -1633,6 +1641,8 @@ pub enum SharedObjectProperty {
     SoleBlockerThisCombat,
     /// Candidate has the exact same set of colors as the reference object (neither is a color the other isn't).
     ExactColorSet,
+    /// Candidate permanent is soulbond-paired with the reference permanent (CR 702.95).
+    PairedWith,
 }
 
 /// Reference object(s) against which [`ObjectRelationPredicate`] compares a candidate.
