@@ -4326,6 +4326,29 @@ impl EffectWindow {
                         .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX));
                     Ok(i64::from(total.saturating_sub(own_mv)).into())
                 }
+                PlayerStatExpr::OpponentsDealtDamageThisTurn(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        match self.resolving_player_identity_at(*role, cursor) {
+                            Ok(seat) => seat,
+                            Err(_) => return Ok(0.into()),
+                        }
+                    };
+                    let count = self
+                        .window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .filter(|&p| p != seat)
+                        .filter(|opp| {
+                            self.characteristics
+                                .players_dealt_damage_this_turn
+                                .contains(opp)
+                        })
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
                 _ => self.eval_via_world_at(
                     controller,
                     expr,

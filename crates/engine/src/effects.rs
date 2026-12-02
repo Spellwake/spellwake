@@ -11164,6 +11164,15 @@ impl EffectWindow {
                 .goaded
                 .get(&id)
                 .is_some_and(|goaders| !goaders.is_empty())
+            && !self
+                .permanent_goaded
+                .get(&id)
+                .is_some_and(|goaders| !goaders.is_empty())
+            && !self
+                .timed_goads
+                .iter()
+                .any(|tg| tg.object == id && self.is_timed_goad_active(tg))
+            && !self.characteristics.goaded_objects.contains(&id)
         {
             return false;
         }

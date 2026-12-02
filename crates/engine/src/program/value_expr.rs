@@ -587,8 +587,8 @@ pub enum PlayerStatExpr {
     },
     /// Number of active opponents who control more lands than the resolving controller.
     OpponentsWithMoreLandsThanController,
-    /// Number of active opponents who were dealt damage this turn.
-    OpponentsDealtDamageThisTurn,
+    /// Number of active opponents of `ResolvingPlayer` who were dealt damage this turn.
+    OpponentsDealtDamageThisTurn(ResolvingPlayer),
     /// Number of active opponents who drew at least `min_cards` cards this turn.
     OpponentsDrewAtLeastThisTurn(u8),
     /// Number of active opponents who had at least `min_lands` lands enter under their control this turn.
@@ -1582,13 +1582,13 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerLifeLostLastTurn(p)
                 | PlayerStatExpr::ControlledDistinctCreaturePowers(p)
                 | PlayerStatExpr::PlayerCardsDrawnThisTurn(p)
-                | PlayerStatExpr::CommanderCastCount(p) => world_player(*p),
+                | PlayerStatExpr::CommanderCastCount(p)
+                | PlayerStatExpr::OpponentsDealtDamageThisTurn(p) => world_player(*p),
                 PlayerStatExpr::ControlledDistinctNames { player, filter }
                 | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
                     world_player(*player) && world_filter(filter.as_ref())
                 }
                 PlayerStatExpr::OpponentsWithMoreLandsThanController
-                | PlayerStatExpr::OpponentsDealtDamageThisTurn
                 | PlayerStatExpr::OpponentsDrewAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsWithFewerCreaturesThanController
@@ -1908,13 +1908,13 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerLifeLostLastTurn(p)
                 | PlayerStatExpr::ControlledDistinctCreaturePowers(p)
                 | PlayerStatExpr::PlayerCardsDrawnThisTurn(p)
-                | PlayerStatExpr::CommanderCastCount(p) => trig_player(*p),
+                | PlayerStatExpr::CommanderCastCount(p)
+                | PlayerStatExpr::OpponentsDealtDamageThisTurn(p) => trig_player(*p),
                 PlayerStatExpr::ControlledDistinctNames { player, filter }
                 | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
                     trig_player(*player) && world_filter(filter.as_ref())
                 }
                 PlayerStatExpr::OpponentsWithMoreLandsThanController
-                | PlayerStatExpr::OpponentsDealtDamageThisTurn
                 | PlayerStatExpr::OpponentsDrewAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsWithFewerCreaturesThanController
@@ -3523,7 +3523,7 @@ impl ValueExpr {
                 | PlayerStatExpr::SpellsCastLastTurn
                 | PlayerStatExpr::MaxPlayerSpellsCastLastTurn
                 | PlayerStatExpr::OpponentsWithMoreLandsThanController
-                | PlayerStatExpr::OpponentsDealtDamageThisTurn
+                | PlayerStatExpr::OpponentsDealtDamageThisTurn(_)
                 | PlayerStatExpr::OpponentsDrewAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(_)
                 | PlayerStatExpr::OpponentsWithFewerCreaturesThanController
