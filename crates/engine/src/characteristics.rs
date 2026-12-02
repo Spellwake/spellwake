@@ -385,6 +385,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) dealt_damage_by_source_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
     /// Current 1-based game turn number synchronized at turn start.
     pub(crate) current_turn_number: u64,
+    /// Number of turns each seat has started this game (incremented at each turn start).
+    pub(crate) turns_started_by_seat: BTreeMap<SeatId, u32>,
     /// Borrowable unspent mana snapshot per seat and mana type for world-eval queries.
     pub(crate) unspent_mana_by_seat: BTreeMap<SeatId, BTreeMap<crate::mana::ManaType, u32>>,
     /// Optional additional-cost payment count from the most recent cast/resolution event.
@@ -691,6 +693,7 @@ impl Default for CharacteristicState {
             times_attacked_this_turn: BTreeMap::new(),
             dealt_damage_by_source_this_turn: BTreeMap::new(),
             current_turn_number: 1,
+            turns_started_by_seat: BTreeMap::new(),
             unspent_mana_by_seat: BTreeMap::new(),
             last_additional_cost_paid_count: 0,
             last_vote_counts_by_player: BTreeMap::new(),

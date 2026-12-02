@@ -4131,6 +4131,154 @@ impl EffectWindow {
                     .clear();
                 picked.into_iter().map(|c| (c, 1.into())).collect()
             }
+            EffectManaYield::DistinctColorsEach {
+                count_per_color,
+                num_colors,
+                restriction,
+            } => {
+                let per_color = self
+                    .resolve_value_expr(entry.controller(), count_per_color)?
+                    .max(0.into());
+                let needed = usize::from(*num_colors).min(5);
+                if needed == 0 || !per_color.is_positive() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                if let Some(color) = self
+                    .resolution_cursor_mut()
+                    .and_then(|cursor| cursor.chosen_effect_color.take())
+                {
+                    self.resolution_cursor_mut()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_distinct_colors
+                        .push(color);
+                }
+                let picked = self
+                    .resolution_cursor()
+                    .ok_or(EffectError::WrongResolutionFrame)?
+                    .chosen_distinct_colors
+                    .clone();
+                if picked.len() < needed {
+                    let remaining: BTreeSet<ManaType> = mana_domains::colored_mana()
+                        .into_iter()
+                        .filter(|c| !picked.contains(c))
+                        .collect();
+                    let frame = EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: recipient,
+                        colors: remaining,
+                        split: None,
+                    });
+                    return Ok(StepOutcome::Pending(frame));
+                }
+                self.resolution_cursor_mut()
+                    .ok_or(EffectError::WrongResolutionFrame)?
+                    .chosen_distinct_colors
+                    .clear();
+                let bundle: BTreeMap<ManaType, RulesInteger> =
+                    picked.into_iter().map(|c| (c, per_color.clone())).collect();
+                if let Some(r) = restriction {
+                    for (&color, qty) in &bundle {
+                        let key = (recipient, color, r.clone());
+                        let previous = self
+                            .restricted_mana
+                            .get(&key)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into());
+                        self.restricted_mana.insert(key, previous.plus(qty));
+                    }
+                }
+                bundle
+            }
+            EffectManaYield::AnyCombinationOfLastMovedColors {
+                amount,
+                restriction,
+            } => {
+                let resolved = self
+                    .resolve_value_expr(entry.controller(), amount)?
+                    .max(0.into());
+                let needed = resolved.to_usize().unwrap_or(0);
+                let evaluated = self.evaluated_characteristics()?;
+                let mut allowed = BTreeSet::new();
+                if let Some(obj_id) = self
+                    .resolution_cursor()
+                    .and_then(|c| c.results.revealed_top_card)
+                    && let Some(view) = evaluated.get(obj_id)
+                {
+                    for &c in &view.current_colors {
+                        allowed.insert(match c {
+                            crate::characteristics::Color::White => ManaType::White,
+                            crate::characteristics::Color::Blue => ManaType::Blue,
+                            crate::characteristics::Color::Black => ManaType::Black,
+                            crate::characteristics::Color::Red => ManaType::Red,
+                            crate::characteristics::Color::Green => ManaType::Green,
+                        });
+                    }
+                }
+                if needed == 0 || allowed.is_empty() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let bundle: BTreeMap<ManaType, RulesInteger> = if allowed.len() == 1
+                    && let Some(&only) = allowed.iter().next()
+                {
+                    [(only, resolved)].into()
+                } else {
+                    if let Some(color) = self
+                        .resolution_cursor_mut()
+                        .and_then(|cursor| cursor.chosen_effect_color.take())
+                    {
+                        if !allowed.contains(&color) {
+                            return Err(EffectError::InconsistentProgram);
+                        }
+                        self.resolution_cursor_mut()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .chosen_distinct_colors
+                            .push(color);
+                    }
+                    let picked = self
+                        .resolution_cursor()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_distinct_colors
+                        .clone();
+                    if picked.len() < needed {
+                        let frame =
+                            EffectDecision::ResolutionManaColor(ResolutionManaColorChoice {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: recipient,
+                                colors: allowed,
+                                split: None,
+                            });
+                        return Ok(StepOutcome::Pending(frame));
+                    }
+                    self.resolution_cursor_mut()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .chosen_distinct_colors
+                        .clear();
+                    let mut combined: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
+                    for c in picked {
+                        let slot = combined.entry(c).or_insert_with(|| 0.into());
+                        *slot = slot.plus(&1.into());
+                    }
+                    combined
+                };
+                if let Some(r) = restriction {
+                    for (&color, qty) in &bundle {
+                        let key = (recipient, color, r.clone());
+                        let previous = self
+                            .restricted_mana
+                            .get(&key)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into());
+                        self.restricted_mana.insert(key, previous.plus(qty));
+                    }
+                }
+                bundle
+            }
             EffectManaYield::RetainedUntilEndOfCombat { kind, amount } => {
                 let resolved = self.resolve_value_expr(entry.controller(), amount)?;
                 if !resolved.is_positive() {

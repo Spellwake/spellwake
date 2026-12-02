@@ -1459,6 +1459,39 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         choices: Vec<crate::land::EntryTap>,
     },
+    /// Controller gets `count` additional vote(s) while voting (Brago's Representative, Ballot Broker, Tivit).
+    AdditionalVotes { id: StaticAbilityId, count: u8 },
+    /// Static combat-target restriction or forced-player attack requirement (The Aetherspark, Galactus, Public Enemy).
+    CombatTargetRule {
+        id: StaticAbilityId,
+        selector: PermanentSelector,
+        rule: CombatTargetRule,
+    },
+    /// While `chooser` is choosing targets for a spell or ability they control, they must choose
+    /// at least one legal permanent matching `filter` if able (CR 115.9, Flagbearer).
+    MustTargetFilter {
+        id: StaticAbilityId,
+        chooser: crate::program::PlayerRelation,
+        filter: Box<crate::program::ObjectFilter>,
+    },
+}
+
+/// Static combat-target rule evaluated during attacker declaration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CombatTargetRule {
+    /// Matching planeswalker/battle permanent cannot be attacked (The Aetherspark).
+    CannotBeAttacked,
+    /// Matching creature must attack the resolved player each combat if able.
+    MustAttackPlayer(MustAttackPlayerTarget),
+}
+
+/// Target player for [`CombatTargetRule::MustAttackPlayer`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MustAttackPlayerTarget {
+    /// An opponent of the attacker's controller with the highest life total (Galactus, Devourer of Worlds).
+    OpponentWithMostLife,
+    /// The controller of the permanent the rule's source is attached to (Public Enemy).
+    AttachedController,
 }
 
 impl StaticContinuousAbility {
@@ -1485,7 +1518,10 @@ impl StaticContinuousAbility {
             | Self::IgnoreOpponentsPlayerHexproof { id }
             | Self::ManaSpendConversion { id, .. }
             | Self::IgnorableStatic { id, .. }
-            | Self::AsBecomesAttachedChoice { id, .. } => *id,
+            | Self::AsBecomesAttachedChoice { id, .. }
+            | Self::AdditionalVotes { id, .. }
+            | Self::CombatTargetRule { id, .. }
+            | Self::MustTargetFilter { id, .. } => *id,
         }
     }
 
@@ -1511,7 +1547,10 @@ impl StaticContinuousAbility {
             | Self::IgnoreOpponentsPlayerHexproof { id }
             | Self::ManaSpendConversion { id, .. }
             | Self::IgnorableStatic { id, .. }
-            | Self::AsBecomesAttachedChoice { id, .. } => *id = new_id,
+            | Self::AsBecomesAttachedChoice { id, .. }
+            | Self::AdditionalVotes { id, .. }
+            | Self::CombatTargetRule { id, .. }
+            | Self::MustTargetFilter { id, .. } => *id = new_id,
         }
         self
     }
@@ -1534,7 +1573,10 @@ impl StaticContinuousAbility {
             | Self::IgnoreOpponentsPlayerHexproof { .. }
             | Self::ManaSpendConversion { .. }
             | Self::IgnorableStatic { .. }
-            | Self::AsBecomesAttachedChoice { .. } => true,
+            | Self::AsBecomesAttachedChoice { .. }
+            | Self::AdditionalVotes { .. }
+            | Self::CombatTargetRule { .. }
+            | Self::MustTargetFilter { .. } => true,
             Self::CostModifier { modifier, .. } => !matches!(
                 modifier,
                 SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
@@ -1602,6 +1644,7 @@ impl StaticContinuousAbility {
                         | CastPermissionRule::GraveyardSelfConditional { .. }
                         | CastPermissionRule::ExileMatching { .. }
                         | CastPermissionRule::GrantSpellKeyword { .. }
+                        | CastPermissionRule::GrantSpellAbility { .. }
                         | CastPermissionRule::GrantSpellCascade { .. }
                         | CastPermissionRule::PlayLibraryTopFiltered { .. }
                         | CastPermissionRule::GraveyardMatchingOwnTurn { .. }
@@ -1619,6 +1662,9 @@ impl StaticContinuousAbility {
                 | Self::ManaSpendConversion { .. }
                 | Self::IgnorableStatic { .. }
                 | Self::AsBecomesAttachedChoice { .. }
+                | Self::AdditionalVotes { .. }
+                | Self::CombatTargetRule { .. }
+                | Self::MustTargetFilter { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
                         | StaticDrawRule::AllPlayersNoMaximumHandSize
@@ -2428,8 +2474,17 @@ impl StaticContinuousAbility {
             }
             Self::IgnoreOpponentsPlayerHexproof { .. }
             | Self::ManaSpendConversion { .. }
-            | Self::AsBecomesAttachedChoice { .. } => {
+            | Self::AsBecomesAttachedChoice { .. }
+            | Self::AdditionalVotes { .. } => {
                 return Ok(());
+            }
+            Self::CombatTargetRule { selector, .. } => {
+                return selector.validate(vocabulary);
+            }
+            Self::MustTargetFilter { filter, .. } => {
+                return filter
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
             }
             Self::IgnorableStatic { inner, .. } => {
                 for rule in inner {

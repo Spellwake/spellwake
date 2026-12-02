@@ -1896,7 +1896,7 @@ impl EffectWindow {
                 return Err(EffectError::InvalidCastResource);
             }
             for (index, &chosen) in payment.permanent_targets.iter().enumerate() {
-                if Self::protected_target(
+                if self.protected_target_in_window(
                     chosen,
                     &protection::ProtectionSource::from(current_spell).with_controller(actor),
                     &current,
@@ -1932,7 +1932,7 @@ impl EffectWindow {
                 self.validate_multi_target_constraints(body, &payment.permanent_targets, &current)?;
             }
             for (ordinal, &chosen) in payment.permanent_targets.iter().enumerate() {
-                if Self::protected_target(
+                if self.protected_target_in_window(
                     chosen,
                     &protection::ProtectionSource::from(current_spell).with_controller(actor),
                     &current,
@@ -1948,6 +1948,13 @@ impl EffectWindow {
                     target: chosen,
                 });
             }
+            self.enforce_must_target_rules(
+                actor,
+                &payment.permanent_targets,
+                &target_contract,
+                &protection::ProtectionSource::from(current_spell).with_controller(actor),
+                &current,
+            )?;
             let dynamic_division_total: Option<u16> = payload
                 .body()
                 .and_then(ExecutableBody::target_division_total)
@@ -2119,7 +2126,7 @@ impl EffectWindow {
             (BodyTarget::None, None) => {}
             (_, None) => return Err(EffectError::TargetRequired),
             (_, Some(target)) => {
-                if Self::protected_target(
+                if self.protected_target_in_window(
                     target,
                     &protection::ProtectionSource::from(current_spell).with_controller(actor),
                     &current,
@@ -2140,6 +2147,17 @@ impl EffectWindow {
                 };
                 if !legal {
                     return Err(EffectError::IllegalTarget);
+                }
+                if enchant.is_none()
+                    && let Some(body) = payload.body()
+                {
+                    self.enforce_must_target_rules(
+                        actor,
+                        &[target],
+                        &body.target,
+                        &protection::ProtectionSource::from(current_spell).with_controller(actor),
+                        &current,
+                    )?;
                 }
             }
         }
@@ -4666,6 +4684,92 @@ impl EffectWindow {
         next.finish_cast_payment(prepared, turn, append)
     }
 
+    /// CR 115.9: Enforce Flagbearer-style `MustTargetFilter` static rules when choosing targets.
+    pub(super) fn enforce_must_target_rules(
+        &self,
+        actor: SeatId,
+        chosen: &[TargetRef],
+        target_contract: &BodyTarget,
+        prot_source: &protection::ProtectionSource,
+        current: &EvaluatedCharacteristics,
+    ) -> Result<(), EffectError> {
+        if chosen.is_empty() {
+            return Ok(());
+        }
+        let empty = BTreeSet::new();
+        for rule_perm in current.objects.values() {
+            if rule_perm.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(rule_ctrl) = rule_perm.controller else {
+                continue;
+            };
+            for ab in rule_perm.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::MustTargetFilter {
+                    chooser,
+                    filter,
+                    ..
+                } = ab
+                else {
+                    continue;
+                };
+                let chooser_matches = match chooser {
+                    crate::program::PlayerRelation::Controller => actor == rule_ctrl,
+                    crate::program::PlayerRelation::Opponent => actor != rule_ctrl,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                if !chooser_matches {
+                    continue;
+                }
+                let already_targets_matching = chosen.iter().any(|t| {
+                    let TargetRef::Object(id) = t else {
+                        return false;
+                    };
+                    current.get(*id).is_some_and(|obj| {
+                        obj.zone == ObjectZone::Battlefield
+                            && self.matches_object_filter(
+                                **filter,
+                                obj,
+                                rule_ctrl,
+                                Some(rule_perm.object),
+                                &empty,
+                                current,
+                            )
+                    })
+                });
+                if already_targets_matching {
+                    continue;
+                }
+                let has_legal_matching_candidate = current.objects.values().any(|cand| {
+                    cand.zone == ObjectZone::Battlefield
+                        && self.matches_object_filter(
+                            **filter,
+                            cand,
+                            rule_ctrl,
+                            Some(rule_perm.object),
+                            &empty,
+                            current,
+                        )
+                        && !self.protected_target_in_window(
+                            TargetRef::Object(cand.object),
+                            prot_source,
+                            current,
+                        )
+                        && self.legal_target_kind_in(
+                            target_contract,
+                            TargetRef::Object(cand.object),
+                            actor,
+                            current,
+                        )
+                });
+                if has_legal_matching_candidate {
+                    return Err(EffectError::IllegalTarget);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn cast_timing_satisfied(
         &self,
         restriction: &crate::program::CastTimingRestriction,
@@ -4753,6 +4857,19 @@ impl EffectWindow {
                 Some(Step::PostcombatMain | Step::End | Step::Cleanup)
             ) || (self.characteristics.combat_phases_this_turn > 0
                 && step.is_some_and(|s| s.phase() != Phase::Combat))),
+            R::NotDuringControllersFirstNTurns(max_turn) => {
+                if active != caster {
+                    Ok(true)
+                } else {
+                    let turns = self
+                        .characteristics
+                        .turns_started_by_seat
+                        .get(&caster)
+                        .copied()
+                        .unwrap_or(1);
+                    Ok(turns > u32::from(*max_turn))
+                }
+            }
             R::Condition(cond) => {
                 let evaluated = self.evaluated_characteristics()?;
                 let ctx = crate::characteristics::WorldEvalCtx {

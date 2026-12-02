@@ -626,6 +626,8 @@ pub enum ResolvingPlayer {
     RandomOpponent,
     /// The owner of the resolving spell or ability's source object.
     SourceOwner,
+    /// The current controller of the resolving ability's source permanent (e.g. Xantcha).
+    SourceController,
 }
 impl ResolvingPlayer {
     pub(super) fn validate(
@@ -819,7 +821,8 @@ impl ResolvingPlayer {
             Self::EnchantedPlayer
             | Self::AttachedHostController
             | Self::SourceChosenPlayer
-            | Self::SourceOwner => {
+            | Self::SourceOwner
+            | Self::SourceController => {
                 if context.has_source() {
                     Ok(None)
                 } else {
@@ -2291,6 +2294,8 @@ pub enum CastTimingRestriction {
     XAtMost(Box<ValueExpr>),
     /// Cast only after combat on your turn (postcombat main phase / end step).
     AfterCombat,
+    /// Cannot be cast during the caster's first `N` turns of the game (e.g. Serra Avenger, Jace Reawakened).
+    NotDuringControllersFirstNTurns(u8),
     Condition(Box<ResolutionCondition>),
     All(Vec<CastTimingRestriction>),
 }
@@ -2327,7 +2332,8 @@ impl CastTimingRestriction {
             | Self::DuringOwnStep(_)
             | Self::DuringOpponentsStep(_)
             | Self::XNonZero
-            | Self::AfterCombat => Ok(()),
+            | Self::AfterCombat
+            | Self::NotDuringControllersFirstNTurns(_) => Ok(()),
         }
     }
 }
@@ -2848,6 +2854,17 @@ pub enum EffectManaYield {
     },
     /// Add `amount` mana of distinct colors (up to 5).
     DistinctColors { amount: ValueExpr },
+    /// Choose `num_colors` distinct colors and add `count_per_color` mana of each (e.g. Open the Omenpaths).
+    DistinctColorsEach {
+        count_per_color: Box<ValueExpr>,
+        num_colors: u8,
+        restriction: Option<crate::mana::ManaRestriction>,
+    },
+    /// Add `amount` mana in any combination of the colors of the last moved/looked/revealed object(s) (e.g. Omnath, Locus of All).
+    AnyCombinationOfLastMovedColors {
+        amount: Box<ValueExpr>,
+        restriction: Option<crate::mana::ManaRestriction>,
+    },
     /// Wrap any mana yield so the added mana is not lost as steps and phases end until cleanup.
     RetainedUntilCleanup(Box<EffectManaYield>),
     /// Add `amount` mana in any combination of colors from `colors`.
@@ -6332,6 +6349,28 @@ impl ExecutableBody {
                                     )?;
                                     None
                                 }
+                                EffectManaYield::DistinctColorsEach {
+                                    count_per_color: amount,
+                                    restriction,
+                                    ..
+                                }
+                                | EffectManaYield::AnyCombinationOfLastMovedColors {
+                                    amount,
+                                    restriction,
+                                } => {
+                                    if let Some(r) = restriction
+                                        && !r.valid_authored(vocabulary)
+                                    {
+                                        return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    amount.validate_amount(
+                                        &defined_slots,
+                                        context,
+                                        &facts,
+                                        vocabulary,
+                                    )?;
+                                    None
+                                }
                                 EffectManaYield::FilterProducible { filter, amount, .. }
                                 | EffectManaYield::ColorAmong { filter, amount, .. } => {
                                     filter.validate_vocabulary(vocabulary)?;
@@ -9804,8 +9843,11 @@ impl ExecutableBody {
                     | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
                     | StaticContinuousAbility::ManaSpendConversion { .. }
                     | StaticContinuousAbility::IgnorableStatic { .. }
-                    | StaticContinuousAbility::AsBecomesAttachedChoice { .. } => true,
-                    StaticContinuousAbility::ControlChangeProhibition { selector, .. } => {
+                    | StaticContinuousAbility::AsBecomesAttachedChoice { .. }
+                    | StaticContinuousAbility::AdditionalVotes { .. }
+                    | StaticContinuousAbility::MustTargetFilter { .. } => true,
+                    StaticContinuousAbility::ControlChangeProhibition { selector, .. }
+                    | StaticContinuousAbility::CombatTargetRule { selector, .. } => {
                         selector_allowed(selector)
                     }
                     StaticContinuousAbility::CharacteristicDefining { .. }

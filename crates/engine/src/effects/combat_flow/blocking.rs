@@ -642,6 +642,27 @@ impl EffectWindow {
         ) {
             return Ok(false);
         }
+        if attacker.keywords.iter().any(|kw| {
+            matches!(
+                kw,
+                KeywordAbility::ProtectionFrom(
+                    crate::characteristics::ProtectionFromQuality::Dynamic(dq)
+                ) if {
+                    let prot_source =
+                        crate::effects::protection::ProtectionSource::from(blocker);
+                    Self::dynamic_protection_matches(
+                        *dq,
+                        &prot_source,
+                        attacker.controller,
+                        Some(attacker),
+                        evaluated,
+                        Some(self),
+                    )
+                }
+            )
+        }) {
+            return Ok(false);
+        }
         if attacker.keywords.intersection(defenders_lands).any(|&kw| {
             landwalk_ignore_target(kw)
                 .is_none_or(|target| !keyword_ignored_for_blocking(attacker, blocker, target))

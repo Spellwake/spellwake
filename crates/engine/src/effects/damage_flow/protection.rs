@@ -267,6 +267,21 @@ impl EffectWindow {
                                             Some(self),
                                         )
                                     }
+                                    crate::characteristics::ProtectionFromQuality::Dynamic(dq) => {
+                                        let prot_source = self.damage_protection_source(
+                                            evaluated,
+                                            &attempt.source,
+                                            &colors,
+                                        );
+                                        Self::dynamic_protection_matches(
+                                            *dq,
+                                            &prot_source,
+                                            Some(player),
+                                            grant_id.and_then(|gid| evaluated.get(gid)),
+                                            evaluated,
+                                            Some(self),
+                                        )
+                                    }
                         crate::characteristics::ProtectionFromQuality::Colorless => {
                                         colors.is_empty()
                                     }
@@ -442,6 +457,18 @@ impl EffectWindow {
                                 self.damage_protection_source(evaluated, &attempt.source, &colors);
                             Self::protection_clause_matches(
                                 clause,
+                                &prot_source,
+                                target.controller,
+                                Some(target),
+                                evaluated,
+                                Some(self),
+                            )
+                        }
+                        crate::characteristics::ProtectionFromQuality::Dynamic(dq) => {
+                            let prot_source =
+                                self.damage_protection_source(evaluated, &attempt.source, &colors);
+                            Self::dynamic_protection_matches(
+                                *dq,
                                 &prot_source,
                                 target.controller,
                                 Some(target),

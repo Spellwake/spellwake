@@ -4631,6 +4631,11 @@ impl EffectWindow {
             ..self.clone()
         };
         let active = next.window.active_player();
+        *next
+            .characteristics
+            .turns_started_by_seat
+            .entry(active)
+            .or_insert(0) += 1;
         next.attack_directions.retain(|(controller, _)| {
             *controller != active && !next.skipped_turns.contains(controller)
         });

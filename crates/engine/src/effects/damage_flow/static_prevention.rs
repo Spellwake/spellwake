@@ -514,6 +514,18 @@ impl EffectWindow {
                 }
             }
             crate::characteristics::DamagePreventFollowup::InlineBody(body) => {
+                let subject = if ctx.source_object.is_some()
+                    && ctx.damage_source_object == ctx.source_object
+                {
+                    match ctx.target_recipient {
+                        crate::damage::DamageRecipient::Creature(id)
+                        | crate::damage::DamageRecipient::Planeswalker(id)
+                        | crate::damage::DamageRecipient::Battle(id) => Some(id),
+                        crate::damage::DamageRecipient::Player(_) => ctx.damage_source_object,
+                    }
+                } else {
+                    ctx.damage_source_object
+                };
                 followups.push_back(DamageFollowup::InlineBody {
                     replacement: Box::new(
                         crate::effects::event_replacement::EventBodyReplacement {
@@ -525,7 +537,7 @@ impl EffectWindow {
                             body: *body,
                         },
                     ),
-                    subject: ctx.damage_source_object,
+                    subject,
                     target: ctx.bound_target,
                     prevented: ctx.prevented,
                 });

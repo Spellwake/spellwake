@@ -2631,7 +2631,7 @@ fn project_mana_keyword(
                 ProtectionFromQuality::Clause(clause) => PlayerProtectionQuality::Clause {
                     clause: Box::new(project_protection_clause(clause, vocabulary)?),
                 },
-                ProtectionFromQuality::WithCounter(_) => {
+                ProtectionFromQuality::WithCounter(_) | ProtectionFromQuality::Dynamic(_) => {
                     return Err(NativeProjectionError::InvalidSnapshot);
                 }
             },

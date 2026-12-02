@@ -250,7 +250,10 @@ native!(StaticContinuousAbility, self, {
         | Self::IgnoreOpponentsPlayerHexproof { .. }
         | Self::ManaSpendConversion { .. }
         | Self::IgnorableStatic { .. }
-        | Self::AsBecomesAttachedChoice { .. } => false,
+        | Self::AsBecomesAttachedChoice { .. }
+        | Self::AdditionalVotes { .. }
+        | Self::CombatTargetRule { .. }
+        | Self::MustTargetFilter { .. } => false,
     };
     if rejected {
         return Err(ApplicabilityError);

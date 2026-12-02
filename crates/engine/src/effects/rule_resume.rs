@@ -273,6 +273,12 @@ impl EffectWindow {
                                             ..
                                         }
                                         | crate::program::EffectManaYield::DistinctColors { .. }
+                                        | crate::program::EffectManaYield::DistinctColorsEach {
+                                            ..
+                                        }
+                                        | crate::program::EffectManaYield::AnyCombinationOfLastMovedColors {
+                                            ..
+                                        }
                                         | crate::program::EffectManaYield::FilterProducible {
                                             ..
                                         }

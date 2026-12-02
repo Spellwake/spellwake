@@ -1254,6 +1254,14 @@ impl EffectWindow {
                         return Err(EffectError::IllegalTarget);
                     }
                     self.validate_multi_target_constraints(&selected.body, targets, &evaluated)?;
+                    let bound_target = selected.body.target.clone().with_ability_source(source);
+                    self.enforce_must_target_rules(
+                        actor,
+                        targets,
+                        &bound_target,
+                        &protection::ProtectionSource::from(current).with_ability_controller(actor),
+                        &evaluated,
+                    )?;
                 }
                 (_, _) if selected.body.permanent_target_bounds().is_some() => {
                     return Err(EffectError::TargetRequired);
@@ -1337,7 +1345,7 @@ impl EffectWindow {
                     ..
                 } if filter.excludes_ability_source()
             ) && target == TargetRef::Object(source))
-                || Self::protected_target(
+                || self.protected_target_in_window(
                     target,
                     &protection::ProtectionSource::from(current).with_ability_controller(actor),
                     &evaluated,
@@ -1346,6 +1354,13 @@ impl EffectWindow {
             {
                 return Err(EffectError::IllegalTarget);
             }
+            self.enforce_must_target_rules(
+                actor,
+                &[target],
+                &bound_target,
+                &protection::ProtectionSource::from(current).with_ability_controller(actor),
+                &evaluated,
+            )?;
         }
         let quoted = if let Some(symbols) = selected
             .source_cost

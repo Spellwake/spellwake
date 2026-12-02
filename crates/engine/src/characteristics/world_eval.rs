@@ -362,6 +362,11 @@ fn resolve_world_player(ctx: &WorldEvalCtx<'_>, role: ResolvingPlayer) -> Option
                     .map(crate::object_identity::GameObject::owner)
             })
         }
+        ResolvingPlayer::SourceController => ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|o| o.controller)
+            .or(Some(ctx.controller)),
         _ => None,
     }
 }
@@ -6459,7 +6464,10 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
         | super::StaticContinuousAbility::ManaSpendConversion { .. }
         | super::StaticContinuousAbility::IgnorableStatic { .. }
-        | super::StaticContinuousAbility::AsBecomesAttachedChoice { .. } => {}
+        | super::StaticContinuousAbility::AsBecomesAttachedChoice { .. }
+        | super::StaticContinuousAbility::AdditionalVotes { .. }
+        | super::StaticContinuousAbility::CombatTargetRule { .. }
+        | super::StaticContinuousAbility::MustTargetFilter { .. } => {}
     }
     ability.validate(vocabulary)
 }
