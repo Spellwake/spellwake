@@ -126,6 +126,7 @@ impl EffectWindow {
         let mut sacrifice: Option<ManaSacrificeCost> = None;
         let mut tap_controlled_artifact = false;
         let mut discard_hand = false;
+        let mut pay_life: Option<RulesInteger> = None;
         let mut restriction: Option<ManaOutputRestriction> = None;
         let mut side_effect: Option<ManaSideEffect> = None;
         let mut activation_conditions: Vec<crate::activated::ActivationRestriction> = Vec::new();
@@ -160,6 +161,13 @@ impl EffectWindow {
                 }
                 ManaOutputModifier::DiscardHand => {
                     discard_hand = true;
+                    cursor = *output;
+                }
+                ManaOutputModifier::PayLife(amount) => {
+                    pay_life = Some(match pay_life {
+                        Some(prev) => prev.plus(&amount),
+                        None => amount,
+                    });
                     cursor = *output;
                 }
                 ManaOutputModifier::Restrict(rule) => {
@@ -1022,6 +1030,27 @@ impl EffectWindow {
                 crate::mana::ManaRestriction::Predicate(pred)
             }
         });
+        if let Some(cost_life) = pay_life {
+            if !next
+                .life
+                .get(actor)
+                .is_some_and(|current_life| *current_life >= cost_life)
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
+            next.life
+                .apply_adjustments(&BTreeMap::from([(
+                    actor,
+                    crate::life::LifeAdjustment::Lose(cost_life.clone()),
+                )]))
+                .map_err(|_| EffectError::InvalidCastResource)?;
+            let lost = next
+                .characteristics
+                .life_lost_this_turn
+                .entry(actor)
+                .or_insert_with(|| 0.into());
+            *lost = lost.plus(&cost_life);
+        }
         let (life_gain, controller_damage) = match side_effect {
             Some(ManaSideEffect::GainLife(life)) => (Some(life), None),
             Some(ManaSideEffect::DamageController(damage)) => (None, Some(damage)),

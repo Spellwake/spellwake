@@ -1268,6 +1268,8 @@ pub enum ManaOutputModifier {
     TapControlledArtifact,
     /// Discard the activating player's hand as part of the mana ability's cost (Lion's Eye Diamond).
     DiscardHand,
+    /// Pay this much life as part of the mana ability's cost (Horizon Canopy, Fiery Islet, Mana Confluence).
+    PayLife(RulesInteger),
     /// Activation requires controlling at least `minimum` battlefield permanents matching `selector`.
     RequirePermanents {
         selector: Box<PermanentSelector>,
@@ -1441,6 +1443,9 @@ impl ManaOutput {
     }
     pub fn discard_hand(self) -> Self {
         self.with_modifier(ManaOutputModifier::DiscardHand)
+    }
+    pub fn pay_life(self, amount: RulesInteger) -> Self {
+        self.with_modifier(ManaOutputModifier::PayLife(amount))
     }
 
     /// Require controlling at least `minimum` battlefield permanents matching `selector`.
@@ -1640,6 +1645,7 @@ impl ManaOutput {
                         matches!(output.as_ref(), Self::Fixed(_))
                     }
                     ManaOutputModifier::DiscardHand => true,
+                    ManaOutputModifier::PayLife(amount) => amount.is_positive(),
                     ManaOutputModifier::RequirePermanents { selector, minimum } => {
                         minimum.is_positive()
                             && selector.validate(vocabulary).is_ok()

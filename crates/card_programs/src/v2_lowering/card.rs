@@ -6324,6 +6324,76 @@ fn try_lower_triggered_mana_rule(
         _ => return None,
     };
     let f = filter.as_ref()?;
+    let v2::Effect::MutatePlayer {
+        player: recipient,
+        mutation: v2::PlayerMutation::AddMana(spec),
+        duration: v2::Duration::Instant,
+    } = &body[0]
+    else {
+        return None;
+    };
+    let recipient_ok = if controller_only {
+        matches!(
+            recipient,
+            v2::PlayerRef::You | v2::PlayerRef::ThatPlayer | v2::PlayerRef::ItsController
+        )
+    } else {
+        matches!(
+            recipient,
+            v2::PlayerRef::ThatPlayer | v2::PlayerRef::ItsController
+        )
+    };
+    if !recipient_ok {
+        return None;
+    }
+
+    // Enchanted-land triggered mana abilities (CR 605.1b):
+    // Utopia Sprawl, Wild Growth, Overgrowth, Verdant Haven, Market Festival, Dawn's Reflection, etc.
+    let is_enchanted_land_filter = (f.flags.contains(v2::FilterFlags::ENCHANTED)
+        || f.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AttachedTo(subj)
+                    if matches!(subj.as_ref(), v2::SubjectRef::SelfObject)
+            )
+        }))
+        && f.all_types.union(f.any_types) == spellwake_oracle_compiler::ast::CardTypeMask::LAND
+        && f.forbidden_types.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty();
+    if is_enchanted_land_filter && !controller_only {
+        let extra = match spec {
+            v2::ManaSpec::Exact(mc) => {
+                let bundle = crate::v2_lowering::cost::lower_v2_mana_bundle(mc).ok()?;
+                if bundle.is_empty() {
+                    return None;
+                }
+                spellwake_engine::mana::EnchantedLandManaBonus::Fixed(bundle)
+            }
+            v2::ManaSpec::ChosenColor(v2::ValueExpr::Const(1)) => {
+                spellwake_engine::mana::EnchantedLandManaBonus::ChosenColor
+            }
+            v2::ManaSpec::AnyColor {
+                amount: v2::ValueExpr::Const(n),
+                ..
+            } if *n > 0 => spellwake_engine::mana::EnchantedLandManaBonus::AnyColor {
+                count: u8::try_from(*n).ok()?,
+            },
+            v2::ManaSpec::AnyCombination {
+                amount: v2::ValueExpr::Const(n),
+                choices,
+            } if *n > 0 && choices.is_empty() => {
+                spellwake_engine::mana::EnchantedLandManaBonus::AnyCombination {
+                    count: u8::try_from(*n).ok()?,
+                }
+            }
+            _ => return None,
+        };
+        return Some(spellwake_engine::mana::TriggeredManaRule::EnchantedLandTapped { extra });
+    }
+
     if !f.forbidden_types.is_empty()
         || !f.required_supertypes.is_empty()
         || !f.forbidden_supertypes.is_empty()
@@ -6374,22 +6444,7 @@ fn try_lower_triggered_mana_rule(
     } else {
         return None;
     };
-    let v2::Effect::MutatePlayer {
-        player: recipient,
-        mutation: v2::PlayerMutation::AddMana(spec),
-        duration: v2::Duration::Instant,
-    } = &body[0]
-    else {
-        return None;
-    };
-    let recipient_ok = if controller_only {
-        matches!(recipient, v2::PlayerRef::You | v2::PlayerRef::ThatPlayer)
-    } else {
-        matches!(recipient, v2::PlayerRef::ThatPlayer)
-    };
-    if !recipient_ok {
-        return None;
-    }
+
     let bonus = match spec {
         v2::ManaSpec::ColorFromDomain {
             amount: v2::ValueExpr::Const(1),

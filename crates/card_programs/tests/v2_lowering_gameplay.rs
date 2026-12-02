@@ -1690,19 +1690,28 @@ fn wave4_kodamas_reach_split_search_and_scaled_energy_cost_and_restricted_mana()
         "Pay six {{E}} activated ability should draw cards"
     );
 
-    // 3. Activate Untaidake (`{T}, Pay 2 life: Add {C}{C}` restricted to legendary spells).
+    // 3. Activate Untaidake (`{T}, Pay 2 life: Add {C}{C}` restricted to legendary spells)
+    //    as a CR 605.1a mana ability (resolves immediately without using the stack).
     let life_before = life(&game, ALICE);
+    let untaidake_id = object(&game, 6).id();
+    let untaidake_mana = game
+        .execution()
+        .current_characteristics(untaidake_id)
+        .expect("eval")
+        .expect("view")
+        .mana_abilities()
+        .into_iter()
+        .next()
+        .expect("Untaidake exposes a CR 605.1a mana ability");
     game = advance(
         &game,
         ALICE,
-        GameCommand::ActivateUntargetedAbility {
-            source: object(&game, 6).id(),
-            ability: first_activated_id(&game, 6),
-            payment: None,
+        GameCommand::ActivateMana {
+            source: untaidake_id,
+            ability: untaidake_mana,
         },
     )
     .into_state();
-    game = resolve_top(&game);
     assert_eq!(
         life(&game, ALICE),
         life_before.minus(&2.into()),
@@ -18561,7 +18570,8 @@ Enchanted creature has ward {2} and \"{T}: Add five mana in any combination of c
         "Deathtouch, lifelink
 {T}, Pay 1 life: Add two mana of any one color. Spend this mana only to cast spells you don't own.",
     );
-    assert_eq!(thieving_varmint.activated.len(), 1);
+    assert_eq!(thieving_varmint.mana.len(), 1);
+    assert_eq!(thieving_varmint.activated.len(), 0);
 
     // 4. Compel Brutality: two-target planeswalker loyalty damage mode.
     let compel_brutality = compile_card(
