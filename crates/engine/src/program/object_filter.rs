@@ -1362,6 +1362,8 @@ impl ObjectFilterFlags {
     pub const HAS_ANOTHER_ACTIVATED_ABILITY: Self = Self::hi_bit(120);
     /// Battle permanent currently protected by an opponent of the evaluating controller.
     pub const PROTECTED_BY_OPPONENT: Self = Self::hi_bit(121);
+    /// Spell or card with a Phyrexian mana symbol in its mana cost (CR 107.4f).
+    pub const HAS_PHYREXIAN_IN_COST: Self = Self::hi_bit(122);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
@@ -2618,6 +2620,13 @@ impl ObjectClause {
             return false;
         }
         if self.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !p.defined.has_x_in_cost {
+            return false;
+        }
+        if self
+            .flags
+            .contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
+            && !p.defined.has_phyrexian_in_cost
+        {
             return false;
         }
         if self
@@ -4178,6 +4187,7 @@ impl ObjectFilter {
                 || c.flags.contains(ObjectFilterFlags::NON_HISTORIC)
                 || c.flags.contains(ObjectFilterFlags::HAS_ADVENTURE)
                 || c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST)
+                || c.flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
                 || c.required_counter_kind.is_some()
                 || c.forbidden_counter_kind.is_some()
                 || c.exact_name.is_some()
@@ -4271,6 +4281,11 @@ impl ObjectFilter {
                 return false;
             }
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !spell.has_x_in_cost {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
+                && !spell.has_phyrexian_in_cost
+            {
                 return false;
             }
             if c.flags.contains(ObjectFilterFlags::HAS_TOXIC) && !spell.has_toxic {
@@ -4538,6 +4553,11 @@ impl ObjectFilter {
                 return false;
             }
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !object.has_x_in_cost {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
+                && !object.has_phyrexian_in_cost
+            {
                 return false;
             }
             if c.flags.contains(ObjectFilterFlags::HAS_TOXIC) && !object.has_toxic {

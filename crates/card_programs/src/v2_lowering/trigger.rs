@@ -2529,6 +2529,7 @@ struct ExtractedTriggerHeaderConds {
     self_dies_had_counters: bool,
     dies_or_leaves_had_counters: bool,
     leaves_without_dying: bool,
+    not_put_by_this_ability: bool,
     dealt_damage_by_source_filter: Option<v2::ObjectFilter>,
     spell_cast_keywords: Vec<v2::KeywordKind>,
     remaining: Option<v2::ConditionExpr>,
@@ -2869,6 +2870,29 @@ fn extract_trigger_header_conds(
         false
     };
 
+    let all_enters_battlefield = !events.is_empty()
+        && events.iter().all(|ev| {
+            matches!(
+                ev,
+                v2::TriggerEvent::ZoneChange {
+                    to: Some(v2::ZoneKind::Battlefield),
+                    ..
+                }
+            )
+        });
+    let not_put_by_this_ability = if all_enters_battlefield {
+        let (hit, next_rem) = extract_conjunct(rem, &|c| {
+            matches!(
+                c,
+                v2::ConditionExpr::Flag(v2::ConditionFlag::NotPutOntoBattlefieldWithThisAbility)
+            )
+        });
+        rem = next_rem;
+        hit.is_some()
+    } else {
+        false
+    };
+
     ExtractedTriggerHeaderConds {
         once_each_turn,
         attacking_alone,
@@ -2880,6 +2904,7 @@ fn extract_trigger_header_conds(
         self_dies_had_counters,
         dies_or_leaves_had_counters,
         leaves_without_dying,
+        not_put_by_this_ability,
         dealt_damage_by_source_filter,
         spell_cast_keywords,
         remaining: rem,
@@ -2900,15 +2925,7 @@ fn lower_single_trigger_event(
             exclude_from,
             to,
             subject,
-        } => lower_zone_change_trigger(
-            *from,
-            *exclude_from,
-            *to,
-            subject,
-            extracted.leaves_without_dying,
-            extracted.dies_or_leaves_had_counters,
-            ctx,
-        ),
+        } => lower_zone_change_trigger(*from, *exclude_from, *to, subject, extracted, ctx),
         v2::TriggerEvent::Dies { subject } => lower_dies_trigger(
             subject,
             extracted.damaged_by_attached_host,
@@ -3767,8 +3784,7 @@ fn lower_single_trigger_event(
                     Some(v2::ZoneKind::Battlefield),
                     *to,
                     subject,
-                    extracted.leaves_without_dying,
-                    extracted.dies_or_leaves_had_counters,
+                    extracted,
                     ctx,
                 )
             } else if from.is_none()
@@ -4089,10 +4105,12 @@ fn lower_zone_change_trigger(
     exclude_from: Option<v2::ZoneKind>,
     to: Option<v2::ZoneKind>,
     subject: &v2::SubjectRef,
-    leaves_without_dying: bool,
-    had_counters: bool,
+    extracted: &ExtractedTriggerHeaderConds,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
+    let leaves_without_dying = extracted.leaves_without_dying;
+    let had_counters = extracted.dies_or_leaves_had_counters;
+    let not_put_by_this_ability = extracted.not_put_by_this_ability;
     let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
     let is_self_only = matches!(subject, v2::SubjectRef::SelfObject);
     let subject_owner_rel = infer_subject_owner_relation(subject);
@@ -4119,7 +4137,15 @@ fn lower_zone_change_trigger(
                 Some(v2::ZoneKind::Hand) => spellwake_engine::program::TriggerFromZone::NotHand,
                 _ => lower_trigger_from_zone(from_opt)?,
             };
-            let cast_origin = infer_cast_entry_kind(subject)?;
+            let cast_origin = match (infer_cast_entry_kind(subject)?, not_put_by_this_ability) {
+                (None, true) => Some(CastEntryKind::NotPutByThisAbility),
+                (Some(_), true) => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:trigger-cast-origin-conflict",
+                    ));
+                }
+                (other, false) => other,
+            };
             let specs = filters
                 .into_iter()
                 .map(|f| {

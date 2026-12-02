@@ -2962,6 +2962,7 @@ pub struct DefinedCharacteristics {
     /// Whether this object's copiable definition has an Adventure alternative face (CR 715).
     pub has_adventure: bool,
     pub has_x_in_cost: bool,
+    pub has_phyrexian_in_cost: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PrintedAbilityKind {

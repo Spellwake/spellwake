@@ -94,6 +94,7 @@ pub struct StackEntry {
     pub(crate) granted_replicate: BTreeMap<crate::characteristics::EffectInstanceKey, usize>,
     sunburst_colors: u8,
     pub(crate) cast_summary: crate::mana::CastManaSummary,
+    triggered_ability_id: Option<crate::program::TriggeredAbilityId>,
     id: StackEntryId,
     controller: SeatId,
     kind: StackKind,
@@ -120,6 +121,10 @@ impl StackEntry {
     /// Original stack entry for an ability copy. The copy retains the ability’s source.
     pub fn ability_copy_of(&self) -> Option<StackEntryId> {
         self.ability_copy_of
+    }
+    /// Triggered ability definition that created this stack entry, when applicable.
+    pub(crate) fn triggered_ability_id(&self) -> Option<crate::program::TriggeredAbilityId> {
+        self.triggered_ability_id
     }
     /// Chosen X is shared by every X symbol on this spell and its copies.
     pub fn chosen_x(&self) -> Option<&RulesInteger> {
@@ -1269,6 +1274,7 @@ impl StackWindow {
             granted_replicate: BTreeMap::new(),
             sunburst_colors: 0,
             cast_summary: crate::mana::CastManaSummary::default(),
+            triggered_ability_id: None,
             id: StackEntryId(self.next_entry),
             controller,
             kind,
@@ -3159,6 +3165,20 @@ impl StackWindow {
             window: next,
             entries,
         })
+    }
+    /// Record the triggered ability definition id on an allocated trigger stack entry.
+    pub(crate) fn set_triggered_ability_id(
+        &mut self,
+        entry_id: StackEntryId,
+        ability_id: crate::program::TriggeredAbilityId,
+    ) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id() == entry_id) {
+            entry.triggered_ability_id = Some(ability_id);
+        }
+    }
+    /// Look up a live stack entry by id.
+    pub(crate) fn stack_entry_by_id(&self, entry_id: StackEntryId) -> Option<&StackEntry> {
+        self.stack.iter().find(|e| e.id() == entry_id)
     }
     /// Select the alternate characteristics in an isolated prospective cast window.
     pub(crate) fn select_siege_back(&mut self, spell: ObjectId) -> Result<(), StackWindowError> {

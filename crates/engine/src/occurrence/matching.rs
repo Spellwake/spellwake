@@ -3329,16 +3329,33 @@ pub(super) fn match_trigger_event(
                 return Ok(());
             }
             if let Some(origin) = cast_origin {
+                let caused_by_this_ability = || {
+                    matches!(
+                        event_cause,
+                        EventCause::Instruction { entry, .. }
+                            if after.window.stack_entry_by_id(*entry).is_some_and(|se| {
+                                matches!(
+                                    se.kind(),
+                                    crate::stack_window::StackKind::TriggeredAbility { source: src }
+                                        if src.id() == object
+                                ) && se.triggered_ability_id() == Some(ability_id)
+                            })
+                    )
+                };
                 match (origin, value) {
                     (
-                        CastEntryKind::NotCast,
+                        CastEntryKind::NotCast | CastEntryKind::NotPutByThisAbility,
                         RulesOccurrence::TokenCreated {
                             creator,
                             after: created,
                             ..
                         },
                     ) => {
-                        if subject.matches_appearance_with_names(source, controller, created, after)
+                        let ok = !matches!(origin, CastEntryKind::NotPutByThisAbility)
+                            || !caused_by_this_ability();
+                        if ok
+                            && subject
+                                .matches_appearance_with_names(source, controller, created, after)
                         {
                             members.push(TriggerCauseMember {
                                 occurrence: occurrence.id,
@@ -3381,6 +3398,7 @@ pub(super) fn match_trigger_event(
                                         .evoked
                                         .contains(&change.after.object.id())
                             }
+                            CastEntryKind::NotPutByThisAbility => !caused_by_this_ability(),
                         };
                         if ok {
                             members.push(TriggerCauseMember {

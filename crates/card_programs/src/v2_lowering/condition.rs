@@ -2808,19 +2808,21 @@ pub(crate) fn lower_resolution_condition(
             }
         }
         v2::ConditionExpr::ManaCostContains { subject, symbol } => {
-            if *symbol != v2::ManaSymbol::VariableX {
-                return Err(LoweringError::Unsupported("v2:cond:mana-cost-contains"));
-            }
+            let cost_flag = match symbol {
+                v2::ManaSymbol::VariableX => ObjectFilterFlags::HAS_X_IN_COST,
+                v2::ManaSymbol::AnyPhyrexian => ObjectFilterFlags::HAS_PHYREXIAN_IN_COST,
+                _ => return Err(LoweringError::Unsupported("v2:cond:mana-cost-contains")),
+            };
             if let Some((flt, min_count)) = extract_group_or_counted_subject(subject) {
                 return Ok(rc_ge_u16(
-                    lower_group_zone_count_expr(flt, ObjectFilterFlags::HAS_X_IN_COST, ctx)?,
+                    lower_group_zone_count_expr(flt, cost_flag, ctx)?,
                     min_count,
                 ));
             }
             let subj = lower_match_object_ref(subject, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(
                 subj,
-                EngineObjectFilter::any().with_flags(ObjectFilterFlags::HAS_X_IN_COST),
+                EngineObjectFilter::any().with_flags(cost_flag),
             )))
         }
         v2::ConditionExpr::SubjectCombatWith { subject, other } => {
@@ -3546,18 +3548,18 @@ pub(crate) fn lower_resolution_condition(
         },
         v2::ConditionExpr::ColoredManaSpent { color, min_count } => {
             let set = lower_color_set(*color);
-            if set.len() != 1 {
-                return Err(LoweringError::Unsupported("v2:cond:multi-color-mana-spent"));
-            }
-            let Some(c) = set.into_iter().next() else {
+            let mut iter = set.into_iter().map(|c| {
+                rc_ge_u16(
+                    EngineValueExpr::SourceState(SourceStateExpr::ManaTypeSpentToCast(
+                        color_to_mana_type(c),
+                    )),
+                    u16::from(*min_count),
+                )
+            });
+            let Some(first) = iter.next() else {
                 return Err(LoweringError::Unsupported("v2:cond:empty-mana-spent"));
             };
-            Ok(rc_ge_u16(
-                EngineValueExpr::SourceState(SourceStateExpr::ManaTypeSpentToCast(
-                    color_to_mana_type(c),
-                )),
-                u16::from(*min_count),
-            ))
+            Ok(iter.fold(first, rc_or))
         }
         v2::ConditionExpr::Flag(flag) => lower_condition_flag(*flag, ctx),
         v2::ConditionExpr::PlayerCheck { player, kind } => {
@@ -7023,6 +7025,9 @@ fn lower_condition_flag(
         | v2::ConditionFlag::TwoOrMorePlayersTiedForGreatest => {
             Err(LoweringError::Unsupported("v2:stage4c:cond-flag"))
         }
+        v2::ConditionFlag::NotPutOntoBattlefieldWithThisAbility => Err(LoweringError::Unsupported(
+            "v2:cond:flag:not-put-by-this-ability",
+        )),
         v2::ConditionFlag::YouAreOneOfThosePlayers => {
             Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
                 spellwake_engine::toolbox::StateTrackKeySpec {

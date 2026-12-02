@@ -592,6 +592,11 @@ impl SpellFilter {
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !spell.defined.has_x_in_cost {
                 return false;
             }
+            if c.flags.contains(ObjectFilterFlags::HAS_PHYREXIAN_IN_COST)
+                && !spell.defined.has_phyrexian_in_cost
+            {
+                return false;
+            }
             if c.flags.contains(ObjectFilterFlags::HAS_TOXIC)
                 && !spell
                     .toxic_value

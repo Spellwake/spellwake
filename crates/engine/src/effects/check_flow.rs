@@ -2267,6 +2267,8 @@ impl EffectWindow {
         };
         let entry = *entry;
         self.window = window;
+        self.window
+            .set_triggered_ability_id(entry, waiting.definition);
         let placement = self.placement_metadata(order, position, entry)?;
         append
             .records
