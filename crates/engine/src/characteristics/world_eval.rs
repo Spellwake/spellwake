@@ -3843,6 +3843,33 @@ fn eval_world_object_stat(
         ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(i64::from(
             ctx.state.regenerated_this_turn(o.object),
         ))),
+        ObjectStatKind::TotalToxic => Some(o.toxic_value.clone().unwrap_or_else(|| 0.into())),
+        ObjectStatKind::SharedCardTypesWithSourceExiled => {
+            let mut exiled_types = BTreeSet::new();
+            for list in [
+                ctx.state.linked_exiles.get(&ctx.source),
+                ctx.state.imprinted_cards.get(&ctx.source),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                for exiled_id in list {
+                    if let Some(exiled) = ctx.objects.get(exiled_id)
+                        && exiled.zone == ObjectZone::Exile
+                    {
+                        for ty in &exiled.current_types {
+                            exiled_types.insert(*ty);
+                        }
+                    }
+                }
+            }
+            let shared = o
+                .current_types
+                .iter()
+                .filter(|ty| exiled_types.contains(ty))
+                .count();
+            Some(RulesInteger::from_usize(shared))
+        }
     }
 }
 
@@ -7293,6 +7320,15 @@ pub(crate) fn matches_object_filter_state_flags(
             crate::program::ObjectTurnHistory::AttackedBattleThisTurn => {
                 st.attacked_battle_this_turn.contains(&id)
             }
+            crate::program::ObjectTurnHistory::StartedTurnUntapped => {
+                st.started_turn_untapped.contains(&id)
+            }
+            crate::program::ObjectTurnHistory::EnlistedThisTurn => {
+                st.enlisted_this_turn.contains(&id)
+            }
+            crate::program::ObjectTurnHistory::HadToAttackThisTurn => {
+                st.forced_attackers_this_turn.contains(&id)
+            }
             crate::program::ObjectTurnHistory::NthSpellCastThisTurn { .. } => true,
             crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn
             | crate::program::ObjectTurnHistory::CrewedSourceThisTurn
@@ -8885,6 +8921,7 @@ pub(crate) fn matches_turn_damage_record(
 /// Check whether `id` satisfies an [`crate::program::EntryProvenanceKind`] against `state`.
 pub(crate) fn object_satisfies_entry_provenance(
     state: &CharacteristicState,
+    objects: Option<&BTreeMap<ObjectId, ObjectCharacteristics>>,
     id: ObjectId,
     kind: crate::program::EntryProvenanceKind,
 ) -> bool {
@@ -8934,6 +8971,16 @@ pub(crate) fn object_satisfies_entry_provenance(
         EntryProvenanceKind::DevouredCreature => {
             state.devoured_counts.get(&id).copied().unwrap_or(0) > 0
         }
+        EntryProvenanceKind::WasCastWithSnowManaOfOwnColor => {
+            state.cast_summaries.get(&id).is_some_and(|s| {
+                s.mana_by_source_trait
+                    .get(&crate::program::ManaSourceTrait::Snow)
+                    .is_some_and(RulesInteger::is_positive)
+                    && objects
+                        .and_then(|map| map.get(&id))
+                        .is_some_and(|o| !s.colors_spent.is_disjoint(&o.current_colors))
+            })
+        }
     }
 }
 
@@ -8981,6 +9028,14 @@ fn eval_world_turn_event_query(
                 .get(&seat)
                 .copied()
                 .map_or_else(|| 0.into(), |n| RulesInteger::from(i64::from(n))),
+            TurnEventMetric::CompletedNamedDungeon(dungeon) => {
+                let done = ctx
+                    .state
+                    .dungeons
+                    .get(&seat)
+                    .is_some_and(|p| (p.completed_mask & dungeon.completed_bit()) != 0);
+                i64::from(done).into()
+            }
             TurnEventMetric::DamageDealtToPlayer {
                 combat_only,
                 noncombat_only,
@@ -9196,8 +9251,9 @@ fn eval_world_turn_event_query(
                     MatchObjectRef::TriggerSubject => ctx.trigger_subject,
                     _ => None,
                 };
-                let ok =
-                    id.is_some_and(|oid| object_satisfies_entry_provenance(ctx.state, oid, *kind));
+                let ok = id.is_some_and(|oid| {
+                    object_satisfies_entry_provenance(ctx.state, Some(ctx.objects), oid, *kind)
+                });
                 i64::from(ok).into()
             }
             TurnEventMetric::IsMonarch => i64::from(ctx.state.monarch == Some(seat)).into(),

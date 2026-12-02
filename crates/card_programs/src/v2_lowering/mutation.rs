@@ -7162,8 +7162,37 @@ fn lower_inline_pay_cost(
                     return lower_inline_pay_cost(player, &or_cost, acc, ctx);
                 }
             }
-            let (fixed, extra_generic) =
-                crate::v2_lowering::zone_op::lower_unless_mana_cost(cost, ctx)?;
+            let (fixed, extra_generic, snow_required) = if let v2::Cost::Mana(mc) = cost
+                && mc
+                    .symbols
+                    .iter()
+                    .any(|sym| matches!(sym, v2::ManaSymbol::Snow))
+            {
+                let (fixed, x_count, hybrids, snow) =
+                    crate::v2_lowering::cost::lower_v2_mana_cost(mc)?;
+                if !hybrids.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:unless-pay-hybrid-mana"));
+                }
+                let extra_generic = if x_count == 0 {
+                    EngineValueExpr::literal(0)
+                } else if x_count == 1 {
+                    EngineValueExpr::chosen_x()
+                } else {
+                    EngineValueExpr::Scale {
+                        expr: Box::new(EngineValueExpr::chosen_x()),
+                        factor: i64::from(x_count).into(),
+                    }
+                };
+                (
+                    fixed,
+                    extra_generic,
+                    (snow > 0).then(|| EngineValueExpr::literal(i64::from(snow))),
+                )
+            } else {
+                let (fixed, extra_generic) =
+                    crate::v2_lowering::zone_op::lower_unless_mana_cost(cost, ctx)?;
+                (fixed, extra_generic, None)
+            };
             let payer_rp = atoms::lower_resolving_player(player, acc, ctx)?;
             let ok = ctx.alloc_binding()?;
             let bind_false_idx = acc.instructions.len();
@@ -7172,15 +7201,17 @@ fn lower_inline_pay_cost(
                 value: Box::new(ExecValue::Bool(false)),
             });
             let prompt_idx = bind_false_idx + 1;
-            acc.push(Instruction::PromptChoice(Box::new(
-                PromptChoiceSpec::offer_dynamic_mana_payment(
-                    payer_rp,
-                    fixed,
-                    extra_generic,
-                    prompt_idx + 1,
-                    prompt_idx + 2,
-                ),
-            )));
+            let mut prompt_spec = PromptChoiceSpec::offer_dynamic_mana_payment(
+                payer_rp,
+                fixed,
+                extra_generic,
+                prompt_idx + 1,
+                prompt_idx + 2,
+            );
+            if let Some(snow_expr) = snow_required {
+                prompt_spec = prompt_spec.with_snow_required(snow_expr);
+            }
+            acc.push(Instruction::PromptChoice(Box::new(prompt_spec)));
             acc.push(Instruction::BindEnv {
                 binding: ok,
                 value: Box::new(ExecValue::Bool(true)),
@@ -7863,6 +7894,7 @@ fn lower_inline_pay_cost(
                 domain: PromptDomain::ManaPayment {
                     fixed: ManaCost::free(),
                     extra_generic: Box::new(extra_generic),
+                    snow_required: None,
                     paid_destination: prompt_idx + 1,
                     declined_destination: prompt_idx + 2,
                     from_object: Some(obj_query),

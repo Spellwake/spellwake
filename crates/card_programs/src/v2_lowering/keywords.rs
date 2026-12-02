@@ -2253,13 +2253,14 @@ pub(crate) fn apply_face_keyword(
             let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:escape-param"));
             };
-            let (mana, exile, extra_costs) = lower_escape_cost(costs, ctx)?;
+            let (mana, exile, min_card_types, extra_costs) = lower_escape_cost(costs, ctx)?;
             if program
                 .conditional_cost
                 .replace(ConditionalCastCost::Escape {
                     mana,
                     exile,
                     entry_counters: 0,
+                    min_card_types,
                     extra_costs,
                 })
                 .is_some()
@@ -5088,11 +5089,16 @@ fn lower_flashback_keyword(
 fn lower_escape_cost(
     costs: &[v2::Cost],
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<(ManaCost, u16, Vec<ExtraActivationCost>)> {
+) -> LowerResult<(ManaCost, u16, u8, Vec<ExtraActivationCost>)> {
+    let mut mana: Option<ManaCost> = None;
     let mut exile: Option<u16> = None;
-    let mut remaining: Vec<v2::Cost> = Vec::new();
+    let mut min_card_types: u8 = 0;
+    let mut extra_costs: Vec<ExtraActivationCost> = Vec::new();
     for atom in costs {
         match atom {
+            v2::Cost::Mana(mc) if mana.is_none() => {
+                mana = Some(lower_v2_fixed_mana_cost(mc)?);
+            }
             v2::Cost::Exile {
                 count: v2::ValueExpr::Const(n),
                 filter,
@@ -5109,18 +5115,51 @@ fn lower_escape_cost(
                     .map_err(|_| LoweringError::Unsupported("v2:kw:escape-count"))?;
                 exile = Some(qty);
             }
-            _ => remaining.push(atom.clone()),
+            v2::Cost::Exile {
+                count: v2::ValueExpr::Var(v2::VarName::X),
+                filter,
+                from,
+            } if min_card_types == 0
+                && filter.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+                && from
+                    .first()
+                    .or_else(|| filter.zones.first())
+                    .is_some_and(|z| z.zone == v2::ZoneKind::Graveyard)
+                && let Some(n) = extract_min_card_types_among_bound(&filter.stat_bounds) =>
+            {
+                min_card_types = n;
+            }
+            other => {
+                let lowered = lower_extra_cost_atom(other, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:kw:escape-cost"))?;
+                if is_battlefield_only_source_cost(&lowered) {
+                    return Err(LoweringError::Unsupported("v2:kw:escape-cost"));
+                }
+                extra_costs.push(lowered);
+            }
         }
     }
-    let Some(exile) = exile else {
-        return Err(LoweringError::Unsupported("v2:kw:escape-cost"));
-    };
-    let (mana, hybrids, extra_costs) =
-        extract_keyword_activation_cost(&remaining, ctx, "v2:kw:escape-cost")?;
-    if !hybrids.is_empty() {
-        return Err(LoweringError::Unsupported("v2:kw:escape-cost"));
+    match (mana, exile, min_card_types) {
+        (Some(m), Some(e), ct) => Ok((m, e, ct, extra_costs)),
+        (Some(m), None, ct) if ct > 0 => Ok((m, 0, ct, extra_costs)),
+        _ => Err(LoweringError::Unsupported("v2:kw:escape-incomplete")),
     }
-    Ok((mana, exile, extra_costs))
+}
+
+fn extract_min_card_types_among_bound(bounds: &[v2::StatBound]) -> Option<u8> {
+    bounds.iter().find_map(|b| {
+        if b.stat == spellwake_oracle_compiler::ast::StatKind::ManaValue
+            && b.op == spellwake_oracle_compiler::ast::CompareOp::Ge
+            && let v2::ValueExpr::Add(lhs, rhs) = &*b.value
+            && matches!(lhs.as_ref(), v2::ValueExpr::DistinctCardTypesAmong(_))
+            && let v2::ValueExpr::Const(n) = rhs.as_ref()
+            && *n > 0
+        {
+            u8::try_from(*n).ok()
+        } else {
+            None
+        }
+    })
 }
 
 fn lower_enchant_filter(

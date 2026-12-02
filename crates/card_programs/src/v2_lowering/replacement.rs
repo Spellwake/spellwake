@@ -301,6 +301,41 @@ pub(crate) fn lower_temporary_replacement(
                     StaticDamageRecipient::BoundTarget(s1),
                     DamageRedirectTarget::BoundTarget(s2),
                 )
+            } else if let (Some(_from_another), Some(to_another)) = (
+                damage_redirect_any_target_compound(from),
+                damage_redirect_any_target_compound(to),
+            ) && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+            {
+                let s1 = ctx.alloc_binding()?;
+                let s2 = ctx.alloc_binding()?;
+                let idx0 =
+                    acc.register_multi_slot(spellwake_engine::program::TargetSlotSpec::new(
+                        spellwake_engine::program::SingleTargetKind::AnyTarget(
+                            spellwake_engine::program::AnyTargetKind::Any,
+                        ),
+                        spellwake_engine::program::TargetBound::Fixed(1),
+                        spellwake_engine::program::TargetBound::Fixed(1),
+                        s1,
+                    ))?;
+                let mut slot2 = spellwake_engine::program::TargetSlotSpec::new(
+                    spellwake_engine::program::SingleTargetKind::AnyTarget(
+                        spellwake_engine::program::AnyTargetKind::Any,
+                    ),
+                    spellwake_engine::program::TargetBound::Fixed(1),
+                    spellwake_engine::program::TargetBound::Fixed(1),
+                    s2,
+                );
+                if to_another {
+                    slot2 = slot2.with_relation(
+                        spellwake_engine::program::TargetSlotRelation::DistinctFromSlot(idx0),
+                    );
+                }
+                acc.register_multi_slot(slot2)?;
+                ctx.has_object_target = true;
+                (
+                    StaticDamageRecipient::BoundTarget(s1),
+                    DamageRedirectTarget::BoundTarget(s2),
+                )
             } else if let v2::SubjectRef::TargetObject {
                 filter,
                 count,
@@ -516,6 +551,41 @@ pub(crate) fn lower_temporary_replacement(
                     s2,
                 );
                 if *to_another {
+                    slot2 = slot2.with_relation(
+                        spellwake_engine::program::TargetSlotRelation::DistinctFromSlot(idx0),
+                    );
+                }
+                acc.register_multi_slot(slot2)?;
+                ctx.has_object_target = true;
+                (
+                    StaticDamageRecipient::BoundTarget(s1),
+                    DamageRedirectTarget::BoundTarget(s2),
+                )
+            } else if let (Some(_from_another), Some(to_another)) = (
+                damage_redirect_any_target_compound(from),
+                damage_redirect_any_target_compound(to),
+            ) && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+            {
+                let s1 = ctx.alloc_binding()?;
+                let s2 = ctx.alloc_binding()?;
+                let idx0 =
+                    acc.register_multi_slot(spellwake_engine::program::TargetSlotSpec::new(
+                        spellwake_engine::program::SingleTargetKind::AnyTarget(
+                            spellwake_engine::program::AnyTargetKind::Any,
+                        ),
+                        spellwake_engine::program::TargetBound::Fixed(1),
+                        spellwake_engine::program::TargetBound::Fixed(1),
+                        s1,
+                    ))?;
+                let mut slot2 = spellwake_engine::program::TargetSlotSpec::new(
+                    spellwake_engine::program::SingleTargetKind::AnyTarget(
+                        spellwake_engine::program::AnyTargetKind::Any,
+                    ),
+                    spellwake_engine::program::TargetBound::Fixed(1),
+                    spellwake_engine::program::TargetBound::Fixed(1),
+                    s2,
+                );
+                if to_another {
                     slot2 = slot2.with_relation(
                         spellwake_engine::program::TargetSlotRelation::DistinctFromSlot(idx0),
                     );
@@ -2270,6 +2340,21 @@ fn lower_as_enters(
                             ));
                         }
                     }
+                    v2::ChoiceKind::ChooseAbilitiesFromList { count, keywords } => {
+                        if let Some((labels, combos)) =
+                            build_ability_choice_combos(*count, keywords, ctx)
+                            && program.entry_choice_labels.is_empty()
+                        {
+                            program.entry_choice_labels = labels.clone();
+                            ctx.entry_choice_labels = labels;
+                            ctx.entry_chosen_ability_combos = combos;
+                            EntryTap::ChooseProgramOptions { count: 1 }
+                        } else {
+                            return Err(LoweringError::Unsupported(
+                                "v2:replacement-as-enters-choice",
+                            ));
+                        }
+                    }
                     _ => {
                         return Err(LoweringError::Unsupported(
                             "v2:replacement-as-enters-choice",
@@ -3269,6 +3354,62 @@ fn is_plain_characteristic_choice_filter(f: &v2::ObjectFilter) -> bool {
         && !f.is_ability
 }
 
+pub(crate) fn build_ability_choice_combos(
+    count: u8,
+    keywords: &[v2::KeywordSpec],
+    ctx: &LowerCtx<'_>,
+) -> Option<(
+    Vec<String>,
+    Vec<Vec<spellwake_engine::characteristics::KeywordAbility>>,
+)> {
+    let k = usize::from(count);
+    if k == 0 || k > keywords.len() || keywords.len() > 8 {
+        return None;
+    }
+    let lowered: Vec<spellwake_engine::characteristics::KeywordAbility> = keywords
+        .iter()
+        .map(|spec| crate::v2_lowering::atoms::lower_keyword_ability(spec, ctx))
+        .collect::<LowerResult<Vec<_>>>()
+        .ok()?;
+    let mut combos = Vec::new();
+    let mut cur = Vec::with_capacity(k);
+    fn rec(
+        start: usize,
+        k: usize,
+        items: &[spellwake_engine::characteristics::KeywordAbility],
+        cur: &mut Vec<spellwake_engine::characteristics::KeywordAbility>,
+        out: &mut Vec<Vec<spellwake_engine::characteristics::KeywordAbility>>,
+    ) {
+        if out.len() > 24 {
+            return;
+        }
+        if cur.len() == k {
+            out.push(cur.clone());
+            return;
+        }
+        for i in start..items.len() {
+            cur.push(items[i]);
+            rec(i + 1, k, items, cur, out);
+            cur.pop();
+        }
+    }
+    rec(0, k, &lowered, &mut cur, &mut combos);
+    if combos.is_empty() || combos.len() > 24 {
+        return None;
+    }
+    let labels = combos
+        .iter()
+        .map(|combo| {
+            combo
+                .iter()
+                .map(|kw| format!("{kw:?}"))
+                .collect::<Vec<_>>()
+                .join(" and ")
+        })
+        .collect();
+    Some((labels, combos))
+}
+
 fn try_lower_restricted_entry_choice(
     subj: &v2::SubjectRef,
     program: &mut Program,
@@ -3279,6 +3420,7 @@ fn try_lower_restricted_entry_choice(
     }
     let mut colors: Vec<ManaType> = Vec::new();
     let mut creature_types: Vec<(String, CreatureTypeId)> = Vec::new();
+    let mut color_type_pairs: Vec<(String, ManaType, CreatureTypeId)> = Vec::new();
 
     match subj {
         v2::SubjectRef::Group(f) => {
@@ -3310,14 +3452,22 @@ fn try_lower_restricted_entry_choice(
                 if !is_plain_characteristic_choice_filter(f) {
                     return Ok(false);
                 }
-                if !f.any_colors.is_empty() && f.subtypes.is_empty() && creature_types.is_empty() {
+                if !f.any_colors.is_empty()
+                    && f.subtypes.is_empty()
+                    && creature_types.is_empty()
+                    && color_type_pairs.is_empty()
+                {
                     for c in lower_color_set(f.any_colors) {
                         let m = color_to_mana_type(c);
                         if !colors.contains(&m) {
                             colors.push(m);
                         }
                     }
-                } else if f.any_colors.is_empty() && !f.subtypes.is_empty() && colors.is_empty() {
+                } else if f.any_colors.is_empty()
+                    && !f.subtypes.is_empty()
+                    && colors.is_empty()
+                    && color_type_pairs.is_empty()
+                {
                     for raw in &f.subtypes {
                         let Some(ct) = ctx.lookup_creature_type(raw) else {
                             return Ok(false);
@@ -3326,12 +3476,44 @@ fn try_lower_restricted_entry_choice(
                             creature_types.push((raw.clone(), ct));
                         }
                     }
+                } else if lower_color_set(f.any_colors).len() == 1
+                    && f.subtypes.len() == 1
+                    && colors.is_empty()
+                    && creature_types.is_empty()
+                {
+                    let Some(c) = lower_color_set(f.any_colors).into_iter().next() else {
+                        return Ok(false);
+                    };
+                    let raw = &f.subtypes[0];
+                    let Some(ct) = ctx.lookup_creature_type(raw) else {
+                        return Ok(false);
+                    };
+                    let m = color_to_mana_type(c);
+                    let label = format!("{c:?} {raw}");
+                    color_type_pairs.push((label, m, ct));
                 } else {
                     return Ok(false);
                 }
             }
         }
         _ => return Ok(false),
+    }
+
+    if color_type_pairs.len() >= 2 && program.entry_choice_labels.is_empty() {
+        let labels: Vec<String> = color_type_pairs
+            .iter()
+            .map(|(label, _, _)| label.clone())
+            .collect();
+        let effects: Vec<EntryOptionEffect> = color_type_pairs
+            .into_iter()
+            .map(|(_, m, ct)| EntryOptionEffect::ChooseColorAndCreatureType(m, ct))
+            .collect();
+        program.entry_choice_labels = labels;
+        set_entry_tap(program, EntryTap::ChooseProgramOptions { count: 1 })?;
+        program
+            .entry_counter_abilities
+            .push(EntryCounterAbility::OptionChoiceEffect(effects));
+        return Ok(true);
     }
 
     if colors.len() >= 2 {
@@ -9165,6 +9347,51 @@ fn register_damage_subject_target(
     }
 }
 
+fn damage_redirect_any_target_compound(subj: &v2::SubjectRef) -> Option<bool> {
+    match subj {
+        v2::SubjectRef::AnyTarget => Some(false),
+        v2::SubjectRef::Compound(parts) if parts.len() == 2 => {
+            let (obj, pl) = match (&parts[0], &parts[1]) {
+                (
+                    o @ v2::SubjectRef::TargetObject { .. },
+                    p @ v2::SubjectRef::TargetPlayer { .. },
+                )
+                | (
+                    p @ v2::SubjectRef::TargetPlayer { .. },
+                    o @ v2::SubjectRef::TargetObject { .. },
+                ) => (o, p),
+                _ => return None,
+            };
+            let v2::SubjectRef::TargetObject {
+                filter,
+                count: v2::TargetCount::Exact(1),
+                another,
+            } = obj
+            else {
+                return None;
+            };
+            let v2::SubjectRef::TargetPlayer {
+                opponent_only: false,
+                count: v2::TargetCount::Exact(1),
+            } = pl
+            else {
+                return None;
+            };
+            if !is_plain_damage_recipient_filter(filter) {
+                return None;
+            }
+            let creature_pw = spellwake_oracle_compiler::ast::CardTypeMask::CREATURE.0
+                | spellwake_oracle_compiler::ast::CardTypeMask::PLANESWALKER.0;
+            if filter.any_types.0 == creature_pw || filter.any_permanent {
+                Some(*another)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 fn lower_damage_redirect_target(
     to: &v2::SubjectRef,
     ctx: &LowerCtx<'_>,
@@ -9177,6 +9404,9 @@ fn lower_damage_redirect_target(
             | v2::AnaphoraRef::EquippedCreature,
         ) => Ok(DamageRedirectTarget::AttachedHost),
         v2::SubjectRef::Player(v2::PlayerRef::You) => Ok(DamageRedirectTarget::Controller),
+        v2::SubjectRef::Player(v2::PlayerRef::ItsOwner) => {
+            Ok(DamageRedirectTarget::AbilitySourceOwner)
+        }
         v2::SubjectRef::TargetObject { .. } => Ok(DamageRedirectTarget::TargetObject),
         v2::SubjectRef::TargetPlayer { .. }
         | v2::SubjectRef::AnyTarget

@@ -337,6 +337,7 @@ impl EffectWindow {
                                 let (updated, changes) =
                                     self.window.tap_for_effect(entry.id(), &[enlisted_id])?;
                                 self.window = updated;
+                                self.characteristics.enlisted_this_turn.insert(src_id);
                                 let mut tap_occs = occurrence_flow::status_occurrences(
                                     changes,
                                     crate::occurrence::StatusReason::Effect,
@@ -2037,6 +2038,7 @@ impl EffectWindow {
                                         self.characteristics.dungeons.entry(actor).or_default();
                                     progress.active = None;
                                     progress.completed = progress.completed.saturating_add(1);
+                                    progress.completed_mask |= dungeon.completed_bit();
                                     self.emit_keyword_action_event(
                                         entry.id(),
                                         index,
@@ -2085,6 +2087,7 @@ impl EffectWindow {
                         if is_bottom {
                             progress.active = None;
                             progress.completed = progress.completed.saturating_add(1);
+                            progress.completed_mask |= dungeon.completed_bit();
                         } else {
                             progress.active = Some((dungeon, next_room));
                         }

@@ -8502,6 +8502,7 @@ pub fn decode_for_owner(
                         mana: cost.native()?,
                         exile,
                         entry_counters,
+                        min_card_types: 0,
                         extra_costs: Vec::new(),
                     },
                     ConditionalCostWire::Spectacle { cost } => {
@@ -9407,6 +9408,9 @@ fn expression(value: &NumericExpression) -> Value {
         }
         NumericExpression::PlayerStat(StaticPlayerStat::OwnGraveyardWithCycling) => {
             json!({"tag":"PlayerStat","stat":"OwnGraveyardWithCycling"})
+        }
+        NumericExpression::PerRecipient(metric) => {
+            json!({"tag":"PerRecipient","metric":format!("{metric:?}")})
         }
     }
 }

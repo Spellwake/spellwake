@@ -1923,6 +1923,9 @@ impl EffectWindow {
             crate::characteristics::DamageRedirectTarget::AbilitySource => {
                 source_object.and_then(obj_recipient)
             }
+            crate::characteristics::DamageRedirectTarget::AbilitySourceOwner => source_object
+                .and_then(|src| evaluated.get(src))
+                .map(|perm| DamageRecipient::Player(perm.owner)),
             crate::characteristics::DamageRedirectTarget::AttachedHost => source_object
                 .and_then(|src| evaluated.get(src))
                 .and_then(|perm| perm.attached_to)

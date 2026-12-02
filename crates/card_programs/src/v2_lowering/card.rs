@@ -817,6 +817,21 @@ fn populate_entry_choice_labels(replacements: &[v2::Replacement], ctx: &mut Lowe
     for rep in replacements {
         if let v2::Replacement::AsEnters(effects) = rep {
             scan_effects_for_entry_choice_labels(effects, &mut ctx.entry_choice_labels);
+            for eff in effects {
+                if let v2::Effect::PromptChoice {
+                    kind: v2::ChoiceKind::ChooseAbilitiesFromList { count, keywords },
+                    ..
+                } = eff
+                    && ctx.entry_chosen_ability_combos.is_empty()
+                    && let Some((labels, combos)) =
+                        crate::v2_lowering::replacement::build_ability_choice_combos(
+                            *count, keywords, ctx,
+                        )
+                {
+                    ctx.entry_choice_labels = labels;
+                    ctx.entry_chosen_ability_combos = combos;
+                }
+            }
             if !ctx.entry_choice_labels.is_empty() {
                 return;
             }

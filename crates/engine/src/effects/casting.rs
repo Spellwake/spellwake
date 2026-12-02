@@ -353,20 +353,44 @@ impl EffectWindow {
                 .as_ref()
                 .and_then(|h| h.discarded.get(&spell))
                 == Some(&actor);
-        let escape_cards = payment
+        let escape_card_ids: Vec<ObjectId> = payment
             .objects
             .iter()
-            .filter(|r| matches!(r, CastResource::Escape(_)))
-            .count();
+            .filter_map(|r| match r {
+                CastResource::Escape(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        let escape_cards = escape_card_ids.len();
+        let escape_distinct_card_types = |ids: &[ObjectId]| -> usize {
+            let mut types = BTreeSet::new();
+            for &id in ids {
+                if let Some(prog) = self.copiable_program(id) {
+                    for ty in &prog.card_types {
+                        types.insert(*ty);
+                    }
+                }
+            }
+            types.len()
+        };
         let printed_escape_matches = from_graveyard
             && !gy_abilities_removed
             && payment.use_alternative
-            && definition.is_some_and(|p| {
-                matches!(
-                    p.conditional_cost,
-                    Some(crate::program::ConditionalCastCost::Escape { exile, .. })
-                        if usize::from(exile) == escape_cards
-                )
+            && definition.is_some_and(|p| match &p.conditional_cost {
+                Some(crate::program::ConditionalCastCost::Escape {
+                    exile,
+                    min_card_types,
+                    ..
+                }) => {
+                    if *min_card_types > 0 {
+                        escape_cards >= usize::from(*exile)
+                            && escape_distinct_card_types(&escape_card_ids)
+                                >= usize::from(*min_card_types)
+                    } else {
+                        usize::from(*exile) == escape_cards
+                    }
+                }
+                _ => false,
             });
         let printed_escape_any = from_graveyard
             && !gy_abilities_removed
@@ -2476,8 +2500,19 @@ impl EffectWindow {
                 ConditionalCastCost::Mutate(_) => cast_mutating,
                 ConditionalCastCost::MutateHybrid(costs) => cast_mutating && !costs.is_empty(),
                 ConditionalCastCost::Bestow { .. } => cast_bestowed,
-                ConditionalCastCost::Escape { exile, .. } => {
-                    via_escape && escape_cards == usize::from(*exile)
+                ConditionalCastCost::Escape {
+                    exile,
+                    min_card_types,
+                    ..
+                } => {
+                    via_escape
+                        && if *min_card_types > 0 {
+                            escape_cards >= usize::from(*exile)
+                                && escape_distinct_card_types(&escape_card_ids)
+                                    >= usize::from(*min_card_types)
+                        } else {
+                            escape_cards == usize::from(*exile)
+                        }
                 }
                 ConditionalCastCost::Prowl(_) => self
                     .cast_history
@@ -3692,7 +3727,7 @@ impl EffectWindow {
                                 source: permanent.object,
                                 controller: actor,
                                 name_rules: &self.name_rules,
-                                trigger_subject: None,
+                                trigger_subject: Some(spell),
                                 related_player: None,
                                 defending_player: None,
                             };

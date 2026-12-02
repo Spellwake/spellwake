@@ -4771,6 +4771,11 @@ impl EffectWindow {
             pairs.clear();
         }
         next.characteristics.clear_extra_turn_history();
+        for card in next.window.cards().iter() {
+            if card.zone() == ObjectZone::Battlefield && card.tapped() == Some(false) {
+                next.characteristics.started_turn_untapped.insert(card.id());
+            }
+        }
         if let Some(ordinals) = next.spell_ordinals.as_mut() {
             ordinals.clear();
         }
@@ -7807,7 +7812,10 @@ impl EffectWindow {
                     .copiable_program(record.after.id())
                     .and_then(Program::permanent)
                     .and_then(|permanent| permanent.entry_tap)
-                    .is_some_and(|rule| rule.option_labels().is_some())
+                    .is_some_and(|rule| {
+                        rule.option_labels().is_some()
+                            || matches!(rule, crate::land::EntryTap::ChooseProgramOptions { .. })
+                    })
                 {
                     return Err(EffectError::InconsistentProgram);
                 }
@@ -8089,6 +8097,7 @@ impl EffectWindow {
             | EntryTap::ChooseOddOrEven
             | EntryTap::ChooseKhansOrDragons
             | EntryTap::ChooseOptions(_)
+            | EntryTap::ChooseProgramOptions { .. }
             | EntryTap::Unleash
             | EntryTap::Riot
             | EntryTap::Tribute(_)
@@ -8156,6 +8165,12 @@ impl EffectWindow {
                 rule.option_labels()
                     .is_some_and(|labels| usize::from(idx) < labels.len())
             }
+            (
+                crate::land::EntryTap::ChooseProgramOptions { .. },
+                crate::land::EntryChoice::OptionIndex(idx),
+            ) => self
+                .copiable_program(frame.object)
+                .is_some_and(|p| usize::from(idx) < p.entry_choice_labels.len()),
             (
                 crate::land::EntryTap::ChooseTwoPlayers,
                 crate::land::EntryChoice::Players(players),

@@ -137,6 +137,8 @@ pub(crate) struct LowerCtx<'a> {
     /// Ordered as-enters choice labels (`ChooseNamedOptions`) on this face, for `ChosenModeLabel`.
     #[allow(dead_code)] // Populated in card.rs and consumed in condition.rs/replacement.rs.
     pub entry_choice_labels: Vec<String>,
+    /// Combinations of keywords offered by an as-enters `ChooseAbilitiesFromList` replacement.
+    pub entry_chosen_ability_combos: Vec<Vec<spellwake_engine::characteristics::KeywordAbility>>,
     /// Ordered vote option labels from the most recent `Vote` effect in the current body.
     #[allow(dead_code)] // Populated in effect.rs and consumed in condition.rs/value.rs.
     pub vote_option_labels: Vec<String>,
@@ -258,6 +260,7 @@ impl<'a> LowerCtx<'a> {
             last_prevented_damage: false,
             trigger_event_kind: None,
             entry_choice_labels: Vec::new(),
+            entry_chosen_ability_combos: Vec::new(),
             vote_option_labels: Vec::new(),
             vote_most_binding: None,
             vote_any_binding: None,

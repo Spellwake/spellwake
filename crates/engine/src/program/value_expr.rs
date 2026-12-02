@@ -113,6 +113,10 @@ pub enum ObjectStatKind {
     ManaSymbolsOfColor(crate::characteristics::Color),
     /// Number of times this permanent regenerated during the current turn.
     TimesRegeneratedThisTurn,
+    /// Total toxic value of this object (CR 702.164b).
+    TotalToxic,
+    /// Number of card types this object shares with cards exiled by the source permanent (e.g. Cemetery Prowler).
+    SharedCardTypesWithSourceExiled,
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -780,6 +784,8 @@ pub enum EntryProvenanceKind {
     EnteredOrCastFrom(SourceZoneKind),
     /// Subject devoured at least one creature as it entered (CR 702.82).
     DevouredCreature,
+    /// Subject was cast as a spell with snow mana (`{S}`) of at least one of its own colors spent (e.g. Boreal Outrider).
+    WasCastWithSnowManaOfOwnColor,
 }
 
 /// Compositional per-turn or cast/entry event-history metric.
@@ -795,6 +801,8 @@ pub enum TurnEventMetric {
     CardsDiscarded,
     /// Number of cards cycled by the player this turn.
     CardsCycled,
+    /// `1` if the player has completed the named dungeon this game, else `0` (e.g. Acererak the Archlich).
+    CompletedNamedDungeon(crate::characteristics::DungeonId),
     /// Total damage dealt to the player this turn, optionally filtered by combat/noncombat and source.
     DamageDealtToPlayer {
         combat_only: bool,
@@ -3125,7 +3133,9 @@ impl ValueExpr {
                     | ObjectStatKind::EntryChosenNumber
                     | ObjectStatKind::ColoredManaSymbols
                     | ObjectStatKind::ManaSymbolsOfColor(_)
-                    | ObjectStatKind::TimesRegeneratedThisTurn => {
+                    | ObjectStatKind::TimesRegeneratedThisTurn
+                    | ObjectStatKind::TotalToxic
+                    | ObjectStatKind::SharedCardTypesWithSourceExiled => {
                         if facts.has_object_or_spell_target {
                             Ok(())
                         } else {

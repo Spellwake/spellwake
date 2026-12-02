@@ -34641,3 +34641,440 @@ fn wave_c21_glittering_lion_loses_damage_prevention_and_takes_damage() {
         "Glittering Lion must die to Lightning Bolt after losing its damage prevention ability"
     );
 }
+
+#[test]
+fn wave_b18_morph_with_x_and_bruenor_per_recipient_equipment_scaling() {
+    let vocab = Arc::new(test_vocab());
+
+    // Part A: Bane of the Living (Morph {X}{B}{B}, turned face up with X = 2 -> all creatures get -2/-2)
+    let bane = compile_card(
+        &vocab,
+        "Bane of the Living",
+        "Creature \u{2014} Insect",
+        Some("{2}{B}{B}"),
+        Some(("4", "3")),
+        "Morph {X}{B}{B}\nWhen this creature is turned face up, all creatures get -X/-X until end of turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bane,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 5),
+            (ALICE, ManaType::Black, 2),
+        ],
+        2,
+    );
+    // Cast Bane of the Living face down for {3}
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastFaceDown {
+            spell: object(&game, 1).id(),
+            kind: spellwake_engine::face_down::FaceDownKind::Morph,
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let bane_id = object(&game, 1).id();
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    // Turn Bane of the Living face up paying {2}{B}{B} (X = 2)
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::TurnFaceUp {
+            permanent: bane_id,
+            ability: 0,
+            payment: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Black, 2)]),
+            selected_objects: Vec::new(),
+        },
+    )
+    .into_state();
+    // Resolve the "When this creature is turned face up, all creatures get -X/-X" trigger
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Grizzly Bears (2/2) must die to Bane of the Living's -2/-2 trigger when X = 2"
+    );
+    let bane_pt = game
+        .execution()
+        .current_characteristics(bane_id)
+        .unwrap()
+        .expect("Bane of the Living must survive as a 2/1")
+        .power_toughness
+        .clone()
+        .expect("Bane must have P/T");
+    assert_eq!(bane_pt.derived.power, 2.into());
+    assert_eq!(bane_pt.derived.toughness, 1.into());
+
+    // Part B: Bruenor Battlehammer (+2/+0 per Equipment attached to each creature you control)
+    let bruenor = compile_card(
+        &vocab,
+        "Bruenor Battlehammer",
+        "Legendary Creature \u{2014} Human Warrior",
+        Some("{2}{R}{W}"),
+        Some(("5", "3")),
+        "Each creature you control gets +2/+0 for each Equipment attached to it.\nYou may pay {0} rather than pay the equip cost of the first equip ability you activate each turn.",
+    );
+    let equip_a = compile_card(
+        &vocab,
+        "Short Sword",
+        "Artifact \u{2014} Equipment",
+        Some("{1}"),
+        None,
+        "Equipped creature gets +1/+1.\nEquip {1}",
+    );
+    let equip_b = compile_card(
+        &vocab,
+        "Bonesplitter",
+        "Artifact \u{2014} Equipment",
+        Some("{1}"),
+        None,
+        "Equipped creature gets +2/+0.\nEquip {1}",
+    );
+    let bear_equipped = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear_plain = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut bgame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bruenor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear_equipped,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear_plain,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: equip_a,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: equip_b,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        2,
+    );
+    // Equip both equipments onto CardId(2) (first equip is free via Bruenor, second costs {1})
+    bgame = advance(
+        &bgame,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&bgame, 4).id(),
+            ability: first_activated_id(&bgame, 4),
+            target: TargetRef::Object(object(&bgame, 2).id()),
+            payment: None,
+        },
+    )
+    .into_state();
+    bgame = resolve_top(&bgame);
+    bgame = advance(
+        &bgame,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&bgame, 5).id(),
+            ability: first_activated_id(&bgame, 5),
+            target: TargetRef::Object(object(&bgame, 2).id()),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    bgame = resolve_top(&bgame);
+
+    let equipped_pt = bgame
+        .execution()
+        .current_characteristics(object(&bgame, 2).id())
+        .unwrap()
+        .unwrap()
+        .power_toughness
+        .clone()
+        .unwrap();
+    // Base 2/2 + Short Sword (+1/+1) + Bonesplitter (+2/+0) + Bruenor (+4/+0 for 2 Equipment) = 9/3
+    assert_eq!(equipped_pt.derived.power, 9.into());
+    assert_eq!(equipped_pt.derived.toughness, 3.into());
+
+    let plain_pt = bgame
+        .execution()
+        .current_characteristics(object(&bgame, 3).id())
+        .unwrap()
+        .unwrap()
+        .power_toughness
+        .clone()
+        .unwrap();
+    // Unequipped bear stays 2/2
+    assert_eq!(plain_pt.derived.power, 2.into());
+    assert_eq!(plain_pt.derived.toughness, 2.into());
+}
+
+#[test]
+fn wave_b18_nethergoyf_escape_card_types_and_greymond_chosen_abilities() {
+    let vocab = Arc::new(test_vocab());
+
+    // Part A: Nethergoyf (Escape—{2}{B}, Exile any number of other cards from your graveyard with four or more card types among them.)
+    let nethergoyf = compile_card(
+        &vocab,
+        "Nethergoyf",
+        "Creature \u{2014} Lhurgoyf",
+        Some("{B}"),
+        Some(("*", "1+*")),
+        "Nethergoyf's power is equal to the number of card types among cards in your graveyard and its toughness is equal to that number plus 1.\nEscape\u{2014}{2}{B}, Exile any number of other cards from your graveyard with four or more card types among them.",
+    );
+    let gy_creature = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let gy_instant = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let gy_sorcery = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let gy_artifact = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: nethergoyf,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: gy_creature,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: gy_instant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: gy_sorcery,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: gy_artifact,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        2,
+    );
+
+    // Exiling only 3 card types must fail
+    let bad = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 2)]),
+                use_alternative: true,
+                objects: vec![
+                    CastResource::Escape(object(&game, 2).id()),
+                    CastResource::Escape(object(&game, 3).id()),
+                    CastResource::Escape(object(&game, 4).id()),
+                ],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bad.is_err(),
+        "Nethergoyf escape must reject fewer than 4 distinct card types"
+    );
+
+    // Exiling 4 distinct card types (Creature, Instant, Sorcery, Artifact) must succeed
+    let mut escaped = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 2)]),
+                use_alternative: true,
+                objects: vec![
+                    CastResource::Escape(object(&game, 2).id()),
+                    CastResource::Escape(object(&game, 3).id()),
+                    CastResource::Escape(object(&game, 4).id()),
+                    CastResource::Escape(object(&game, 5).id()),
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    escaped = resolve_top(&escaped);
+    assert_eq!(object(&escaped, 1).zone(), ObjectZone::Battlefield);
+
+    // Part B: Greymond, Avacyn's Stalwart (choose two abilities from first strike, vigilance, lifelink)
+    let greymond = compile_card(
+        &vocab,
+        "Greymond, Avacyn's Stalwart",
+        "Legendary Creature \u{2014} Human Soldier",
+        Some("{2}{W}{W}"),
+        Some(("3", "4")),
+        "As Greymond, Avacyn's Stalwart enters, choose two abilities from among first strike, vigilance, and lifelink.\nHumans you control have each of the chosen abilities.\nAs long as you control four or more Humans, Humans you control get +2/+2.",
+    );
+    let human = compile_card(
+        &vocab,
+        "Elite Vanguard",
+        "Creature \u{2014} Human Soldier",
+        Some("{W}"),
+        Some(("2", "1")),
+        "",
+    );
+    let mut ggame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: greymond,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: human,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        2,
+    );
+    ggame = advance(
+        &ggame,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&ggame, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Pass priority to resolve Greymond, then select option 0 (FirstStrike and Vigilance)
+    ggame = resolve_top(&ggame);
+    if ggame.pending_decision().is_some() {
+        ggame = reply(
+            &ggame,
+            DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::OptionIndex(0)),
+        );
+    }
+    let human_view = ggame
+        .execution()
+        .current_characteristics(object(&ggame, 2).id())
+        .unwrap()
+        .expect("Human must be on battlefield");
+    assert!(
+        human_view
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::FirstStrike),
+        "Greymond option 0 must grant First Strike to controlled Humans"
+    );
+    assert!(
+        human_view
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Vigilance),
+        "Greymond option 0 must grant Vigilance to controlled Humans"
+    );
+    assert!(
+        !human_view
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Lifelink),
+        "Greymond option 0 must NOT grant unchosen Lifelink"
+    );
+}

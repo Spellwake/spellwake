@@ -565,7 +565,9 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::EntryChosenNumber
                     | ObjectStatKind::ColoredManaSymbols
                     | ObjectStatKind::ManaSymbolsOfColor(_)
-                    | ObjectStatKind::TimesRegeneratedThisTurn => {
+                    | ObjectStatKind::TimesRegeneratedThisTurn
+                    | ObjectStatKind::TotalToxic
+                    | ObjectStatKind::SharedCardTypesWithSourceExiled => {
                         ValueObjectRef::SacrificedPermanent
                     }
                     ObjectStatKind::Power
@@ -1554,10 +1556,8 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::ChromaInActivationCosts { .. }
         | v2::ValueExpr::DieRollDistinctResults
         | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
-        | v2::ValueExpr::SharedCardTypesWithExiledBySelf
         | v2::ValueExpr::GreatestNotedNumber
         | v2::ValueExpr::MatchingChosenColorsCount(_)
-        | v2::ValueExpr::KeywordNumericValue { .. }
         | v2::ValueExpr::DevotionToChosenColor
         | v2::ValueExpr::MinimumDeckSize => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
@@ -1569,6 +1569,23 @@ pub(crate) fn lower_value_expr(
                     name: "mana_lost_this_way".to_owned(),
                 },
             )))
+        }
+        v2::ValueExpr::SharedCardTypesWithExiledBySelf => Ok(EngineValueExpr::ObjectStat {
+            subject: ValueObjectRef::TriggerSubject,
+            stat: ObjectStatKind::SharedCardTypesWithSourceExiled,
+        }),
+        v2::ValueExpr::KeywordNumericValue {
+            subject,
+            keyword: v2::KeywordKind::Toxic,
+        } => {
+            let obj_ref = lower_value_object_ref(subject, ctx)?;
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::TotalToxic,
+            })
+        }
+        v2::ValueExpr::KeywordNumericValue { .. } => {
+            Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
         }
         v2::ValueExpr::ExtremeChosenNumber(op) => Ok(EngineValueExpr::StateTrackInt(Box::new(
             spellwake_engine::toolbox::StateTrackKeySpec {

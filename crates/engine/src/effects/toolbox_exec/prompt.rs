@@ -356,6 +356,7 @@ impl EffectWindow {
         let PromptDomain::ManaPayment {
             fixed,
             extra_generic,
+            snow_required,
             paid_destination,
             declined_destination,
             from_object: Some(query),
@@ -398,6 +399,7 @@ impl EffectWindow {
         resolved.domain = PromptDomain::ManaPayment {
             fixed: combined,
             extra_generic: resolved_extra,
+            snow_required: snow_required.clone(),
             paid_destination: *paid_destination,
             declined_destination: *declined_destination,
             from_object: None,

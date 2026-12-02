@@ -1375,6 +1375,13 @@ impl EffectWindow {
         {
             supplementary.extend(madness.extra_costs.iter().cloned());
         }
+        if stack_entry.paid_conditional_cost()
+            && let Some(crate::program::ConditionalCastCost::Escape { extra_costs, .. }) =
+                &program.conditional_cost
+            && !extra_costs.is_empty()
+        {
+            supplementary.extend(extra_costs.iter().cloned());
+        }
         let paid_other_gy_alt = stack_entry.paid_conditional_cost()
             && matches!(
                 &program.conditional_cost,

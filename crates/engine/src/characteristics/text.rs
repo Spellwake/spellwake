@@ -107,6 +107,12 @@ fn numeric(change: CreatureTypeTextChange, value: &mut NumericExpression) {
         NumericExpression::Scale { expr, .. } | NumericExpression::Cap { expr, .. } => {
             numeric(change, expr);
         }
+        NumericExpression::PerRecipient(
+            crate::characteristics::RecipientMetric::AttachedMatching(filter),
+        ) => {
+            filter.rewrite_creature_type(change.from, change.to);
+        }
+        NumericExpression::PerRecipient(crate::characteristics::RecipientMetric::BushidoTotal) => {}
     }
 }
 fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticRestriction) {

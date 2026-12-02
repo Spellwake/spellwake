@@ -172,6 +172,7 @@ pub(super) struct ResolutionPaymentWork {
     x_factor: RulesInteger,
     record_last_action: bool,
     restricted_colors: Option<[ManaType; 2]>,
+    snow_required: RulesInteger,
     pub(super) cursor: ResolutionCursor,
     pub(super) payer: SeatId,
     cost: ManaCost,
@@ -1956,6 +1957,15 @@ impl EffectWindow {
                         .max(0.into());
                     cost.generic = cost.generic.plus(&extra);
                 }
+                let snow_required = if let Some(snow_expr) = spec.mana_payment_snow_required() {
+                    let snow = self
+                        .resolve_value_expr(controller, snow_expr)?
+                        .max(0.into());
+                    cost.generic = cost.generic.plus(&snow);
+                    snow
+                } else {
+                    RulesInteger::from(0)
+                };
                 let payer = self.resolving_player_identity_at(payer, Some(&cursor))?;
                 let restricted_colors = self
                     .payloads
@@ -1982,6 +1992,7 @@ impl EffectWindow {
                         x_factor,
                         record_last_action: true,
                         restricted_colors,
+                        snow_required,
                         cursor,
                         payer,
                         cost,
@@ -2516,6 +2527,26 @@ impl EffectWindow {
                     self.unrestricted_mana(work.payer, kind)
                 })
                 .map_err(EffectError::InvalidManaPayment)?;
+                if work.snow_required.is_positive() {
+                    let mut snow_covered = RulesInteger::from(0);
+                    for row in &spend {
+                        let snow_avail = self
+                            .floating_mana
+                            .source_traits
+                            .get(&(work.payer, row.mana_type))
+                            .and_then(|traits| {
+                                traits.counts.get(&crate::program::ManaSourceTrait::Snow)
+                            })
+                            .cloned()
+                            .unwrap_or_else(|| 0.into());
+                        snow_covered = snow_covered.plus(&row.amount.clone().min(snow_avail));
+                    }
+                    if snow_covered < work.snow_required {
+                        return Err(EffectError::InvalidManaPayment(
+                            crate::mana::ManaPaymentError::MissingRequired,
+                        ));
+                    }
+                }
                 let payment = ManaPaymentRecord {
                     from_lots: allocation.from_lots,
                     source: work.cursor.entry,

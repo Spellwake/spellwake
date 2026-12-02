@@ -4306,8 +4306,30 @@ pub(crate) fn lower_resolution_condition(
                 ),
             ))))
         }
+        v2::ConditionExpr::CompletedNamedDungeon(dungeon) => {
+            let engine_dungeon = match dungeon {
+                v2::DungeonName::LostMineOfPhandelver => {
+                    spellwake_engine::characteristics::DungeonId::LostMineOfPhandelver
+                }
+                v2::DungeonName::DungeonOfTheMadMage => {
+                    spellwake_engine::characteristics::DungeonId::DungeonOfTheMadMage
+                }
+                v2::DungeonName::TombOfAnnihilation => {
+                    spellwake_engine::characteristics::DungeonId::TombOfAnnihilation
+                }
+                v2::DungeonName::Undercity => {
+                    spellwake_engine::characteristics::DungeonId::Undercity
+                }
+            };
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::CompletedNamedDungeon(engine_dungeon),
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    TurnEventAggregate::Sum,
+                ),
+            ))))
+        }
         v2::ConditionExpr::PlayerPaysCost { .. }
-        | v2::ConditionExpr::CompletedNamedDungeon(_)
         | v2::ConditionExpr::EitherColorOtherIsnt
         | v2::ConditionExpr::CounterRemovedThisTurn { .. }
         | v2::ConditionExpr::DeckNoCardExceedsDuplicateManaSymbol(_)
@@ -6635,16 +6657,37 @@ fn lower_condition_flag(
                 ),
             ))))
         }
+        v2::ConditionFlag::StartedTurnUntapped => Ok(rc_ge_one(EngineValueExpr::object_matches(
+            MatchObjectRef::AbilitySource,
+            EngineObjectFilter::any().with_turn_history(
+                spellwake_engine::program::ObjectTurnHistory::StartedTurnUntapped,
+            ),
+        ))),
+        v2::ConditionFlag::SnowManaOfSpellColorSpent => {
+            let subj = if ctx.in_trigger {
+                MatchObjectRef::TriggerSubject
+            } else {
+                MatchObjectRef::AbilitySource
+            };
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::ObjectEntryProvenance {
+                        subject: subj,
+                        kind: EntryProvenanceKind::WasCastWithSnowManaOfOwnColor,
+                    },
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    TurnEventAggregate::Sum,
+                ),
+            ))))
+        }
         v2::ConditionFlag::LifePaidToActivate
-        | v2::ConditionFlag::SnowManaOfSpellColorSpent
         | v2::ConditionFlag::YouControlAllListed
         | v2::ConditionFlag::NotStartingPlayer
         | v2::ConditionFlag::AllExiledCardsChosen
         | v2::ConditionFlag::CanMakeExchange
         | v2::ConditionFlag::CastAnotherSpellWithSameNameThisGame
         | v2::ConditionFlag::AllDefendingCreaturesBlockSelf
-        | v2::ConditionFlag::BentAllFourElementsThisTurn
-        | v2::ConditionFlag::StartedTurnUntapped => Err(LoweringError::Unsupported(
+        | v2::ConditionFlag::BentAllFourElementsThisTurn => Err(LoweringError::Unsupported(
             "v2:cond:flag:unsupported-pillar5",
         )),
         v2::ConditionFlag::HaventAddedManaWithThisAbility => Ok(ResolutionCondition {
@@ -8063,12 +8106,28 @@ fn lower_subject_check_condition(
                 combat_only: *combat_only,
             },
         ))),
-        v2::SubjectConditionKind::EnlistedThisCombat
-        | v2::SubjectConditionKind::WasCastSpellCountered { .. }
+        v2::SubjectConditionKind::EnlistedThisCombat => {
+            let subj = lower_match_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                subj,
+                EngineObjectFilter::any().with_turn_history(
+                    spellwake_engine::program::ObjectTurnHistory::EnlistedThisTurn,
+                ),
+            )))
+        }
+        v2::SubjectConditionKind::HadToAttack { .. } => {
+            let subj = lower_match_object_ref(subject, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                subj,
+                EngineObjectFilter::any().with_turn_history(
+                    spellwake_engine::program::ObjectTurnHistory::HadToAttackThisTurn,
+                ),
+            )))
+        }
+        v2::SubjectConditionKind::WasCastSpellCountered { .. }
         | v2::SubjectConditionKind::DealtDamageToPlayerThisWay { .. }
         | v2::SubjectConditionKind::WouldDestroy(_)
         | v2::SubjectConditionKind::HasCounterOfThatKind
-        | v2::SubjectConditionKind::HadToAttack { .. }
         | v2::SubjectConditionKind::HasAbilityText(_) => Err(LoweringError::Unsupported(
             "v2:cond:subject:unsupported-pillar5",
         )),
