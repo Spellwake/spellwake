@@ -1275,16 +1275,28 @@ pub(crate) fn lower_extra_cost_atom(
             })
         }
         v2::Cost::ExileTop { zone, count } => {
-            if zone.zone != v2::ZoneKind::Library
-                || !matches!(zone.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
-            {
+            if !matches!(zone.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default) {
                 return Err(LoweringError::Unsupported("v2:cost:exile-top-zone"));
             }
-            let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:exile-top-count")?;
-            Ok(ExtraActivationCost::ExileTopLibrary {
-                count: opt_count,
-                face_down: false,
-            })
+            match zone.zone {
+                v2::ZoneKind::Library => {
+                    let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:exile-top-count")?;
+                    Ok(ExtraActivationCost::ExileTopLibrary {
+                        count: opt_count,
+                        face_down: false,
+                    })
+                }
+                v2::ZoneKind::Graveyard => {
+                    let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:exile-top-count")?;
+                    Ok(ExtraActivationCost::ExileObjects {
+                        zone: CostExileZone::GraveyardTopMatching,
+                        filter: ObjectFilter::any(),
+                        count: opt_count,
+                        exclude_source: false,
+                    })
+                }
+                _ => Err(LoweringError::Unsupported("v2:cost:exile-top-zone")),
+            }
         }
         v2::Cost::RevealFromHand { count, filter } => {
             if matches!(count, v2::ValueExpr::Const(1)) && is_bare_any_card_filter(filter) {

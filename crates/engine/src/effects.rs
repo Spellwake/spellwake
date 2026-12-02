@@ -1794,6 +1794,8 @@ struct InstructionPayload {
     sacrificed_creature_power: Option<RulesInteger>,
     sacrificed_creature_toughness: Option<RulesInteger>,
     exiled_cost_creature: Option<(ObjectId, RulesInteger)>,
+    /// All objects exiled to pay this spell or ability's exile cost (e.g. Coin of Fate, Primordial Mist).
+    exiled_cost_objects: Vec<ObjectId>,
     /// Last-known mana value captured when exiling a creature as an activation cost (e.g. Food Chain).
     exiled_cost_mana_value: Option<RulesInteger>,
     exiled_activation_copy: Option<Box<Program>>,
@@ -1910,6 +1912,7 @@ impl StackPayload {
             sacrificed_creature_power: None,
             sacrificed_creature_toughness: None,
             exiled_cost_creature: None,
+            exiled_cost_objects: Vec::new(),
             exiled_cost_mana_value: None,
             exiled_activation_copy: None,
             granting_damage_source: None,
@@ -3613,6 +3616,7 @@ impl EffectWindow {
                     sacrificed_creature_power: None,
                     sacrificed_creature_toughness: None,
                     exiled_cost_creature: None,
+                    exiled_cost_objects: Vec::new(),
                     exiled_cost_mana_value: None,
                     exiled_activation_copy: None,
                     granting_damage_source: None,

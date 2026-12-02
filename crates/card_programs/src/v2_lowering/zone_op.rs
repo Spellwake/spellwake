@@ -2600,8 +2600,32 @@ fn lower_exile_until_reveal(
     effect::register_filter_player_targets(stop_filter, acc, ctx)?;
     let ef = filter::lower_object_filter(stop_filter, ctx)?;
     let eff_count = match (count, subject) {
-        (Some(c), v2::SubjectRef::Player(p)) if *p == actor => Some(c),
-        (None, v2::SubjectRef::Player(p)) if *p == actor => None,
+        (Some(c), v2::SubjectRef::Player(p))
+            if *p == actor
+                || (*p == v2::PlayerRef::ThatPlayer
+                    && matches!(
+                        actor,
+                        v2::PlayerRef::ItsController
+                            | v2::PlayerRef::ThatObjectController
+                            | v2::PlayerRef::TargetPlayer
+                            | v2::PlayerRef::TargetOpponent
+                    )) =>
+        {
+            Some(c)
+        }
+        (None, v2::SubjectRef::Player(p))
+            if *p == actor
+                || (*p == v2::PlayerRef::ThatPlayer
+                    && matches!(
+                        actor,
+                        v2::PlayerRef::ItsController
+                            | v2::PlayerRef::ThatObjectController
+                            | v2::PlayerRef::TargetPlayer
+                            | v2::PlayerRef::TargetOpponent
+                    )) =>
+        {
+            None
+        }
         (Some(c), v2::SubjectRef::Counted { filter, .. })
             if is_plain_generic_card_filter(filter) =>
         {
@@ -2612,7 +2636,12 @@ fn lower_exile_until_reveal(
         {
             Some(c)
         }
-        (c_opt, v2::SubjectRef::Group(filter)) if is_plain_generic_card_filter(filter) => c_opt,
+        (c_opt, v2::SubjectRef::Group(filter))
+            if is_plain_generic_card_filter(filter)
+                || is_plain_generic_library_card_filter(filter) =>
+        {
+            c_opt
+        }
         _ => {
             return Err(LoweringError::Unsupported(
                 "v2:exile-until-reveal-unsupported-subject",
@@ -2632,8 +2661,17 @@ fn lower_exile_until_reveal(
         }
     };
 
-    let lib_zone = if let Some(zone_ref) = from.first() {
-        if from.len() > 1 || zone_ref.zone != v2::ZoneKind::Library {
+    let effective_from: &[v2::ZoneRef] = if !from.is_empty() {
+        from
+    } else if let v2::SubjectRef::Group(filter) = subject
+        && !filter.zones.is_empty()
+    {
+        &filter.zones
+    } else {
+        &[]
+    };
+    let lib_zone = if let Some(zone_ref) = effective_from.first() {
+        if effective_from.len() > 1 || zone_ref.zone != v2::ZoneKind::Library {
             return Err(LoweringError::Unsupported(
                 "v2:exile-until-reveal-non-library-zone",
             ));
@@ -3649,6 +3687,33 @@ fn build_source_query(
                     count: *count,
                     another: *another,
                 };
+                atoms::lower_subject_to_query(&patched_subj, acc, ctx)?
+            }
+            v2::SubjectRef::Compound(parts)
+                if parts.iter().any(|p| {
+                    matches!(p, v2::SubjectRef::TargetObject { filter, .. } if filter.zones.is_empty())
+                }) =>
+            {
+                let patched_parts: Vec<v2::SubjectRef> = parts
+                    .iter()
+                    .map(|p| match p {
+                        v2::SubjectRef::TargetObject {
+                            filter,
+                            count,
+                            another,
+                        } if filter.zones.is_empty() => {
+                            let mut patched = (**filter).clone();
+                            patched.zones = from.to_vec();
+                            v2::SubjectRef::TargetObject {
+                                filter: Box::new(patched),
+                                count: *count,
+                                another: *another,
+                            }
+                        }
+                        other => other.clone(),
+                    })
+                    .collect();
+                let patched_subj = v2::SubjectRef::Compound(patched_parts);
                 atoms::lower_subject_to_query(&patched_subj, acc, ctx)?
             }
             other => atoms::lower_subject_to_query(other, acc, ctx)?,
@@ -5726,6 +5791,17 @@ fn is_plain_generic_card_filter(filter: &v2::ObjectFilter) -> bool {
             any_card: filter.any_card,
             ..v2::ObjectFilter::default()
         }
+}
+
+fn is_plain_generic_library_card_filter(filter: &v2::ObjectFilter) -> bool {
+    filter.zones.len() == 1
+        && filter.zones[0].zone == v2::ZoneKind::Library
+        && *filter
+            == v2::ObjectFilter {
+                any_card: filter.any_card,
+                zones: filter.zones.clone(),
+                ..v2::ObjectFilter::default()
+            }
 }
 
 fn extract_generic_library_count<'a>(

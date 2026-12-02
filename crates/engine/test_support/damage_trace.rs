@@ -165,6 +165,7 @@ pub enum DamageEffectTargetView {
     PlayerAndPermanents { player: u32 },
     Permanent { object: String },
     Player { player: u32 },
+    Any,
 }
 pub fn damage_effect_target_view(target: DamageEffectTarget) -> DamageEffectTargetView {
     match target {
@@ -175,6 +176,7 @@ pub fn damage_effect_target_view(target: DamageEffectTarget) -> DamageEffectTarg
             DamageEffectTargetView::PlayerAndPermanents { player: player.0 }
         }
         DamageEffectTarget::Player(player) => DamageEffectTargetView::Player { player: player.0 },
+        DamageEffectTarget::Any => DamageEffectTargetView::Any,
     }
 }
 #[derive(Debug, Clone, Serialize)]

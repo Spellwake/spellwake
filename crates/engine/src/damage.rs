@@ -152,6 +152,8 @@ pub enum DamageEffectTarget {
     Player(SeatId),
     /// A player and all current permanents they control share one capacity.
     PlayerAndPermanents(SeatId),
+    /// Any damage recipient (permanent or player), paired with a source filter (e.g. Overblaze).
+    Any,
 }
 impl DamageEffectTarget {
     /// Match identity after the executor admits an actual damage recipient.
@@ -164,6 +166,7 @@ impl DamageEffectTarget {
                 | DamageRecipient::Battle(actual),
             ) => expected == actual,
             (Self::Player(expected), DamageRecipient::Player(actual)) => expected == actual,
+            (Self::Any, _) => true,
             _ => false,
         }
     }
@@ -1662,7 +1665,9 @@ impl DamageState {
     pub(crate) fn retain_recipients(&mut self, live_battlefield: &BTreeSet<ObjectId>) {
         let live = |target: DamageEffectTarget| match target {
             DamageEffectTarget::Permanent(object) => live_battlefield.contains(&object),
-            DamageEffectTarget::Player(_) | DamageEffectTarget::PlayerAndPermanents(_) => true,
+            DamageEffectTarget::Player(_)
+            | DamageEffectTarget::PlayerAndPermanents(_)
+            | DamageEffectTarget::Any => true,
         };
         self.shields.retain(|_, shield| live(shield.target));
         self.reflections
