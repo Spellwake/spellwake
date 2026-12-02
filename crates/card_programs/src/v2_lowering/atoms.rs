@@ -4572,6 +4572,29 @@ fn lower_target_object_filter(
             let obj = lower_object_filter(&cleaned, ctx)?;
             return Ok(BodyTarget::filtered_exiled(obj));
         }
+        if filter.zones.is_empty()
+            && let Some(lifted_zones) = filter.predicates.iter().find_map(|p| match p {
+                v2::FilterPredicate::Exclude(subj) => match subj.as_ref() {
+                    v2::SubjectRef::Group(inner) if !inner.zones.is_empty() => {
+                        Some(inner.zones.clone())
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+        {
+            let mut lifted = filter.clone();
+            lifted.zones = lifted_zones;
+            for p in &mut lifted.predicates {
+                if let v2::FilterPredicate::Exclude(subj) = p
+                    && let v2::SubjectRef::Group(inner) = subj.as_mut()
+                    && inner.zones == lifted.zones
+                {
+                    inner.zones.clear();
+                }
+            }
+            return lower_target_object_filter(&lifted, ctx);
+        }
         return Err(LoweringError::Unsupported("v2:target:zoneless-card"));
     }
 

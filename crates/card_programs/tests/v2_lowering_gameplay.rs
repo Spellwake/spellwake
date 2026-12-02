@@ -30803,3 +30803,300 @@ fn wave_b14_lavabrink_venturer_dynamic_protection_and_additional_votes() {
         "Winning the vote 2-1 must gain Alice 4 life (20 -> 24)"
     );
 }
+
+#[test]
+fn wave_c17_phyrexian_vindicator_prevents_damage_and_triggers_reflexive_damage() {
+    let vocab = test_vocab();
+    let vindicator = compile_card(
+        &vocab,
+        "Phyrexian Vindicator",
+        "Creature — Beast",
+        Some("{W}{W}{W}{W}"),
+        Some(("5", "5")),
+        "Flying\nIf damage would be dealt to this creature, prevent that damage. When damage is prevented this way, this creature deals that much damage to any other target.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: vindicator,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+    );
+
+    let vindicator_id = object(&game, 1).id();
+    let bob_before = life(&game, BOB);
+
+    // Alice casts Lightning Bolt targeting Phyrexian Vindicator.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(vindicator_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Damage prevention should leave 0 marked damage on Phyrexian Vindicator and emit a
+    // reflexive trigger that lets Alice target Bob to deal 3 damage.
+    assert_eq!(
+        game.execution().battlefield_marked_damage(vindicator_id),
+        Some(0.into()),
+        "Phyrexian Vindicator must prevent all 3 damage from Lightning Bolt"
+    );
+
+    // Select Bob as the target of the reflexive triggered ability if prompted.
+    for _ in 0..8 {
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame() {
+                RuleFrame::TriggerTarget(_) => {
+                    game = reply(
+                        &game,
+                        DecisionReply::TriggerSlotTargets {
+                            slot_targets: vec![vec![TargetRef::Player(BOB)]],
+                            target_division: Vec::new(),
+                        },
+                    );
+                }
+                other => panic!("unexpected pending frame for Phyrexian Vindicator: {other:?}"),
+            }
+        } else {
+            break;
+        }
+    }
+
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        bob_before.minus(&3.into()),
+        "Phyrexian Vindicator's reflexive trigger must deal the 3 prevented damage to Bob"
+    );
+}
+
+#[test]
+fn wave_c17_call_for_aid_steals_creatures_and_blocks_attacking_that_player() {
+    let vocab = test_vocab();
+    let call_for_aid = compile_card(
+        &vocab,
+        "Call for Aid",
+        "Sorcery",
+        Some("{4}{R}"),
+        None,
+        "Gain control of all creatures target opponent controls until end of turn. Untap those creatures. They gain haste until end of turn. You can't attack that player this turn. You can't sacrifice those creatures this turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: call_for_aid,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 4)],
+    );
+
+    let bear_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Alice now controls Bob's Grizzly Bears and it has Haste.
+    let bear_chars = game
+        .execution()
+        .current_characteristics(bear_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(bear_chars.controller, Some(ALICE));
+    assert!(
+        bear_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Haste),
+        "Call for Aid must grant Haste to stolen creatures"
+    );
+
+    // Advance across Combat to PostcombatMain: because Call for Aid forbids Alice from
+    // attacking Bob this turn and Bob is the only defender, no CombatDecision::Attackers
+    // frame is ever legal for the stolen Haste Grizzly Bears.
+    let mut saw_attackers_frame = false;
+    for _ in 0..20 {
+        if let Some(pending) = game.pending_decision() {
+            if matches!(
+                pending.frame(),
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_))
+            ) {
+                saw_attackers_frame = true;
+                break;
+            }
+            panic!("unexpected pending decision: {:?}", pending.frame());
+        }
+        if game
+            .turn()
+            .is_some_and(|t| t.position().step == Step::PostcombatMain)
+        {
+            break;
+        }
+        game = pass(&game);
+    }
+    assert!(
+        !saw_attackers_frame,
+        "Call for Aid must prevent Alice from declaring attacks against Bob this turn"
+    );
+    assert_eq!(
+        game.turn().unwrap().position().step,
+        Step::PostcombatMain,
+        "combat must advance cleanly to PostcombatMain when no legal defenders remain"
+    );
+}
+
+#[test]
+fn wave_c17_rix_maadi_guildmage_targets_only_player_who_lost_life() {
+    let vocab = test_vocab();
+    let guildmage = compile_card(
+        &vocab,
+        "Rix Maadi Guildmage",
+        "Creature — Human Shaman",
+        Some("{B}{R}"),
+        Some(("2", "2")),
+        "{B}{R}: Target blocking creature gets -1/-1 until end of turn.\n{B}{R}: Target player who lost life this turn loses 1 life.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: guildmage,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 2), (ALICE, ManaType::Red, 3)],
+    );
+
+    let guildmage_id = object(&game, 1).id();
+    let lose_life_ability = game
+        .execution()
+        .programs()
+        .find(|(cid, _)| *cid == CardId(1))
+        .unwrap()
+        .1
+        .activated[1]
+        .id;
+
+    // Before Bob has lost life this turn, targeting Bob must be rejected.
+    let err = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateSlotTargets {
+            source: guildmage_id,
+            ability: lose_life_ability,
+            slot_targets: vec![vec![TargetRef::Player(BOB)]],
+            payment: pay_mana(&[(ManaType::Black, 1), (ManaType::Red, 1)]),
+        },
+    });
+    assert!(
+        err.is_err(),
+        "Rix Maadi Guildmage must reject targeting Bob before Bob has lost life this turn"
+    );
+
+    // Deal 3 damage to Bob with Lightning Bolt so Bob has lost life this turn (20 -> 17).
+    let bob_before = life(&game, BOB);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(life(&game, BOB), bob_before.minus(&3.into()));
+
+    // Now Bob has lost life this turn -> Rix Maadi Guildmage targeting Bob succeeds (17 -> 16).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateSlotTargets {
+            source: guildmage_id,
+            ability: lose_life_ability,
+            slot_targets: vec![vec![TargetRef::Player(BOB)]],
+            payment: pay_mana(&[(ManaType::Black, 1), (ManaType::Red, 1)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        bob_before.minus(&4.into()),
+        "Rix Maadi Guildmage must resolve and cause Bob to lose 1 additional life"
+    );
+}

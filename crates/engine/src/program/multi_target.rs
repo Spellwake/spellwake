@@ -190,6 +190,8 @@ pub enum PlayerTargetFilter {
     MoreCardsInHandThanRelated,
     FewerCreaturesInGyThanRelated,
     OpponentWhoseTurnItIs,
+    LostLifeThisTurn,
+    ExcludeSourceOwner,
 }
 
 /// One typed slot inside a [`MultiTargetSpec`].

@@ -657,6 +657,23 @@ impl EffectWindow {
                     }),
                     _ => false,
                 };
+                let blocked_by_temp_rule = matches!(
+                    target,
+                    TargetRef::Player(player)
+                        if current.get(attacker).and_then(|p| p.controller).is_some_and(|ctrl| {
+                            self.temporary_rules.iter().any(|active| {
+                                active.controller == ctrl
+                                    && matches!(
+                                        active.rule,
+                                        crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                                            kind: crate::program::TempPlayerRestrictionKind::CantBeAttackedByController,
+                                            ..
+                                        }
+                                    )
+                                    && active.resolved_players.contains(&player)
+                            })
+                        })
+                );
                 if vow_protects_defender
                     || target_cannot_be_attacked
                     || missing_required_defender_permanent
@@ -665,6 +682,7 @@ impl EffectWindow {
                         && defending_player == owner)
                     || (flying && protected_from_flying.contains(&defending_player))
                     || protected_from_enchanted.contains(&(attacker, defending_player))
+                    || blocked_by_temp_rule
                 {
                     frame.forbid_defender(attacker, target);
                     continue;

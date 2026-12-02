@@ -4472,7 +4472,19 @@ fn lower_search_source(
             } else if ctx.last_player_target == Some(ResolvingPlayer::TargetPlayer) {
                 ResolvingPlayer::TargetPlayer
             } else if ctx.has_object_target {
-                ResolvingPlayer::TargetController
+                if matches!(
+                    &acc.target,
+                    BodyTarget::Object {
+                        zone: TargetZone::OwnGraveyard
+                            | TargetZone::AnyGraveyard { .. }
+                            | TargetZone::Exile { .. },
+                        ..
+                    }
+                ) {
+                    ResolvingPlayer::TargetOwner
+                } else {
+                    ResolvingPlayer::TargetController
+                }
             } else if ctx.in_trigger && ctx.trigger_has_participant {
                 ResolvingPlayer::UniqueRelatedPlayer
             } else {

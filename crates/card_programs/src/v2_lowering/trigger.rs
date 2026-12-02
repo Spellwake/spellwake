@@ -664,6 +664,15 @@ fn lower_triggered_body_inner(
         exec_effects
     };
 
+    let modal_token_storage;
+    let effective_effects =
+        if let Some(fused) = super::effect::try_normalize_modal_base_token(effective_effects) {
+            modal_token_storage = fused;
+            modal_token_storage.as_slice()
+        } else {
+            effective_effects
+        };
+
     if let Some((prefix_effs, choice_count, modes, suffix_effs)) =
         extract_modal_choice(effective_effects)
     {

@@ -3844,7 +3844,7 @@ impl EffectWindow {
                                     source: Box::new(appearance.clone()),
                                     controller: rep.controller,
                                     body: body.clone(),
-                                    chosen_x: None,
+                                    chosen_x: event_amount.cloned(),
                                 }])
                             })?;
                         }
