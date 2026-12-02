@@ -1650,6 +1650,7 @@ impl StaticContinuousAbility {
         matches!(
             self,
             Self::Battlefield { .. }
+                | Self::CharacteristicDefining { .. }
                 | Self::CostModifier { .. }
                 | Self::CastPermission {
                     permission: CastPermissionRule::Flash { .. }

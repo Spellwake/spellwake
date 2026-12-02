@@ -377,7 +377,12 @@ pub(crate) fn lower_copy_exceptions(
                 if !granted.zone_replacements.is_empty() {
                     return Err(LoweringError::Unsupported("v2:granted:replacements"));
                 }
-                if !granted.statics.is_empty() || !granted.mana.is_empty() {
+                if !granted.mana.is_empty()
+                    || !granted
+                        .statics
+                        .iter()
+                        .all(spellwake_engine::characteristics::StaticContinuousAbility::allowed_as_additional)
+                {
                     return Err(LoweringError::Unsupported(
                         "v2:copy-exception-static-or-mana-ability",
                     ));
@@ -385,6 +390,7 @@ pub(crate) fn lower_copy_exceptions(
                 out.extra_keywords.extend(granted.keywords);
                 out.extra_activated.extend(granted.activated);
                 out.extra_triggered.extend(granted.triggered);
+                out.extra_statics.extend(granted.statics);
             }
             v2::CopyException::KeepOwnName => {
                 out.keep_name = true;
@@ -462,8 +468,8 @@ pub(crate) fn lower_copy_exceptions(
                 out.extra_supertypes
                     .extend(atoms::lower_supertype_set(*supertypes));
             }
-            v2::CopyException::SetColor(_) => {
-                return Err(LoweringError::Unsupported("v2:copy-exception-set-color"));
+            v2::CopyException::SetColor(mask) => {
+                out.override_colors = Some(atoms::lower_color_set(*mask));
             }
             v2::CopyException::RemoveSubtypes(_) => {
                 return Err(LoweringError::Unsupported(

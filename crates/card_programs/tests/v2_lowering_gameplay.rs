@@ -46068,3 +46068,1009 @@ fn qa_manual_b35_cultivator_colossus_does_not_draw_or_loop_without_land_in_hand(
         "Cultivator Colossus must NOT draw a card when no land was put onto the battlefield"
     );
 }
+
+#[test]
+fn wave_b21_copy_exceptions_and_entry_copy_gameplay() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b21-copy-gameplay".to_string(),
+            [0u8; 32],
+            vec!["Bear", "Beast", "Human", "Octopus", "Rogue", "Shapeshifter"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("valid vocab"),
+    );
+
+    // 1. Fork: copy a blue instant -> the copy is Red (targetable by Blue Elemental Blast, not blue!) and resolves!
+    let fork = compile_card(
+        &vocab,
+        "Fork",
+        "Instant",
+        Some("{R}{R}"),
+        None,
+        "Copy target instant or sorcery spell, except that the copy is red. You may choose new targets for the copy.",
+    );
+    let blue_draw = compile_card(
+        &vocab,
+        "Reach Through Mists",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+    let hydroblast_counter = compile_card(
+        &vocab,
+        "Blue Elemental Blast",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Counter target red spell.",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blue_draw,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: fork,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: hydroblast_counter,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Red, 2),
+            (BOB, ManaType::Blue, 1),
+        ],
+        6,
+    );
+    let draw_obj = object(&g, 1).id();
+    let fork_obj = object(&g, 2).id();
+    let beb_obj = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: draw_obj,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    let draw_stack_id = g.execution().window().entries().last().unwrap().id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: fork_obj,
+            target: Some(TargetRef::Stack(draw_stack_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    let hand_before = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    // Resolve Fork -> creates a Red copy of Reach Through Mists on the stack!
+    g = resolve_top(&g);
+    let copy_stack_id = g.execution().window().entries().last().unwrap().id();
+    // Pass priority to Bob: Blue Elemental Blast ("Counter target red spell") MUST reject the original blue spell
+    // and SUCCEED targeting the Red Fork copy!
+    g = pass(&g);
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: BOB,
+            command: GameCommand::CastWithResources {
+                spell: beb_obj,
+                target: Some(TargetRef::Stack(draw_stack_id)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Blue, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Blue Elemental Blast must reject the original blue Reach Through Mists"
+    );
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: beb_obj,
+            target: Some(TargetRef::Stack(copy_stack_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    // Resolve Blue Elemental Blast (counters the Red copy) and original Reach Through Mists -> Alice draws 1 card!
+    g = resolve_top(&g);
+    g = resolve_top(&g);
+    let hand_after = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        hand_after,
+        hand_before + 1,
+        "Blue Elemental Blast must counter the Red Fork copy while original blue spell resolves"
+    );
+
+    // 2. Sakashima of a Thousand Faces: enters as copy of controlled Legendary creature, BOTH survive legend rule!
+    let sakashima = compile_card(
+        &vocab,
+        "Sakashima of a Thousand Faces",
+        "Legendary Creature \u{2014} Human Rogue",
+        Some("{3}{U}"),
+        Some(("3", "1")),
+        "You may have Sakashima enter as a copy of another creature you control, except it has Sakashima's other abilities.\nThe \"legend rule\" doesn't apply to permanents you control.\nPartner",
+    );
+    let legend_bear = compile_card(
+        &vocab,
+        "Isamaru, Hound of Konda",
+        "Legendary Creature \u{2014} Beast",
+        Some("{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g_sak = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: legend_bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sakashima,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 3)],
+        2,
+    );
+    let legend_id = object(&g_sak, 1).id();
+    let sak_id = object(&g_sak, 2).id();
+    g_sak = advance(
+        &g_sak,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: sak_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    for _ in 0..8 {
+        if g_sak.pending_decision().is_some() {
+            g_sak = reply(
+                &g_sak,
+                DecisionReply::ZoneReplacement(
+                    spellwake_engine::effects::ZoneReplacementReply::EntryCopy(Some(legend_id)),
+                ),
+            );
+            break;
+        }
+        g_sak = pass(&g_sak);
+    }
+    assert_eq!(
+        object(&g_sak, 1).zone(),
+        ObjectZone::Battlefield,
+        "Original Legendary creature must survive legend rule when Sakashima copies it"
+    );
+    assert_eq!(
+        object(&g_sak, 2).zone(),
+        ObjectZone::Battlefield,
+        "Sakashima copy must survive legend rule because it retains its own legend-rule static"
+    );
+    let sak_eval = g_sak.execution().evaluated_characteristics().unwrap();
+    let sak_view = sak_eval.get(object(&g_sak, 2).id()).unwrap();
+    assert_eq!(
+        sak_view
+            .power_toughness
+            .as_ref()
+            .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone())),
+        Some((2.into(), 2.into())),
+        "Sakashima copying 2/2 legendary creature must have 2/2 P/T"
+    );
+
+    // 3. Altered Ego: cast with X = 3 copying a 2/2 creature -> enters as 5/5 (3 +1/+1 counters)!
+    let altered_ego = compile_card(
+        &vocab,
+        "Altered Ego",
+        "Creature \u{2014} Shapeshifter",
+        Some("{X}{2}{U}{G}"),
+        Some(("0", "0")),
+        "This spell can't be countered.\nYou may have this creature enter as a copy of any creature on the battlefield, except it enters with X additional +1/+1 counters on it.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g_ae = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: altered_ego,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 5),
+        ],
+        2,
+    );
+    let bear_id = object(&g_ae, 1).id();
+    let ae_id = object(&g_ae, 2).id();
+    g_ae = advance(
+        &g_ae,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ae_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Green, 1),
+                    (ManaType::Colourless, 5),
+                ]),
+                chosen_x: Some(3.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    for _ in 0..8 {
+        if g_ae.pending_decision().is_some() {
+            g_ae = reply(
+                &g_ae,
+                DecisionReply::ZoneReplacement(
+                    spellwake_engine::effects::ZoneReplacementReply::EntryCopy(Some(bear_id)),
+                ),
+            );
+            break;
+        }
+        g_ae = pass(&g_ae);
+    }
+    let ae_eval = g_ae.execution().evaluated_characteristics().unwrap();
+    let ae_pt = ae_eval
+        .get(object(&g_ae, 2).id())
+        .and_then(|v| v.power_toughness.as_ref())
+        .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()));
+    assert_eq!(
+        ae_pt,
+        Some((5.into(), 5.into())),
+        "Altered Ego with X=3 copying 2/2 Grizzly Bears must be 5/5"
+    );
+
+    // 4. Cephalid Facetaker: becomes a 1/4 unblockable copy of a 5/5 Beast at beginning of combat!
+    let facetaker = compile_card(
+        &vocab,
+        "Cephalid Facetaker",
+        "Creature \u{2014} Octopus Rogue",
+        Some("{2}{U}"),
+        Some(("1", "4")),
+        "This creature can't be blocked.\nAt the beginning of combat on your turn, you may have this creature become a copy of another target creature until end of turn, except it's 1/4 and has \"This creature can't be blocked.\"",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Rumbling Baloth",
+        "Creature \u{2014} Beast",
+        Some("{2}{G}{G}"),
+        Some(("5", "5")),
+        "",
+    );
+    let mut g_cf = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: facetaker,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast,
+            },
+        ],
+        &[],
+        2,
+    );
+    let cf_id = object(&g_cf, 1).id();
+    let beast_id = object(&g_cf, 2).id();
+    for _ in 0..20 {
+        if let Some(dec) = g_cf.pending_decision() {
+            match dec.frame() {
+                RuleFrame::TriggerTarget(_) => {
+                    g_cf = reply(
+                        &g_cf,
+                        DecisionReply::TriggerTarget(TargetRef::Object(beast_id)),
+                    );
+                }
+                RuleFrame::OptionalEffect(_) => {
+                    g_cf = reply(
+                        &g_cf,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                    break;
+                }
+                _ => {
+                    g_cf = pass(&g_cf);
+                }
+            }
+        } else {
+            g_cf = pass(&g_cf);
+        }
+    }
+    let cf_eval = g_cf.execution().evaluated_characteristics().unwrap();
+    let cf_view = cf_eval.get(cf_id).unwrap();
+    assert_eq!(
+        cf_view
+            .power_toughness
+            .as_ref()
+            .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone())),
+        Some((1.into(), 4.into())),
+        "Cephalid Facetaker copying 5/5 must override P/T to 1/4"
+    );
+    assert!(
+        cf_view
+            .blocking_restrictions
+            .contains(&spellwake_engine::characteristics::BlockingRestriction::CannotBeBlocked),
+        "Cephalid Facetaker copy must retain CannotBeBlocked via CopyExceptions.extra_statics"
+    );
+}
+
+#[test]
+fn wave_b21_static_taxes_and_cdas_gameplay() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b21-static-gameplay".to_string(),
+            [0u8; 32],
+            vec!["Angel", "Avatar", "Bear", "Dragon", "Kavu"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("valid vocab"),
+    );
+
+    // 1. Terror of the Peaks: opponent spell targeting Terror costs 3 extra life; targeting Bear does not!
+    let terror = compile_card(
+        &vocab,
+        "Terror of the Peaks",
+        "Creature \u{2014} Dragon",
+        Some("{3}{R}{R}"),
+        Some(("5", "4")),
+        "Flying\nSpells your opponents cast that target this creature cost an additional 3 life to cast.\nWhenever another creature you control enters, this creature deals damage equal to that creature's power to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let mut g_tp = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: terror,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(BOB, ManaType::Red, 2)],
+        2,
+    );
+    g_tp = pass(&g_tp);
+    let terror_id = object(&g_tp, 1).id();
+    let bear_id = object(&g_tp, 2).id();
+    let bolt1_id = object(&g_tp, 3).id();
+    let bolt2_id = object(&g_tp, 4).id();
+    let bob_life_before = life(&g_tp, BOB);
+    g_tp = advance(
+        &g_tp,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bolt1_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    assert_eq!(
+        life(&g_tp, BOB),
+        bob_life_before,
+        "Targeting a creature other than Terror of the Peaks must not charge 3 life"
+    );
+    g_tp = advance(
+        &g_tp,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bolt2_id,
+            target: Some(TargetRef::Object(terror_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    assert_eq!(
+        life(&g_tp, BOB),
+        bob_life_before.minus(&3.into()),
+        "Opponent spell targeting Terror of the Peaks must cost an additional 3 life"
+    );
+
+    // 2. Yavimaya Kavu: power = red creatures, toughness = green creatures!
+    let kavu = compile_card(
+        &vocab,
+        "Yavimaya Kavu",
+        "Creature \u{2014} Kavu",
+        Some("{2}{R}{G}"),
+        Some(("*", "*")),
+        "Yavimaya Kavu's power is equal to the number of red creatures on the battlefield.\nYavimaya Kavu's toughness is equal to the number of green creatures on the battlefield.",
+    );
+    let red_bear = compile_card(
+        &vocab,
+        "Goblin Piker",
+        "Creature \u{2014} Bear",
+        Some("{1}{R}"),
+        Some(("2", "1")),
+        "",
+    );
+    let g_yk = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kavu,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: red_bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[],
+        2,
+    );
+    let yk_eval = g_yk.execution().evaluated_characteristics().unwrap();
+    let yk_pt = yk_eval
+        .get(object(&g_yk, 1).id())
+        .and_then(|v| v.power_toughness.as_ref())
+        .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()));
+    assert_eq!(
+        yk_pt,
+        Some((2.into(), 3.into())),
+        "Yavimaya Kavu with 2 red creatures and 3 green creatures must be 2/3"
+    );
+
+    // 3. Gaea's Liege: not attacking = controller's Forests (3/3); attacking = defending player's Forests (1/1)!
+    let mut liege = compile_card(
+        &vocab,
+        "Gaea's Liege",
+        "Creature \u{2014} Avatar",
+        Some("{3}{G}{G}{G}"),
+        Some(("*", "*")),
+        "As long as Gaea's Liege isn't attacking, its power and toughness are each equal to the number of Forests you control. As long as Gaea's Liege is attacking, its power and toughness are each equal to the number of Forests defending player controls.\n{T}: Target land becomes a Forest until this creature leaves the battlefield.",
+    );
+    liege
+        .printed_keywords
+        .insert(spellwake_engine::characteristics::KeywordAbility::Haste);
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let mut g_gl = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: liege,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+        ],
+        &[],
+        2,
+    );
+    let liege_id = object(&g_gl, 1).id();
+    let pt_idle = g_gl
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(liege_id)
+        .and_then(|v| v.power_toughness.as_ref())
+        .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()));
+    assert_eq!(
+        pt_idle,
+        Some((3.into(), 3.into())),
+        "Gaea's Liege not attacking must be 3/3 (Alice controls 3 Forests)"
+    );
+    for _ in 0..20 {
+        if matches!(
+            g_gl.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            break;
+        }
+        g_gl = pass(&g_gl);
+    }
+    g_gl = reply(
+        &g_gl,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: liege_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    let pt_atk = g_gl
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(liege_id)
+        .and_then(|v| v.power_toughness.as_ref())
+        .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()));
+    assert_eq!(
+        pt_atk,
+        Some((1.into(), 1.into())),
+        "Gaea's Liege attacking Bob must be 1/1 (Bob controls 1 Forest)"
+    );
+}
+
+#[test]
+fn wave_b21_costs_and_alt_cast_gameplay() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b21-costs-gameplay".to_string(),
+            [0u8; 32],
+            vec!["Bear", "Elemental", "Human", "Wizard"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("valid vocab"),
+    );
+
+    // 1. Asmoranomardicadaistinaculdacar: rejected before discard; succeeds for single {R} after discard!
+    let asmor = compile_card(
+        &vocab,
+        "Asmoranomardicadaistinaculdacar",
+        "Legendary Creature \u{2014} Human Wizard",
+        None,
+        Some(("3", "3")),
+        "As long as you've discarded a card this turn, you may pay {B/R} to cast this spell.\nWhen Asmoranomardicadaistinaculdacar enters, you may search your library for a card named The Underworld Cookbook, reveal it, put it into your hand, then shuffle.\nSacrifice two Foods: Target creature deals 6 damage to itself.",
+    );
+    let fodder = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let discard_one = compile_card(
+        &vocab,
+        "Faithless Discard",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Discard a card.",
+    );
+    let mut g_as = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: asmor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: discard_one,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: fodder,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+        2,
+    );
+    let asmor_id = object(&g_as, 1).id();
+    let disc_id = object(&g_as, 2).id();
+    let fodder_id = object(&g_as, 3).id();
+    assert!(
+        g_as.advance(GameInput {
+            basis: g_as.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: asmor_id,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1)]),
+                    use_alternative: true,
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Asmoranomardicadaistinaculdacar must be rejected before controller has discarded this turn"
+    );
+    g_as = advance(
+        &g_as,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: disc_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    for _ in 0..8 {
+        if g_as.pending_decision().is_some() {
+            g_as = reply(
+                &g_as,
+                DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![fodder_id])),
+            );
+            break;
+        }
+        g_as = pass(&g_as);
+    }
+    g_as = advance(
+        &g_as,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: asmor_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                use_alternative: true,
+                hybrid_choices: vec![spellwake_engine::mana::HybridSide::Second],
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    g_as = resolve_top(&g_as);
+    assert_eq!(
+        object(&g_as, 1).zone(),
+        ObjectZone::Battlefield,
+        "Asmoranomardicadaistinaculdacar must enter the battlefield"
+    );
+
+    // 2. Ravenous Trap: rejected for {0} before opp puts 3 cards in GY; succeeds for {0} after opp mills 3!
+    let trap = compile_card(
+        &vocab,
+        "Ravenous Trap",
+        "Instant \u{2014} Trap",
+        Some("{2}{B}{B}"),
+        None,
+        "If an opponent had three or more cards put into their graveyard from anywhere this turn, you may pay {0} rather than pay this spell's mana cost.\nExile target player's graveyard.",
+    );
+    let mill3 = compile_card(
+        &vocab,
+        "Tome Scour",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Target player mills three cards.",
+    );
+    let mut g_rt = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: trap,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mill3,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+        6,
+    );
+    let trap_id = object(&g_rt, 1).id();
+    let mill_id = object(&g_rt, 2).id();
+    assert!(
+        g_rt.advance(GameInput {
+            basis: g_rt.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: trap_id,
+                target: Some(TargetRef::Player(BOB)),
+                payment: CastingPayment {
+                    use_alternative: true,
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Ravenous Trap for {{0}} must be rejected before opponent had 3 cards put into graveyard"
+    );
+    g_rt = advance(
+        &g_rt,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: mill_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    g_rt = resolve_top(&g_rt);
+    assert_eq!(
+        g_rt.execution().window().cards().graveyard(BOB).len(),
+        3,
+        "Bob must have 3 cards in graveyard after milling 3"
+    );
+    g_rt = advance(
+        &g_rt,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: trap_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                use_alternative: true,
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    g_rt = resolve_top(&g_rt);
+    assert_eq!(
+        g_rt.execution().window().cards().graveyard(BOB).len(),
+        0,
+        "Ravenous Trap must exile Bob's entire graveyard"
+    );
+
+    // 3. Tectonic Split: with 3 lands, sacrificing 1 fails; sacrificing ceil(3/2) = 2 succeeds!
+    let tectonic = compile_card(
+        &vocab,
+        "Tectonic Split",
+        "Enchantment",
+        Some("{4}{G}{G}"),
+        None,
+        "As an additional cost to cast this spell, sacrifice half the lands you control, rounded up.\nHexproof\nLands you control have \"{T}: Add three mana of any one color.\"",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let mut g_ts = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tectonic,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        2,
+    );
+    let ts_id = object(&g_ts, 1).id();
+    let l1 = object(&g_ts, 2).id();
+    let l2 = object(&g_ts, 3).id();
+    assert!(
+        g_ts.advance(GameInput {
+            basis: g_ts.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: ts_id,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 2), (ManaType::Colourless, 4)]),
+                    objects: vec![CastResource::ExtraCost(l1)],
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Tectonic Split with 3 lands must reject sacrificing only 1 land (ceil(3/2) = 2)"
+    );
+    g_ts = advance(
+        &g_ts,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ts_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2), (ManaType::Colourless, 4)]),
+                objects: vec![CastResource::ExtraCost(l1), CastResource::ExtraCost(l2)],
+                ..Default::default()
+            },
+        },
+    )
+    .state()
+    .clone();
+    g_ts = resolve_top(&g_ts);
+    assert_eq!(
+        object(&g_ts, 1).zone(),
+        ObjectZone::Battlefield,
+        "Tectonic Split must enter the battlefield after sacrificing 2 of 3 lands"
+    );
+    assert_eq!(object(&g_ts, 2).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&g_ts, 3).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&g_ts, 4).zone(), ObjectZone::Battlefield);
+}

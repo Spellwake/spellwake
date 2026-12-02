@@ -3502,7 +3502,7 @@ fn try_parse_player_had_cards_put_in_gy(
         ts.restore(cp);
         return None;
     }
-    let zone_owner = if zone_ref.owner != ZoneOwner::Default {
+    let zone_owner = if !matches!(zone_ref.owner, ZoneOwner::Default | ZoneOwner::ThatPlayer) {
         zone_ref.owner
     } else {
         match player {

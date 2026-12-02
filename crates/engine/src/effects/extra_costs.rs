@@ -474,9 +474,18 @@ impl EffectWindow {
                     .ok_or(EffectError::InvalidCastResource)?;
                 let evaluated = self.evaluated_characteristics()?;
                 let excluded = BTreeSet::new();
+                let (c0, c1) = filter.clauses();
+                let allows_suspended_exile = std::iter::once(&c0).chain(c1.as_ref()).any(|c| {
+                    c.flags
+                        .contains(crate::program::ObjectFilterFlags::SUSPENDED)
+                });
                 let valid = evaluated.get(id).is_some_and(|view| {
-                    view.zone == ObjectZone::Battlefield
-                        && view.controller == Some(actor)
+                    let zone_ok = (view.zone == ObjectZone::Battlefield
+                        && view.controller == Some(actor))
+                        || (allows_suspended_exile
+                            && view.zone == ObjectZone::Exile
+                            && view.owner == actor);
+                    zone_ok
                         && self.matches_object_filter(
                             *filter, view, actor, source, &excluded, &evaluated,
                         )
@@ -590,8 +599,16 @@ impl EffectWindow {
                 filter,
                 count,
                 distinct_names,
+                count_expr,
             } => {
-                let needed = resolve_count(*count)?;
+                let needed = if let Some(expr) = count_expr {
+                    self.resolve_value_expr_with_source(actor, expr, None, source)?
+                        .max(0.into())
+                        .to_usize()
+                        .ok_or(EffectError::InvalidCastResource)?
+                } else {
+                    resolve_count(*count)?
+                };
                 let ids = take_n(cursor, needed)?;
                 let evaluated = self.evaluated_characteristics()?;
                 let excluded = BTreeSet::new();
@@ -734,7 +751,8 @@ impl EffectWindow {
                 count,
                 exclude_source,
             } => {
-                let ids = take_n(cursor, usize::from(count.get()))?;
+                let needed = resolve_count(*count)?;
+                let ids = take_n(cursor, needed)?;
                 let evaluated = self.evaluated_characteristics()?;
                 let excluded = BTreeSet::new();
                 for &id in &ids {
@@ -939,8 +957,16 @@ impl EffectWindow {
                 filter,
                 count,
                 exclude_source,
+                count_expr,
             } => {
-                let needed = resolve_count(*count)?;
+                let needed = if let Some(expr) = count_expr {
+                    self.resolve_value_expr_with_source(actor, expr, None, source)?
+                        .max(0.into())
+                        .to_usize()
+                        .ok_or(EffectError::InvalidCastResource)?
+                } else {
+                    resolve_count(*count)?
+                };
                 let evaluated = self.evaluated_characteristics()?;
                 let excluded = BTreeSet::new();
                 let ids: Vec<ObjectId> = if *zone == CostExileZone::GraveyardTopMatching {

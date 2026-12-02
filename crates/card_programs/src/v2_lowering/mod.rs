@@ -10477,4 +10477,211 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_b21_cards_lower_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-b21-test".to_string(),
+            [0u8; 32],
+            vec![
+                "Angel",
+                "Avatar",
+                "Dragon",
+                "Dwarf",
+                "Elemental",
+                "Human",
+                "Kavu",
+                "Noble",
+                "Octopus",
+                "Rogue",
+                "Shapeshifter",
+                "Spirit",
+                "Wizard",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        )
+        .expect("valid vocab");
+        type CardCase<'a> = (
+            &'a str,
+            &'a str,
+            Option<&'a str>,
+            Option<(&'a str, &'a str)>,
+            &'a str,
+        );
+        let cards: &[CardCase<'_>] = &[
+            (
+                "Fork",
+                "Instant",
+                Some("{R}{R}"),
+                None,
+                "Copy target instant or sorcery spell, except that the copy is red. You may choose new targets for the copy.",
+            ),
+            (
+                "Cephalid Facetaker",
+                "Creature \u{2014} Octopus Rogue",
+                Some("{2}{U}"),
+                Some(("1", "4")),
+                "This creature can't be blocked.\nAt the beginning of combat on your turn, you may have this creature become a copy of another target creature until end of turn, except it's 1/4 and has \"This creature can't be blocked.\"",
+            ),
+            (
+                "Sakashima of a Thousand Faces",
+                "Legendary Creature \u{2014} Human Rogue",
+                Some("{3}{U}"),
+                Some(("3", "1")),
+                "You may have Sakashima enter as a copy of another creature you control, except it has Sakashima's other abilities.\nThe \"legend rule\" doesn't apply to permanents you control.\nPartner",
+            ),
+            (
+                "Altered Ego",
+                "Creature \u{2014} Shapeshifter",
+                Some("{X}{2}{U}{G}"),
+                Some(("0", "0")),
+                "This spell can't be countered.\nYou may have this creature enter as a copy of any creature on the battlefield, except it enters with X additional +1/+1 counters on it.",
+            ),
+            (
+                "Terror of the Peaks",
+                "Creature \u{2014} Dragon",
+                Some("{3}{R}{R}"),
+                Some(("5", "4")),
+                "Flying\nSpells your opponents cast that target this creature cost an additional 3 life to cast.\nWhenever another creature you control enters, this creature deals damage equal to that creature's power to any target.",
+            ),
+            (
+                "Archangel of Tithes",
+                "Creature \u{2014} Angel",
+                Some("{1}{W}{W}{W}"),
+                Some(("3", "5")),
+                "Flying\nAs long as this creature is untapped, creatures can't attack you or planeswalkers you control unless their controller pays {1} for each of those creatures.\nAs long as this creature is attacking, creatures can't block unless their controller pays {1} for each of those creatures.",
+            ),
+            (
+                "Dáin, Lord of the Iron Hills",
+                "Legendary Creature \u{2014} Dwarf Noble",
+                Some("{1}{W}"),
+                Some(("2", "2")),
+                "Vigilance\nStoried (If you control three or more artifacts, legendaries, and/or Sagas, you have an enduring story for the rest of the game.)\nAs long as you have an enduring story, creatures can't attack you unless their controller pays {1} for each of those creatures.",
+            ),
+            (
+                "Yavimaya Kavu",
+                "Creature \u{2014} Kavu",
+                Some("{2}{R}{G}"),
+                Some(("*", "*")),
+                "Yavimaya Kavu's power is equal to the number of red creatures on the battlefield.\nYavimaya Kavu's toughness is equal to the number of green creatures on the battlefield.",
+            ),
+            (
+                "Gaea's Liege",
+                "Creature \u{2014} Avatar",
+                Some("{3}{G}{G}{G}"),
+                Some(("*", "*")),
+                "As long as Gaea's Liege isn't attacking, its power and toughness are each equal to the number of Forests you control. As long as Gaea's Liege is attacking, its power and toughness are each equal to the number of Forests defending player controls.\n{T}: Target land becomes a Forest until this creature leaves the battlefield.",
+            ),
+            (
+                "Asmoranomardicadaistinaculdacar",
+                "Legendary Creature \u{2014} Human Wizard",
+                None,
+                Some(("3", "3")),
+                "As long as you've discarded a card this turn, you may pay {B/R} to cast this spell.\nWhen Asmoranomardicadaistinaculdacar enters, you may search your library for a card named The Underworld Cookbook, reveal it, put it into your hand, then shuffle.\nSacrifice two Foods: Target creature deals 6 damage to itself.",
+            ),
+            (
+                "Infernal Harvest",
+                "Sorcery",
+                Some("{1}{B}"),
+                None,
+                "As an additional cost to cast this spell, return X Swamps you control to their owner's hand.\nInfernal Harvest deals X damage divided as you choose among any number of target creatures.",
+            ),
+            (
+                "Evershrike",
+                "Creature \u{2014} Elemental Spirit",
+                Some("{3}{W/B}{W/B}"),
+                Some(("2", "2")),
+                "Flying\nThis creature gets +2/+2 for each Aura attached to it.\n{X}{W/B}{W/B}: Return this card from your graveyard to the battlefield. You may put an Aura card with mana value X or less from your hand onto the battlefield attached to it. If you don't, exile this creature.",
+            ),
+            (
+                "Magosi, the Waterveil",
+                "Land",
+                None,
+                None,
+                "This land enters tapped.\n{T}: Add {U}.\n{U}, {T}: Put an eon counter on this land. Skip your next turn.\n{T}, Remove an eon counter from this land and return it to its owner's hand: Take an extra turn after this one.",
+            ),
+            (
+                "Ravenous Trap",
+                "Instant \u{2014} Trap",
+                Some("{2}{B}{B}"),
+                None,
+                "If an opponent had three or more cards put into their graveyard from anywhere this turn, you may pay {0} rather than pay this spell's mana cost.\nExile target player's graveyard.",
+            ),
+            (
+                "Tectonic Split",
+                "Enchantment",
+                Some("{4}{G}{G}"),
+                None,
+                "As an additional cost to cast this spell, sacrifice half the lands you control, rounded up.\nHexproof\nLands you control have \"{T}: Add three mana of any one color.\"",
+            ),
+            (
+                "Rift Elemental",
+                "Creature \u{2014} Elemental",
+                Some("{R}"),
+                Some(("1", "1")),
+                "{1}{R}, Remove a time counter from a permanent you control or suspended card you own: This creature gets +2/+0 until end of turn.",
+            ),
+        ];
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle_text) in cards {
+            let card = spellwake_content::InventoryCard {
+                scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+                oracle_id: Some("00000000-0000-0000-0000-000000000001".to_string()),
+                name: name.to_string(),
+                layout: "normal".to_string(),
+                faces: vec![spellwake_content::CatalogFace {
+                    name: name.to_string(),
+                    type_line: Some(type_line.to_string()),
+                    oracle_text: Some(oracle_text.to_string()),
+                    mana_cost: mana_cost.map(str::to_string),
+                    power: pt.map(|(p, _)| p.to_string()),
+                    toughness: pt.map(|(_, t)| t.to_string()),
+                }],
+                legalities: BTreeMap::new(),
+                eligible_formats: Vec::new(),
+                required_by_base_formats: true,
+                program_evidence: "wave-b21-unit-test",
+            };
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                    if name == "Asmoranomardicadaistinaculdacar" {
+                        match &prog.conditional_cost {
+                            Some(spellwake_engine::program::ConditionalCastCost::Alternative {
+                                mana,
+                                extra,
+                                ..
+                            }) => {
+                                if !mana.required.is_empty() || extra.len() != 1 {
+                                    failures.push(format!(
+                                        "{name}: hybrid alt cost must not double-count base mana: mana={mana:?} extra={extra:?}"
+                                    ));
+                                }
+                            }
+                            other => {
+                                failures.push(format!(
+                                    "{name}: expected Alternative conditional cost, got {other:?}"
+                                ));
+                            }
+                        }
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!(
+                        "{name}: lowering err = {} ({err:?})",
+                        err.reason_code()
+                    ));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B21 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

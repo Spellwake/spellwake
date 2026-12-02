@@ -4564,20 +4564,37 @@ fn lower_enter_as_copy(
                         "v2:entry-copy-nonpermanent-counter",
                     ));
                 }
-                let n = lower_value_const(count)
+                if let Some(n) = lower_value_const(count)
                     .and_then(|v| u8::try_from(v).ok())
                     .filter(|&v| v > 0)
-                    .ok_or(LoweringError::Unsupported("v2:entry-copy-counter-count"))?;
-                if let Some(cond) = condition {
-                    let rc = lower_resolution_condition(cond, ctx)?;
-                    if !rc.is_world_evaluable() {
-                        return Err(LoweringError::Unsupported(
-                            "v2:entry-copy-counter-cond-nonworld",
-                        ));
+                {
+                    if let Some(cond) = condition {
+                        let rc = lower_resolution_condition(cond, ctx)?;
+                        if !rc.is_world_evaluable() {
+                            return Err(LoweringError::Unsupported(
+                                "v2:entry-copy-counter-cond-nonworld",
+                            ));
+                        }
+                        spec.conditional_counters.push((rc, ek, n));
+                    } else {
+                        spec.extra_counters.push((ek, n));
                     }
-                    spec.conditional_counters.push((rc, ek, n));
+                } else if condition.is_none()
+                    && matches!(count, v2::ValueExpr::Var(v2::VarName::X))
+                    && ek == spellwake_engine::effects::CounterKind::PlusOne
+                {
+                    spec.extra_counter_abilities
+                        .push(spellwake_engine::program::EntryCounterAbility::ChosenXPlusOne);
+                } else if condition.is_none() {
+                    let amount = crate::v2_lowering::value::lower_value_expr(count, ctx)?;
+                    spec.extra_counter_abilities.push(
+                        spellwake_engine::program::EntryCounterAbility::DynamicCounter {
+                            kind: ek,
+                            amount,
+                        },
+                    );
                 } else {
-                    spec.extra_counters.push((ek, n));
+                    return Err(LoweringError::Unsupported("v2:entry-copy-counter-count"));
                 }
             }
             v2::CopyException::AddSupertypes {
@@ -4671,9 +4688,7 @@ fn lower_enter_as_copy(
                 });
             }
             v2::CopyException::KeepOwnOtherAbilities => {
-                return Err(LoweringError::Unsupported(
-                    "v2:entry-copy-keep-own-other-abilities",
-                ));
+                spec.keep_own_other_abilities = true;
             }
             v2::CopyException::SetColorWithKeep {
                 colors,

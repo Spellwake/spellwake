@@ -954,7 +954,10 @@ impl EffectWindow {
                 crate::activated::ExtraActivationCost::BouncePermanent {
                     filter, count, ..
                 } => {
-                    let needed = usize::from(count.get());
+                    let Some(nz) = count else {
+                        return Err(EffectError::InvalidCastResource);
+                    };
+                    let needed = usize::from(nz.get());
                     let evaluated = self.evaluated_characteristics()?;
                     let matching: Vec<ObjectId> = evaluated
                         .objects

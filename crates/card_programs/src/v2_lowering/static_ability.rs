@@ -1588,6 +1588,66 @@ pub(crate) fn lower_static_into_program(
             let cond_res = lower_static_source_condition(condition, ctx);
             ctx.attached_host_antecedent = prev_host_ant;
             let cond = cond_res?;
+            if let v2::StaticAbility::AttackTax {
+                target,
+                cost,
+                per_creature,
+            } = inner.as_ref()
+            {
+                let defender_scope = match target {
+                    v2::SubjectRef::Player(v2::PlayerRef::You) => {
+                        Some(spellwake_engine::characteristics::CombatTaxDefenderScope::TaxControllerOnly)
+                    }
+                    v2::SubjectRef::Compound(parts) if is_you_and_your_planeswalkers(parts) => {
+                        Some(spellwake_engine::characteristics::CombatTaxDefenderScope::TaxControllerOrPlaneswalkers)
+                    }
+                    _ => None,
+                };
+                let effective_mc = if *per_creature {
+                    match cost {
+                        v2::Cost::Mana(mc) => Some(mc),
+                        _ => None,
+                    }
+                } else {
+                    extract_per_attacker_scaled_mana(cost, target)
+                };
+                if let Some(defender_scope) = defender_scope
+                    && let Some(mc) = effective_mc
+                    && let Ok(n) = lower_pure_generic_mana_u8(mc, "v2:static-attack-tax-cost")
+                {
+                    let selector = PermanentSelector {
+                        controller: ControllerSelector::Any,
+                        required_types: BTreeSet::from([CardType::Creature]),
+                        ..PermanentSelector::default()
+                    };
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::Battlefield {
+                            id: ctx.alloc_static_id(),
+                            selector,
+                            parts: StaticParts(vec![StaticPart::CombatDeclarationTax(Box::new(
+                                CombatDeclarationTax {
+                                    applies_to_attack: true,
+                                    applies_to_block: false,
+                                    opposing_filter: None,
+                                    taxes_blockers_of_self: false,
+                                    defender_scope,
+                                    generic_mana: Some(
+                                        spellwake_engine::program::ValueExpr::Literal(
+                                            RulesInteger::from(i64::from(n)),
+                                        ),
+                                    ),
+                                    life: None,
+                                    extra_cost: None,
+                                    tax_controller: None,
+                                    tax_source: None,
+                                },
+                            ))]),
+                        },
+                        Some(cond),
+                    );
+                }
+            }
             let mut existing_ids = BTreeSet::new();
             if let Some(ref c) = program.continuous {
                 existing_ids.insert(c.id());
@@ -1708,6 +1768,36 @@ pub(crate) fn lower_static_into_program(
                                 filter: Box::new(ef),
                                 life,
                                 color,
+                            },
+                        },
+                        None,
+                    );
+                }
+                if !*optional
+                    && let [v2::Cost::PayLife(life_expr)] = costs.as_slice()
+                    && let Some(life_i) = lower_value_const(life_expr)
+                    && let Ok(life) = u8::try_from(life_i)
+                    && life > 0
+                {
+                    let ef = lower_object_filter(sf, ctx)?;
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::CostModifier {
+                            id: ctx.alloc_static_id(),
+                            modifier: SpellCostModifier::AdditionalExtraCost {
+                                filter: Box::new(ef),
+                                cost: Box::new(
+                                    spellwake_engine::activated::ExtraActivationCost::PayLife(
+                                        spellwake_engine::activated::ExtraLifeCost::Fixed(
+                                            u16::from(life),
+                                        ),
+                                    ),
+                                ),
+                                is_activation: false,
+                                mana_abilities_only: false,
+                                self_only: false,
+                                scale:
+                                    spellwake_engine::characteristics::AdditionalCostScale::Fixed,
                             },
                         },
                         None,
@@ -2133,6 +2223,7 @@ pub(crate) fn lower_static_into_program(
                                 filter: ef,
                                 count: Some(n),
                                 distinct_names: false,
+                                count_expr: None,
                             },
                         )
                     }
@@ -2162,7 +2253,7 @@ pub(crate) fn lower_static_into_program(
                         Some(
                             spellwake_engine::activated::ExtraActivationCost::BouncePermanent {
                                 filter: ef,
-                                count: n,
+                                count: Some(n),
                                 exclude_source: false,
                             },
                         )
@@ -3074,6 +3165,7 @@ pub(crate) fn lower_static_into_program(
                         filter: ef,
                         count: Some(n),
                         distinct_names: false,
+                        count_expr: None,
                     }
                 }
                 _ => {
@@ -3311,6 +3403,7 @@ pub(crate) fn lower_static_into_program(
                         filter: ef,
                         count: Some(n),
                         distinct_names: false,
+                        count_expr: None,
                     }
                 }
                 v2::Cost::Exile {
@@ -3346,6 +3439,7 @@ pub(crate) fn lower_static_into_program(
                         filter: ef,
                         count: Some(n),
                         exclude_source: false,
+                        count_expr: None,
                     }
                 }
                 _ => {
@@ -5950,6 +6044,12 @@ fn bind_chosen_player_in_world_expr(expr: &mut EngineValueExpr) {
 }
 
 fn is_per_blocker_scale_expr(scale: &v2::ValueExpr) -> bool {
+    if matches!(
+        scale,
+        v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany)
+    ) {
+        return true;
+    }
     let v2::ValueExpr::Count(f) = scale else {
         return false;
     };
@@ -6017,6 +6117,7 @@ fn try_lower_combat_declaration_extra_cost(
                     filter: ef,
                     count: Some(n_u8),
                     distinct_names: false,
+                    count_expr: None,
                 },
             ))
         }
@@ -6038,7 +6139,7 @@ fn try_lower_combat_declaration_extra_cost(
             Ok(Some(
                 spellwake_engine::activated::ExtraActivationCost::BouncePermanent {
                     filter: ef,
-                    count: n,
+                    count: Some(n),
                     exclude_source: false,
                 },
             ))

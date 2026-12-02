@@ -805,7 +805,12 @@ impl EffectWindow {
             .iter()
             .map(|t| t.choice())
             .collect();
-        let traits = &source.traits;
+        let mut traits = source.traits.clone();
+        if let Some(exceptions) = source.copy_exceptions.as_deref()
+            && let Some(colors) = &exceptions.override_colors
+        {
+            traits.colors = colors.clone();
+        }
         let mut payload = if let Some(definition) = source.permanent.as_ref() {
             let mut perm_def = definition.as_ref().clone();
             if let Some(exceptions) = source.copy_exceptions.as_deref() {

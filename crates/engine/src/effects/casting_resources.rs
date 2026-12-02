@@ -1335,27 +1335,24 @@ impl EffectWindow {
             return Ok(());
         };
         let mut supplementary = Vec::new();
-        if stack_entry.paid_conditional_cost() {
-            match &program.conditional_cost {
-                Some(crate::program::ConditionalCastCost::Alternative { extra, .. }) => {
-                    supplementary.extend(extra.iter().cloned());
+        if stack_entry.paid_conditional_cost()
+            && let Some(
+                crate::program::ConditionalCastCost::Alternative {
+                    extra: extra_costs, ..
                 }
-                Some(
-                    crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }
-                    | crate::program::ConditionalCastCost::EndStepExtra { extra_costs, .. }
-                    | crate::program::ConditionalCastCost::Bestow { extra_costs, .. }
-                    | crate::program::ConditionalCastCost::Freerunning { extra_costs, .. }
-                    | crate::program::ConditionalCastCost::Escape { extra_costs, .. },
-                ) => {
-                    supplementary.extend(
-                        extra_costs
-                            .iter()
-                            .filter(|c| casting::evoke_hybrid_symbol(c).is_none())
-                            .cloned(),
-                    );
-                }
-                _ => {}
-            }
+                | crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }
+                | crate::program::ConditionalCastCost::EndStepExtra { extra_costs, .. }
+                | crate::program::ConditionalCastCost::Bestow { extra_costs, .. }
+                | crate::program::ConditionalCastCost::Freerunning { extra_costs, .. }
+                | crate::program::ConditionalCastCost::Escape { extra_costs, .. },
+            ) = &program.conditional_cost
+        {
+            supplementary.extend(
+                extra_costs
+                    .iter()
+                    .filter(|c| casting::evoke_hybrid_symbol(c).is_none())
+                    .cloned(),
+            );
         }
         for (&index, times) in stack_entry.kicker_choices() {
             match program.additional_cast_costs.get(index) {

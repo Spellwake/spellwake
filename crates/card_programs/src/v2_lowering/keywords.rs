@@ -3635,6 +3635,7 @@ pub(crate) fn apply_face_keyword(
                     source_cost: SourceCost::GenericX {
                         symbols: x_symbols,
                         tap_source: false,
+                        from_graveyard: false,
                     },
                     body: ExecutableBody::new(
                         BodyTarget::SINGLE_CREATURE,
@@ -4262,6 +4263,7 @@ pub(crate) fn apply_face_keyword(
                             filter: lowered_filter,
                             count: Some(nz),
                             exclude_source: true,
+                            count_expr: None,
                         });
                     }
                     (1, None) if idx + 1 == mat_count => {
@@ -4280,6 +4282,7 @@ pub(crate) fn apply_face_keyword(
                             filter: lowered_filter,
                             count: Some(fixed),
                             exclude_source: true,
+                            count_expr: None,
                         });
                         extra_costs.push(ExtraActivationCost::ExileAnyNumber {
                             zone: CostExileZone::BattlefieldOrGraveyard,
