@@ -242,6 +242,9 @@ pub struct AttackersDecision {
     pub(crate) max_attackers: Option<usize>,
     forbidden: BTreeMap<ObjectId, BTreeSet<crate::targets::TargetRef>>,
     required: BTreeMap<ObjectId, BTreeSet<crate::targets::TargetRef>>,
+    /// Per-rule requirement that at least one creature must attack (`None` = any legal defender,
+    /// `Some(seat)` = `seat` or a planeswalker controlled by `seat`) if able (CR 508.1d).
+    pub(crate) must_attack_with_at_least_one: Vec<Option<SeatId>>,
     revision: u64,
     chooser: SeatId,
     attackers: Vec<ObjectId>,
@@ -272,6 +275,7 @@ impl AttackersDecision {
             max_attackers: None,
             forbidden: BTreeMap::new(),
             required: BTreeMap::new(),
+            must_attack_with_at_least_one: Vec::new(),
             planeswalkers: Vec::new(),
             battles: Vec::new(),
         }

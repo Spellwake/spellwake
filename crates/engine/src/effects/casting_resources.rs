@@ -310,7 +310,8 @@ impl EffectWindow {
                     | CastResource::Emerge(_)
                     | CastResource::SacrificeForSpell(_)
                     | CastResource::FlashbackSacrifice(_)
-            ) && evaluated.sacrifice_prohibited(id)
+            ) && (evaluated.sacrifice_prohibited(id)
+                || self.cost_sacrifice_prohibited(evaluated, id))
             {
                 return Err(EffectError::InvalidCastResource);
             }
@@ -548,6 +549,12 @@ impl EffectWindow {
                 }
                 CastResource::ExtraCost(_)
                     if !spell.printed_text.extra_cast_costs.is_empty()
+                        || self.copiable_program(spell.object).is_some_and(|p| {
+                            matches!(
+                                p.conditional_flash,
+                                Some(crate::program::SelfFlashPermission::PayExtraCost(_))
+                            )
+                        })
                         || !spell.printed_text.flashback_extra_costs.is_empty()
                         || spell
                             .printed_text
@@ -1402,6 +1409,12 @@ impl EffectWindow {
             && !madness.extra_costs.is_empty()
         {
             supplementary.extend(madness.extra_costs.iter().cloned());
+        }
+        if stack_entry.cast_summary.cast_with_flash_extra_cost
+            && let Some(crate::program::SelfFlashPermission::PayExtraCost(extra)) =
+                &program.conditional_flash
+        {
+            supplementary.extend(extra.iter().cloned());
         }
         if stack_entry.paid_conditional_cost()
             && let Some(crate::program::ConditionalCastCost::Escape { extra_costs, .. }) =

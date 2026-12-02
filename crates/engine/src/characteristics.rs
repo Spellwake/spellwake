@@ -2098,6 +2098,17 @@ impl CharacteristicState {
         crate::program::ColorMask::EMPTY
     }
 
+    pub(crate) fn migrate_counters(&mut self, old: ObjectId, new: ObjectId) {
+        if let Some(pt) = self.counters.remove(&old) {
+            self.counters.insert(new, pt);
+        }
+        for map in self.named_counters.values_mut() {
+            if let Some(count) = map.remove(&old) {
+                map.insert(new, count);
+            }
+        }
+    }
+
     pub(crate) fn retain_battlefield(
         &mut self,
         live: &BTreeSet<ObjectId>,
@@ -2231,7 +2242,8 @@ impl CharacteristicState {
             .retain(|object| live.contains(object));
         self.exhausted
             .retain(|(object, _, _, _)| live.contains(object));
-        self.counters.retain(|object, _| live.contains(object));
+        self.counters
+            .retain(|object, _| live.contains(object) || linked_counter_sources.contains(object));
         self.controlled_continuously_since_turn_start
             .retain(|object| live.contains(object));
         self.object_timestamps

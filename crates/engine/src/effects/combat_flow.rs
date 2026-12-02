@@ -1420,6 +1420,71 @@ impl EffectWindow {
                         return Err(CombatError::IllegalDefender.into());
                     }
                 }
+                for required_target_owner in &bound.must_attack_with_at_least_one {
+                    let matches_req_target = |target: TargetRef| -> bool {
+                        match required_target_owner {
+                            None => true,
+                            Some(owner) => match target {
+                                TargetRef::Player(seat) => seat == *owner,
+                                TargetRef::Object(pw) => {
+                                    bound.planeswalkers().contains(&pw)
+                                        && self
+                                            .current_characteristics(pw)
+                                            .ok()
+                                            .flatten()
+                                            .and_then(|v| v.controller)
+                                            == Some(*owner)
+                                }
+                                TargetRef::Stack(_) => false,
+                            },
+                        }
+                    };
+                    let already_satisfied = selected.iter().any(|a| {
+                        let target = a
+                            .defending_planeswalker
+                            .map_or(TargetRef::Player(a.defender), TargetRef::Object);
+                        matches_req_target(target)
+                    });
+                    if !already_satisfied {
+                        let can_satisfy = bound.eligible_attackers().iter().any(|&attacker| {
+                            if bound.eligible_attackers().len() == 1
+                                && self
+                                    .current_characteristics(attacker)
+                                    .ok()
+                                    .flatten()
+                                    .is_some_and(|v| {
+                                        v.blocking_restrictions.contains(
+                                            &crate::characteristics::BlockingRestriction::CannotAttackAlone,
+                                        )
+                                    })
+                            {
+                                return false;
+                            }
+                            let forbidden = bound.forbidden_defenders().get(&attacker);
+                            bound
+                                .defenders()
+                                .iter()
+                                .copied()
+                                .map(TargetRef::Player)
+                                .chain(
+                                    bound
+                                        .planeswalkers()
+                                        .iter()
+                                        .chain(bound.battles())
+                                        .copied()
+                                        .map(TargetRef::Object),
+                                )
+                                .any(|target| {
+                                    matches_req_target(target)
+                                        && !forbidden.is_some_and(|f| f.contains(&target))
+                                        && !bound.defender_costs.contains_key(&target)
+                                })
+                        });
+                        if can_satisfy {
+                            return Err(CombatError::IllegalAttacker.into());
+                        }
+                    }
+                }
                 selected.sort_unstable_by_key(|a| a.attacker);
                 let before_taps = self.rules_snapshot(Some(turn))?;
                 let evaluated = &before_taps.view().evaluated;

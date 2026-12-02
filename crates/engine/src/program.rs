@@ -125,6 +125,10 @@ pub enum GraveyardSelfCast {
         condition: Box<ResolutionCondition>,
         exile_if_graveyard: bool,
     },
+    /// Cast from owner's graveyard only using its bestow ability (CR 702.103; Detective's Phoenix).
+    BestowOnly,
+    /// Cast from owner's graveyard only using its mutate ability (CR 702.140; Brokkos).
+    MutateOnly,
 }
 
 /// Printed special action from hand and the corresponding exile permission.
@@ -2417,6 +2421,15 @@ pub enum AttackRequirement {
     SourceCannotAttackController,
     /// Attached creature cannot attack this permanent's controller or planeswalkers they control.
     AttachedCannotAttackController,
+    /// Each opponent must attack with at least one creature each combat if able (CR 508.1d;
+    /// Seeker of Slaanesh, Trove of Temptation). When `must_attack_controller` is true, at least
+    /// one creature must attack this permanent's controller or a planeswalker they control.
+    EachOpponentMustAttackWithAtLeastOne {
+        must_attack_controller: bool,
+    },
+    /// Each player may attack only the nearest opponent in the permanent's last chosen direction
+    /// (Left or Right) and planeswalkers controlled by that opponent (Pramikon, Mystic Barrier).
+    AttackOnlyChosenDirection,
 }
 /// A resolving attack trigger alters declaration choices for this combat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10162,7 +10175,10 @@ impl ExecutableBody {
                     | StaticContinuousAbility::AsBecomesAttachedChoice { .. }
                     | StaticContinuousAbility::AdditionalVotes { .. }
                     | StaticContinuousAbility::MustTargetFilter { .. }
-                    | StaticContinuousAbility::OpponentEffectProhibition { .. } => true,
+                    | StaticContinuousAbility::OpponentEffectProhibition { .. }
+                    | StaticContinuousAbility::CountersRemainOnZoneChange { .. }
+                    | StaticContinuousAbility::CostSacrificeRestriction { .. }
+                    | StaticContinuousAbility::CastTargetRestriction { .. } => true,
                     StaticContinuousAbility::ControlChangeProhibition { selector, .. }
                     | StaticContinuousAbility::CombatTargetRule { selector, .. } => {
                         selector_allowed(selector)
@@ -11335,6 +11351,8 @@ pub enum SelfFlashPermission {
     Condition(Box<ResolutionCondition>),
     /// May be cast as though it had flash if the caster pays this additional mana cost (CR 601.2f).
     PayExtraMana(ManaCost),
+    /// May be cast as though it had flash if the caster pays these additional non-mana costs (CR 601.3, 601.2f).
+    PayExtraCost(Vec<crate::activated::ExtraActivationCost>),
     /// May be cast as though it had flash if it targets a permanent matching `filter` (e.g. Timely Ward).
     IfTargets(Box<ObjectFilter>),
 }
@@ -12625,7 +12643,10 @@ impl Program {
                 return Err(DefinitionError::CastingCost);
             }
             match permission {
-                GraveyardSelfCast::Unconditional | GraveyardSelfCast::GraveyardOrExile => {}
+                GraveyardSelfCast::Unconditional
+                | GraveyardSelfCast::GraveyardOrExile
+                | GraveyardSelfCast::BestowOnly
+                | GraveyardSelfCast::MutateOnly => {}
                 GraveyardSelfCast::WhileControllingSubtype(kind) => {
                     if vocabulary.label(*kind).is_none() {
                         return Err(DefinitionError::CastingCost);
@@ -12957,8 +12978,13 @@ impl Program {
                     .map_err(|_| DefinitionError::CastingCost)?;
             }
         }
-        if matches!(self.conditional_cost, Some(ConditionalCastCost::Mutate(_)))
-            && (!self.has_type(CardType::Creature) || self.permanent().is_none())
+        if matches!(
+            self.conditional_cost,
+            Some(
+                ConditionalCastCost::Mutate(_)
+                    | crate::program::ConditionalCastCost::MutateHybrid(_)
+            )
+        ) && (!self.has_type(CardType::Creature) || self.permanent().is_none())
         {
             return Err(DefinitionError::CastingCost);
         }
@@ -13700,6 +13726,14 @@ impl Program {
                 SelfFlashPermission::PayExtraMana(cost) => {
                     if !cost.valid() {
                         return Err(DefinitionError::CastingCost);
+                    }
+                }
+                SelfFlashPermission::PayExtraCost(costs) => {
+                    if costs.is_empty() {
+                        return Err(DefinitionError::CastingCost);
+                    }
+                    for cost in costs {
+                        cost.validate(vocabulary)?;
                     }
                 }
                 SelfFlashPermission::IfTargets(filter) => {

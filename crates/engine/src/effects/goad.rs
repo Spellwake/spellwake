@@ -485,6 +485,21 @@ impl EffectWindow {
                             goaders.entry(host).or_default().insert(controller);
                         }
                     }
+                    AttackRequirement::EachOpponentMustAttackWithAtLeastOne {
+                        must_attack_controller,
+                    } => {
+                        if let Some(controller) = p.controller
+                            && controller != frame.chooser()
+                        {
+                            frame
+                                .must_attack_with_at_least_one
+                                .push(if must_attack_controller {
+                                    Some(controller)
+                                } else {
+                                    None
+                                });
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -512,12 +527,44 @@ impl EffectWindow {
         let seats = self.window.participants();
         let mut allowed_directional_defenders: BTreeSet<_> =
             frame.defenders().iter().copied().collect();
-        if !self.attack_directions.is_empty() {
+        let mut active_directions: Vec<AttackDirection> =
+            self.attack_directions.iter().map(|(_, d)| *d).collect();
+        for p in current
+            .objects
+            .values()
+            .filter(|o| o.zone == ObjectZone::Battlefield)
+        {
+            if p.abilities
+                .all_attack_requirements()
+                .any(|r| matches!(r, AttackRequirement::AttackOnlyChosenDirection))
+            {
+                let choice_idx = p
+                    .controller
+                    .and_then(|c| {
+                        self.characteristics
+                            .entry_player_option_choices
+                            .get(&(p.object, c))
+                            .copied()
+                    })
+                    .or_else(|| {
+                        self.characteristics
+                            .entry_player_option_choices
+                            .iter()
+                            .find_map(|(&(obj, _), &idx)| (obj == p.object).then_some(idx))
+                    });
+                match choice_idx {
+                    Some(0) => active_directions.push(AttackDirection::Left),
+                    Some(1) => active_directions.push(AttackDirection::Right),
+                    _ => {}
+                }
+            }
+        }
+        if !active_directions.is_empty() {
             let at = seats
                 .iter()
                 .position(|player| *player == frame.chooser())
                 .ok_or(EffectError::InconsistentProgram)?;
-            for (_, direction) in &self.attack_directions {
+            for direction in &active_directions {
                 let nearest = (1..seats.len())
                     .map(|offset| match direction {
                         AttackDirection::Left => seats[(at + offset) % seats.len()],

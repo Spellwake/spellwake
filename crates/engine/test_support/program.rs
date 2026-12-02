@@ -10339,6 +10339,25 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         StaticContinuousAbility::OpponentEffectProhibition { id, kind } => {
             return json!({"tag":"OpponentEffectProhibition","id":id.0,"kind":format!("{kind:?}")});
         }
+        StaticContinuousAbility::CountersRemainOnZoneChange {
+            id,
+            exclude_hand_and_library,
+        } => {
+            return json!({"tag":"CountersRemainOnZoneChange","id":id.0,"exclude_hand_and_library":exclude_hand_and_library});
+        }
+        StaticContinuousAbility::CostSacrificeRestriction {
+            id,
+            filter,
+            except_mana,
+        } => {
+            return json!({"tag":"CostSacrificeRestriction","id":id.0,"filter":format!("{filter:?}"),"except_mana":except_mana});
+        }
+        StaticContinuousAbility::CastTargetRestriction {
+            id,
+            forbidden_filter,
+        } => {
+            return json!({"tag":"CastTargetRestriction","id":id.0,"forbidden_filter":format!("{forbidden_filter:?}")});
+        }
     };
     let parts = parts.0.iter().map(|part| match part {
         StaticPart::ControlSourceController => json!({"tag":"ControlSourceController"}),

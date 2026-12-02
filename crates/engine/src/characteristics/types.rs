@@ -3211,7 +3211,13 @@ impl PrintedText {
             return false;
         }
         if flags.contains(ObjectFilterFlags::HAS_MUTATE)
-            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Mutate(_)))
+            && !matches!(
+                self.conditional_cost,
+                Some(
+                    ConditionalCastCost::Mutate(_)
+                        | crate::program::ConditionalCastCost::MutateHybrid(_)
+                )
+            )
         {
             return false;
         }
@@ -3606,7 +3612,10 @@ impl ObjectCharacteristics {
             && (self.abilities.cast_abilities_removed
                 || !matches!(
                     self.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::Mutate(_))
+                    Some(
+                        ConditionalCastCost::Mutate(_)
+                            | crate::program::ConditionalCastCost::MutateHybrid(_)
+                    )
                 ))
         {
             return false;

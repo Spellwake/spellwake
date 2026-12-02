@@ -2081,6 +2081,11 @@ impl StackWindow {
             entry.cast_summary.cast_with_madness = true;
         }
     }
+    pub(crate) fn mark_cast_with_flash_extra_cost(&mut self, id: StackEntryId) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
+            entry.cast_summary.cast_with_flash_extra_cost = true;
+        }
+    }
     /// Admit a castable spell copy (such as a prepared permanent's spell) directly onto the stack.
     pub(crate) fn admit_prepared_spell_copy(
         &self,

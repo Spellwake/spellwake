@@ -2226,6 +2226,29 @@ impl EffectWindow {
                 })
                 || self.window.cards().phased_out_under(*id).is_some()
         });
+        for old_obj in before.window.cards().physical_objects() {
+            let old_id = old_obj.id();
+            if self.window.cards().get(old_id).is_some() {
+                continue;
+            }
+            let Some(card_id) = old_obj.card_id() else {
+                continue;
+            };
+            let Some(new_obj) = self
+                .window
+                .cards()
+                .physical_objects()
+                .find(|o| o.card_id() == Some(card_id))
+            else {
+                continue;
+            };
+            let new_id = new_obj.id();
+            if new_id != old_id
+                && self.program_retains_counters_on_zone_change(new_id, new_obj.zone())
+            {
+                self.characteristics.migrate_counters(old_id, new_id);
+            }
+        }
         self.prune_non_battlefield_state();
         let old_clock = self.day_night();
         let mut evaluated = Arc::new(self.evaluated_characteristics()?);

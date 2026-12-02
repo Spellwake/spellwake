@@ -254,7 +254,10 @@ native!(StaticContinuousAbility, self, {
         | Self::AdditionalVotes { .. }
         | Self::CombatTargetRule { .. }
         | Self::MustTargetFilter { .. }
-        | Self::OpponentEffectProhibition { .. } => false,
+        | Self::OpponentEffectProhibition { .. }
+        | Self::CountersRemainOnZoneChange { .. }
+        | Self::CostSacrificeRestriction { .. }
+        | Self::CastTargetRestriction { .. } => false,
     };
     if rejected {
         return Err(ApplicabilityError);
