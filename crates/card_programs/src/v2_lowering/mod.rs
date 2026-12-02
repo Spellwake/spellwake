@@ -9343,4 +9343,127 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a18_cards_lower_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-a18-inline".to_string(),
+            [0u8; 32],
+            [
+                "Elf",
+                "Faerie",
+                "Human",
+                "Knight",
+                "Noble",
+                "Rebel",
+                "Shapeshifter",
+                "Warlock",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        )
+        .expect("inline vocab");
+
+        let cases = [
+            (
+                "Machine God's Effigy",
+                "Artifact",
+                Some("{4}"),
+                None,
+                "You may have this artifact enter as a copy of any creature on the battlefield, except it's an artifact and it has \"{T}: Add {U}.\" (It's not a creature.)\n{T}: Add {U}.",
+            ),
+            (
+                "Imposter Mech",
+                "Artifact \u{2014} Vehicle",
+                Some("{1}{U}"),
+                Some(("3", "1")),
+                "You may have this Vehicle enter as a copy of a creature an opponent controls, except it's a Vehicle artifact with crew 3 and it loses all other card types.\nCrew 3",
+            ),
+            (
+                "Flesh Duplicate",
+                "Creature \u{2014} Shapeshifter Rebel",
+                Some("{U}{U}"),
+                Some(("0", "0")),
+                "You may have this creature enter as a copy of any creature on the battlefield, except it has vanishing 3 if that creature doesn't have vanishing. (A permanent with vanishing 3 enters with three time counters on it. At the beginning of your upkeep, remove a time counter from it. When the last is removed, sacrifice it.)",
+            ),
+            (
+                "Moritte of the Frost",
+                "Legendary Snow Creature \u{2014} Shapeshifter",
+                Some("{2}{G}{U}{U}"),
+                Some(("0", "0")),
+                "Changeling (This card is every creature type.)\nYou may have Moritte enter as a copy of a permanent you control, except it's legendary and snow in addition to its other types and, if it's a creature, it enters with two additional +1/+1 counters on it and has changeling.",
+            ),
+            (
+                "Jaya Ballard",
+                "Legendary Planeswalker \u{2014} Jaya",
+                Some("{2}{R}{R}{R}"),
+                None,
+                "+1: Add {R}{R}{R}. Spend this mana only to cast instant or sorcery spells.\n+1: Discard up to three cards, then draw that many cards.\n\u{2212}8: You get an emblem with \"You may cast instant and sorcery spells from your graveyard. If a spell cast this way would be put into your graveyard, exile it instead.\"",
+            ),
+            (
+                "Garland, Royal Kidnapper",
+                "Legendary Creature \u{2014} Human Knight",
+                Some("{3}{U}{B}"),
+                Some(("5", "5")),
+                "When Garland enters, target opponent becomes the monarch.\nWhenever an opponent becomes the monarch, gain control of target creature that player controls for as long as they're the monarch.\nCreatures you control but don't own get +2/+2 and can't be sacrificed.",
+            ),
+            (
+                "Eriette, the Beguiler",
+                "Legendary Creature \u{2014} Human Warlock",
+                Some("{1}{W}{U}{B}"),
+                Some(("4", "4")),
+                "Lifelink\nWhenever an Aura you control becomes attached to a nonland permanent an opponent controls with mana value less than or equal to that Aura's mana value, gain control of that permanent for as long as that Aura is attached to it.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            if type_line.contains("Planeswalker") {
+                let input = crate::custom_card::CustomCardCompileInput {
+                    layout: "normal".to_string(),
+                    rarity: "mythic".to_string(),
+                    faces: vec![crate::custom_card::CustomCardFaceRules {
+                        name: name.to_string(),
+                        mana_cost: mana_cost.map(str::to_string),
+                        type_line: type_line.to_string(),
+                        oracle_text: oracle.to_string(),
+                        power: None,
+                        toughness: None,
+                        loyalty: Some("5".to_string()),
+                        defense: None,
+                        color_indicator: None,
+                    }],
+                };
+                let res = crate::custom_card::compile_custom_card(&input, &vocab);
+                match res.program {
+                    Some(prog) => {
+                        if let Err(err) = prog.validate(&vocab) {
+                            failures.push(format!("{name}: validate err = {err:?}"));
+                        }
+                    }
+                    None => {
+                        failures.push(format!("{name}: custom err = {:?}", res.report));
+                    }
+                }
+                continue;
+            }
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A18 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

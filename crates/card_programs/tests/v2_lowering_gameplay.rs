@@ -72,6 +72,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Peasant".to_string(),
         "Pirate".to_string(),
         "Rat".to_string(),
+        "Rebel".to_string(),
         "Rogue".to_string(),
         "Shaman".to_string(),
         "Shapeshifter".to_string(),
@@ -33123,5 +33124,303 @@ fn wave_a17_guiding_spirit_graveyard_top_creature_to_library() {
         object(&game, 3).zone(),
         ObjectZone::Graveyard(BOB),
         "Guiding Spirit must leave a noncreature top graveyard card in the graveyard"
+    );
+}
+
+#[test]
+fn wave_a18_machine_gods_effigy_replaces_types_and_keeps_mana_ability() {
+    use spellwake_engine::effects::ZoneReplacementReply;
+    use spellwake_engine::program::CardType;
+
+    let vocab = test_vocab();
+    let effigy = compile_card(
+        &vocab,
+        "Machine God's Effigy",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "You may have this artifact enter as a copy of any creature on the battlefield, except it's an artifact and it has \"{T}: Add {U}.\" (It's not a creature.)\n{T}: Add {U}.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: effigy,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 4)],
+        2,
+    );
+
+    let bear_id = object(&game, 1).id();
+    let effigy_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: effigy_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+    game = advance(&game, BOB, GameCommand::Pass).into_state();
+
+    assert!(
+        game.pending_decision().is_some(),
+        "Machine God's Effigy should prompt for EntryCopy donor"
+    );
+    game = reply(
+        &game,
+        DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(Some(bear_id))),
+    );
+
+    let entered_id = object(&game, 2).id();
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Battlefield);
+    let eval = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    let view = eval.get(entered_id).expect("effigy characteristics");
+    assert!(
+        view.current_types.contains(&CardType::Artifact),
+        "Machine God's Effigy copy must be an Artifact"
+    );
+    assert!(
+        !view.current_types.contains(&CardType::Creature),
+        "Machine God's Effigy copy must NOT be a Creature"
+    );
+    assert!(
+        view.current_creature_subtypes.is_empty(),
+        "Machine God's Effigy copy must clear creature subtypes when Creature type is removed"
+    );
+    assert!(
+        !view.printed_text.mana.is_empty(),
+        "Machine God's Effigy copy must retain the granted {{T}}: Add {{U}} mana ability"
+    );
+}
+
+#[test]
+fn wave_a18_flesh_duplicate_grants_conditional_vanishing() {
+    use spellwake_engine::effects::{CounterKind, ZoneReplacementReply};
+
+    let vocab = test_vocab();
+    let flesh_dup = compile_card(
+        &vocab,
+        "Flesh Duplicate",
+        "Creature \u{2014} Shapeshifter Rebel",
+        Some("{U}{U}"),
+        Some(("0", "0")),
+        "You may have this creature enter as a copy of any creature on the battlefield, except it has vanishing 3 if that creature doesn't have vanishing. (A permanent with vanishing 3 enters with three time counters on it. At the beginning of your upkeep, remove a time counter from it. When the last is removed, sacrifice it.)",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flesh_dup,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2)],
+        2,
+    );
+
+    let bear_id = object(&game, 1).id();
+    let dup_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: dup_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+    game = advance(&game, BOB, GameCommand::Pass).into_state();
+
+    assert!(
+        game.pending_decision().is_some(),
+        "Flesh Duplicate should prompt for EntryCopy donor"
+    );
+    game = reply(
+        &game,
+        DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(Some(bear_id))),
+    );
+
+    let entered_id = object(&game, 2).id();
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        game.execution()
+            .counters_of_kind(entered_id, CounterKind::Time),
+        3.into(),
+        "Flesh Duplicate copying a creature without vanishing must enter with 3 time counters"
+    );
+}
+
+#[test]
+fn wave_a18_jaya_ballard_emblem_casts_from_graveyard_and_exiles_on_resolve() {
+    use spellwake_card_programs::custom_card::{
+        CustomCardCompileInput, CustomCardFaceRules, compile_custom_card,
+    };
+
+    let vocab = test_vocab();
+    let jaya_input = CustomCardCompileInput {
+        layout: "normal".to_string(),
+        rarity: "mythic".to_string(),
+        faces: vec![CustomCardFaceRules {
+            name: "Jaya Ballard".to_string(),
+            mana_cost: Some("{2}{R}{R}{R}".to_string()),
+            type_line: "Legendary Planeswalker \u{2014} Jaya".to_string(),
+            oracle_text: "+1: Add {R}{R}{R}. Spend this mana only to cast instant or sorcery spells.\n+1: Discard up to three cards, then draw that many cards.\n\u{2212}8: You get an emblem with \"You may cast instant and sorcery spells from your graveyard. If a spell cast this way would be put into your graveyard, exile it instead.\"".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: Some("8".to_string()),
+            defense: None,
+            color_indicator: None,
+        }],
+    };
+    let jaya = *compile_custom_card(&jaya_input, &vocab)
+        .program
+        .expect("Jaya Ballard should lower cleanly");
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: jaya,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 6)],
+        2,
+    );
+
+    let jaya_hand_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: jaya_hand_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let jaya_id = object(&game, 1).id();
+    let ult_id = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(jaya_id)
+        .expect("jaya")
+        .printed_text
+        .activated
+        .last()
+        .expect("jaya -8 ability")
+        .id;
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: jaya_id,
+            ability: ult_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let bob_life_before = life(&game, BOB);
+    let bolt_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        life(&game, BOB),
+        bob_life_before.minus(&3.into()),
+        "Lightning Bolt cast from graveyard via Jaya's emblem must deal 3 damage"
+    );
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "Lightning Bolt cast via Jaya's emblem must be exiled instead of going to graveyard"
     );
 }

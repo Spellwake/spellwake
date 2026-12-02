@@ -680,7 +680,7 @@ impl EffectWindow {
                             && self.window.active_player() == actor
                             && !self.source_cast_uses.contains(&(permanent.object, *id)) =>
                         {
-                            cands.push((permanent.object, *id, true));
+                            cands.push((permanent.object, *id, true, false));
                         }
                         crate::characteristics::StaticContinuousAbility::CastPermission {
                             id,
@@ -703,7 +703,7 @@ impl EffectWindow {
                                 )
                             }) =>
                         {
-                            cands.push((permanent.object, *id, *once_each_turn));
+                            cands.push((permanent.object, *id, *once_each_turn, false));
                         }
                         crate::characteristics::StaticContinuousAbility::CastPermission {
                             id,
@@ -727,10 +727,107 @@ impl EffectWindow {
                                 )
                             }) =>
                         {
-                            cands.push((permanent.object, *id, *once_each_turn));
+                            cands.push((permanent.object, *id, *once_each_turn, false));
+                        }
+                        crate::characteristics::StaticContinuousAbility::CastPermission {
+                            id,
+                            permission:
+                                crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                        } if spec
+                            .zones
+                            .contains(&crate::characteristics::CastPermissionZone::Graveyard)
+                            && (!spec.own_turn_only || self.window.active_player() == actor)
+                            && (!spec.once_each_turn
+                                || !self.source_cast_uses.contains(&(permanent.object, *id)))
+                            && spell_view.is_some_and(|sv| {
+                                self.matches_object_filter(
+                                    *spec.filter,
+                                    sv,
+                                    actor,
+                                    Some(permanent.object),
+                                    &BTreeSet::new(),
+                                    &current,
+                                )
+                            }) =>
+                        {
+                            cands.push((
+                                permanent.object,
+                                *id,
+                                spec.once_each_turn,
+                                spec.exile_on_gy,
+                            ));
                         }
                         _ => {}
                     }
+                }
+            }
+            for (seat, ab) in &current.emblem_rules {
+                if *seat != actor {
+                    continue;
+                }
+                match ab {
+                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                        id,
+                        permission:
+                            crate::characteristics::CastPermissionRule::GraveyardMatching {
+                                filter, ..
+                            },
+                    } if spell_view.is_some_and(|sv| {
+                        self.matches_object_filter(
+                            **filter,
+                            sv,
+                            actor,
+                            None,
+                            &BTreeSet::new(),
+                            &current,
+                        )
+                    }) =>
+                    {
+                        cands.push((ObjectId::SENTINEL, *id, false, false));
+                    }
+                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                        id,
+                        permission:
+                            crate::characteristics::CastPermissionRule::GraveyardMatchingOwnTurn {
+                                filter,
+                                ..
+                            },
+                    } if self.window.active_player() == actor
+                        && spell_view.is_some_and(|sv| {
+                            self.matches_object_filter(
+                                **filter,
+                                sv,
+                                actor,
+                                None,
+                                &BTreeSet::new(),
+                                &current,
+                            )
+                        }) =>
+                    {
+                        cands.push((ObjectId::SENTINEL, *id, false, false));
+                    }
+                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                        id,
+                        permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                    } if spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::Graveyard)
+                        && (!spec.own_turn_only || self.window.active_player() == actor)
+                        && !spec.once_each_turn
+                        && spell_view.is_some_and(|sv| {
+                            self.matches_object_filter(
+                                *spec.filter,
+                                sv,
+                                actor,
+                                None,
+                                &BTreeSet::new(),
+                                &current,
+                            )
+                        }) =>
+                    {
+                        cands.push((ObjectId::SENTINEL, *id, false, spec.exile_on_gy));
+                    }
+                    _ => {}
                 }
             }
             cands
@@ -744,7 +841,7 @@ impl EffectWindow {
             (Some(selected), candidates) => Some(
                 *candidates
                     .iter()
-                    .find(|(source, _, _)| *source == selected)
+                    .find(|(source, _, _, _)| *source == selected)
                     .ok_or(EffectError::InvalidCastResource)?,
             ),
             (None, []) => None,
@@ -4282,6 +4379,7 @@ impl EffectWindow {
         if (resolving_cast
             .and_then(|cast| cast.immediate_override)
             .is_some_and(|ov| ov.exile_if_would_go_to_graveyard)
+            || graveyard_permission.is_some_and(|(_, _, _, exile_on_gy)| exile_on_gy)
             || (via_gy_alt_cost.is_some()
                 && matches!(
                     current_spell.printed_text.graveyard_self_cast,
@@ -4411,7 +4509,7 @@ impl EffectWindow {
             next.typed_exile_pending.insert(entry, (grant, kind));
         }
         let permissions = graveyard_permission
-            .and_then(|(source, ability, once)| once.then_some((source, ability)))
+            .and_then(|(source, ability, once, _)| once.then_some((source, ability)))
             .into_iter()
             .chain(static_exile_once_permission)
             .chain(library_top_once_permission)

@@ -1005,6 +1005,17 @@ pub(crate) fn rewrite_program(
         for (cond, _, _) in &mut spec.conditional_counters {
             cond.rewrite_creature_type(change.from, change.to);
         }
+        for grant in &mut spec.conditional_grants {
+            grant
+                .condition
+                .rewrite_creature_type(change.from, change.to);
+            for ability in &mut grant.activated {
+                body(change, &mut ability.body);
+            }
+            for ability in &mut grant.triggered {
+                trigger(change, ability);
+            }
+        }
         for ability in &mut spec.extra_activated {
             body(change, &mut ability.body);
         }

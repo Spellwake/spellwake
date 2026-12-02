@@ -11735,6 +11735,11 @@ fn lower_bound_xy_pt_static(
             toughness: t,
         })
     })();
+    let cond_res = if pair_res.is_ok() {
+        lower_opt_static_cond(condition, ctx)
+    } else {
+        Ok(None)
+    };
     ctx.self_antecedent = prev_self_ant;
     ctx.attached_host_antecedent = prev_host_ant;
     let pair = pair_res?;
@@ -11742,7 +11747,7 @@ fn lower_bound_xy_pt_static(
     if !grant_keywords.is_empty() {
         append_battlefield_keyword_grants(grant_keywords, &mut parts, ctx)?;
     }
-    let cond = lower_opt_static_cond(condition, ctx)?;
+    let cond = cond_res?;
     push_static_ability(
         program,
         StaticContinuousAbility::Battlefield {
@@ -13312,14 +13317,19 @@ fn lower_zone_cast_permission_into_program(
                     program, ctx,
                 );
             }
-            if *free && let Some(zr) = zone {
+            let eff_exile_zone = zone.copied().or_else(|| {
+                filter
+                    .filter(|f| f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Exile)
+                    .map(|f| f.zones[0])
+            });
+            if *free && let Some(zr) = eff_exile_zone {
                 if zr.zone == v2::ZoneKind::Exile
                     && player == v2::PlayerRef::You
                     && !matches!(subject, Some(v2::SubjectRef::SelfObject))
                 {
                     let cond = lower_opt_static_cond(condition, ctx)?;
                     let perm = build_exile_cast_permission(
-                        *zr, filter, subject, false, true, true, false, true, ctx,
+                        zr, filter, subject, false, true, true, false, true, ctx,
                     )?;
                     return push_static_ability(
                         program,
@@ -13868,7 +13878,40 @@ fn build_exile_cast_permission(
     ) {
         return Err(LoweringError::Unsupported("v2:static-play-from-zone-kind"));
     }
-    let ef = match filter {
+    let mut cleaned_filter = filter.cloned();
+    let mut max_mv: Option<Box<EngineValueExpr>> = None;
+    let mut exiled_this_turn = false;
+    if let Some(ref mut f) = cleaned_filter {
+        if f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Exile {
+            f.zones.clear();
+        }
+        if f.flags.contains(v2::FilterFlags::ENTERED_THIS_TURN) {
+            f.flags = v2::FilterFlags(f.flags.0 & !v2::FilterFlags::ENTERED_THIS_TURN.0);
+            exiled_this_turn = true;
+        }
+        let mut dyn_bound_idx: Option<usize> = None;
+        for (idx, sb) in f.stat_bounds.iter().enumerate() {
+            if sb.stat == StatKind::ManaValue
+                && sb.op == spellwake_oracle_compiler::ast::CompareOp::Le
+                && !matches!(sb.value.as_ref(), v2::ValueExpr::Const(_))
+            {
+                if dyn_bound_idx.is_some() {
+                    return Err(LoweringError::Unsupported("v2:filter:dynamic-mv-bound"));
+                }
+                dyn_bound_idx = Some(idx);
+            }
+        }
+        if let Some(idx) = dyn_bound_idx {
+            let sb = f.stat_bounds.remove(idx);
+            let ve = lower_cost_scale_value_expr(&sb.value, ctx)?;
+            if !ve.is_world_evaluable() {
+                return Err(LoweringError::Unsupported("v2:filter:dynamic-mv-bound"));
+            }
+            max_mv = Some(Box::new(ve));
+        }
+    }
+    let filter_ref = cleaned_filter.as_ref();
+    let ef = match filter_ref {
         Some(f) if lands && !spells => {
             if f.any_spell {
                 return Err(LoweringError::Unsupported("v2:static-play-from-zone-kind"));
@@ -13889,7 +13932,7 @@ fn build_exile_cast_permission(
             } else {
                 ControllerRelation::OwnerOpponent
             };
-            let mut owned_flt = filter.cloned().unwrap_or_default();
+            let mut owned_flt = filter_ref.cloned().unwrap_or_default();
             if lands && !spells {
                 if owned_flt.any_spell {
                     return Err(LoweringError::Unsupported("v2:static-play-from-zone-kind"));
@@ -13935,13 +13978,30 @@ fn build_exile_cast_permission(
             return Err(LoweringError::Unsupported("v2:static-play-from-zone-kind"));
         }
     };
-    let linked = filter.is_some_and(|f| f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF))
+    let linked = filter_ref.is_some_and(|f| f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF))
         || matches!(
             subject,
             Some(v2::SubjectRef::Anaphora(
                 v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject
             ))
         );
+    if max_mv.is_some() || exiled_this_turn {
+        return Ok(CastPermissionRule::ZoneCastExt(Box::new(
+            spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                zones: vec![spellwake_engine::characteristics::CastPermissionZone::Exile],
+                filter: Box::new(exile_ef),
+                lands_allowed: lands,
+                once_each_turn,
+                own_turn_only: false,
+                without_paying_mana_cost: free,
+                spend_mana_as_any_color: any_color,
+                linked_to_source: linked,
+                exiled_this_turn,
+                max_mv,
+                ..Default::default()
+            },
+        )));
+    }
     Ok(CastPermissionRule::ExileMatchingExt {
         filter: Box::new(exile_ef),
         linked_to_source: linked,

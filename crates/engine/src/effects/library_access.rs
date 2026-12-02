@@ -981,6 +981,8 @@ impl EffectWindow {
                         *any_color,
                         false,
                         false,
+                        false,
+                        None,
                     )),
                     crate::characteristics::StaticContinuousAbility::CastPermission {
                         id,
@@ -1002,7 +1004,28 @@ impl EffectWindow {
                         *any_color,
                         *once_each_turn,
                         *own_turn_only,
+                        false,
+                        None,
                     )),
+                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                        id,
+                        permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                    } if spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::Exile) =>
+                    {
+                        Some((
+                            *id,
+                            *spec.filter,
+                            spec.linked_to_source,
+                            spec.without_paying_mana_cost,
+                            spec.spend_mana_as_any_color,
+                            spec.once_each_turn,
+                            spec.own_turn_only,
+                            spec.exiled_this_turn,
+                            spec.max_mv.as_deref(),
+                        ))
+                    }
                     _ => None,
                 };
                 let Some((
@@ -1013,6 +1036,8 @@ impl EffectWindow {
                     any_color,
                     once_each_turn,
                     own_turn_only,
+                    exiled_this_turn,
+                    max_mv,
                 )) = matched
                 else {
                     continue;
@@ -1022,6 +1047,32 @@ impl EffectWindow {
                 }
                 if linked_to_source && !self.is_linked_exile_of(permanent.object, spell) {
                     continue;
+                }
+                if exiled_this_turn && spell < self.turn_start_incarnation {
+                    continue;
+                }
+                if let Some(bound) = max_mv {
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: self.current_step,
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &current.objects,
+                        source: permanent.object,
+                        controller: actor,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: None,
+                        defending_player: None,
+                    };
+                    let max_val = crate::characteristics::eval_world_value_expr(&ctx, bound);
+                    if spell_view.defined.mana_value > max_val {
+                        continue;
+                    }
                 }
                 if !self.matches_object_filter(
                     filter,
