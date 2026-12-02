@@ -9623,7 +9623,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     "life": life,
                     "color": format!("{color:?}"),
                 }),
-                SpellCostModifier::AdditionalExtraCost { filter, cost } => json!({
+                SpellCostModifier::AdditionalExtraCost { filter, cost, .. } => json!({
                     "kind": "AdditionalExtraCost",
                     "filter": format!("{filter:?}"),
                     "cost": format!("{cost:?}"),
@@ -9676,6 +9676,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     controller,
                     delta,
                     less,
+                    ..
                 } => {
                     json!({"tag":"KeywordCastCost","id":id.0,"keyword":format!("{keyword:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less})
                 }
@@ -10267,6 +10268,25 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         }
         StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { id } => {
             return json!({"tag":"IgnoreOpponentsPlayerHexproof","id":id.0});
+        }
+        StaticContinuousAbility::ManaSpendConversion {
+            id,
+            from,
+            to,
+            self_activations_only,
+        } => {
+            return json!({"tag":"ManaSpendConversion","id":id.0,"from":format!("{from:?}"),"to":format!("{to:?}"),"self_activations_only":self_activations_only});
+        }
+        StaticContinuousAbility::IgnorableStatic {
+            id,
+            payer,
+            cost,
+            inner,
+        } => {
+            return json!({"tag":"IgnorableStatic","id":id.0,"payer":format!("{payer:?}"),"cost":format!("{cost:?}"),"inner_len":inner.len()});
+        }
+        StaticContinuousAbility::AsBecomesAttachedChoice { id, choices } => {
+            return json!({"tag":"AsBecomesAttachedChoice","id":id.0,"choices":format!("{choices:?}")});
         }
     };
     let parts = parts.0.iter().map(|part| match part {

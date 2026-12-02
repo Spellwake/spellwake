@@ -2894,6 +2894,7 @@ impl EffectWindow {
                             Some(ConditionalCastCost::Surge(_))
                         )
                 }
+                K::Plot | K::Morph => false,
             }
         };
         let keyword_cost_controller_matches =
@@ -3023,6 +3024,7 @@ impl EffectWindow {
                                 controller,
                                 delta,
                                 less: false,
+                                ..
                             },
                     } if active_rule(id)
                         && permanent.controller.is_some_and(|ctrl| {
@@ -3044,6 +3046,7 @@ impl EffectWindow {
                         controller,
                         delta,
                         less: false,
+                        ..
                     },
                 ..
             } = rule
@@ -3061,6 +3064,7 @@ impl EffectWindow {
                         controller,
                         delta,
                         less: false,
+                        ..
                     },
                 ..
             }) = self.active_temporary_static(active, &current)
@@ -3567,6 +3571,7 @@ impl EffectWindow {
                             controller,
                             delta,
                             less: true,
+                            ..
                         },
                 } = rule
                     && active_rule(id)
@@ -3765,6 +3770,7 @@ impl EffectWindow {
                         controller,
                         delta,
                         less: true,
+                        ..
                     },
                 ..
             } = rule
@@ -3817,6 +3823,7 @@ impl EffectWindow {
                         controller,
                         delta,
                         less: true,
+                        ..
                     },
                 ..
             } = rule
@@ -3964,6 +3971,29 @@ impl EffectWindow {
                 }
             }
         }
+        let spend_conversions: Vec<_> = current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
+            .flat_map(|p| p.active_battlefield_rules())
+            .filter_map(|rule| match rule {
+                crate::characteristics::StaticContinuousAbility::ManaSpendConversion {
+                    from,
+                    to,
+                    self_activations_only: false,
+                    ..
+                } => Some((from.clone(), to.clone())),
+                _ => None,
+            })
+            .collect();
+        if !spend_conversions.is_empty() {
+            crate::mana::apply_mana_spend_conversions(
+                &mut unpaid_mana,
+                &spend_conversions,
+                payment.mana.as_ref(),
+                |kind| self.unrestricted_mana(actor, kind),
+            );
+        }
         let mut window = if payment.prepare {
             self.window
                 .admit_prepared_spell_copy(self.window.revision(), actor, program.clone())?
@@ -4003,12 +4033,62 @@ impl EffectWindow {
         if payment.adventure {
             window.select_adventure_spell(entry)?;
         }
-        let life_payment = match life_price {
+        let mut life_payment = match life_price {
             Some(expr) if expr.is_chosen_x() => chosen_x.clone(),
             Some(ValueExpr::Literal(n)) => Some(n.clone()),
             None => None,
             _ => return Err(EffectError::InconsistentProgram),
         };
+        let target_count = i64::try_from(
+            payment
+                .fixed_targets
+                .len()
+                .max(usize::from(target.is_some())),
+        )
+        .unwrap_or(0);
+        for rule in program
+            .continuous
+            .iter()
+            .chain(program.additional_battlefield_abilities.iter())
+        {
+            if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier:
+                    crate::characteristics::SpellCostModifier::AdditionalExtraCost {
+                        cost: extra_cost,
+                        is_activation: false,
+                        self_only: true,
+                        scale,
+                        ..
+                    },
+                ..
+            } = rule
+                && let crate::activated::ExtraActivationCost::PayLife(
+                    crate::activated::ExtraLifeCost::Fixed(n),
+                ) = extra_cost.as_ref()
+            {
+                let mult = match scale {
+                    crate::characteristics::AdditionalCostScale::Fixed => 1i64,
+                    crate::characteristics::AdditionalCostScale::PerTarget => target_count,
+                    crate::characteristics::AdditionalCostScale::PerManaSymbol(mt) => {
+                        i64::try_from(
+                            cost.required
+                                .get(mt)
+                                .and_then(RulesInteger::to_usize)
+                                .unwrap_or(0),
+                        )
+                        .unwrap_or(0)
+                    }
+                };
+                let extra_life = i64::from(*n).saturating_mul(mult);
+                if extra_life > 0 {
+                    life_payment = Some(
+                        life_payment
+                            .unwrap_or_else(|| 0.into())
+                            .plus(&RulesInteger::from(extra_life)),
+                    );
+                }
+            }
+        }
         if actor == self.window.active_player()
             && turn.is_some_and(|turn| {
                 matches!(

@@ -192,6 +192,45 @@ pub(crate) fn lower_temporary_replacement(
             Ok(())
         }
         v2::Replacement::DamageRule(v2::DamageReplacement::RedirectAll { from, to }) => {
+            if matches!(
+                from,
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource | v2::AnaphoraRef::ThatDamage)
+            ) {
+                let to_tgt = lower_damage_redirect_target(to, ctx)?;
+                let source_is_target = matches!(
+                    to,
+                    v2::SubjectRef::Player(v2::PlayerRef::ThatSpellController)
+                );
+                if source_is_target && !acc.target_set {
+                    let mut sf = spellwake_engine::program::SpellFilter::any();
+                    sf.object = ObjectFilter::Clause(ObjectClause {
+                        any_types: EngineCardTypeMask::SORCERY,
+                        ..ObjectClause::any()
+                    });
+                    acc.register_target(
+                        BodyTarget::Spell {
+                            filter: sf,
+                            include_abilities: false,
+                        },
+                        v2::TargetCount::Exact(1),
+                    )?;
+                }
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::RedirectNextDamage {
+                            source: None,
+                            source_is_target,
+                            from: StaticDamageRecipient::Any,
+                            to: to_tgt,
+                            combat_only: false,
+                            amount: None,
+                            one_shot: false,
+                        },
+                        duration,
+                    ),
+                )));
+                return Ok(());
+            }
             let (from_rec, to_tgt) = if let (
                 v2::SubjectRef::TargetObject {
                     filter: f1,
@@ -370,6 +409,32 @@ pub(crate) fn lower_temporary_replacement(
             Ok(())
         }
         v2::Replacement::DamageRule(v2::DamageReplacement::RedirectNext { amount, from, to }) => {
+            if matches!(
+                from,
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource | v2::AnaphoraRef::ThatDamage)
+            ) {
+                let to_tgt = lower_damage_redirect_target(to, ctx)?;
+                let amt_opt = if matches!(amount, v2::ValueExpr::Const(0)) {
+                    None
+                } else {
+                    Some(Box::new(lower_value_expr(amount, ctx)?))
+                };
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::RedirectNextDamage {
+                            source: None,
+                            source_is_target: false,
+                            from: StaticDamageRecipient::Any,
+                            to: to_tgt,
+                            combat_only: false,
+                            amount: amt_opt,
+                            one_shot: true,
+                        },
+                        duration,
+                    ),
+                )));
+                return Ok(());
+            }
             let (from_rec, to_tgt) = if let (
                 v2::SubjectRef::TargetObject {
                     filter: f1,
@@ -539,6 +604,46 @@ pub(crate) fn lower_temporary_replacement(
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(
                         TemporaryRuleKind::temporary_static(static_ability),
+                        duration,
+                    ),
+                )));
+                return Ok(());
+            }
+            if let v2::TriggerEvent::ZoneChange {
+                to: Some(v2::ZoneKind::Graveyard),
+                subject,
+                ..
+            } = event
+                && is_replaced_event_anaphora(subject)
+                && let [
+                    v2::Effect::ZoneOp {
+                        op: v2::ZoneOpKind::Move,
+                        subject: dest_subj,
+                        to:
+                            Some(v2::ZoneDest {
+                                zone: v2::ZoneKind::Library,
+                                library_position: Some(v2::LibraryPosition::Bottom),
+                                ..
+                            }),
+                        ..
+                    },
+                ] = instead.as_slice()
+                && is_replaced_event_anaphora(dest_subj)
+            {
+                let ability = ZoneReplacementAbility {
+                    id: ctx.alloc_replacement_id(),
+                    actions: ZoneActionPredicate::Any,
+                    objects: ZoneObjectKind::Card,
+                    subject: ZoneReplacementSubject::AnyObject,
+                    destination: PublicZoneDestination::Graveyard,
+                    replace_with: PublicZoneDestination::Library,
+                    choice: ZoneReplacementChoice::Mandatory,
+                    from_zone: None,
+                    cast_from_exile: false,
+                };
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
                         duration,
                     ),
                 )));
@@ -851,16 +956,83 @@ pub(crate) fn lower_temporary_replacement(
             )));
             Ok(())
         }
+        v2::Replacement::RollDicePlusOneOpponentIgnores { target } => {
+            let affected = match target {
+                v2::PlayerRef::TargetPlayer => {
+                    acc.register_target(BodyTarget::SINGLE_PLAYER, v2::TargetCount::Exact(1))?;
+                    ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                    AffectedPlayers::One(ResolvingPlayer::TargetPlayer)
+                }
+                v2::PlayerRef::TargetOpponent => {
+                    acc.register_target(BodyTarget::SINGLE_OPPONENT, v2::TargetCount::Exact(1))?;
+                    ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                    AffectedPlayers::One(ResolvingPlayer::TargetPlayer)
+                }
+                v2::PlayerRef::You => AffectedPlayers::One(ResolvingPlayer::Controller),
+                v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
+                    AffectedPlayers::EachOpponent
+                }
+                v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => AffectedPlayers::EachPlayer,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:temp-replacement-unsupported",
+                    ));
+                }
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::one_shot_event_replacement(
+                        StaticContinuousAbility::EventReplacement {
+                            id: ctx.alloc_static_id(),
+                            event: ReplaceableEvent::RollDice { player: affected },
+                            condition: None,
+                            action: StaticReplacementAction::RollExtraDieIgnoreHighest,
+                        },
+                    ),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
+        v2::Replacement::DamageFromTargetingSpellPrevented { target } => {
+            let recipient = match target {
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::It,
+                ) if ctx.has_object_target => {
+                    spellwake_engine::damage::PreventionRecipientSpec::Target
+                }
+                v2::SubjectRef::TargetObject { .. } => {
+                    let (bt, tc) = crate::v2_lowering::atoms::lower_subject_to_target(target, ctx)?;
+                    acc.register_target(bt, tc)?;
+                    ctx.has_object_target = true;
+                    spellwake_engine::damage::PreventionRecipientSpec::Target
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:temp-replacement-unsupported",
+                    ));
+                }
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::prevent_damage(spellwake_engine::damage::TurnPreventionSpec {
+                    combat_only: false,
+                    source: spellwake_engine::damage::PreventionSourceSpec::TargetingRecipient,
+                    recipient,
+                    both_directions: false,
+                }),
+            )));
+            Ok(())
+        }
         v2::Replacement::PlaneswalkInstead(_)
         | v2::Replacement::AssembleContraptionMultiply { .. }
         | v2::Replacement::RollDiceWithRider { .. }
-        | v2::Replacement::RollDicePlusOneOpponentIgnores { .. }
         | v2::Replacement::GraveyardToLibraryBottomRevealed { .. }
         | v2::Replacement::CyclingDrawInstead { .. }
         | v2::Replacement::LandEnterWithExcessSacrifice { .. }
         | v2::Replacement::DamageToPlaneswalkerLeavesOneLoyalty { .. }
         | v2::Replacement::DamageHealsPreviousDamage { .. }
-        | v2::Replacement::DamageFromTargetingSpellPrevented { .. }
         | v2::Replacement::OneDamageRemoveCounterInstead { .. }
         | v2::Replacement::FirstExtraDrawEachTurnInstead { .. }
         | v2::Replacement::EntersOrTurnedFaceUpAsCopy { .. }
@@ -8267,7 +8439,9 @@ fn lower_damage_redirect_target(
             Ok(DamageRedirectTarget::TargetAny)
         }
         v2::SubjectRef::Player(
-            v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController,
+            v2::PlayerRef::ItsController
+            | v2::PlayerRef::ThatObjectController
+            | v2::PlayerRef::ThatSpellController,
         ) => Ok(DamageRedirectTarget::DamageSourceController),
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::ChosenObject

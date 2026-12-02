@@ -751,6 +751,7 @@ impl EffectWindow {
         self.damage_state.turn_preventions.clear();
         self.damage_state.expire_reflecting_shields();
         self.flash_through_cleanup.clear();
+        self.ignored_statics_this_turn.clear();
         self.granted_flashback.clear();
         self.granted_flashback_costs.clear();
         self.creatures_required_to_attack.clear();

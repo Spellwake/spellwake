@@ -9730,7 +9730,10 @@ impl ExecutableBody {
                     | StaticContinuousAbility::ManaReplacement { .. }
                     | StaticContinuousAbility::ZoneEntryProhibition { .. }
                     | StaticContinuousAbility::PlayerKeywordGrant { .. }
-                    | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. } => true,
+                    | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
+                    | StaticContinuousAbility::ManaSpendConversion { .. }
+                    | StaticContinuousAbility::IgnorableStatic { .. }
+                    | StaticContinuousAbility::AsBecomesAttachedChoice { .. } => true,
                     StaticContinuousAbility::ControlChangeProhibition { selector, .. } => {
                         selector_allowed(selector)
                     }
@@ -9955,6 +9958,7 @@ impl ExecutableBody {
                     spec.source,
                     PreventionSourceSpec::AbilitySource
                         | PreventionSourceSpec::CreaturesOtherThanAbilitySource
+                        | PreventionSourceSpec::TargetingRecipient
                 ) || matches!(spec.recipient, PreventionRecipientSpec::AbilitySource);
             if needs_source && !context.has_source() {
                 return Err(DefinitionError::InvalidInstruction);
@@ -12870,6 +12874,7 @@ impl Program {
                                         prev.source,
                                         crate::damage::PreventionSourceSpec::AbilitySource
                                             | crate::damage::PreventionSourceSpec::CreaturesOtherThanAbilitySource
+                                            | crate::damage::PreventionSourceSpec::TargetingRecipient
                                     ) || matches!(
                                         prev.recipient,
                                         crate::damage::PreventionRecipientSpec::AbilitySource

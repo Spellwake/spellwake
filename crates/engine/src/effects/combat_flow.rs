@@ -887,6 +887,108 @@ impl EffectWindow {
         )
     }
 
+    fn pay_combat_extra_costs(
+        &mut self,
+        actor: SeatId,
+        costs: &[crate::activated::ExtraActivationCost],
+        cause: &EventCause,
+        turn: Option<&TurnScheduler>,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        let excluded = BTreeSet::new();
+        for extra in costs {
+            match extra {
+                crate::activated::ExtraActivationCost::SacrificePermanent { filter, count } => {
+                    let needed = count.map_or(1, |n| usize::from(n.get()));
+                    let evaluated = self.evaluated_characteristics()?;
+                    let matching: Vec<ObjectId> = evaluated
+                        .objects
+                        .values()
+                        .filter(|view| {
+                            view.zone == ObjectZone::Battlefield
+                                && view.controller == Some(actor)
+                                && !view.cannot_be_sacrificed
+                                && self.matches_object_filter(
+                                    *filter, view, actor, None, &excluded, &evaluated,
+                                )
+                        })
+                        .map(|view| view.object)
+                        .take(needed)
+                        .collect();
+                    if matching.len() < needed {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    let moves: Vec<_> = matching
+                        .iter()
+                        .map(|&id| (id, crate::object_identity::ObjectDestination::Graveyard))
+                        .collect();
+                    let before = self.rules_snapshot(turn)?;
+                    let (window, movements) = self.window.record_linked_return_moves(&moves)?;
+                    self.window = window;
+                    self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
+                        movements
+                            .iter()
+                            .map(|mv| {
+                                zone_occurrence_at(
+                                    old,
+                                    cur,
+                                    mv,
+                                    crate::occurrence::ZoneReason::SacrificeCost,
+                                    ctrls,
+                                )
+                            })
+                            .collect()
+                    })?;
+                }
+                crate::activated::ExtraActivationCost::BouncePermanent {
+                    filter, count, ..
+                } => {
+                    let needed = usize::from(count.get());
+                    let evaluated = self.evaluated_characteristics()?;
+                    let matching: Vec<ObjectId> = evaluated
+                        .objects
+                        .values()
+                        .filter(|view| {
+                            view.zone == ObjectZone::Battlefield
+                                && view.controller == Some(actor)
+                                && self.matches_object_filter(
+                                    *filter, view, actor, None, &excluded, &evaluated,
+                                )
+                        })
+                        .map(|view| view.object)
+                        .take(needed)
+                        .collect();
+                    if matching.len() < needed {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    let moves: Vec<_> = matching
+                        .iter()
+                        .map(|&id| (id, crate::object_identity::ObjectDestination::Hand))
+                        .collect();
+                    let before = self.rules_snapshot(turn)?;
+                    let (window, movements) = self.window.record_linked_return_moves(&moves)?;
+                    self.window = window;
+                    self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {
+                        movements
+                            .iter()
+                            .map(|mv| {
+                                zone_occurrence_at(
+                                    old,
+                                    cur,
+                                    mv,
+                                    crate::occurrence::ZoneReason::ReturnToOwnersHand,
+                                    ctrls,
+                                )
+                            })
+                            .collect()
+                    })?;
+                }
+                _ => return Err(EffectError::InvalidCastResource),
+            }
+        }
+        Ok(())
+    }
+
     fn resume_attack_payment(
         &self,
         revision: u64,
@@ -946,6 +1048,9 @@ impl EffectWindow {
         let before = next.rules_snapshot(Some(turn))?;
         next.spend_mana_lots(actor, &spend, &[], Some(&mana.from_lots))?;
         next.debit_mana(actor, &spend);
+        if !cost.extra_costs.is_empty() {
+            next.pay_combat_extra_costs(actor, &cost.extra_costs, &cause, Some(turn), &mut append)?;
+        }
         next.emit_from(cause, &before, Some(turn), &mut append, |_, _, _| {
             Ok(vec![RulesOccurrence::AttackCostPaid {
                 player: actor,
@@ -1021,6 +1126,9 @@ impl EffectWindow {
         let before = next.rules_snapshot(Some(turn))?;
         next.spend_mana_lots(actor, &spend, &[], Some(&mana.from_lots))?;
         next.debit_mana(actor, &spend);
+        if !cost.extra_costs.is_empty() {
+            next.pay_combat_extra_costs(actor, &cost.extra_costs, &cause, Some(turn), &mut append)?;
+        }
         next.emit_from(cause, &before, Some(turn), &mut append, |_, _, _| {
             Ok(vec![RulesOccurrence::AttackCostPaid {
                 player: actor,
@@ -1354,6 +1462,24 @@ impl EffectWindow {
                     )?);
                 }
                 if cost != crate::combat::AttackCost::default() {
+                    let only_extra_costs = !cost.generic.is_positive()
+                        && !cost.white_phyrexian.is_positive()
+                        && !cost.life.is_positive()
+                        && !cost.extra_costs.is_empty();
+                    if only_extra_costs {
+                        let cause = EventCause::AttackCostPaid {
+                            position: turn.position(),
+                            player: actor,
+                        };
+                        next.pay_combat_extra_costs(
+                            actor,
+                            &cost.extra_costs,
+                            &cause,
+                            Some(turn),
+                            &mut append,
+                        )?;
+                        return next.finish_paid_attack(actor, selected, bands, taps, turn, append);
+                    }
                     let mut offered = bound.at_revision(revision);
                     offered.payment = Some(cost);
                     let frame = CombatDecision::Attackers(offered);
@@ -1833,6 +1959,7 @@ mod tests {
                     defender_scope: crate::characteristics::CombatTaxDefenderScope::Any,
                     generic_mana: Some(ValueExpr::Literal(2.into())),
                     life: None,
+                    extra_cost: None,
                     tax_controller: None,
                     tax_source: None,
                 },
@@ -1854,6 +1981,7 @@ mod tests {
                     defender_scope: crate::characteristics::CombatTaxDefenderScope::Any,
                     generic_mana: None,
                     life: Some(ValueExpr::Literal(1.into())),
+                    extra_cost: None,
                     tax_controller: None,
                     tax_source: None,
                 },
@@ -1980,6 +2108,7 @@ mod tests {
                 generic: 2.into(),
                 white_phyrexian: 0.into(),
                 life: 0.into(),
+                extra_costs: Vec::new(),
             })
         );
 
@@ -2057,6 +2186,7 @@ mod tests {
                 generic: 0.into(),
                 white_phyrexian: 0.into(),
                 life: 1.into(),
+                extra_costs: Vec::new(),
             })
         );
 

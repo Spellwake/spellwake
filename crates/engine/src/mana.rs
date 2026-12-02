@@ -1667,6 +1667,110 @@ pub enum ManaPaymentError {
     PaymentRequired,
 }
 
+/// Rewrite colored requirements in `cost` according to active `ManaSpendConversion` rules
+/// (e.g. Sunglasses of Urza: spend white as red; Quicksilver Elemental: spend blue as any color;
+/// Celestial Dawn: spend white as any color).
+pub(crate) fn apply_mana_spend_conversions(
+    cost: &mut ManaCost,
+    conversions: &[(
+        BTreeSet<crate::characteristics::Color>,
+        BTreeSet<crate::characteristics::Color>,
+    )],
+    selected: Option<&ManaPayment>,
+    available: impl Fn(ManaType) -> RulesInteger,
+) {
+    if conversions.is_empty() || cost.required.is_empty() {
+        return;
+    }
+    let color_to_mana = |c: crate::characteristics::Color| match c {
+        crate::characteristics::Color::White => ManaType::White,
+        crate::characteristics::Color::Blue => ManaType::Blue,
+        crate::characteristics::Color::Black => ManaType::Black,
+        crate::characteristics::Color::Red => ManaType::Red,
+        crate::characteristics::Color::Green => ManaType::Green,
+    };
+    let mana_to_color = |m: ManaType| match m {
+        ManaType::White => Some(crate::characteristics::Color::White),
+        ManaType::Blue => Some(crate::characteristics::Color::Blue),
+        ManaType::Black => Some(crate::characteristics::Color::Black),
+        ManaType::Red => Some(crate::characteristics::Color::Red),
+        ManaType::Green => Some(crate::characteristics::Color::Green),
+        ManaType::Colourless => None,
+    };
+    let supply = |m: ManaType| -> RulesInteger {
+        if let Some(pay) = selected {
+            pay.spend
+                .iter()
+                .filter(|s| s.mana_type == m)
+                .fold(RulesInteger::from(0), |acc, s| acc.plus(&s.amount))
+        } else {
+            available(m)
+        }
+    };
+    let mut surplus: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
+    for m in ManaType::ALL {
+        let req = cost.required.get(&m).cloned().unwrap_or_else(|| 0.into());
+        let have = supply(m);
+        if have > req {
+            surplus.insert(m, have.minus(&req));
+        }
+    }
+    let req_types: Vec<ManaType> = cost.required.keys().copied().collect();
+    for req_m in req_types {
+        let Some(req_color) = mana_to_color(req_m) else {
+            continue;
+        };
+        let req_amt = cost
+            .required
+            .get(&req_m)
+            .cloned()
+            .unwrap_or_else(|| 0.into());
+        let have = supply(req_m);
+        if have >= req_amt {
+            continue;
+        }
+        let mut shortfall = req_amt.minus(&have);
+        for (from_set, to_set) in conversions {
+            if !shortfall.is_positive() {
+                break;
+            }
+            if !to_set.is_empty() && !to_set.contains(&req_color) {
+                continue;
+            }
+            for &from_color in from_set {
+                if !shortfall.is_positive() {
+                    break;
+                }
+                let from_m = color_to_mana(from_color);
+                if from_m == req_m {
+                    continue;
+                }
+                let avail_from = surplus.get(&from_m).cloned().unwrap_or_else(|| 0.into());
+                if !avail_from.is_positive() {
+                    continue;
+                }
+                let take = if avail_from < shortfall {
+                    avail_from
+                } else {
+                    shortfall.clone()
+                };
+                if let Some(rem) = surplus.get_mut(&from_m) {
+                    *rem = rem.minus(&take);
+                }
+                if let Some(entry) = cost.required.get_mut(&req_m) {
+                    *entry = entry.minus(&take);
+                    if !entry.is_positive() {
+                        cost.required.remove(&req_m);
+                    }
+                }
+                let dst = cost.required.entry(from_m).or_insert_with(|| 0.into());
+                *dst = dst.plus(&take);
+                shortfall = shortfall.minus(&take);
+            }
+        }
+    }
+}
+
 /// Pure validation. The caller alone owns and debits the actual pool after all
 /// cast checks succeed. Normalization orders types, never chooses generic spend.
 pub(crate) fn prepare_payment(

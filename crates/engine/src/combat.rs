@@ -209,6 +209,7 @@ pub struct AttackCost {
     pub generic: RulesInteger,
     pub white_phyrexian: RulesInteger,
     pub life: RulesInteger,
+    pub extra_costs: Vec<crate::activated::ExtraActivationCost>,
 }
 impl Default for AttackCost {
     fn default() -> Self {
@@ -216,6 +217,7 @@ impl Default for AttackCost {
             generic: 0.into(),
             white_phyrexian: 0.into(),
             life: 0.into(),
+            extra_costs: Vec::new(),
         }
     }
 }
@@ -224,6 +226,7 @@ impl AttackCost {
         self.generic = self.generic.plus(&other.generic);
         self.white_phyrexian = self.white_phyrexian.plus(&other.white_phyrexian);
         self.life = self.life.plus(&other.life);
+        self.extra_costs.extend(other.extra_costs.iter().cloned());
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]

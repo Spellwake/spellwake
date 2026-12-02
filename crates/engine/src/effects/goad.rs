@@ -113,6 +113,9 @@ impl EffectWindow {
                 cost.life = cost.life.plus(&amount);
             }
         }
+        if let Some(extra) = tax.extra_cost.as_ref() {
+            cost.extra_costs.push((**extra).clone());
+        }
         Ok(cost)
     }
 

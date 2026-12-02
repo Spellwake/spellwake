@@ -5782,6 +5782,7 @@ At the beginning of your upkeep, you may attach a Curse attached to you to one o
     }
 
     #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn lane_a_wave_a9_cards_lower_and_validate() {
         type CardCase<'a> = (
             &'a str,

@@ -101,12 +101,36 @@ impl EffectWindow {
             .face_up_abilities
             .get(ability)
             .filter(|_| prospective.abilities.face_up.contains(&ability));
-        let price = if ability == prospective.printed_text.face_up_abilities.len() {
+        let base_price = if ability == prospective.printed_text.face_up_abilities.len() {
             self.manifest_face_up_cost(object)
         } else {
             rule.map(FaceUpAbility::cost)
         }
         .ok_or(EffectError::UnknownActivatedAbility)?;
+        let morph_delta = if rule.is_some_and(|r| r.kind() == crate::face_down::FaceDownKind::Morph)
+        {
+            self.keyword_special_action_cost_modifier(
+                &evaluated,
+                actor,
+                crate::characteristics::CastKeywordCostKind::Morph,
+            )
+            .0
+        } else {
+            0
+        };
+        let mut adjusted_price;
+        let price = if morph_delta != 0 {
+            adjusted_price = base_price.clone();
+            let next_generic = adjusted_price.generic.plus(&morph_delta.into());
+            adjusted_price.generic = if next_generic.is_positive() {
+                next_generic
+            } else {
+                0.into()
+            };
+            &adjusted_price
+        } else {
+            base_price
+        };
         let extra_costs = rule.map_or(&[][..], FaceUpAbility::extra_costs);
         if extra_costs.is_empty() && !selected_objects.is_empty() {
             return Err(EffectError::InvalidCastResource);

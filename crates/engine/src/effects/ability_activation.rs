@@ -2046,6 +2046,26 @@ impl EffectWindow {
                 Some(*any_type)
             }))
             .reduce(|a, b| a || b);
+        let spend_conversions: Vec<_> = evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
+            .flat_map(|p| {
+                let perm_id = p.object;
+                p.active_battlefield_rules()
+                    .filter_map(move |rule| match rule {
+                        crate::characteristics::StaticContinuousAbility::ManaSpendConversion {
+                            from,
+                            to,
+                            self_activations_only,
+                            ..
+                        } if !self_activations_only || perm_id == source => {
+                            Some((from.clone(), to.clone()))
+                        }
+                        _ => None,
+                    })
+            })
+            .collect();
         let pay = |cost: &ManaCost| {
             let mut effective_cost = cost.clone();
             if let Some(any_type) = spend_mana_any_color {
@@ -2060,6 +2080,14 @@ impl EffectWindow {
                         effective_cost.generic = effective_cost.generic.plus(&amount);
                     }
                 }
+            }
+            if !spend_conversions.is_empty() {
+                crate::mana::apply_mana_spend_conversions(
+                    &mut effective_cost,
+                    &spend_conversions,
+                    payment.as_ref(),
+                    |kind| self.unrestricted_mana(actor, kind),
+                );
             }
             let spend = self.prepare_restricted_mana_payment(
                 &effective_cost,

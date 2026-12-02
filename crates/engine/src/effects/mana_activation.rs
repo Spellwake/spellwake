@@ -873,6 +873,31 @@ impl EffectWindow {
         )?;
         next.debit_mana(actor, &spend);
         let mut append = RulesJournal::default();
+        for rule in current.active_battlefield_rules() {
+            if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier:
+                    crate::characteristics::SpellCostModifier::AdditionalExtraCost {
+                        cost,
+                        is_activation: true,
+                        mana_abilities_only: true,
+                        self_only: true,
+                        ..
+                    },
+                ..
+            } = rule
+                && let crate::activated::ExtraActivationCost::PayLife(
+                    crate::activated::ExtraLifeCost::Fixed(life),
+                ) = cost.as_ref()
+            {
+                next.pay_life_at_cut(
+                    actor,
+                    RulesInteger::from(i64::from(*life)),
+                    crate::occurrence::EventCause::ManaAbilityCost { source, ability },
+                    None,
+                    &mut append,
+                )?;
+            }
+        }
         let before = self.rules_snapshot(None)?;
         let after = next
             .window

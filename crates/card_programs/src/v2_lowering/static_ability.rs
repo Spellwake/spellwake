@@ -1792,6 +1792,82 @@ pub(crate) fn lower_static_into_program(
                                     defender_scope: spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
                                     generic_mana,
                                     life,
+                                    extra_cost: None,
+                                    tax_controller: None,
+                                    tax_source: None,
+                                },
+                            ))]),
+                        },
+                        None,
+                    );
+                }
+                let extra_cost = match cost {
+                    v2::Cost::Sacrifice { count, filter } => {
+                        let v2::ValueExpr::Const(n) = count else {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-attack-tax-not-per-creature",
+                            ));
+                        };
+                        let n = u8::try_from(*n).ok().and_then(NonZeroU8::new).ok_or(
+                            LoweringError::Unsupported("v2:static-attack-tax-not-per-creature"),
+                        )?;
+                        let ef = lower_object_filter(filter, ctx)?;
+                        Some(
+                            spellwake_engine::activated::ExtraActivationCost::SacrificePermanent {
+                                filter: ef,
+                                count: Some(n),
+                            },
+                        )
+                    }
+                    v2::Cost::ReturnToHand { subject } => {
+                        let (filter, n) = match subject {
+                            v2::SubjectRef::Group(f) => (f.as_ref(), NonZeroU8::MIN),
+                            v2::SubjectRef::Counted { filter, count, .. } => {
+                                let v2::ValueExpr::Const(n) = &count.count else {
+                                    return Err(LoweringError::Unsupported(
+                                        "v2:static-attack-tax-not-per-creature",
+                                    ));
+                                };
+                                let n = u8::try_from(*n).ok().and_then(NonZeroU8::new).ok_or(
+                                    LoweringError::Unsupported(
+                                        "v2:static-attack-tax-not-per-creature",
+                                    ),
+                                )?;
+                                (filter.as_ref(), n)
+                            }
+                            _ => {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:static-attack-tax-not-per-creature",
+                                ));
+                            }
+                        };
+                        let ef = lower_object_filter(filter, ctx)?;
+                        Some(
+                            spellwake_engine::activated::ExtraActivationCost::BouncePermanent {
+                                filter: ef,
+                                count: n,
+                                exclude_source: false,
+                            },
+                        )
+                    }
+                    _ => None,
+                };
+                if let Some(extra) = extra_cost {
+                    return push_static_ability(
+                        program,
+                        StaticContinuousAbility::Battlefield {
+                            id: ctx.alloc_static_id(),
+                            selector: sel,
+                            parts: StaticParts(vec![StaticPart::CombatDeclarationTax(Box::new(
+                                CombatDeclarationTax {
+                                    applies_to_attack: true,
+                                    applies_to_block: false,
+                                    opposing_filter: None,
+                                    taxes_blockers_of_self: false,
+                                    defender_scope: spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
+                                    generic_mana: None,
+                                    life: None,
+                                    extra_cost: Some(Box::new(extra)),
                                     tax_controller: None,
                                     tax_source: None,
                                 },
@@ -1973,17 +2049,28 @@ pub(crate) fn lower_static_into_program(
                 v2::StaticAbility::ZoneCastPermission {
                     player: v2::PlayerRef::You,
                     filter,
-                    subject: None,
-                    zone: Some(zr),
+                    subject,
+                    zone,
                     mode,
                     condition,
                 },
                 v2::StaticAbility::FilterRule {
                     filter: spend_flt,
-                    kind: v2::FilterStaticKind::SpendManaAsAnyColor,
+                    kind:
+                        v2::FilterStaticKind::SpendManaAsAnyColor
+                        | v2::FilterStaticKind::SpendManaAsAnyType,
                 },
             ] = parts.as_slice()
-                && zr.zone == v2::ZoneKind::Exile
+                && (zone
+                    .as_ref()
+                    .is_some_and(|zr| zr.zone == v2::ZoneKind::Exile)
+                    || (zone.is_none()
+                        && matches!(
+                            subject,
+                            Some(v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject
+                            ))
+                        )))
                 && matches!(spend_flt.controller, None | Some(ControllerRelation::You))
                 && {
                     let mut cleaned = spend_flt.clone();
@@ -1995,6 +2082,10 @@ pub(crate) fn lower_static_into_program(
                         }
                 }
             {
+                let effective_zone = zone.unwrap_or(v2::ZoneRef {
+                    zone: v2::ZoneKind::Exile,
+                    owner: v2::ZoneOwner::Default,
+                });
                 match mode {
                     v2::CastPermissionMode::PlayFromZone {
                         top_only,
@@ -2004,8 +2095,8 @@ pub(crate) fn lower_static_into_program(
                         return lower_play_from_zone_permission(
                             v2::PlayerRef::You,
                             filter.as_ref(),
-                            None,
-                            Some(zr),
+                            subject.as_ref(),
+                            Some(&effective_zone),
                             *top_only,
                             *lands,
                             *spells,
@@ -2020,8 +2111,8 @@ pub(crate) fn lower_static_into_program(
                         return lower_play_from_zone_permission(
                             v2::PlayerRef::You,
                             filter.as_ref(),
-                            None,
-                            Some(zr),
+                            subject.as_ref(),
+                            Some(&effective_zone),
                             false,
                             false,
                             true,
@@ -2334,9 +2425,32 @@ pub(crate) fn lower_static_into_program(
             zone,
             any_players_turn,
         } => {
-            if *keyword == v2::KeywordKind::Buyback
-                && zone.is_none()
-                && !*any_players_turn
+            let kw_and_ctrl = match (keyword, zone, *any_players_turn) {
+                (v2::KeywordKind::Buyback, None, false) => {
+                    Some((CastKeywordCostKind::Buyback, PlayerRelation::AnyParticipant))
+                }
+                (v2::KeywordKind::Morph, None, false) => {
+                    Some((CastKeywordCostKind::Morph, PlayerRelation::AnyParticipant))
+                }
+                (
+                    v2::KeywordKind::Plot,
+                    Some(v2::ZoneRef {
+                        zone: v2::ZoneKind::Hand,
+                        owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+                    }),
+                    false,
+                ) => Some((CastKeywordCostKind::Plot, PlayerRelation::Controller)),
+                (
+                    v2::KeywordKind::Foretell,
+                    Some(v2::ZoneRef {
+                        zone: v2::ZoneKind::Hand,
+                        owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+                    }),
+                    _,
+                ) => Some((CastKeywordCostKind::Foretell, PlayerRelation::Controller)),
+                _ => None,
+            };
+            if let Some((kw_kind, controller)) = kw_and_ctrl
                 && let Ok(delta_u8) =
                     lower_pure_generic_mana_u8(delta, "v2:static-keyword-cost-modifier")
                 && delta_u8 > 0
@@ -2346,10 +2460,11 @@ pub(crate) fn lower_static_into_program(
                     StaticContinuousAbility::CostModifier {
                         id: ctx.alloc_static_id(),
                         modifier: SpellCostModifier::KeywordCastCost {
-                            keyword: CastKeywordCostKind::Buyback,
-                            controller: PlayerRelation::AnyParticipant,
+                            keyword: kw_kind,
+                            controller,
                             delta: delta_u8,
                             less: *less,
+                            any_players_turn: *any_players_turn,
                         },
                     },
                     None,
@@ -2359,8 +2474,43 @@ pub(crate) fn lower_static_into_program(
                 "v2:static-keyword-cost-modifier",
             ))
         }
-        v2::StaticAbility::AsBecomesAttached(_) => {
-            Err(LoweringError::Unsupported("v2:static-as-becomes-attached"))
+        v2::StaticAbility::AsBecomesAttached(effects) => {
+            use spellwake_engine::land::EntryTap;
+            let mut choices = Vec::new();
+            for eff in effects {
+                let v2::Effect::PromptChoice {
+                    chooser: v2::PlayerRef::You,
+                    kind: v2::ChoiceKind::ChooseCharacteristic(ch),
+                } = eff
+                else {
+                    return Err(LoweringError::Unsupported("v2:static-as-becomes-attached"));
+                };
+                let choice = match ch {
+                    v2::CharacteristicKind::Color => EntryTap::ChooseColor,
+                    v2::CharacteristicKind::CreatureType => EntryTap::ChooseCreatureType,
+                    v2::CharacteristicKind::CardType => EntryTap::ChooseCardType,
+                    v2::CharacteristicKind::CardName | v2::CharacteristicKind::CreatureCardName => {
+                        EntryTap::ChooseCardName
+                    }
+                    v2::CharacteristicKind::NonlandCardName => EntryTap::ChooseNonlandCardName,
+                    v2::CharacteristicKind::BasicLandType => EntryTap::ChooseBasicLandType,
+                    _ => {
+                        return Err(LoweringError::Unsupported("v2:static-as-becomes-attached"));
+                    }
+                };
+                choices.push(choice);
+            }
+            if choices.is_empty() {
+                return Err(LoweringError::Unsupported("v2:static-as-becomes-attached"));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::AsBecomesAttachedChoice {
+                    id: ctx.alloc_static_id(),
+                    choices,
+                },
+                None,
+            )
         }
         v2::StaticAbility::CastFromZoneUsingKeyword {
             filter: None,
@@ -2484,8 +2634,26 @@ pub(crate) fn lower_static_into_program(
                 .insert(added_id, combine_restrictions(existing, lowered_res));
             Ok(())
         }
-        v2::StaticAbility::SpendColorAsColor { .. } => {
-            Err(LoweringError::Unsupported("v2:static-spend-color-as-color"))
+        v2::StaticAbility::SpendColorAsColor {
+            from,
+            to,
+            self_activations_only,
+        } => {
+            let from_set = lower_color_set(*from);
+            if from_set.is_empty() {
+                return Err(LoweringError::Unsupported("v2:static-spend-color-as-color"));
+            }
+            let to_set = to.map(lower_color_set).unwrap_or_default();
+            push_static_ability(
+                program,
+                StaticContinuousAbility::ManaSpendConversion {
+                    id: ctx.alloc_static_id(),
+                    from: from_set,
+                    to: to_set,
+                    self_activations_only: *self_activations_only,
+                },
+                None,
+            )
         }
         v2::StaticAbility::LookAdditionalCards { action, extra } => {
             if *extra == 0 {
@@ -2533,9 +2701,98 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::AsFilterEntersMutate { .. } => Err(LoweringError::Unsupported(
             "v2:static-as-filter-enters-mutate",
         )),
-        v2::StaticAbility::AdditionalNonManaCost { .. } => Err(LoweringError::Unsupported(
-            "v2:static-additional-non-mana-cost",
-        )),
+        v2::StaticAbility::AdditionalNonManaCost {
+            subject,
+            is_activation,
+            mana_abilities_only,
+            self_only,
+            cost,
+            scale,
+        } => {
+            let extra = match cost {
+                v2::Cost::PayLife(v2::ValueExpr::Const(n)) if *n > 0 => {
+                    let n = u16::try_from(*n).map_err(|_| {
+                        LoweringError::Unsupported("v2:static-additional-non-mana-cost")
+                    })?;
+                    spellwake_engine::activated::ExtraActivationCost::PayLife(
+                        spellwake_engine::activated::ExtraLifeCost::Fixed(n),
+                    )
+                }
+                v2::Cost::Sacrifice { count, filter } => {
+                    let v2::ValueExpr::Const(n) = count else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-additional-non-mana-cost",
+                        ));
+                    };
+                    let n = u8::try_from(*n).ok().and_then(NonZeroU8::new).ok_or(
+                        LoweringError::Unsupported("v2:static-additional-non-mana-cost"),
+                    )?;
+                    let ef = lower_object_filter(filter, ctx)?;
+                    spellwake_engine::activated::ExtraActivationCost::SacrificePermanent {
+                        filter: ef,
+                        count: Some(n),
+                    }
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-additional-non-mana-cost",
+                    ));
+                }
+            };
+            let lowered_scale = match scale {
+                None => spellwake_engine::characteristics::AdditionalCostScale::Fixed,
+                Some(v2::ValueExpr::TargetCount) => {
+                    spellwake_engine::characteristics::AdditionalCostScale::PerTarget
+                }
+                Some(v2::ValueExpr::ChromaInManaCost { color, .. }) => {
+                    let colors = lower_color_set(*color);
+                    let mt = match colors.iter().next() {
+                        Some(Color::White) if colors.len() == 1 => {
+                            spellwake_engine::mana::ManaType::White
+                        }
+                        Some(Color::Blue) if colors.len() == 1 => {
+                            spellwake_engine::mana::ManaType::Blue
+                        }
+                        Some(Color::Black) if colors.len() == 1 => {
+                            spellwake_engine::mana::ManaType::Black
+                        }
+                        Some(Color::Red) if colors.len() == 1 => {
+                            spellwake_engine::mana::ManaType::Red
+                        }
+                        Some(Color::Green) if colors.len() == 1 => {
+                            spellwake_engine::mana::ManaType::Green
+                        }
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-additional-non-mana-cost",
+                            ));
+                        }
+                    };
+                    spellwake_engine::characteristics::AdditionalCostScale::PerManaSymbol(mt)
+                }
+                Some(_) => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-additional-non-mana-cost",
+                    ));
+                }
+            };
+            let filter = lower_object_filter(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CostModifier {
+                    id: ctx.alloc_static_id(),
+                    modifier: SpellCostModifier::AdditionalExtraCost {
+                        filter: Box::new(filter),
+                        cost: Box::new(extra),
+                        is_activation: *is_activation,
+                        mana_abilities_only: *mana_abilities_only,
+                        self_only: *self_only,
+                        scale: lowered_scale,
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::CostModifierMaxCap { inner, max } => {
             let max_u8 = lower_pure_generic_mana_u8(max, "v2:static-cost-modifier-max-cap")?;
             if max_u8 == 0 {
@@ -2596,6 +2853,125 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::LandwalkOfBasicTypesAmong { .. } => Err(LoweringError::Unsupported(
             "v2:static-landwalk-of-basic-types-among",
         )),
+        v2::StaticAbility::IgnoreEffectWithCost {
+            player,
+            cost,
+            duration: v2::Duration::UntilEndOfTurn,
+            inner: Some(inner),
+        } => {
+            let payer = match player {
+                v2::PlayerRef::AnyPlayer
+                | v2::PlayerRef::EachPlayer
+                | v2::PlayerRef::ThatPlayer
+                | v2::PlayerRef::ItsController => PlayerRelation::AnyParticipant,
+                v2::PlayerRef::You => PlayerRelation::Controller,
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                    PlayerRelation::Opponent
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-ignore-effect-with-cost",
+                    ));
+                }
+            };
+            let extra = match cost {
+                v2::Cost::Mana(mc) => {
+                    let (mana_cost, x_count, hybrids, snow_count) = lower_v2_mana_cost(mc)?;
+                    if x_count > 0 || !hybrids.is_empty() || snow_count > 0 {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-ignore-effect-with-cost",
+                        ));
+                    }
+                    spellwake_engine::activated::ExtraActivationCost::PayMana(mana_cost)
+                }
+                v2::Cost::Sacrifice { count, filter } => {
+                    let v2::ValueExpr::Const(n) = count else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-ignore-effect-with-cost",
+                        ));
+                    };
+                    let n = u8::try_from(*n).ok().and_then(NonZeroU8::new).ok_or(
+                        LoweringError::Unsupported("v2:static-ignore-effect-with-cost"),
+                    )?;
+                    let mut cleaned = filter.clone();
+                    cleaned
+                        .predicates
+                        .retain(|p| !matches!(p, v2::FilterPredicate::OfPlayerChoice(_)));
+                    let ef = lower_object_filter(&cleaned, ctx)?;
+                    spellwake_engine::activated::ExtraActivationCost::SacrificePermanent {
+                        filter: ef,
+                        count: Some(n),
+                    }
+                }
+                v2::Cost::Exile {
+                    count,
+                    filter,
+                    from,
+                } => {
+                    let v2::ValueExpr::Const(n) = count else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-ignore-effect-with-cost",
+                        ));
+                    };
+                    let n = u8::try_from(*n).ok().and_then(NonZeroU8::new).ok_or(
+                        LoweringError::Unsupported("v2:static-ignore-effect-with-cost"),
+                    )?;
+                    let from_gy = from.iter().any(|z| z.zone == v2::ZoneKind::Graveyard)
+                        || filter
+                            .zones
+                            .iter()
+                            .any(|z| z.zone == v2::ZoneKind::Graveyard);
+                    let zone = if from_gy {
+                        spellwake_engine::activated::CostExileZone::Graveyard
+                    } else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-ignore-effect-with-cost",
+                        ));
+                    };
+                    let mut cleaned = filter.clone();
+                    cleaned.zones.clear();
+                    let ef = lower_object_filter(&cleaned, ctx)?;
+                    spellwake_engine::activated::ExtraActivationCost::ExileObjects {
+                        zone,
+                        filter: ef,
+                        count: Some(n),
+                        exclude_source: false,
+                    }
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-ignore-effect-with-cost",
+                    ));
+                }
+            };
+            let mut sub_prog = Program::artifact(None, Vec::new());
+            lower_static_into_program(inner, &mut sub_prog, ctx)?;
+            if !sub_prog.static_conditions.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-ignore-effect-with-cost",
+                ));
+            }
+            let mut lowered_inner = Vec::new();
+            if let Some(c) = sub_prog.continuous {
+                lowered_inner.push(c);
+            }
+            lowered_inner.extend(sub_prog.additional_battlefield_abilities);
+            if lowered_inner.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-ignore-effect-with-cost",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::IgnorableStatic {
+                    id: ctx.alloc_static_id(),
+                    payer,
+                    cost: Box::new(extra),
+                    inner: lowered_inner,
+                },
+                None,
+            )
+        }
         v2::StaticAbility::IgnoreEffectWithCost { .. } => Err(LoweringError::Unsupported(
             "v2:static-ignore-effect-with-cost",
         )),
@@ -4215,7 +4591,10 @@ fn temporary_static_allowed_in_context(
         | StaticContinuousAbility::ManaReplacement { .. }
         | StaticContinuousAbility::ZoneEntryProhibition { .. }
         | StaticContinuousAbility::PlayerKeywordGrant { .. }
-        | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. } => true,
+        | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
+        | StaticContinuousAbility::ManaSpendConversion { .. }
+        | StaticContinuousAbility::IgnorableStatic { .. }
+        | StaticContinuousAbility::AsBecomesAttachedChoice { .. } => true,
         StaticContinuousAbility::ControlChangeProhibition { selector, .. } => {
             selector_allowed_in_temp_static(selector, is_spell_body)
         }
@@ -4296,7 +4675,12 @@ pub(super) fn push_static_ability(
                 | StaticContinuousAbility::Companion { .. }
                 | StaticContinuousAbility::CostModifier {
                     modifier: SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
-                        | SpellCostModifier::HighManaValueProtected { .. },
+                        | SpellCostModifier::HighManaValueProtected { .. }
+                        | SpellCostModifier::AdditionalExtraCost {
+                            self_only: true,
+                            is_activation: false,
+                            ..
+                        },
                     ..
                 }
                 | StaticContinuousAbility::CastPermission {
@@ -7479,7 +7863,10 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::ZoneEntryProhibition { .. }
         | StaticContinuousAbility::PlayerKeywordGrant { .. }
         | StaticContinuousAbility::ControlChangeProhibition { .. }
-        | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. } => true,
+        | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
+        | StaticContinuousAbility::ManaSpendConversion { .. }
+        | StaticContinuousAbility::IgnorableStatic { .. }
+        | StaticContinuousAbility::AsBecomesAttachedChoice { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. } => false,
@@ -8348,6 +8735,7 @@ fn lower_cost_modifier_into_program(
                     controller,
                     delta: generic_u8,
                     less,
+                    any_players_turn: false,
                 },
             },
             cond,
@@ -9209,6 +9597,7 @@ fn lower_rule_restriction_into_program(
                                     defender_scope: spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
                                     generic_mana,
                                     life,
+                                    extra_cost: None,
                                     tax_controller: None,
                                     tax_source: None,
                                 },
@@ -9638,6 +10027,7 @@ fn lower_rule_restriction_into_program(
                                         defender_scope: spellwake_engine::characteristics::CombatTaxDefenderScope::Any,
                                         generic_mana,
                                         life,
+                                        extra_cost: None,
                                         tax_controller: None,
                                         tax_source: None,
                                     }),

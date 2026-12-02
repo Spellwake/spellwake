@@ -1704,6 +1704,8 @@ pub struct CombatDeclarationTax {
     pub generic_mana: Option<crate::program::ValueExpr>,
     /// Life cost added per taxed declaration.
     pub life: Option<crate::program::ValueExpr>,
+    /// Optional non-mana extra cost (e.g. sacrifice a land, bounce an enchantment) required per declaration.
+    pub extra_cost: Option<Box<crate::activated::ExtraActivationCost>>,
     /// Controller of the permanent/ability that created this tax (captured during Layer 6).
     pub tax_controller: Option<SeatId>,
     /// Object ID of the permanent/ability that created this tax (captured during Layer 6).

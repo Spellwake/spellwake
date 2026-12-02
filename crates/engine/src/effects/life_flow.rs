@@ -290,7 +290,8 @@ impl EffectWindow {
                                             }
                                         }
                                         crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. }
-                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest => {}
+                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
+                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest => {}
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }
@@ -506,7 +507,8 @@ impl EffectWindow {
                                             }
                                         }
                                         crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. }
-                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest => {}
+                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
+                                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest => {}
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }

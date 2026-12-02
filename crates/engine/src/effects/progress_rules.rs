@@ -2569,6 +2569,9 @@ impl EffectWindow {
                 let id = ability_source_id.ok_or(EffectError::InconsistentProgram)?;
                 ResolvedPreventionSource::CreaturesOtherThan(id)
             }
+            PreventionSourceSpec::TargetingRecipient => {
+                ResolvedPreventionSource::TargetingRecipient
+            }
         };
         let resolved_recipient = match spec.recipient {
             PreventionRecipientSpec::Any => ResolvedPreventionRecipient::Any,
@@ -4481,7 +4484,7 @@ impl EffectWindow {
         Ok(total_removed)
     }
 
-    fn player_cant_search_libraries(&self, player: SeatId) -> Result<bool, EffectError> {
+    pub fn player_cant_search_libraries(&self, player: SeatId) -> Result<bool, EffectError> {
         let relation_matches = |relation: crate::program::PlayerRelation,
                                 controller: SeatId|
          -> Result<bool, EffectError> {
@@ -4523,8 +4526,191 @@ impl EffectWindow {
             }) {
                 return Ok(true);
             }
+            for rule in source.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::IgnorableStatic {
+                    id,
+                    inner,
+                    ..
+                } = rule
+                    && !self
+                        .ignored_statics_this_turn
+                        .contains(&(player, source.object, *id))
+                    && inner.iter().any(|sub| {
+                        matches!(
+                            sub,
+                            crate::characteristics::StaticContinuousAbility::Restriction {
+                                rule: crate::characteristics::StaticRestriction::PlayersCantSearchLibraries(rel),
+                                ..
+                            } if relation_matches(*rel, controller).unwrap_or(false)
+                        )
+                    })
+                {
+                    return Ok(true);
+                }
+            }
         }
         Ok(false)
+    }
+
+    /// Pay the cost of an `IgnorableStatic` ability on `source` so `actor` ignores it until cleanup (CR 116.2e).
+    pub fn pay_to_ignore_static(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        source: ObjectId,
+        ability_id: crate::characteristics::StaticAbilityId,
+        payment: Option<&ManaPayment>,
+        turn: Option<&TurnScheduler>,
+    ) -> Result<RulesTransition<Self, ()>, EffectError> {
+        let revision = self.next_revision(expected)?;
+        self.ensure_resolution_or_idle()?;
+        let evaluated = self.evaluated_characteristics()?;
+        let perm = evaluated.get(source).ok_or(EffectError::UnknownObject)?;
+        if perm.zone != ObjectZone::Battlefield {
+            return Err(EffectError::NotAbilitySource);
+        }
+        let perm_ctrl = perm.controller.ok_or(EffectError::NotAbilitySource)?;
+        let (payer, cost) = perm
+            .active_battlefield_rules()
+            .find_map(|rule| match rule {
+                crate::characteristics::StaticContinuousAbility::IgnorableStatic {
+                    id,
+                    payer,
+                    cost,
+                    ..
+                } if *id == ability_id => Some((*payer, cost.as_ref().clone())),
+                _ => None,
+            })
+            .ok_or(EffectError::UnknownActivatedAbility)?;
+        let payer_ok = match payer {
+            crate::program::PlayerRelation::Controller => actor == perm_ctrl,
+            crate::program::PlayerRelation::Opponent => actor != perm_ctrl,
+            crate::program::PlayerRelation::AnyParticipant => true,
+        };
+        if !payer_ok {
+            return Err(EffectError::InvalidCastResource);
+        }
+        let mut next = self.clone();
+        next.revision = revision;
+        let mut append = RulesJournal::default();
+        match &cost {
+            crate::activated::ExtraActivationCost::PayMana(mana_cost) => {
+                let spend = self.prepare_mana_payment(mana_cost, payment, actor)?;
+                next.spend_mana_lots(actor, &spend, &[], payment.map(|p| &p.from_lots))?;
+                next.debit_mana(actor, &spend);
+            }
+            crate::activated::ExtraActivationCost::SacrificePermanent { filter, count } => {
+                let needed = count.map_or(1, |n| usize::from(n.get()));
+                let excluded = BTreeSet::new();
+                let matching: Vec<ObjectId> = evaluated
+                    .objects
+                    .values()
+                    .filter(|view| {
+                        view.zone == ObjectZone::Battlefield
+                            && view.controller == Some(actor)
+                            && !view.cannot_be_sacrificed
+                            && self.matches_object_filter(
+                                *filter,
+                                view,
+                                actor,
+                                Some(source),
+                                &excluded,
+                                &evaluated,
+                            )
+                    })
+                    .map(|view| view.object)
+                    .take(needed)
+                    .collect();
+                if matching.len() < needed {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let moves: Vec<_> = matching
+                    .iter()
+                    .map(|&id| (id, crate::object_identity::ObjectDestination::Graveyard))
+                    .collect();
+                let before = next.rules_snapshot(turn)?;
+                let (window, movements) = next.window.record_linked_return_moves(&moves)?;
+                next.window = window;
+                let cause = crate::occurrence::EventCause::TurnFaceUp {
+                    actor,
+                    source,
+                    payment: ManaPayment::default(),
+                };
+                next.emit_from(cause, &before, turn, &mut append, |old, cur, ctrls| {
+                    movements
+                        .iter()
+                        .map(|mv| {
+                            zone_occurrence_at(
+                                old,
+                                cur,
+                                mv,
+                                crate::occurrence::ZoneReason::SacrificeCost,
+                                ctrls,
+                            )
+                        })
+                        .collect()
+                })?;
+            }
+            crate::activated::ExtraActivationCost::ExileObjects {
+                zone: crate::activated::CostExileZone::Graveyard,
+                filter,
+                count,
+                ..
+            } => {
+                let needed = count.map_or(1, |n| usize::from(n.get()));
+                let excluded = BTreeSet::new();
+                let matching: Vec<ObjectId> = evaluated
+                    .objects
+                    .values()
+                    .filter(|view| {
+                        view.zone == ObjectZone::Graveyard(actor)
+                            && self.matches_object_filter(
+                                *filter,
+                                view,
+                                actor,
+                                Some(source),
+                                &excluded,
+                                &evaluated,
+                            )
+                    })
+                    .map(|view| view.object)
+                    .take(needed)
+                    .collect();
+                if matching.len() < needed {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let moves: Vec<_> = matching
+                    .iter()
+                    .map(|&id| (id, crate::object_identity::ObjectDestination::Exile))
+                    .collect();
+                let before = next.rules_snapshot(turn)?;
+                let (window, movements) = next.window.record_linked_return_moves(&moves)?;
+                next.window = window;
+                let cause = crate::occurrence::EventCause::TurnFaceUp {
+                    actor,
+                    source,
+                    payment: ManaPayment::default(),
+                };
+                next.emit_from(cause, &before, turn, &mut append, |old, cur, ctrls| {
+                    movements
+                        .iter()
+                        .map(|mv| {
+                            zone_occurrence_at(
+                                old,
+                                cur,
+                                mv,
+                                crate::occurrence::ZoneReason::ExileCost,
+                                ctrls,
+                            )
+                        })
+                        .collect()
+                })?;
+            }
+            _ => return Err(EffectError::InvalidCastResource),
+        }
+        next.ignored_statics_this_turn
+            .insert((actor, source, ability_id));
+        Ok(RulesTransition::new(next, (), append))
     }
 }
 

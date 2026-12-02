@@ -308,6 +308,8 @@ pub enum PreventionSourceSpec {
     CreaturesOtherThanTarget,
     /// Creatures other than the resolving ability source.
     CreaturesOtherThanAbilitySource,
+    /// Damage caused by a spell or ability that targets the damage recipient (Silhouette).
+    TargetingRecipient,
 }
 
 /// Which damage recipients a generalized turn-long prevention effect protects.
@@ -376,6 +378,8 @@ pub(crate) enum ResolvedPreventionSource {
     Filter(PreventionSourceFilter),
     /// Creatures other than a specific excluded permanent incarnation.
     CreaturesOtherThan(ObjectId),
+    /// Damage caused by a currently resolving spell or ability that targets the damage recipient (Silhouette).
+    TargetingRecipient,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
