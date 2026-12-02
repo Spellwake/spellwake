@@ -178,7 +178,10 @@ pub enum StackOpKind {
     /// Cascade bottom step: put remaining exiled cards on bottom in random order.
     CascadeBottom,
     /// Discover N (CR 701.57): exile until nonland MV <= N, optionally cast free or put into hand.
-    Discover { value: ValueExpr },
+    Discover {
+        player: PlayerSelector,
+        value: ValueExpr,
+    },
     /// CR 608.2g: immediately cast a spell (or play a land if allowed) from `query` during resolution.
     ImmediateCast(Box<ImmediateCastSpec>),
 }
@@ -197,7 +200,7 @@ impl StackOpKind {
                         .as_ref()
                         .is_some_and(PlayerSelector::uses_target)
             }
-            Self::Discover { value } => value.uses_target(),
+            Self::Discover { player, value } => player.uses_target() || value.uses_target(),
             Self::ImmediateCast(spec) => spec.uses_target(),
             Self::Counter { .. }
             | Self::Retarget { .. }
@@ -244,7 +247,8 @@ impl StackOpKind {
                     selector.validate_vocabulary(vocabulary)?;
                 }
             }
-            Self::Discover { value } => {
+            Self::Discover { player, value } => {
+                player.validate_vocabulary(vocabulary)?;
                 value
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
@@ -598,9 +602,17 @@ impl StackOpSpec {
 
     #[must_use]
     pub fn discover(value: ValueExpr) -> Self {
+        Self::discover_for(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            value,
+        )
+    }
+
+    #[must_use]
+    pub fn discover_for(player: PlayerSelector, value: ValueExpr) -> Self {
         Self {
             target: StackTargetSelector::Source,
-            op: StackOpKind::Discover { value },
+            op: StackOpKind::Discover { player, value },
         }
     }
 

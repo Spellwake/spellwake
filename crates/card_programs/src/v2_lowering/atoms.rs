@@ -574,9 +574,21 @@ pub(crate) fn lower_mana_spec(
                 }
             }
         }
-        v2::ManaSpec::EqualToObjectManaCost(_) => Err(LoweringError::Unsupported(
-            "v2:mana-spec:equal-to-object-mana-cost",
-        )),
+        v2::ManaSpec::EqualToObjectManaCost(subj) => match subj.as_ref() {
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::EnchantedPermanent
+                | v2::AnaphoraRef::EnchantedCreature
+                | v2::AnaphoraRef::EquippedCreature,
+            ) => Ok(EffectManaYield::ObjectManaCost(Box::new(
+                spellwake_engine::toolbox::ObjectQuery::AttachedHost,
+            ))),
+            v2::SubjectRef::SelfObject => Ok(EffectManaYield::ObjectManaCost(Box::new(
+                spellwake_engine::toolbox::ObjectQuery::Source,
+            ))),
+            _ => Err(LoweringError::Unsupported(
+                "v2:mana-spec:equal-to-object-mana-cost",
+            )),
+        },
         v2::ManaSpec::DistinctColorsEach {
             count_per_color,
             num_colors,

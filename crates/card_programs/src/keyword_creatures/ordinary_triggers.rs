@@ -216,7 +216,7 @@ pub(super) fn compile(
                     spellwake_engine::program::StateThresholdKind::SourceCounters {
                         kind: spellwake_engine::effects::CounterKind::Page,
                         comparison: spellwake_engine::program::Comparison::GreaterOrEqual,
-                        amount: minimum,
+                        amount: u16::from(minimum),
                     },
                 ),
                 ExecutableBody::new(

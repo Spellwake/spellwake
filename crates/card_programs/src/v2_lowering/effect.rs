@@ -12489,6 +12489,51 @@ fn lower_prevent_damage_inner(
                 }
             }
         }
+        Some(v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ThosePermanents
+            | v2::AnaphoraRef::ThoseCreatures
+            | v2::AnaphoraRef::Them,
+        )) => {
+            let prior_query = acc.instructions.last().and_then(|ins| match ins {
+                Instruction::ApplyContinuous(spec) => match &spec.selector {
+                    Some(q) if !matches!(q, ObjectQuery::Empty) => Some(q.clone()),
+                    _ => None,
+                },
+                _ => None,
+            });
+            let Some(prior_query) = prior_query else {
+                return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
+            };
+            let snap_slot = ctx.alloc_binding()?;
+            let mut bind_spec = ZoneOpSpec::move_all(prior_query, EngineZoneDest::None);
+            bind_spec.bind_moved = Some(snap_slot);
+            acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
+            let loop_slot = ctx.alloc_binding()?;
+            let shield =
+                Instruction::ApplyContinuous(Box::new(ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::PreventDamageShield {
+                        amount: lowered_amount,
+                        source: source_filter,
+                        source_chosen_color: false,
+                        source_chosen_type: false,
+                        source_chosen_object,
+                        source_is_target,
+                        half_round_down: false,
+                        recipient: StaticDamageRecipient::BoundTarget(loop_slot),
+                        combat_only,
+                        one_shot: source_chosen_object && amount.is_none(),
+                        divided,
+                        followup: None,
+                    },
+                    dur,
+                )));
+            acc.push(Instruction::ForEach {
+                query: Box::new(ObjectQuery::Bound(snap_slot)),
+                bind_item: loop_slot,
+                body: Box::new(ExecutableBody::new(BodyTarget::None, vec![shield])),
+            });
+            return Ok(());
+        }
         Some(_) => {
             return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
         }
@@ -29398,7 +29443,8 @@ fn rewrite_instruction_target_refs(ins: &mut Instruction, slot: BindingId, is_pl
                         rewrite_player_selector_target_refs(p, slot, is_player_slot);
                     }
                 }
-                StackOpKind::Discover { value } => {
+                StackOpKind::Discover { player, value } => {
+                    rewrite_player_selector_target_refs(player, slot, is_player_slot);
                     rewrite_value_expr_target_refs(value, slot, is_player_slot);
                 }
                 StackOpKind::ImmediateCast(imm) => {

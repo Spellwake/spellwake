@@ -1839,6 +1839,7 @@ impl EffectWindow {
                             },
                             append,
                         )?;
+                        cursor.results.last_moved_objects = selection.objects.to_vec();
                         self.pending_work = Some(PendingWork::Resolution(cursor));
                         self.advance_instruction()?;
                         return Ok(None);

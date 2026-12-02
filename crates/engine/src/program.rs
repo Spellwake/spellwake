@@ -316,6 +316,7 @@ pub enum GiftKind {
     Treasure,
     TappedFish,
     ExtraTurn,
+    Octopus,
 }
 /// Effect applied when a permanent enters with an option chosen via `EntryTap::ChooseOptions`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2837,6 +2838,8 @@ pub enum EffectManaYield {
     LastNotedMana { include_amount: bool },
     /// Add a fixed mana bundle.
     Fixed(BTreeMap<crate::mana::ManaType, RulesInteger>),
+    /// Add mana equal to the printed mana cost of the first object matched by `ObjectQuery` (CR 106.10).
+    ObjectManaCost(Box<crate::toolbox::ObjectQuery>),
     /// Add mana equal to the triggering combat damage; only those units survive step changes this turn.
     CombatDamageUntilCleanup(crate::mana::ManaType),
     /// Add `amount` mana of `kind` that persists across combat steps until combat ends (CR 702.189 Firebending).
@@ -6511,6 +6514,14 @@ impl ExecutableBody {
                                     }
                                     None
                                 }
+                                EffectManaYield::ObjectManaCost(query) => {
+                                    validate_toolbox_object_query(
+                                        query,
+                                        context,
+                                        &self.target,
+                                        facts.definitely_exiled_target,
+                                    )?
+                                }
                                 EffectManaYield::SourceChosenColor {
                                     amount,
                                     restriction,
@@ -7018,14 +7029,18 @@ impl ExecutableBody {
                         crate::toolbox::ObjectMutation::Combat(
                             crate::toolbox::ObjectCombatOp::ReselectAttackDefender,
                         ) => {
-                            if self.target
-                                != BodyTarget::filtered_permanent(
-                                    ObjectFilter::creature().attacking(),
-                                )
-                            {
-                                return Err(DefinitionError::InvalidInstruction);
+                            if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
+                                if self.target
+                                    != BodyTarget::filtered_permanent(
+                                        ObjectFilter::creature().attacking(),
+                                    )
+                                {
+                                    return Err(DefinitionError::InvalidInstruction);
+                                }
+                                Some(OperandFamily::Permanent)
+                            } else {
+                                None
                             }
-                            Some(OperandFamily::Permanent)
                         }
                         crate::toolbox::ObjectMutation::Combat(
                             crate::toolbox::ObjectCombatOp::SoulbondPair { entrant_only },
@@ -8487,7 +8502,7 @@ impl ExecutableBody {
                     use crate::toolbox::{CounterDestination, StackOpKind, StackTargetSelector};
                     spec.validate_vocabulary(vocabulary)?;
                     if let StackOpKind::Copy { count, .. }
-                    | StackOpKind::Discover { value: count } = &spec.op
+                    | StackOpKind::Discover { value: count, .. } = &spec.op
                     {
                         count.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                     }
@@ -8629,7 +8644,14 @@ impl ExecutableBody {
                             None
                         }
                         (StackTargetSelector::Source, op) => match op {
-                            StackOpKind::Discover { .. } => None,
+                            StackOpKind::Discover { player, .. } => {
+                                validate_toolbox_player_selector(
+                                    player,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?
+                            }
                             StackOpKind::ImmediateCast(imm) => {
                                 let q_fam = validate_toolbox_object_query(
                                     &imm.query,
@@ -8912,7 +8934,11 @@ impl ExecutableBody {
                             .map_err(|_| DefinitionError::TokenDefinition)?;
                         if let Some(size) = &creation.base_size {
                             let definition = creation.definition.program();
-                            if !definition.has_type(CardType::Creature) {
+                            if !definition.has_type(CardType::Creature)
+                                && !definition
+                                    .artifact_subtypes
+                                    .contains(&ArtifactSubtype::Vehicle)
+                            {
                                 return Err(DefinitionError::TokenDefinition);
                             }
                             match size {

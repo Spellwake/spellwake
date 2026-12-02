@@ -1735,6 +1735,7 @@ fn trigger_event_captures_subject_player(event: &EngineTriggerEvent) -> bool {
                 | AttackTriggerMode::AtInitiative
                 | AttackTriggerMode::AtControllerOrPlaneswalker
                 | AttackTriggerMode::AtOpponentOrPlaneswalker
+                | AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker
                 | AttackTriggerMode::OpponentsAtController { .. }
                 | AttackTriggerMode::GroupAtLeast(_)
         ),
@@ -2155,6 +2156,7 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
                 | AttackTriggerMode::AtInitiative
                 | AttackTriggerMode::AtControllerOrPlaneswalker
                 | AttackTriggerMode::AtOpponentOrPlaneswalker
+                | AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker
                 | AttackTriggerMode::OpponentsAtController { .. }
                 | AttackTriggerMode::GroupAtLeast(_)
         ),
@@ -2919,6 +2921,7 @@ fn lower_single_trigger_event(
             *player,
             *or_planeswalker,
             attacking_alone,
+            is_attachment,
             ctx,
         ),
         v2::TriggerEvent::DealsDamage {
@@ -4627,6 +4630,7 @@ fn lower_attacks_trigger(
     player: Option<v2::PlayerRef>,
     or_planeswalker: bool,
     attacking_alone: bool,
+    is_attachment: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
     match (subject, player) {
@@ -4657,7 +4661,13 @@ fn lower_attacks_trigger(
                     "v2:trigger-attacks-alone-with-defender",
                 ));
             }
-            let ef = apply_player_controller_to_filter(ObjectFilter::creature(), attacker)?;
+            let effective_attacker = if attacker == v2::PlayerRef::ThatPlayer && is_attachment {
+                v2::PlayerRef::EnchantedPlayer
+            } else {
+                attacker
+            };
+            let ef =
+                apply_player_controller_to_filter(ObjectFilter::creature(), effective_attacker)?;
             let mode = if or_planeswalker {
                 match defender {
                     v2::PlayerRef::You => AttackTriggerMode::AtControllerOrPlaneswalker,
@@ -4668,6 +4678,9 @@ fn lower_attacks_trigger(
                         if attacker == v2::PlayerRef::You =>
                     {
                         AttackTriggerMode::AtOpponentOrPlaneswalker
+                    }
+                    v2::PlayerRef::EnchantedPlayer => {
+                        AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker
                     }
                     _ => {
                         return Err(LoweringError::Unsupported(
@@ -4732,6 +4745,9 @@ fn lower_attacks_trigger(
                     {
                         AttackTriggerMode::AtOpponentOrPlaneswalker
                     }
+                    Some(v2::PlayerRef::EnchantedPlayer) => {
+                        AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker
+                    }
                     _ => {
                         return Err(LoweringError::Unsupported(
                             "v2:trigger-attacks-or-planeswalker-defender",
@@ -4777,6 +4793,7 @@ fn lower_attacks_trigger(
                         | AttackTriggerMode::AtInitiative
                         | AttackTriggerMode::AtControllerOrPlaneswalker
                         | AttackTriggerMode::AtOpponentOrPlaneswalker
+                        | AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker
                 ) {
                 TriggerGrouping::OneOrMoreByPlayer
             } else {
@@ -5166,8 +5183,7 @@ fn lower_counter_event_trigger(
                     "v2:trigger-counter-threshold-non-self",
                 ));
             }
-            let amount = u8::try_from(min_count)
-                .map_err(|_| LoweringError::Unsupported("v2:trigger-counter-threshold-overflow"))?;
+            let amount = min_count;
             Ok((
                 vec![EngineTriggerSpec::state_threshold(
                     StateThresholdKind::SourceCounters {
@@ -6535,6 +6551,7 @@ fn apply_player_controller_to_filter(
         | v2::PlayerRef::EachOpponent
         | v2::PlayerRef::EachOtherPlayer => Ok(filter.opposing()),
         v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => Ok(filter),
+        v2::PlayerRef::EnchantedPlayer => Ok(filter.of_enchanted_player()),
         _ => Err(LoweringError::Unsupported(
             "v2:trigger-subject-controller-player",
         )),

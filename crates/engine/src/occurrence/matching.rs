@@ -2252,6 +2252,7 @@ pub(super) fn match_trigger_event(
                 | AttackTriggerMode::AtPlayer
                 | AttackTriggerMode::AtPlaneswalker
                 | AttackTriggerMode::AtEnchantedPlayer
+                | AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker
                 | AttackTriggerMode::AtMonarch
                 | AttackTriggerMode::AtInitiative => {
                     let enchanted_player = match source.attached_to {
@@ -2275,6 +2276,9 @@ pub(super) fn match_trigger_event(
                             AttackTriggerMode::AtEnchantedPlayer => {
                                 enchanted_player == Some(attack.defender)
                                     && attack.defending_planeswalker.is_none()
+                            }
+                            AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker => {
+                                enchanted_player == Some(attack.defender)
                             }
                             AttackTriggerMode::AtMonarch => {
                                 after.characteristics.monarch == Some(attack.defender)
@@ -2305,7 +2309,10 @@ pub(super) fn match_trigger_event(
                         };
                         if subj_ok {
                             let related_player = match mode {
-                                AttackTriggerMode::AtEnchantedPlayer => attacker.controller,
+                                AttackTriggerMode::AtEnchantedPlayer
+                                | AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker => {
+                                    attacker.controller
+                                }
                                 _ => Some(attack.defender),
                             };
                             members.push(TriggerCauseMember {

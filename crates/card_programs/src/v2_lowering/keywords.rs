@@ -2751,6 +2751,70 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Mobilize => {
+            if let Some(v2::KeywordParam::VariableXBound(expr)) = &spec.param {
+                let mut body_acc = super::ctx::BodyAcc::new();
+                let effects = vec![
+                    v2::Effect::CreateToken {
+                        controller: v2::PlayerRef::You,
+                        count: expr.as_ref().clone(),
+                        spec: v2::TokenSpec::Creature {
+                            power: Some(v2::ValueExpr::Const(1)),
+                            toughness: Some(v2::ValueExpr::Const(1)),
+                            colors: spellwake_oracle_compiler::ast::ColorMask::RED,
+                            card_types: spellwake_oracle_compiler::ast::CardTypeMask::CREATURE,
+                            subtypes: vec!["Warrior".to_owned()],
+                            keywords: Vec::new(),
+                            abilities: Vec::new(),
+                        },
+                        modifiers: v2::EntryModifiers {
+                            tapped: true,
+                            attacking: true,
+                            face_down: false,
+                            transformed: false,
+                            with_counter: None,
+                            attached_to: None,
+                        },
+                    },
+                    v2::Effect::DelayedTrigger {
+                        trigger: v2::DelayedTriggerKind::Step {
+                            step: spellwake_oracle_compiler::ast::TurnStepAst::EndStep,
+                            owner: v2::StepOwner::Next,
+                        },
+                        body: vec![v2::Effect::ZoneOp {
+                            actor: v2::PlayerRef::You,
+                            op: v2::ZoneOpKind::Sacrifice,
+                            subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them),
+                            from: Vec::new(),
+                            to: None,
+                            modifiers: v2::EntryModifiers::default(),
+                            except: None,
+                            count: None,
+                        }],
+                    },
+                ];
+                let prev_in_trig = ctx.in_trigger;
+                let prev_self_ant = ctx.self_antecedent;
+                ctx.in_trigger = true;
+                ctx.self_antecedent = true;
+                let res =
+                    crate::v2_lowering::effect::lower_effects_into(&effects, &mut body_acc, ctx);
+                ctx.in_trigger = prev_in_trig;
+                ctx.self_antecedent = prev_self_ant;
+                res?;
+                let body = body_acc.into_body()?;
+                program.triggered.push(TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec::attacks(
+                        ObjectFilter::self_object(),
+                        AttackTriggerMode::Individual {
+                            capture_defender: true,
+                        },
+                    ),
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body,
+                });
+                return Ok(());
+            }
             let n = extract_number(&spec.param, "v2:kw:mobilize-param")?;
             push_combat_kw(
                 program,
@@ -3973,9 +4037,7 @@ pub(crate) fn apply_face_keyword(
                 v2::GiftKind::Food => GiftKind::Food,
                 v2::GiftKind::TappedFish => GiftKind::TappedFish,
                 v2::GiftKind::ExtraTurn => GiftKind::ExtraTurn,
-                v2::GiftKind::Octopus => {
-                    return Err(LoweringError::Unsupported("v2:kw:gift-octopus"));
-                }
+                v2::GiftKind::Octopus => GiftKind::Octopus,
             };
             if program.gift.replace(kind).is_some() {
                 return Err(LoweringError::Unsupported("v2:kw:duplicate-gift"));

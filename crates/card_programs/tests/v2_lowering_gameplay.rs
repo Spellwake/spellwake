@@ -77,6 +77,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Pirate".to_string(),
         "Rat".to_string(),
         "Rebel".to_string(),
+        "Robot".to_string(),
         "Rogue".to_string(),
         "Shaman".to_string(),
         "Shapeshifter".to_string(),
@@ -38356,4 +38357,774 @@ fn wave_a20_gandalf_westward_voyager_live_gameplay() {
         alice_hand_before,
         "Alice must draw 1 card on the otherwise branch (net 0 after casting 1 spell)"
     );
+}
+
+// =============================================================================
+// Lane C — Wave C23 Live GameState Execution & Program Verification Tests
+// =============================================================================
+
+#[test]
+fn wave_c23_millennium_calendar_1000_counter_threshold_sacrifices_and_drains() {
+    let vocab = test_vocab();
+    let calendar = compile_card(
+        &vocab,
+        "The Millennium Calendar",
+        "Legendary Artifact",
+        Some("{1}"),
+        None,
+        "Whenever you untap one or more permanents during your untap step, put that many time counters on The Millennium Calendar.\n{2}, {T}: Double the number of time counters on The Millennium Calendar.\nWhen there are 1,000 or more time counters on The Millennium Calendar, sacrifice it and each opponent loses 1,000 life.",
+    );
+    let put_500 = compile_card(
+        &vocab,
+        "Time Surge",
+        "Sorcery",
+        Some("{1}"),
+        None,
+        "Put five hundred time counters on target artifact.",
+    );
+    assert!(
+        calendar.triggered.iter().any(|t| matches!(
+            t.condition.event,
+            spellwake_engine::program::TriggerEvent::StateThreshold(
+                spellwake_engine::program::StateThresholdKind::SourceCounters { amount: 1000, .. }
+            )
+        )),
+        "The Millennium Calendar must lower 1,000 time-counter threshold with u16 amount = 1000"
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: calendar,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: put_500.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: put_500,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 4)],
+    );
+
+    let cal_id = object(&game, 1).id();
+    // Put 500 time counters -> should NOT trigger yet.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(cal_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(life(&game, BOB), 20.into());
+
+    // Put another 500 time counters (total 1,000) -> state trigger fires, sacrifices calendar, Bob loses 1,000 life.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(cal_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if !game.execution().window().entries().is_empty() {
+        game = resolve_top(&game);
+    }
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "The Millennium Calendar must be sacrificed at 1,000 time counters"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        (-980).into(),
+        "Each opponent must lose 1,000 life when The Millennium Calendar triggers"
+    );
+}
+
+#[test]
+fn wave_c23_zoyowas_justice_opponent_discovers_from_own_library() {
+    let vocab = test_vocab();
+    let justice = compile_card(
+        &vocab,
+        "Zoyowa's Justice",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "The owner of target artifact or creature with mana value 1 or greater shuffles it into their library. Then that player discovers X, where X is its mana value.",
+    );
+    let target_creature = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let cheap_spell = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let _ = cheap_spell;
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: justice,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: target_creature,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 1)],
+        0,
+    );
+
+    let giant_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Object(giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+
+    let mut bob_prompted_for_discover = false;
+    for _ in 0..8 {
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame().clone() {
+                RuleFrame::OptionIndex(ref frame) => {
+                    assert_eq!(
+                        frame.chooser(),
+                        BOB,
+                        "Bob (the owner) must be the player who discovers"
+                    );
+                    bob_prompted_for_discover = true;
+                    game = reply(&game, DecisionReply::OptionIndex(1));
+                }
+                _ => break,
+            }
+        } else {
+            break;
+        }
+    }
+    assert!(
+        bob_prompted_for_discover,
+        "Bob must receive the Discover cast-or-hand choice"
+    );
+    assert_eq!(
+        hand_count(&game, BOB),
+        1,
+        "Bob must have 1 discovered card in hand"
+    );
+    assert_eq!(
+        hand_count(&game, ALICE),
+        0,
+        "Alice must NOT receive Bob's discovered card"
+    );
+}
+
+#[test]
+fn wave_c23_elemental_resonance_adds_enchanted_permanent_mana_cost() {
+    let vocab = test_vocab();
+    let resonance = compile_card(
+        &vocab,
+        "Elemental Resonance",
+        "Enchantment — Aura",
+        Some("{2}{G}{G}"),
+        None,
+        "Enchant permanent\nAt the beginning of your first main phase, add mana equal to enchanted permanent's mana cost.",
+    );
+    let host = compile_card(
+        &vocab,
+        "Leatherback Baloth",
+        "Creature — Beast",
+        Some("{2}{G}{G}"),
+        Some(("4", "5")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: resonance,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: host,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+
+    let host_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Object(host_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    for _ in 0..40 {
+        if game
+            .turn()
+            .is_some_and(|t| t.position().number >= 3 && t.position().step == Step::PrecombatMain)
+            && !game.execution().window().entries().is_empty()
+        {
+            break;
+        }
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame().clone() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    game = reply(&game, DecisionReply::DeclareBlockers(vec![]));
+                }
+                other => {
+                    eprintln!("ZOYOWA PENDING: {other:?}");
+                    break;
+                }
+            }
+            continue;
+        }
+        game = pass(&game);
+    }
+    assert!(
+        !game.execution().window().entries().is_empty(),
+        "Elemental Resonance must trigger at beginning of Alice's first main phase"
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Colourless),
+        2.into(),
+        "Generic 2 in enchanted permanent's mana cost must add 2 colorless mana (CR 106.10)"
+    );
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Green),
+        2.into(),
+        "Colored GG in enchanted permanent's mana cost must add 2 green mana"
+    );
+}
+
+#[test]
+fn wave_c23_avenger_of_the_fallen_mobilize_x_creates_tokens_equal_to_gy_creatures() {
+    let vocab = test_vocab();
+    let avenger = compile_card(
+        &vocab,
+        "Avenger of the Fallen",
+        "Creature — Human Warrior",
+        Some("{2}{B}"),
+        Some(("2", "4")),
+        "Deathtouch\nMobilize X, where X is the number of creature cards in your graveyard.",
+    );
+    let dead_bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: avenger,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: dead_bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: dead_bear,
+            },
+        ],
+        &[],
+    );
+
+    let avenger_id = object(&game, 1).id();
+    while !matches!(
+        game.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        game = pass(&game);
+    }
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: avenger_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Avenger of the Fallen's Mobilize X must trigger on attack"
+    );
+    game = pass(&game);
+    game = pass(&game);
+    for _ in 0..8 {
+        let Some(pending) = game.pending_decision() else {
+            break;
+        };
+        match pending.frame().clone() {
+            RuleFrame::TokenDefender(_) => {
+                game = reply(&game, DecisionReply::TokenDefender(TargetRef::Player(BOB)));
+            }
+            RuleFrame::TimestampOrder(order) => {
+                let members = order.members().iter().map(|m| m.member).collect();
+                game = reply(&game, DecisionReply::TimestampOrder(members));
+            }
+            RuleFrame::PromptChoice(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                );
+            }
+            other => {
+                eprintln!("AVENGER PENDING: {other:?}");
+                break;
+            }
+        }
+    }
+    let warrior_tokens: Vec<_> = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.is_token())
+        .collect();
+    assert_eq!(
+        warrior_tokens.len(),
+        2,
+        "Mobilize X with 2 creature cards in graveyard must create 2 tapped & attacking 1/1 Warrior tokens"
+    );
+}
+
+#[test]
+fn wave_c23_optimus_prime_bolster_grants_trample_to_chosen_creature() {
+    let vocab = test_vocab();
+    let optimus_back = compile_card(
+        &vocab,
+        "Optimus Prime, Autobot Leader",
+        "Legendary Artifact Creature — Robot",
+        None,
+        Some(("6", "8")),
+        "Trample\nWhenever you attack, bolster 2. The chosen creature gains trample until end of turn. When that creature deals combat damage to a player this turn, convert Optimus Prime.",
+    );
+    let small = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("1", "1")),
+        "",
+    );
+    let big = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: optimus_back,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: small,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: big,
+            },
+        ],
+        &[],
+    );
+
+    let small_id = object(&game, 2).id();
+    let big_id = object(&game, 3).id();
+    while !matches!(
+        game.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        game = pass(&game);
+    }
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: small_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    game = pass(&game);
+    game = pass(&game);
+    if let Some(pending) = game.pending_decision()
+        && matches!(pending.frame(), RuleFrame::ResolutionSelect(_))
+    {
+        game = reply(&game, DecisionReply::SelectResolution(vec![small_id]));
+    }
+    let eval = game.execution().evaluated_characteristics().expect("eval");
+    let small_eval = eval.get(small_id).expect("small");
+    let big_eval = eval.get(big_id).expect("big");
+    assert_eq!(
+        small_eval
+            .power_toughness
+            .as_ref()
+            .map(|pt| &pt.derived.power),
+        Some(&3.into()),
+        "Bolster 2 must put two +1/+1 counters on the 1/1 (least toughness)"
+    );
+    assert!(
+        small_eval
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Trample),
+        "The bolstered creature must gain trample until end of turn"
+    );
+    assert!(
+        !big_eval
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Trample),
+        "Other creatures must NOT gain trample"
+    );
+}
+
+#[test]
+fn wave_c23_mutational_advantage_prevents_damage_only_to_countered_permanents() {
+    let vocab = test_vocab();
+    let advantage = compile_card(
+        &vocab,
+        "Mutational Advantage",
+        "Instant",
+        Some("{G}{U}"),
+        None,
+        "Permanents you control with counters on them gain hexproof and indestructible until end of turn. Prevent all damage that would be dealt to those permanents this turn. Proliferate.",
+    );
+    let put_counter = compile_card(
+        &vocab,
+        "Counter Boon",
+        "Sorcery",
+        Some("{G}"),
+        None,
+        "Put a +1/+1 counter on target creature.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: advantage,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: put_counter,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Red, 2),
+        ],
+    );
+
+    let countered_bear = object(&game, 3).id();
+    let plain_bear = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(countered_bear)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+    for _ in 0..4 {
+        let Some(pending) = game.pending_decision() else {
+            break;
+        };
+        match pending.frame() {
+            RuleFrame::ResolutionSelect(_) => {
+                game = reply(&game, DecisionReply::SelectResolution(vec![countered_bear]));
+            }
+            RuleFrame::Proliferate(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::Proliferate(vec![TargetRef::Object(countered_bear)]),
+                );
+            }
+            other => panic!("unexpected Mutational Advantage decision: {other:?}"),
+        }
+    }
+
+    // Bolt bear #3 (has counters -> damage prevented, 0 damage marked!).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: Some(TargetRef::Object(countered_bear)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().battlefield_marked_damage(countered_bear),
+        Some(0.into()),
+        "Damage to countered permanent must be prevented by Mutational Advantage"
+    );
+
+    // Bolt bear #4 (no counters -> takes 3 lethal damage and dies!).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 6).id(),
+            target: Some(TargetRef::Object(plain_bear)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Non-countered permanent must NOT receive damage prevention from Mutational Advantage"
+    );
+}
+
+#[test]
+fn wave_c23_program_validation_windshaper_pia_tenuous_captured_octomancer() {
+    let vocab = test_vocab();
+
+    let windshaper = compile_card(
+        &vocab,
+        "Windshaper Planetar",
+        "Creature — Angel",
+        Some("{4}{W}"),
+        Some(("4", "4")),
+        "Flash\nFlying\nWhen this creature enters during the declare attackers step, for each attacking creature, you may reselect which player or permanent that creature is attacking.",
+    );
+    assert_eq!(windshaper.triggered.len(), 1);
+
+    let pia = compile_card(
+        &vocab,
+        "Pia Nalaar, Chief Mechanic",
+        "Legendary Creature — Human Artificer",
+        Some("{G}{U}{R}"),
+        Some(("2", "4")),
+        "Whenever one or more artifact creatures you control deal combat damage to a player, you get {E}{E}.\nAt the beginning of your end step, you may pay one or more {E}. If you do, create an X/X colorless Vehicle artifact token named Nalaar Aetherjet with flying and crew 2, where X is the amount of {E} paid this way.",
+    );
+    assert_eq!(pia.triggered.len(), 2);
+
+    let truce = compile_card(
+        &vocab,
+        "Tenuous Truce",
+        "Enchantment — Aura",
+        Some("{2}{W}"),
+        None,
+        "Enchant opponent\nAt the beginning of enchanted opponent's end step, you and that player each draw a card.\nWhen you attack enchanted opponent or a planeswalker they control or when they attack you or a planeswalker you control, sacrifice this Aura.",
+    );
+    assert!(
+        truce.triggered.iter().any(|t| match &t.condition.event {
+            spellwake_engine::program::TriggerEvent::Attacks {
+                mode: spellwake_engine::program::AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker,
+                ..
+            } => true,
+            spellwake_engine::program::TriggerEvent::AnyOf(events) => events.iter().any(|e| matches!(
+                e,
+                spellwake_engine::program::TriggerEvent::Attacks {
+                    mode: spellwake_engine::program::AttackTriggerMode::AtEnchantedPlayerOrPlaneswalker,
+                    ..
+                }
+            )),
+            _ => false,
+        }),
+        "Tenuous Truce must lower attack-enchanted-player-or-planeswalker trigger: {:#?}",
+        truce.triggered
+    );
+
+    let captured = compile_card(
+        &vocab,
+        "Captured by the Consulate",
+        "Enchantment — Aura",
+        Some("{3}{W}"),
+        None,
+        "Enchant creature you don't control\nEnchanted creature can't attack.\nWhenever an opponent casts a spell, if it has a single target, change the target to enchanted creature if able.",
+    );
+    assert_eq!(captured.triggered.len(), 1);
+
+    let octo = compile_card(
+        &vocab,
+        "Octomancer",
+        "Creature — Frog Druid",
+        Some("{3}{G}{G}"),
+        Some(("3", "3")),
+        "Gift an Octopus\nAt the beginning of each end step, create a token that's a copy of target creature token that entered the battlefield this turn.",
+    );
+    assert_eq!(
+        octo.gift,
+        Some(spellwake_engine::program::GiftKind::Octopus)
+    );
+    assert_eq!(octo.triggered.len(), 1);
 }

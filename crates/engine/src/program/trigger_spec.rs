@@ -147,6 +147,8 @@ pub enum AttackTriggerMode {
     AtPlaneswalker,
     /// A matching creature attacks the enchanted player.
     AtEnchantedPlayer,
+    /// A matching creature attacks the enchanted player or a planeswalker they control.
+    AtEnchantedPlayerOrPlaneswalker,
     /// At least `u8` matching creatures attack together in a single attack declaration.
     GroupAtLeast(u8),
     /// At least `u8` matching creatures attack a player in a single attack declaration.
@@ -242,7 +244,7 @@ pub enum StateThresholdKind {
     SourceCounters {
         kind: CounterKind,
         comparison: Comparison,
-        amount: u8,
+        amount: u16,
     },
     ControlledSubtype {
         subtype: CreatureTypeId,

@@ -4453,6 +4453,31 @@ impl EffectWindow {
                 produced
             }
             EffectManaYield::Fixed(produced) => produced.clone(),
+            EffectManaYield::ObjectManaCost(query) => {
+                let mut produced = BTreeMap::new();
+                let ids = self.eval_object_query_at(
+                    entry.controller(),
+                    Some(entry),
+                    query,
+                    self.resolution_cursor(),
+                )?;
+                if let Some(cost) = ids
+                    .first()
+                    .and_then(|&id| self.copiable_program(id))
+                    .and_then(|prog| prog.printed_mana_cost())
+                {
+                    if cost.generic.is_positive() {
+                        produced.insert(ManaType::Colourless, cost.generic.clone());
+                    }
+                    for (&mt, amt) in &cost.required {
+                        if amt.is_positive() {
+                            let slot = produced.entry(mt).or_insert_with(|| 0.into());
+                            *slot = slot.plus(amt);
+                        }
+                    }
+                }
+                produced
+            }
         };
         let before_snapshot = self.rules_snapshot(None)?;
         let produced = if produced.is_empty() {
