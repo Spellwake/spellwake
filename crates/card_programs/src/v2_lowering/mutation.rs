@@ -8339,10 +8339,43 @@ fn lower_mutation_source_and_selection(
     }
     if let v2::SubjectRef::Counted { filter: f, count } = subject {
         let (f1, chosen_player) = strip_of_chosen_player_local(f);
-        let (f_clean, is_random) = strip_at_random_local(&f1);
+        let (mut f_clean, is_random) = strip_at_random_local(&f1);
+        let had_among_prior = f_clean
+            .predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards));
+        if had_among_prior {
+            f_clean
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+        }
         effect::register_filter_player_targets(&f_clean, acc, ctx)?;
         let ef = atoms::lower_object_filter_resolving_attached_target(&f_clean, acc, ctx)?;
-        let source = if f_clean.zones.is_empty() {
+        let source = if had_among_prior && f_clean.zones.is_empty() {
+            if let Some(binding) = ctx.in_loop_object.or(ctx.last_moved_binding) {
+                if ef == EngineObjectFilter::any() {
+                    ObjectQuery::Bound(binding)
+                } else {
+                    ObjectQuery::BoundFiltered {
+                        binding,
+                        filter: Box::new(ef),
+                    }
+                }
+            } else if let Some(prior_q) = effect::resolve_prior_objects_fallback(acc, ctx) {
+                if ef == EngineObjectFilter::any() {
+                    prior_q
+                } else {
+                    ObjectQuery::Filtered {
+                        source: Box::new(prior_q),
+                        filter: Box::new(ef),
+                    }
+                }
+            } else {
+                return Err(LoweringError::Unsupported(
+                    "v2:filter:pred:among-prior-cards",
+                ));
+            }
+        } else if f_clean.zones.is_empty() {
             if f_clean.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) {
                 let mut f_no_ex = f_clean.clone();
                 f_no_ex.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;

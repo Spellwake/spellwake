@@ -7961,6 +7961,169 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a13_cards_lower_and_validate() {
+        let mut members: Vec<String> = [
+            "Advisor",
+            "Angel",
+            "Artificer",
+            "Assassin",
+            "Beast",
+            "Cleric",
+            "Construct",
+            "Demon",
+            "Dragon",
+            "Druid",
+            "Elf",
+            "Giant",
+            "Goblin",
+            "Horror",
+            "Human",
+            "Knight",
+            "Merfolk",
+            "Mutant",
+            "Noble",
+            "Scientist",
+            "Soldier",
+            "Spirit",
+            "Vampire",
+            "Warrior",
+            "Wizard",
+            "Zombie",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        members.sort();
+        let vocab = CreatureTypeVocabulary::new(
+            "v2-lowering-wave-a13-vocab".to_string(),
+            [0u8; 32],
+            members,
+        )
+        .expect("wave a13 vocab");
+        let cases = [
+            (
+                "Honorable Passage",
+                "Instant",
+                Some("{1}{W}"),
+                None,
+                "The next time a source of your choice would deal damage to any target this turn, prevent that damage. If damage from a red source is prevented this way, Honorable Passage deals that much damage to the source's controller.",
+            ),
+            (
+                "Shadowbane",
+                "Instant",
+                Some("{1}{W}"),
+                None,
+                "The next time a source of your choice would deal damage to you and/or creatures you control this turn, prevent that damage. If damage from a black source is prevented this way, you gain that much life.",
+            ),
+            (
+                "Comeuppance",
+                "Instant",
+                Some("{3}{W}"),
+                None,
+                "Prevent all damage that would be dealt to you and planeswalkers you control this turn by sources you don't control. If damage from a creature source is prevented this way, Comeuppance deals that much damage to that creature. If damage from a noncreature source is prevented this way, Comeuppance deals that much damage to the source's controller.",
+            ),
+            (
+                "Twinning Glass",
+                "Artifact",
+                Some("{4}"),
+                None,
+                "{1}, {T}: You may cast a spell from your hand without paying its mana cost if it has the same name as a spell that was cast this turn.",
+            ),
+            (
+                "Retraced Image",
+                "Sorcery",
+                Some("{U}"),
+                None,
+                "Reveal a card in your hand, then put that card onto the battlefield if it has the same name as a permanent.",
+            ),
+            (
+                "Cemetery Illuminator",
+                "Creature — Spirit",
+                Some("{1}{U}{U}"),
+                Some(("2", "3")),
+                "Flying\nWhenever this creature enters or attacks, exile a card from a graveyard.\nYou may look at the top card of your library any time.\nOnce each turn, you may cast a spell from the top of your library if it shares a card type with a card exiled with this creature.",
+            ),
+            (
+                "Scion of Halaster",
+                "Legendary Enchantment — Background",
+                Some("{1}{B}"),
+                None,
+                "Commander creatures you own have \"The first time you would draw a card each turn, instead look at the top two cards of your library. Put one of them into your graveyard and the other back on top of your library. Then draw a card.\"",
+            ),
+            (
+                "Professor Hojo",
+                "Legendary Creature — Human Scientist",
+                Some("{1}{G}"),
+                Some(("1", "3")),
+                "The first activated ability you activate during your turn that targets a creature you control costs {2} less to activate.\nWhenever one or more creatures you control become the target of an activated ability, draw a card. This ability triggers only once each turn.",
+            ),
+            (
+                "Change of Plans",
+                "Instant",
+                Some("{X}{1}{U}"),
+                None,
+                "Each of X target creatures you control connive. You may have any number of them phase out.",
+            ),
+            (
+                "Turf War",
+                "Enchantment",
+                Some("{4}{R}"),
+                None,
+                "When this enchantment enters, for each player, put a contested counter on target land that player controls.\nWhenever a creature deals combat damage to a player, if that player controls one or more lands with contested counters on them, that creature's controller gains control of one of those lands of their choice and untaps it.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in &cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        let tezzeret_card = test_card(
+            "Tezzeret, Betrayer of Flesh",
+            "Legendary Planeswalker — Tezzeret",
+            Some("{2}{U}{U}"),
+            None,
+            "The first activated ability of an artifact you activate each turn costs {2} less to activate.\n+1: Draw two cards. Then discard two cards unless you discard an artifact card.\n−2: Target artifact becomes an artifact creature. If it isn't a Vehicle, it has base power and toughness 4/4.\n−6: You get an emblem with \"Whenever an artifact you control becomes tapped, draw a card.\"",
+        );
+        let tezzeret_inv = spellwake_content::Inventory::single_custom(
+            tezzeret_card,
+            vec![Some("4".to_string())],
+            vec![None],
+            None,
+            vec!["U".to_string()],
+        );
+        match compile_v2_with_inventory(&tezzeret_inv.cards[0], Some(&tezzeret_inv), &vocab, true) {
+            Ok(prog) => {
+                if let Err(err) = prog.validate(&vocab) {
+                    failures.push(format!(
+                        "Tezzeret, Betrayer of Flesh: validate err = {err:?}"
+                    ));
+                }
+            }
+            Err(err) => {
+                failures.push(format!(
+                    "Tezzeret, Betrayer of Flesh: lower err = {}",
+                    err.reason_code()
+                ));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A13 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
 
 #[cfg(test)]

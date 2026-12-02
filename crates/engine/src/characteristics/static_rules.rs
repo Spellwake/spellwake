@@ -1188,6 +1188,8 @@ pub enum StaticModifierRule {
         minimum_total_mana: u8,
         /// When true, mana abilities are excluded from this cost modifier ("unless they're mana abilities").
         except_mana: bool,
+        /// When true, applies only to the first matching activated ability activated each turn.
+        first_each_turn: bool,
     },
     ThresholdDesignation(ThresholdDesignation),
     AdditionalBlockWhileMonarch,

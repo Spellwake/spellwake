@@ -29275,5 +29275,362 @@ fn wave_c15_overblaze_doubles_damage_dealt_by_target_permanent() {
     );
 }
 
+#[test]
+fn lane_a_wave_a13_comeuppance_reflects_noncreature_to_controller_and_creature_to_itself() {
+    let vocab = test_vocab();
+    let comeuppance = compile_card(
+        &vocab,
+        "Comeuppance",
+        "Instant",
+        Some("{3}{W}"),
+        None,
+        "Prevent all damage that would be dealt to you and planeswalkers you control this turn by sources you don't control. If damage from a creature source is prevented this way, Comeuppance deals that much damage to that creature. If damage from a noncreature source is prevented this way, Comeuppance deals that much damage to the source's controller.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let pinger = compile_card(
+        &vocab,
+        "Prodigal Pyromancer",
+        "Creature — Human Wizard",
+        Some("{2}{R}"),
+        Some(("1", "1")),
+        "Haste\n{T}: This creature deals 1 damage to any target.",
+    );
+    let pinger_ab = pinger.activated[0].id;
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: comeuppance,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: pinger,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4), (BOB, ManaType::Red, 1)],
+        6,
+    );
+
+    // Alice casts and resolves Comeuppance with {3}{W}.
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    // Pass priority to Bob so Bob casts Shock targeting Alice.
+    let game = pass(&game);
+    let game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    assert_eq!(
+        life(&game, ALICE),
+        20.into(),
+        "Comeuppance must prevent Shock's 2 damage to Alice"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        18.into(),
+        "Comeuppance must deal 2 damage back to Shock's controller (Bob)"
+    );
+
+    // Now Bob activates Prodigal Pyromancer targeting Alice.
+    let game = pass(&game);
+    let pinger_id = object(&game, 3).id();
+    let game = advance(
+        &game,
+        BOB,
+        GameCommand::ActivateAbility {
+            source: pinger_id,
+            ability: pinger_ab,
+            target: TargetRef::Player(ALICE),
+            payment: None,
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    assert_eq!(
+        life(&game, ALICE),
+        20.into(),
+        "Comeuppance must prevent Prodigal Pyromancer's 1 damage to Alice"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        18.into(),
+        "Comeuppance must not deal creature damage back to Bob"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Comeuppance must deal 1 damage to Prodigal Pyromancer, killing it"
+    );
+}
+
+#[test]
+fn lane_a_wave_a13_tezzeret_first_artifact_activation_each_turn_costs_two_less() {
+    let vocab = test_vocab();
+    let tezzeret_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000a131".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000a131".to_string()),
+        name: "Tezzeret, Betrayer of Flesh".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Tezzeret, Betrayer of Flesh".to_string(),
+            type_line: Some("Legendary Planeswalker — Tezzeret".to_string()),
+            oracle_text: Some(
+                "The first activated ability of an artifact you activate each turn costs {2} less to activate.\n+1: Draw two cards. Then discard two cards unless you discard an artifact card.\n−2: Target artifact becomes an artifact creature. If it isn't a Vehicle, it has base power and toughness 4/4.\n−6: You get an emblem with \"Whenever an artifact you control becomes tapped, draw a card.\"".to_string(),
+            ),
+            mana_cost: Some("{2}{U}{U}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let tezzeret_inv = spellwake_content::Inventory::single_custom(
+        tezzeret_card,
+        vec![Some("4".to_string())],
+        vec![None],
+        None,
+        vec!["U".to_string()],
+    );
+    let tezzeret = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &tezzeret_inv.cards[0],
+        Some(&tezzeret_inv),
+        &vocab,
+        true,
+    )
+    .expect("Tezzeret, Betrayer of Flesh must compile");
+    let relic = compile_card(
+        &vocab,
+        "Healing Relic",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{2}: You gain 1 life.",
+    );
+    let relic_ab = relic.activated[0].id;
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tezzeret,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: relic,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4), (ALICE, ManaType::Colourless, 2)],
+        6,
+    );
+
+    // Cast Tezzeret so it enters the battlefield with 4 loyalty counters.
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    let relic_id = object(&game, 2).id();
+
+    // First activation this turn costs {2} less -> free ({0}), leaving Alice's {2} untouched!
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: relic_id,
+            ability: relic_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        21.into(),
+        "First artifact activation must be discounted by {{2}} and resolve for free"
+    );
+
+    // Second activation in the same turn must NOT get the {2} discount.
+    let second_free = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: relic_id,
+            ability: relic_ab,
+            payment: None,
+        },
+    });
+    assert!(
+        second_free.is_err(),
+        "Second artifact activation in the same turn must fail without paying {{2}}"
+    );
+
+    // Paying the remaining {2} succeeds for the second activation.
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: relic_id,
+            ability: relic_ab,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert_eq!(life(&game, ALICE), 22.into());
+}
+
+#[test]
+fn lane_a_wave_a13_cemetery_illuminator_casts_matching_type_from_top_of_library() {
+    let vocab = test_vocab();
+    let illuminator = compile_card(
+        &vocab,
+        "Cemetery Illuminator",
+        "Creature — Spirit",
+        Some("{1}{U}{U}"),
+        Some(("2", "3")),
+        "Flying\nWhenever this creature enters or attacks, exile a card from a graveyard.\nYou may look at the top card of your library any time.\nOnce each turn, you may cast a spell from the top of your library if it shares a card type with a card exiled with this creature.",
+    );
+    let gy_instant = compile_card(&vocab, "Opt", "Instant", Some("{U}"), None, "Draw a card.");
+    let top_instant = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: illuminator,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: gy_instant,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: top_instant,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3), (ALICE, ManaType::Red, 1)],
+        6,
+    );
+
+    // Cast Cemetery Illuminator and resolve it + its ETB exile trigger (exiles Opt from Bob's graveyard).
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    let game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "Cemetery Illuminator ETB must exile Opt from Bob's graveyard"
+    );
+
+    // Now Alice can cast Shock (Instant) from the top of her library because Opt (Instant) is exiled with Illuminator.
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        18.into(),
+        "Alice must be able to cast Shock from top of library sharing Instant with exiled Opt"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

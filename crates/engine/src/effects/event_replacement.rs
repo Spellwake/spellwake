@@ -1991,17 +1991,46 @@ impl EffectWindow {
                 i64::from(inline_env.last_action_count.is_some_and(|c| c > 0)),
             )),
             ValueExpr::ObjectMatches {
-                subject: subject @ (MatchObjectRef::RevealedTop | MatchObjectRef::MovedLibraryCard),
+                subject:
+                    subject @ (MatchObjectRef::RevealedTop
+                    | MatchObjectRef::MovedLibraryCard
+                    | MatchObjectRef::TriggerSubject),
                 filter,
             } => {
                 let evaluated = self.evaluated_characteristics()?;
                 let candidate = match subject {
                     MatchObjectRef::RevealedTop => inline_env.revealed.first().copied(),
                     MatchObjectRef::MovedLibraryCard => inline_env.last_moved.first().copied(),
+                    MatchObjectRef::TriggerSubject => inline_env.subject,
                     _ => None,
                 };
                 let matched = candidate.is_some_and(|id| {
-                    self.object_passes_filter(id, **filter, rep.controller, rep.source, &evaluated)
+                    if evaluated.get(id).is_some() {
+                        self.object_passes_filter(
+                            id,
+                            **filter,
+                            rep.controller,
+                            rep.source,
+                            &evaluated,
+                        )
+                    } else if let Some(card) = self.window.cards().get(id)
+                        && let Some(cid) = card.card_id()
+                        && let Some(program) = self.programs.get(&cid)
+                    {
+                        let colors = program.defined_colors();
+                        filter.any_clause(|clause| {
+                            clause.any_types.matches_any(&program.card_types)
+                                && clause.required_types.matches_all(&program.card_types)
+                                && clause.forbidden_types.matches_none(&program.card_types)
+                                && clause.required_supertypes.matches_all(&program.supertypes)
+                                && clause
+                                    .forbidden_supertypes
+                                    .matches_none(&program.supertypes)
+                                && clause.color.matches(&colors)
+                        })
+                    } else {
+                        false
+                    }
                 });
                 Ok(RulesInteger::from(i64::from(matched)))
             }

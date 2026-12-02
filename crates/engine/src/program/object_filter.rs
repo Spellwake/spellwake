@@ -1635,6 +1635,8 @@ pub enum RelationReference {
     AnotherInBound(crate::toolbox::BindingId),
     /// Any spell cast by any player during the current turn (e.g. Twinning Glass).
     SpellCastThisTurn,
+    /// Any card currently exiled with the ability source (e.g. Cemetery Illuminator).
+    ExiledWithSource,
 }
 
 /// Compositional relational predicate on an [`ObjectClause`], generalizing property-sharing

@@ -3607,6 +3607,24 @@ fn matches_world_clause_with_loop(
                     refs.push(o);
                 }
             }
+            RelationReference::ExiledWithSource => {
+                for list in [
+                    ctx.state.imprinted_cards.get(&ctx.source),
+                    ctx.state.ability_donors_in_exile.get(&ctx.source),
+                    ctx.state.linked_exiles.get(&ctx.source),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    for &eid in list {
+                        if let Some(o) = ctx.objects.get(&eid)
+                            && o.zone == ObjectZone::Exile
+                        {
+                            refs.push(o);
+                        }
+                    }
+                }
+            }
             RelationReference::Target
             | RelationReference::LastMoved
             | RelationReference::Bound(_)
@@ -8735,7 +8753,8 @@ pub(crate) fn matches_selector_extra_filter(
                 | RelationReference::Bound(_)
                 | RelationReference::AnotherInLastMoved
                 | RelationReference::AnotherInBound(_)
-                | RelationReference::SpellCastThisTurn => {}
+                | RelationReference::SpellCastThisTurn
+                | RelationReference::ExiledWithSource => {}
             }
             if !eval_relation_predicate(p, &refs, rel_pred, name_rules, controller, combat) {
                 return false;

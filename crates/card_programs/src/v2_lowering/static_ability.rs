@@ -1281,6 +1281,36 @@ pub(crate) fn lower_static_into_program(
                     ctx,
                 );
             }
+            if let v2::StaticAbility::ZoneCastPermissionExt {
+                player,
+                filter,
+                zones,
+                mode,
+                spend_as_any_color,
+                mana_source_filter,
+                on_cast_rider,
+                condition: inner_cond,
+            } = inner.as_ref()
+            {
+                let merged_cond = match inner_cond {
+                    Some(ic) => {
+                        v2::ConditionExpr::And(Box::new(condition.clone()), Box::new(ic.clone()))
+                    }
+                    None => condition.clone(),
+                };
+                return lower_zone_cast_permission_ext_into_program(
+                    *player,
+                    filter.as_ref(),
+                    zones,
+                    mode,
+                    *spend_as_any_color,
+                    mana_source_filter.as_ref(),
+                    on_cast_rider.as_deref(),
+                    Some(&merged_cond),
+                    program,
+                    ctx,
+                );
+            }
             let cond = lower_static_source_condition(condition, ctx)?;
             let mut existing_ids = BTreeSet::new();
             if let Some(ref c) = program.continuous {
@@ -12368,6 +12398,35 @@ fn lower_zone_cast_permission_into_program(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    // Push candidate-level `"if it shares a <property> with a card exiled with this ..."`
+    // conditions down into the cast permission's `filter` (e.g. Cemetery Illuminator).
+    let pushed_filter_storage: Option<v2::ObjectFilter>;
+    let (filter, condition) = if let Some(v2::ConditionExpr::SharesTypeWith {
+        subject: cond_subj,
+        other,
+        kind,
+    }) = condition
+        && matches!(
+            cond_subj.as_ref(),
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::ThatSpell
+            )
+        )
+        && let v2::SubjectRef::Group(other_flt) = other.as_ref()
+        && other_flt.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+    {
+        let mut next = filter.cloned().unwrap_or_default();
+        next.predicates
+            .push(v2::FilterPredicate::SharesPropertyWith {
+                property: *kind,
+                reference: Box::new((**other).clone()),
+                negated: false,
+            });
+        pushed_filter_storage = Some(next);
+        (pushed_filter_storage.as_ref(), None)
+    } else {
+        (filter, condition)
+    };
     let is_spell_face = !matches!(program.kind, ProgramKind::Permanent(_));
     let is_self_cast_target = zone.is_none()
         && player == v2::PlayerRef::You
@@ -13243,6 +13302,33 @@ fn lower_zone_cast_permission_ext_into_program(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    let pushed_filter_storage: Option<v2::ObjectFilter>;
+    let (filter, condition) = if let Some(v2::ConditionExpr::SharesTypeWith {
+        subject: cond_subj,
+        other,
+        kind,
+    }) = condition
+        && matches!(
+            cond_subj.as_ref(),
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::ThatSpell
+            )
+        )
+        && let v2::SubjectRef::Group(other_flt) = other.as_ref()
+        && other_flt.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+    {
+        let mut next = filter.cloned().unwrap_or_default();
+        next.predicates
+            .push(v2::FilterPredicate::SharesPropertyWith {
+                property: *kind,
+                reference: Box::new((**other).clone()),
+                negated: false,
+            });
+        pushed_filter_storage = Some(next);
+        (pushed_filter_storage.as_ref(), None)
+    } else {
+        (filter, condition)
+    };
     let (spend_as_any_color, snow_mana_as_any_color) = match mana_source_filter {
         None => (spend_as_any_color, false),
         Some(src_flt) if spend_as_any_color && is_plain_snow_source_filter(src_flt) => {
@@ -17236,6 +17322,7 @@ fn lower_activation_cost_modifier_into_program(
                         minimum_total_mana: min_mana.unwrap_or(0),
                         except_mana: true,
                         scale: scale_expr,
+                        first_each_turn: false,
                     };
                     return push_static_ability(
                         program,
@@ -17588,7 +17675,27 @@ fn lower_activation_cost_modifier_into_program(
         }
     };
 
-    let cond = lower_opt_static_cond(condition, ctx)?;
+    let (first_each_turn, remaining_cond) = match condition {
+        Some(v2::ConditionExpr::Flag(v2::ConditionFlag::FirstTimeEachTurn)) => (true, None),
+        Some(v2::ConditionExpr::And(a, b))
+            if matches!(
+                a.as_ref(),
+                v2::ConditionExpr::Flag(v2::ConditionFlag::FirstTimeEachTurn)
+            ) =>
+        {
+            (true, Some(b.as_ref()))
+        }
+        Some(v2::ConditionExpr::And(a, b))
+            if matches!(
+                b.as_ref(),
+                v2::ConditionExpr::Flag(v2::ConditionFlag::FirstTimeEachTurn)
+            ) =>
+        {
+            (true, Some(a.as_ref()))
+        }
+        other => (false, other),
+    };
+    let cond = lower_opt_static_cond(remaining_cond, ctx)?;
     push_static_ability(
         program,
         StaticContinuousAbility::Modifier {
@@ -17601,6 +17708,7 @@ fn lower_activation_cost_modifier_into_program(
                 scale: scale_expr,
                 minimum_total_mana: min_mana.unwrap_or(0),
                 except_mana: rule_except_mana,
+                first_each_turn,
             },
         },
         cond,
