@@ -147,6 +147,11 @@ pub enum OrientationOp {
     TurnFaceUp,
     /// Turn each selected face-up permanent face down as a 2/2 creature (CR 708).
     TurnFaceDown,
+    /// Exile a valid meld pair and return them melded onto the battlefield (CR 701.37).
+    Meld {
+        enters_tapped: bool,
+        enters_attacking: bool,
+    },
 }
 
 /// Attachment mutations executed by [`ObjectMutation::Attach`].

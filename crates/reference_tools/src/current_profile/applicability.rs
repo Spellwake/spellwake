@@ -239,7 +239,7 @@ native!(StaticContinuousAbility, self, {
                 | StaticModifierRule::AdditionalSelfPlusOneCounter
                 | StaticModifierRule::DoubleCreatedTokens
                 | StaticModifierRule::ExtraEntryLoyalty
-                | StaticModifierRule::TwiceLoyaltyPerTurn
+                | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
         ),
         Self::EventReplacement { .. }
         | Self::ManaReplacement { .. }

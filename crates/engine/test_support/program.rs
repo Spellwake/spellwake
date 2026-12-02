@@ -3945,7 +3945,7 @@ impl StaticAbility {
             },
             Self::TwiceLoyaltyPerTurn { id } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
-                rule: StaticModifierRule::TwiceLoyaltyPerTurn,
+                rule: StaticModifierRule::TwiceLoyaltyPerTurn { self_only: false },
             },
             Self::LethalUsesPower { id } => StaticContinuousAbility::DamageRule {
                 id: StaticAbilityId(id),
@@ -10151,7 +10151,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::ExtraEntryLoyalty => {
                     json!({"tag":"ExtraEntryLoyalty","id":id.0})
                 }
-                StaticModifierRule::TwiceLoyaltyPerTurn => {
+                StaticModifierRule::TwiceLoyaltyPerTurn { .. } => {
                     json!({"tag":"TwiceLoyaltyPerTurn","id":id.0})
                 }
                 StaticModifierRule::AdditionalCreatureDeathTrigger => {

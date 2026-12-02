@@ -1188,7 +1188,11 @@ pub enum StaticModifierRule {
     /// If it is neither day nor night as this permanent enters / is on battlefield, it becomes day.
     BecomesDayIfNeither,
     ExtraEntryLoyalty,
-    TwiceLoyaltyPerTurn,
+    /// Controller may activate loyalty abilities twice per turn (all controlled planeswalkers when
+    /// `self_only` is false, or only this permanent when `self_only` is true, e.g. Urza, Planeswalker).
+    TwiceLoyaltyPerTurn {
+        self_only: bool,
+    },
     AdditionalCreatureDeathTrigger,
     /// Generalized CR 603.2d trigger multiplier (Panharmonicon, Teysa, Isshin, Yarok, Roaming Throne, etc.).
     AdditionalTrigger(Box<TriggerMultiplierRule>),

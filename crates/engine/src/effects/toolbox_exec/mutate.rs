@@ -859,7 +859,7 @@ impl EffectWindow {
                     if card
                         .card_id()
                         .and_then(|cid| self.programs.get(&cid))
-                        .is_some_and(|p| p.back_face().is_some())
+                        .is_some_and(|p| p.back_face().is_some() || p.meld_partner.is_some())
                     {
                         continue;
                     }
@@ -868,6 +868,22 @@ impl EffectWindow {
                     mutated.push(id);
                 }
                 succeeded = !mutated.is_empty();
+            }
+            ObjectMutation::Orientation(OrientationOp::Meld {
+                enters_tapped,
+                enters_attacking,
+            }) => {
+                if let Some(melded_id) = self.meld_objects(
+                    entry,
+                    index,
+                    &selected,
+                    *enters_tapped,
+                    *enters_attacking,
+                    ctx.append,
+                )? {
+                    mutated.push(melded_id);
+                    succeeded = true;
+                }
             }
             ObjectMutation::Regenerate => {
                 if !selected.is_empty() {

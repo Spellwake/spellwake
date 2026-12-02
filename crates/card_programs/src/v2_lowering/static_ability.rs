@@ -2831,28 +2831,31 @@ pub(crate) fn lower_static_into_program(
             )
         }
         v2::StaticAbility::ActivateLoyaltyTwiceEachTurn(subj) => {
-            let all_controlled_planeswalkers = match subj {
-                None => true,
+            let self_only = match subj {
+                None => false,
+                Some(v2::SubjectRef::SelfObject) => true,
                 Some(
                     v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-                ) => is_plain_typed_permanent_filter(
+                ) if is_plain_typed_permanent_filter(
                     f,
                     AstCardTypeMask::PLANESWALKER,
                     Some(ControllerRelation::You),
                     None,
-                ),
-                Some(_) => false,
+                ) =>
+                {
+                    false
+                }
+                Some(_) => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-activate-loyalty-twice-subject",
+                    ));
+                }
             };
-            if !all_controlled_planeswalkers {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-activate-loyalty-twice-subject",
-                ));
-            }
             push_static_ability(
                 program,
                 StaticContinuousAbility::Modifier {
                     id: ctx.alloc_static_id(),
-                    rule: StaticModifierRule::TwiceLoyaltyPerTurn,
+                    rule: StaticModifierRule::TwiceLoyaltyPerTurn { self_only },
                 },
                 None,
             )
@@ -5417,7 +5420,7 @@ pub(crate) fn lower_temporary_static(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
                         id: ctx.alloc_static_id(),
-                        rule: StaticModifierRule::TwiceLoyaltyPerTurn,
+                        rule: StaticModifierRule::TwiceLoyaltyPerTurn { self_only: false },
                     }),
                     duration,
                 ),
@@ -5618,7 +5621,7 @@ fn temporary_static_allowed_in_context(
                 | StaticModifierRule::IgnoreLegendForSelector(_)
                 | StaticModifierRule::AttachmentRestriction(_)
                 | StaticModifierRule::RetainMana { .. }
-                | StaticModifierRule::TwiceLoyaltyPerTurn
+                | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
                 | StaticModifierRule::SpendManaAsAnyColor { .. }
                 | StaticModifierRule::OtherPermanentsEntryTap { .. }

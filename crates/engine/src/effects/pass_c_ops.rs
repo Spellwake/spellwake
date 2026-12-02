@@ -2848,9 +2848,17 @@ impl EffectWindow {
                             crate::toolbox::StateTrackValue::Int(final_result_int.clone()),
                         );
                         if let Some(cur) = self.resolution_cursor_mut() {
+                            let distinct_count =
+                                rolls.iter().copied().collect::<BTreeSet<u16>>().len();
                             cur.results.die_roll_ready = false;
                             cur.results.last_die_rolls.clear();
                             cur.results.last_die_roll = Some(final_result_int.clone());
+                            cur.env.bind(
+                                crate::toolbox::BindingId::DISTINCT_DIE_RESULTS,
+                                crate::toolbox::ExecValue::Int(RulesInteger::from_usize(
+                                    distinct_count,
+                                )),
+                            );
                             if let Some(other) = unchosen_result {
                                 cur.results.last_action_count = Some(final_result_int.clone());
                                 cur.env.bind(

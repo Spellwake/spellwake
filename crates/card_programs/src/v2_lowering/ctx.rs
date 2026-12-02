@@ -163,6 +163,8 @@ pub(crate) struct LowerCtx<'a> {
     /// True when `as_enters_body` on this face includes a sacrifice whose count was recorded into
     /// the source permanent's `"v2:as_enters_sacrificed"` object state track.
     pub has_as_enters_sacrifice: bool,
+    /// Printed name of this card's meld partner when lowering a `layout == "meld"` part (CR 701.37).
+    pub meld_partner_name: Option<String>,
     /// Explicit scope-carried binding environment for anaphora, player references, and pairs.
     pub bindings: BindingEnv,
 }
@@ -285,6 +287,7 @@ impl<'a> LowerCtx<'a> {
             counter_kind_binding: None,
             track_player_action_count: false,
             has_as_enters_sacrifice: false,
+            meld_partner_name: None,
             bindings: BindingEnv::default(),
         }
     }
