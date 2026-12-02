@@ -337,6 +337,139 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 0a00. Fuse `[DealDamage, PreventUpToDamage]` (including `BindVariable` around
+        //       `PreventUpToDamage`, e.g. Errant Minion / Power Leak: "This Aura deals 2 damage to
+        //       that player. Prevent X of that damage, where X is the amount of mana that player
+        //       paid this way.") by installing the damage-prevention shield immediately before the
+        //       damage instruction.
+        if let v2::Effect::DealDamage {
+            source,
+            target,
+            divided_by: None,
+            ..
+        } = &effects[i]
+            && let Some(next_eff) = effects.get(i + 1)
+        {
+            let prevent_amt: Option<&v2::ValueExpr> = match next_eff {
+                v2::Effect::PreventUpToDamage {
+                    target: None,
+                    amount,
+                    up_to: false,
+                } => Some(amount),
+                v2::Effect::BindVariable { var, expr, body } => match body.as_slice() {
+                    [
+                        v2::Effect::PreventUpToDamage {
+                            target: None,
+                            amount: v2::ValueExpr::Var(v),
+                            up_to: false,
+                        },
+                    ] if v == var => Some(expr),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(prev_amt) = prevent_amt {
+                let shield_target = if matches!(source, v2::SubjectRef::SelfObject)
+                    && matches!(target, v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer))
+                {
+                    None
+                } else {
+                    Some(target)
+                };
+                lower_prevent_damage(
+                    Some(prev_amt),
+                    false,
+                    Some(source),
+                    shield_target,
+                    &v2::Duration::UntilEndOfTurn,
+                    acc,
+                    ctx,
+                )?;
+                lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
+                i += 2;
+                continue;
+            }
+        }
+
+        // 0a00b. Fuse `[Optional(EachPlayer, [Draw(up_to: limit)]), ForEach(CardLessThanDrawn { limit }, [AdjustLife(ThatPlayer, Gain, k)])]`
+        //        (e.g. Truce, Temporary Truce: "Each player may draw up to two cards. For each card
+        //        less than two a player draws this way, that player gains 2 life.").
+        if let v2::Effect::Optional {
+            actor: v2::PlayerRef::EachPlayer,
+            body: opt_body,
+        } = &effects[i]
+            && let [
+                v2::Effect::ZoneOp {
+                    actor: v2::PlayerRef::EachPlayer,
+                    op: v2::ZoneOpKind::Draw,
+                    count:
+                        Some(v2::CountSpec {
+                            count: draw_max_expr,
+                            up_to: true,
+                            any_number: false,
+                        }),
+                    ..
+                },
+            ] = opt_body.as_slice()
+            && let Some(v2::Effect::ForEach {
+                over: v2::ForEachDomain::CardLessThanDrawn { limit },
+                body: less_body,
+            }) = effects.get(i + 1)
+            && value::lower_value_const(draw_max_expr) == Some(i32::from(*limit))
+            && let [
+                v2::Effect::AdjustLife {
+                    player: v2::PlayerRef::ThatPlayer,
+                    amount: life_per_card,
+                    op: v2::LifeOp::Gain,
+                },
+            ] = less_body.as_slice()
+            && let Some(life_k) = value::lower_value_const(life_per_card)
+            && life_k > 0
+        {
+            let n_slot = ctx.alloc_binding()?;
+            let loop_player = PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer);
+            let less_expr = EngineValueExpr::Sub(
+                Box::new(EngineValueExpr::literal(i64::from(*limit))),
+                Box::new(EngineValueExpr::BoundInt(n_slot)),
+            );
+            let gain_expr = EngineValueExpr::Scale {
+                expr: Box::new(less_expr),
+                factor: i64::from(life_k).into(),
+            };
+            let loop_body = ExecutableBody::new(
+                BodyTarget::None,
+                vec![
+                    Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: loop_player.clone(),
+                        domain: PromptDomain::Number {
+                            min: Box::new(EngineValueExpr::literal(0)),
+                            max: Box::new(EngineValueExpr::literal(i64::from(*limit))),
+                        },
+                        category: ChoiceCategory::Generic,
+                        bind_to: n_slot,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: true,
+                        option_branches: Vec::new(),
+                    })),
+                    Instruction::DrawCards(Box::new(
+                        spellwake_engine::toolbox::DrawCardsSpec::simple(
+                            loop_player.clone(),
+                            EngineValueExpr::BoundInt(n_slot),
+                        ),
+                    )),
+                    Instruction::AdjustLife(Box::new(AdjustLifeSpec::gain(loop_player, gain_expr))),
+                ],
+            );
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(loop_body),
+            });
+            i += 2;
+            continue;
+        }
+
         // 0a0. Consume `PriorActionCount(DealtDamageThisWay | EnergyPaidThisWay | ThatMany)` from a
         //      preceding `"you may pay any amount of {E}"` prompt (e.g. Harnessed Lightning).
         if let Some(slot) = last_energy_paid_slot
@@ -19843,10 +19976,16 @@ fn delayed_body_moves_under_its_owner(body: &[v2::Effect]) -> bool {
     body.iter().any(|eff| match eff {
         v2::Effect::ZoneOp {
             to:
-                Some(v2::ZoneDest {
-                    under_control: Some(v2::ZoneOwner::ItsOwner),
-                    ..
-                }),
+                Some(
+                    v2::ZoneDest {
+                        under_control: Some(v2::ZoneOwner::ItsOwner),
+                        ..
+                    }
+                    | v2::ZoneDest {
+                        owner: v2::ZoneOwner::ItsOwner,
+                        ..
+                    },
+                ),
             ..
         } => true,
         v2::Effect::Optional { body: inner, .. }

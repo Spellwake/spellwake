@@ -91,6 +91,9 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Werewolf".to_string(),
         "Wizard".to_string(),
         "Wolf".to_string(),
+        "Wurm".to_string(),
+        "Mutant".to_string(),
+        "Samurai".to_string(),
         "Zombie".to_string(),
     ];
     members.sort();
@@ -31757,5 +31760,330 @@ fn wave_b15_gilded_drake_illegal_target_resolution_and_tomik_zoned_land_protecti
     assert!(
         gy_res.is_err(),
         "Tomik must prevent Bob from targeting a land card in a graveyard"
+    );
+}
+
+#[test]
+fn remand_counters_spell_to_owners_hand_and_draws_card() {
+    let vocab = test_vocab();
+    let remand = compile_card(
+        &vocab,
+        "Remand",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Counter target spell. If that spell is countered this way, put it into its owner's hand instead of into that player's graveyard.\nDraw a card.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let island = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: remand,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: island,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (BOB, ManaType::Blue, 2)],
+    );
+
+    // Alice casts Lightning Bolt targeting Bob.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bolt_entry = game.execution().window().entries()[0].id();
+
+    // Alice passes priority; Bob casts Remand targeting Lightning Bolt.
+    game = pass(&game);
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Stack(bolt_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    // Resolve Remand: Lightning Bolt is returned to Alice's hand (not graveyard), and Bob draws Island.
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Hand(ALICE),
+        "Remand must return the countered spell to its owner's hand instead of graveyard"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Hand(BOB),
+        "Remand must also draw a card for its controller"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        20.into(),
+        "Countered Lightning Bolt must not deal damage to Bob"
+    );
+}
+
+#[test]
+fn renegade_krasis_evolves_trigger_puts_counter_on_other_plus_one_creatures() {
+    let vocab = test_vocab();
+    let krasis = compile_card(
+        &vocab,
+        "Renegade Krasis",
+        "Creature — Beast Mutant",
+        Some("{1}{G}{G}"),
+        Some(("3", "2")),
+        "Evolve\nWhenever this creature evolves, put a +1/+1 counter on each other creature you control with a +1/+1 counter on it.",
+    );
+    let ally_with_counter = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let ally_without_counter = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let big_creature = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature — Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let booster = compile_card(
+        &vocab,
+        "Battlegrowth",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Put a +1/+1 counter on target creature.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: krasis,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ally_with_counter,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ally_without_counter,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: big_creature,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: booster,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 7)],
+    );
+
+    let plus_one_of = |g: &GameState, card: u64| {
+        let id = object(g, card).id();
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(id)
+            .unwrap()
+            .plus_one_counters
+            .clone()
+    };
+
+    // Put a +1/+1 counter on ally_with_counter (CardId(2)).
+    let ally_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: Some(TargetRef::Object(ally_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(plus_one_of(&game, 2), 1.into());
+
+    // Cast Craw Wurm (6/4) -> enters, triggers Renegade Krasis's Evolve -> Krasis evolves (0 -> 1)
+    // -> StatusTriggerKind::Evolves fires -> puts a +1/+1 counter on ally_with_counter (1 -> 2),
+    // leaving ally_without_counter at 0.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 6)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Craw Wurm enters, queues Evolve trigger
+    game = resolve_top(&game); // Evolve resolves, emits CreatureEvolved, queues Evolves trigger
+    assert_eq!(
+        plus_one_of(&game, 1),
+        1.into(),
+        "Krasis should have 1 +1/+1 counter"
+    );
+    assert!(
+        !game.execution().window().entries().is_empty(),
+        "Renegade Krasis's Evolves trigger must be on the stack"
+    );
+    game = resolve_top(&game); // Evolves trigger resolves
+    assert_eq!(
+        plus_one_of(&game, 2),
+        2.into(),
+        "Other creature with a +1/+1 counter must receive an additional +1/+1 counter; triggered={:?}",
+        game.execution()
+            .programs()
+            .find(|(cid, _)| *cid == CardId(1))
+            .unwrap()
+            .1
+            .triggered
+    );
+    assert_eq!(
+        plus_one_of(&game, 3),
+        0.into(),
+        "Other creature without a +1/+1 counter must remain at 0 counters"
+    );
+}
+
+#[test]
+fn yuriko_blade_of_the_mighty_attacks_player_alone_grants_double_strike() {
+    let vocab = test_vocab();
+    let yuriko = compile_card(
+        &vocab,
+        "Yuriko, Blade of the Mighty",
+        "Legendary Creature — Human Samurai",
+        Some("{1}{W}{B}"),
+        Some(("2", "3")),
+        "During combat, players can't cast spells or activate abilities that aren't mana abilities.\nWhenever a creature you control attacks a player alone, it gains double strike until end of turn.",
+    );
+    let attacker = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: yuriko,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attacker,
+            },
+        ],
+        &[],
+    );
+
+    let attacker_id = object(&game, 2).id();
+    while !matches!(
+        game.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        game = pass(&game);
+    }
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: attacker_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // AttackTriggerMode::AloneAtPlayer trigger should be on the stack; resolve it.
+    assert!(
+        !game.execution().window().entries().is_empty(),
+        "Yuriko's attacks-a-player-alone trigger must fire"
+    );
+    game = resolve_top(&game);
+
+    let evaluated = game.execution().evaluated_characteristics().unwrap();
+    let bear_view = evaluated.get(attacker_id).unwrap();
+    assert!(
+        bear_view.has_keyword(spellwake_engine::characteristics::KeywordAbility::DoubleStrike),
+        "Alone attacker must gain double strike until end of turn"
     );
 }

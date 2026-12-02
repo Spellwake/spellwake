@@ -198,6 +198,8 @@ impl EffectWindow {
                             } else {
                                 ObjectDestination::LibraryBottom
                             }
+                        } else if matches!(destination, CounterDestination::Hand) {
+                            ObjectDestination::Hand
                         } else if matches!(
                             destination,
                             CounterDestination::BattlefieldUnderController

@@ -1272,11 +1272,47 @@ fn lower_discard(
         .transpose()?;
 
     if is_random {
+        let actor_sel = atoms::lower_player_ref(actor, acc, ctx)?;
+        let chooser = resolve_choice_player(actor, chosen_player, &actor_sel, acc, ctx)?;
+        let mut src = ObjectQuery::zone(QueryZone::Hand(Box::new(actor_sel)), engine_filter);
+        if let Some(eq) = exc_q {
+            src = ObjectQuery::difference(src, eq);
+        }
         let amt = match eff_count {
+            Some(cs) if cs.up_to || cs.any_number => {
+                let max_expr = if cs.any_number {
+                    value::lower_value_expr(
+                        &v2::ValueExpr::PlayerStat {
+                            player: actor,
+                            stat: ast::PlayerStatKind::CardsInHand,
+                        },
+                        ctx,
+                    )?
+                } else if ctx.in_loop_player {
+                    let normalized = normalize_loop_player_value_expr(&cs.count);
+                    effect::register_value_expr_player_targets(&normalized, acc, ctx)?;
+                    value::lower_value_expr(&normalized, ctx)?
+                } else {
+                    effect::register_value_expr_player_targets(&cs.count, acc, ctx)?;
+                    value::lower_value_expr(&cs.count, ctx)?
+                };
+                let count_slot = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: chooser.clone(),
+                    domain: PromptDomain::Number {
+                        min: Box::new(EngineValueExpr::literal(0)),
+                        max: Box::new(max_expr),
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to: count_slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: true,
+                    option_branches: Vec::new(),
+                })));
+                EngineValueExpr::BoundInt(count_slot)
+            }
             Some(cs) => {
-                if cs.up_to || cs.any_number {
-                    return Err(LoweringError::Unsupported("v2:discard-random-up-to"));
-                }
                 if ctx.in_loop_player {
                     let normalized = normalize_loop_player_value_expr(&cs.count);
                     effect::register_value_expr_player_targets(&normalized, acc, ctx)?;
@@ -1288,12 +1324,6 @@ fn lower_discard(
             }
             None => EngineValueExpr::literal(1),
         };
-        let actor_sel = atoms::lower_player_ref(actor, acc, ctx)?;
-        let chooser = resolve_choice_player(actor, chosen_player, &actor_sel, acc, ctx)?;
-        let mut src = ObjectQuery::zone(QueryZone::Hand(Box::new(actor_sel)), engine_filter);
-        if let Some(eq) = exc_q {
-            src = ObjectQuery::difference(src, eq);
-        }
         return emit_zone_op(
             src,
             ZoneSelection::Random {
@@ -2155,6 +2185,7 @@ fn lower_counter_spell(
         Some(dest) => match (dest.zone, dest.library_position) {
             (v2::ZoneKind::Graveyard, None) => CounterDestination::Graveyard,
             (v2::ZoneKind::Exile, None) => CounterDestination::Exile,
+            (v2::ZoneKind::Hand, None) => CounterDestination::Hand,
             (v2::ZoneKind::Battlefield, None)
                 if matches!(dest.under_control, None | Some(v2::ZoneOwner::You)) =>
             {
@@ -5800,10 +5831,29 @@ pub(crate) fn lower_unless_mana_cost_options(
         }
         v2::Cost::ScaledMana { base, scale } => {
             let (fixed, x_count, hybrids) = atoms::lower_mana_cost(base)?;
-            if !hybrids.is_empty() || x_count > 0 || !fixed.required.is_empty() {
+            if !hybrids.is_empty() || !fixed.required.is_empty() {
                 return Err(LoweringError::Unsupported(
                     "v2:unless-pay-scaled-colored-mana",
                 ));
+            }
+            if x_count > 0 {
+                if fixed.generic != 0.into() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:unless-pay-scaled-colored-mana",
+                    ));
+                }
+                let Some(k) = value::lower_value_const(scale) else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:unless-pay-scaled-colored-mana",
+                    ));
+                };
+                let x_expr = value::lower_value_expr(&v2::ValueExpr::Var(v2::VarName::X), ctx)?;
+                let factor = i64::from(x_count).saturating_mul(i64::from(k));
+                let extra_generic = EngineValueExpr::Scale {
+                    expr: Box::new(x_expr),
+                    factor: factor.into(),
+                };
+                return Ok((vec![ManaCost::free()], extra_generic));
             }
             let scale_expr = value::lower_value_expr(scale, ctx)?;
             let extra_generic = EngineValueExpr::Scale {

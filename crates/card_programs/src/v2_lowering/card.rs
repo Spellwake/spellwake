@@ -2131,6 +2131,10 @@ fn is_spell_delayed_event(ev: &v2::TriggerEvent) -> bool {
             step: spellwake_oracle_compiler::ast::TurnStepAst::BeginningOfCombat,
             owner: v2::StepOwner::Each,
         } => true,
+        v2::TriggerEvent::SubjectState {
+            event: v2::SubjectTriggerKind::AttacksAndNotBlocked,
+            ..
+        } => true,
         _ => false,
     }
 }
@@ -2903,10 +2907,7 @@ fn lower_face_v2_inner(
             continue;
         }
         if kw.kind == v2::KeywordKind::Backup {
-            if !compiled.statics.is_empty()
-                || !compiled.replacements.is_empty()
-                || !compiled.spell_effects.is_empty()
-            {
+            if !compiled.replacements.is_empty() || !compiled.spell_effects.is_empty() {
                 return Err(LoweringError::Unsupported("v2:kw:backup-complex-face"));
             }
             let Some(v2::KeywordParam::Number(n)) = kw.param else {
@@ -2915,7 +2916,7 @@ fn lower_face_v2_inner(
             if n == 0 {
                 return Err(LoweringError::Unsupported("v2:kw:backup-zero"));
             }
-            if compiled.abilities.is_empty() {
+            if compiled.abilities.is_empty() && compiled.statics.is_empty() {
                 let mut printed_below = BTreeSet::new();
                 for next_kw in &compiled.keywords[kw_idx + 1..] {
                     if next_kw.kind == v2::KeywordKind::Backup {
@@ -2945,6 +2946,7 @@ fn lower_face_v2_inner(
                         .cloned()
                         .collect(),
                     abilities: compiled.abilities.clone(),
+                    statics: compiled.statics.clone(),
                     ..CompiledFaceV2::default()
                 };
                 let (granted, activated_restricted) =
@@ -2957,10 +2959,32 @@ fn lower_face_v2_inner(
                 if !granted.zone_replacements.is_empty() {
                     return Err(LoweringError::Unsupported("v2:granted:replacements"));
                 }
-                if !granted.statics.is_empty() {
-                    return Err(LoweringError::Unsupported("v2:kw:backup-complex-face"));
-                }
                 let mut parts: Vec<ResolvedPartSpec> = Vec::new();
+                let self_selector = PermanentSelector {
+                    controller: ControllerSelector::SourceItself,
+                    ..PermanentSelector::default()
+                };
+                for st in granted.statics {
+                    if let StaticContinuousAbility::Battlefield {
+                        selector,
+                        parts: st_parts,
+                        ..
+                    } = st
+                        && selector == self_selector
+                        && st_parts
+                            .0
+                            .iter()
+                            .all(|p| matches!(p, StaticPart::BlockingRestriction(_)))
+                    {
+                        for p in st_parts.0 {
+                            if let StaticPart::BlockingRestriction(br) = p {
+                                parts.push(ResolvedPartSpec::BlockingRestriction(br));
+                            }
+                        }
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:kw:backup-complex-face"));
+                    }
+                }
                 if !granted.keywords.is_empty() {
                     parts.push(ResolvedPartSpec::Abilities(AbilityChange::grant_keywords(
                         granted.keywords,
@@ -3263,6 +3287,37 @@ fn lower_face_v2_inner(
                         .any(|k| matches!(k.kind, v2::KeywordKind::Bestow));
                 let mut lowered =
                     lower_triggered_ability(trigger, &fused_body, is_attachment, &mut ctx)?;
+                // On an instant/sorcery spell, "When you discard this card, ..." is lowered from
+                // `PlayerAction { You, CardDiscarded }` into a self-matching discard trigger active
+                // across zones (e.g. Edgar's Awakening).
+                if is_spell
+                    && matches!(
+                        trigger.events.as_slice(),
+                        [v2::TriggerEvent::PlayerAction {
+                            player: v2::PlayerRef::You,
+                            action: v2::PlayerTriggerKind::CardDiscarded,
+                        }]
+                    )
+                {
+                    for tr in &mut lowered {
+                        if matches!(
+                            tr.condition.event,
+                            TriggerEvent::PlayerAction {
+                                action: spellwake_engine::program::PlayerTriggerAction::Discarded,
+                                ..
+                            }
+                        ) {
+                            tr.condition.event = TriggerEvent::PlayerAction {
+                                player: PlayerRelation::Controller,
+                                action:
+                                    spellwake_engine::program::PlayerTriggerAction::DiscardedMatching(
+                                        ObjectFilter::self_object(),
+                                    ),
+                            };
+                            tr.condition.zone = TriggerZone::Any;
+                        }
+                    }
+                }
                 if trigger
                     .intervening_if
                     .as_ref()
@@ -5522,7 +5577,7 @@ fn lower_station_table_rows(
                 {
                     StaticPart::GrantAnyColorMana
                 }
-                _ => return Err(LoweringError::Unsupported("v2:station:complex-mana")),
+                other => StaticPart::GrantMana(Box::new(other)),
             };
             parts.push(part);
         }

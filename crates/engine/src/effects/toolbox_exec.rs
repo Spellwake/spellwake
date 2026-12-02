@@ -728,8 +728,11 @@ impl EffectWindow {
                     ),
                 ]);
                 let affected: BTreeSet<ObjectId> = match recipients {
-                    crate::program::ProtectionRecipients::TargetPermanent => {
-                        match self.instruction_target(entry)?.choice().target {
+                    crate::program::ProtectionRecipients::TargetPermanent => entry
+                        .targets()
+                        .targets()
+                        .iter()
+                        .filter_map(|bound| match bound.choice().target {
                             TargetRef::Object(id)
                                 if self
                                     .window
@@ -737,11 +740,11 @@ impl EffectWindow {
                                     .get(id)
                                     .is_some_and(|c| c.zone() == ObjectZone::Battlefield) =>
                             {
-                                BTreeSet::from([id])
+                                Some(id)
                             }
-                            _ => BTreeSet::new(),
-                        }
-                    }
+                            _ => None,
+                        })
+                        .collect(),
                     crate::program::ProtectionRecipients::AbilitySource => match source_object {
                         Some(id)
                             if self
