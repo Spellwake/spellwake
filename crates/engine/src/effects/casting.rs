@@ -2018,6 +2018,10 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
+        let via_alternative = via_flashback
+            || via_gy_alt_cost.is_some()
+            || payment.use_alternative
+            || external_alternative.is_some();
         if payment.fused
             && let Some(split) = split
         {
@@ -2029,6 +2033,7 @@ impl EffectWindow {
                         actor,
                         turn,
                         payment.chosen_x.as_ref(),
+                        via_alternative,
                     )?
                 {
                     return Err(EffectError::InvalidCastResource);
@@ -2041,6 +2046,7 @@ impl EffectWindow {
                 actor,
                 turn,
                 payment.chosen_x.as_ref(),
+                via_alternative,
             )?
         {
             return Err(EffectError::InvalidCastResource);
@@ -5241,7 +5247,7 @@ impl EffectWindow {
         caster: SeatId,
         turn: Option<&TurnScheduler>,
     ) -> Result<bool, EffectError> {
-        self.cast_timing_satisfied_with_x(restriction, source, caster, turn, None)
+        self.cast_timing_satisfied_with_x(restriction, source, caster, turn, None, false)
     }
 
     fn cast_timing_satisfied_with_x(
@@ -5251,6 +5257,7 @@ impl EffectWindow {
         caster: SeatId,
         turn: Option<&TurnScheduler>,
         chosen_x: Option<&RulesInteger>,
+        via_alternative: bool,
     ) -> Result<bool, EffectError> {
         use crate::program::CastTimingRestriction as R;
         use crate::turn::{Phase, Step};
@@ -5355,9 +5362,30 @@ impl EffectWindow {
                 };
                 Ok(crate::characteristics::eval_world_condition(&ctx, cond))
             }
+            R::WhenAlternativeCast(inner) => {
+                if via_alternative {
+                    self.cast_timing_satisfied_with_x(
+                        inner,
+                        source,
+                        caster,
+                        turn,
+                        chosen_x,
+                        via_alternative,
+                    )
+                } else {
+                    Ok(true)
+                }
+            }
             R::All(items) => {
                 for item in items {
-                    if !self.cast_timing_satisfied_with_x(item, source, caster, turn, chosen_x)? {
+                    if !self.cast_timing_satisfied_with_x(
+                        item,
+                        source,
+                        caster,
+                        turn,
+                        chosen_x,
+                        via_alternative,
+                    )? {
                         return Ok(false);
                     }
                 }

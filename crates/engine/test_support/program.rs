@@ -9589,6 +9589,12 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"ExileMatchingExt","id":id.0,"filter":format!("{filter:?}"),"linked_to_source":linked_to_source,"free":free,"any_color":any_color,"lands_allowed":lands_allowed,"once_each_turn":once_each_turn,"own_turn_only":own_turn_only})
                 }
+                CastPermissionRule::TapFilterForMana {
+                    filter,
+                    restriction,
+                } => {
+                    json!({"tag":"TapFilterForMana","id":id.0,"filter":format!("{filter:?}"),"restriction":format!("{restriction:?}")})
+                }
             };
         }
         StaticContinuousAbility::CostModifier { id, modifier } => {

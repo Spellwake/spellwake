@@ -1208,11 +1208,10 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
-        // 3a1d. Fuse `[MutateObject(GrantKeywords([Flashback|Foretell])), ApplyContinuous(KeywordCostFormula ...)]`
-        //       (Sphinx of Forgotten Lore, Ethereal Valkyrie) and
-        //       `[ScopedDuration(GrantPlayPermission ...), BranchCondition(CastThisWay, ...)]`
-        //       (Gwenom, Nashi, Osteomancer Adept).
-        if let Some(next_i) = try_fuse_temp_cast_permission_riders(effects, i, acc, ctx)? {
+        // 3a1d. Special sequence lowerings (CR 707.12 copy-card, TapFilterForMana, temp cast riders).
+        if let Some(next_i) = mutation::try_lower_special_effect_sequence(effects, i, acc, ctx)?
+            .or(try_fuse_temp_cast_permission_riders(effects, i, acc, ctx)?)
+        {
             i = next_i;
             continue;
         }

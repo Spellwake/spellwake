@@ -4844,7 +4844,12 @@ impl EffectWindow {
                 self.window
                     .cards()
                     .iter()
-                    .filter(|card| card.zone() == ObjectZone::Battlefield)
+                    .filter(|card| {
+                        matches!(
+                            card.zone(),
+                            ObjectZone::Battlefield | ObjectZone::Graveyard(_)
+                        )
+                    })
                     .map(|card| TargetRef::Object(card.id())),
             )
             .filter(|target| {

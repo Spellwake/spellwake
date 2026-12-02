@@ -569,6 +569,9 @@ pub(crate) struct CharacteristicState {
     pub(crate) kicker_counts: BTreeMap<ObjectId, BTreeMap<usize, RulesInteger>>,
     pub(crate) bestowed_spells: BTreeSet<ObjectId>,
     pub(crate) bestowed_auras: BTreeMap<ObjectId, ContinuousEffectId>,
+    /// Tracks the battlefield permanent most recently put onto the battlefield by an Aura's ability
+    /// (for CR 303.4 "enchant creature put onto the battlefield with this Aura").
+    pub(crate) source_returned_permanent: BTreeMap<ObjectId, ObjectId>,
     reconfigure_effects: BTreeMap<ObjectId, ContinuousEffectId>,
     next_effect: u64,
     next_timestamp: u64,
@@ -831,6 +834,7 @@ impl Default for CharacteristicState {
             kicker_counts: BTreeMap::new(),
             bestowed_spells: BTreeSet::new(),
             bestowed_auras: BTreeMap::new(),
+            source_returned_permanent: BTreeMap::new(),
             reconfigure_effects: BTreeMap::new(),
             next_effect: 1,
             next_timestamp: 1,
@@ -2114,7 +2118,10 @@ impl CharacteristicState {
         &mut self,
         live: &BTreeSet<ObjectId>,
         linked_counter_sources: &BTreeSet<ObjectId>,
+        cards: &GameObjects,
     ) {
+        self.source_returned_permanent
+            .retain(|src, _| live.contains(src));
         self.entry_copies.retain(|id, _| live.contains(id));
         self.mutated_entry_faces
             .retain(|object, _| live.contains(object));
@@ -2199,7 +2206,12 @@ impl CharacteristicState {
         self.attachments.retain(|source, host| {
             live.contains(source)
                 && match host {
-                    crate::targets::TargetRef::Object(object) => live.contains(object),
+                    crate::targets::TargetRef::Object(object) => {
+                        live.contains(object)
+                            || cards
+                                .get(*object)
+                                .is_some_and(|card| matches!(card.zone(), ObjectZone::Graveyard(_)))
+                    }
                     crate::targets::TargetRef::Player(_) => true,
                     crate::targets::TargetRef::Stack(_) => false,
                 }

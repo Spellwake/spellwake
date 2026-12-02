@@ -689,9 +689,23 @@ pub(crate) fn lower_object_mutation(
             }
             let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let mut granted_enchant: Option<EnchantRestriction> = None;
+            let mut clean_face = face.clone();
+            let mut remaining_kws = Vec::with_capacity(clean_face.keywords.len());
+            for kw in clean_face.keywords {
+                if kw.kind == v2::KeywordKind::Enchant {
+                    if granted_enchant.is_some() {
+                        return Err(LoweringError::Unsupported("v2:kw:duplicate-attachment"));
+                    }
+                    granted_enchant = Some(lower_enchant_spec(&kw, ctx)?);
+                } else {
+                    remaining_kws.push(kw);
+                }
+            }
+            clean_face.keywords = remaining_kws;
             let (granted, activated_restricted) = ctx
                 .with_granted_ability_ctx(true, |inner_ctx| {
-                    card::lower_granted_face_with_restrictions(face, inner_ctx)
+                    card::lower_granted_face_with_restrictions(&clean_face, inner_ctx)
                 })?;
             if !granted.static_conditions.is_empty() {
                 return Err(LoweringError::Unsupported(
@@ -706,6 +720,11 @@ pub(crate) fn lower_object_mutation(
             } else {
                 Some(AbilityChange::grant_keywords(granted.keywords))
             };
+            if let Some(enchant) = granted_enchant {
+                ability_change
+                    .get_or_insert_with(AbilityChange::default)
+                    .granted_attachment = Some(AttachmentKind::Aura(enchant));
+            }
             for mut act in granted.activated {
                 act.id = ActivatedAbilityId(0);
                 parts.push(ResolvedPartSpec::GrantActivated(Box::new(act)));
@@ -2323,6 +2342,19 @@ pub(crate) fn lower_object_mutation(
             )
         }
         v2::ObjectMutation::LoseQuotedAbility(face) => {
+            let is_enchant_only = face.is_ok()
+                && face.keywords.len() == 1
+                && face.keywords[0].kind == v2::KeywordKind::Enchant
+                && face.abilities.is_empty()
+                && face.spell_effects.is_empty()
+                && face.statics.is_empty()
+                && face.replacements.is_empty();
+            if is_enchant_only {
+                // Enchant restriction replacement (e.g. Animate Dead / Dance of the Dead) is
+                // applied atomically by the immediately following GrantAbility(Enchant ...) via
+                // AbilityChange.granted_attachment, which replaces the Aura's attachment_kind in Layer 6.
+                return Ok(());
+            }
             let is_damage_prevention_only = face.is_ok()
                 && face.keywords.is_empty()
                 && face.abilities.is_empty()
@@ -9795,6 +9827,8 @@ fn lower_mutation_source_and_selection(
                 ObjectQuery::zone(QueryZone::Stack, ef)
             } else if f_clean.flags.contains(v2::FilterFlags::SUSPENDED) {
                 ObjectQuery::zone(QueryZone::Exile, ef)
+            } else if f_clean.any_card && f_clean.flags.contains(v2::FilterFlags::ENCHANTED) {
+                ObjectQuery::AttachedHost
             } else if f_clean.any_card
                 && f_clean.all_types.is_empty()
                 && f_clean.any_types.is_empty()
@@ -11050,8 +11084,46 @@ fn lower_enchant_spec(
     match &spec.param {
         None => Ok(EnchantRestriction::Player),
         Some(v2::KeywordParam::Filter(flt)) => {
+            if flt.zones.len() == 1
+                && flt.zones[0].zone == v2::ZoneKind::Graveyard
+                && !flt.any_spell
+                && !flt.is_ability
+            {
+                let mut gy_flt = flt.clone();
+                let owner_rel = match gy_flt.zones.remove(0).owner {
+                    v2::ZoneOwner::You | v2::ZoneOwner::Default => {
+                        Some(spellwake_oracle_compiler::ast::ControllerRelation::You)
+                    }
+                    v2::ZoneOwner::Opponent => {
+                        Some(spellwake_oracle_compiler::ast::ControllerRelation::Opponent)
+                    }
+                    v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => None,
+                    _ => return Err(LoweringError::Unsupported("v2:kw:enchant-non-permanent")),
+                };
+                if let Some(rel) = owner_rel
+                    && gy_flt.owner.is_none()
+                {
+                    gy_flt.owner = Some(rel);
+                }
+                gy_flt.any_card = false;
+                let obj = filter::lower_object_filter(&gy_flt, ctx)?;
+                return Ok(EnchantRestriction::GraveyardCard(obj));
+            }
             if !flt.zones.is_empty() || flt.any_spell || flt.any_card || flt.is_ability {
                 return Err(LoweringError::Unsupported("v2:kw:enchant-non-permanent"));
+            }
+            if flt.predicates == [v2::FilterPredicate::PutOntoBattlefieldWithSelf]
+                && flt.any_types == spellwake_oracle_compiler::ast::CardTypeMask::CREATURE
+                && flt.all_types.is_empty()
+                && flt.forbidden_types.is_empty()
+                && flt.subtypes.is_empty()
+                && flt.forbidden_subtypes.is_empty()
+                && flt.any_colors.is_empty()
+                && flt.forbidden_colors.is_empty()
+                && flt.controller.is_none()
+                && flt.owner.is_none()
+            {
+                return Ok(EnchantRestriction::CreaturePutOntoBattlefieldBySource);
             }
             let obj = filter::lower_object_filter(flt, ctx)?;
             if obj == EngineObjectFilter::any() {
@@ -12170,4 +12242,161 @@ pub(super) fn try_lower_die_roll_extreme_branch(
         body: Box::new(sub_body),
     });
     Ok(true)
+}
+
+/// Wave B25 reusable sequence lowerings (kept out of `effect.rs` to prevent bloat):
+/// 1. CR 707.12 card copy + optional cast (+ optional `IfPrevious` followup), e.g. Spellweaver Volute.
+/// 2. Temporary `TapFilterForMana` (+ optional `ManaRule(SpendRestriction)`), e.g. Piracy.
+pub(super) fn try_lower_special_effect_sequence(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    // 1. CR 707.12 card copy + optional cast without paying mana cost (+ optional IfPrevious).
+    if let v2::Effect::CopyObject {
+        actor: v2::PlayerRef::You,
+        subject,
+        count: v2::ValueExpr::Const(1),
+        exceptions,
+        ..
+    } = &effects[i]
+        && exceptions.is_empty()
+        && matches!(
+            subject,
+            v2::SubjectRef::Group(f) if f.any_card && f.flags.contains(v2::FilterFlags::ENCHANTED)
+        )
+        && let Some(v2::Effect::Optional {
+            actor: v2::PlayerRef::You,
+            body: opt_body,
+        }) = effects.get(i + 1)
+        && let [
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation:
+                    v2::PlayerMutation::GrantPlayPermission {
+                        cast_only: true,
+                        subject: copy_subj,
+                        free,
+                    },
+                duration: v2::Duration::Instant,
+            },
+        ] = opt_body.as_slice()
+        && matches!(
+            copy_subj.as_ref(),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheCopy)
+        )
+    {
+        let mut next_i = i + 2;
+        let followup = if let Some(v2::Effect::IfPrevious {
+            succeeded: true,
+            body: if_body,
+        }) = effects.get(i + 2)
+        {
+            next_i = i + 3;
+            Some(if_body.as_slice())
+        } else {
+            None
+        };
+        let mut seq_acc = BodyAcc {
+            target: acc.target.clone(),
+            target_set: acc.target_set,
+            ..Default::default()
+        };
+        let mut spec = spellwake_engine::toolbox::ImmediateCastSpec::new(
+            ObjectQuery::AttachedHost,
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            false,
+            *free,
+            false,
+        );
+        spec.copy_card = true;
+        seq_acc.push(Instruction::StackOp(Box::new(
+            spellwake_engine::toolbox::StackOpSpec::immediate_cast(spec),
+        )));
+        if let Some(if_body) = followup {
+            super::effect::lower_effects_into(if_body, &mut seq_acc, ctx)?;
+        }
+        let seq_len = seq_acc.instructions.len();
+        acc.push(Instruction::OptionalSequence {
+            chooser: ResolvingPlayer::Controller,
+            instructions: seq_len,
+        });
+        acc.instructions.extend(seq_acc.instructions);
+        return Ok(Some(next_i));
+    }
+
+    // 2. Temporary TapFilterForMana (+ optional ManaRule(SpendRestriction)) -> CastPermissionRule::TapFilterForMana.
+    let tap_match: Option<(v2::PlayerRef, &v2::ObjectFilter, &v2::Duration)> = match &effects[i] {
+        v2::Effect::ScopedDuration {
+            duration: outer_dur,
+            body,
+        } => match body.as_slice() {
+            [
+                v2::Effect::Optional {
+                    body: inner_body, ..
+                },
+            ] => match inner_body.as_slice() {
+                [v2::Effect::TapFilterForMana { player, filter, .. }] => {
+                    Some((*player, filter, outer_dur))
+                }
+                _ => None,
+            },
+            [v2::Effect::TapFilterForMana { player, filter, .. }] => {
+                Some((*player, filter, outer_dur))
+            }
+            _ => None,
+        },
+        v2::Effect::TapFilterForMana {
+            player,
+            filter,
+            duration,
+        } => Some((*player, filter, duration)),
+        _ => None,
+    };
+    if let Some((player, filter, dur_v2)) = tap_match {
+        let mut next_i = i + 1;
+        let mut restriction: Option<Box<spellwake_engine::mana::ManaRestriction>> = None;
+        if let Some(v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendRestriction(sr)),
+            ..
+        }) = effects.get(i + 1)
+            && sr.only_for
+            && sr.cast_from_zone.is_none()
+            && let Some(sf) = &sr.spell_filter
+            && sf.any_spell
+            && sf.any_types.is_empty()
+            && sf.all_types.is_empty()
+            && sf.forbidden_types.is_empty()
+            && sf.subtypes.is_empty()
+        {
+            let mut pred = spellwake_engine::mana::ManaSpendPredicate::default();
+            pred.spell_clauses
+                .push(spellwake_engine::mana::SpellManaClause::default());
+            pred.canonicalize();
+            restriction = Some(Box::new(
+                spellwake_engine::mana::ManaRestriction::Predicate(pred),
+            ));
+            next_i = i + 2;
+        }
+        let ef = filter::lower_object_filter(filter, ctx)?;
+        let dur = atoms::lower_duration_with_ctx(dur_v2, ctx)?;
+        let ps = atoms::lower_player_ref(player, acc, ctx)?;
+        let static_rule = StaticContinuousAbility::CastPermission {
+            id: ctx.alloc_static_id(),
+            permission: spellwake_engine::characteristics::CastPermissionRule::TapFilterForMana {
+                filter: Box::new(ef),
+                restriction,
+            },
+        };
+        let spec = ApplyContinuousSpec::temporary_rule(
+            TemporaryRuleKind::temporary_static(static_rule),
+            dur,
+        );
+        let _ = ps;
+        acc.push(Instruction::ApplyContinuous(Box::new(spec)));
+        return Ok(Some(next_i));
+    }
+
+    Ok(None)
 }

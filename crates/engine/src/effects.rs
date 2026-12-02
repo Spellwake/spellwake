@@ -16434,8 +16434,11 @@ impl EffectWindow {
                 }
             }
         }
-        self.characteristics
-            .retain_battlefield(&current, &linked_counter_sources);
+        self.characteristics.retain_battlefield(
+            &current,
+            &linked_counter_sources,
+            self.window.cards(),
+        );
         self.entry_creature_type_choices
             .retain(|object, _| current.contains(object) || referenced.contains(object));
         self.damage_state.retain_recipients(&current);

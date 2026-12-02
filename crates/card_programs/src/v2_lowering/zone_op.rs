@@ -3954,6 +3954,9 @@ fn lower_group_with_clean_filter(
                     }
                 });
             }
+            if f.flags.contains(v2::FilterFlags::ENCHANTED) {
+                return Ok(ObjectQuery::AttachedHost);
+            }
             return Err(LoweringError::Unsupported("v2:subject:zoneless-card-group"));
         }
         return Ok(ObjectQuery::zone(QueryZone::Battlefield, ef));

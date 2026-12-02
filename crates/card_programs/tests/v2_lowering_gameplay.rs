@@ -54285,3 +54285,835 @@ fn wave_a25_target_source_self_and_other_damage_self_destruct() {
         "Self-Destruct must also have the 4/4 creature deal 4 lethal damage to itself"
     );
 }
+
+#[test]
+fn wave_b25_animate_dead_graveyard_aura_reanimates_and_sacrifices_on_leave() {
+    use spellwake_engine::{land::BasicLandType, mana::ManaAbilityRef};
+    let vocab = test_vocab();
+    let animate_dead = compile_card(
+        &vocab,
+        "Animate Dead",
+        "Enchantment \u{2014} Aura",
+        Some("{1}{B}"),
+        None,
+        "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets -1/-0.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let disenchant = compile_card(
+        &vocab,
+        "Naturalize",
+        "Instant",
+        Some("{1}{G}"),
+        None,
+        "Destroy target artifact or enchantment.",
+    );
+    let swamp = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land \u{2014} Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: animate_dead,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: disenchant,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+        ],
+        &[],
+        3,
+        Step::PrecombatMain,
+    );
+
+    let ad_id = object(&g, 1).id();
+    let gy_bear_id = object(&g, 2).id();
+    let bf_bear_id = object(&g, 3).id();
+    let s1 = object(&g, 4).id();
+    let s2 = object(&g, 5).id();
+
+    for src in [s1, s2] {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: src,
+                ability: ManaAbilityRef::BasicLand(BasicLandType::Swamp),
+            },
+        )
+        .into_state();
+    }
+
+    // Negative: Animate Dead cannot target a creature already on the battlefield.
+    let bad_target = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: ad_id,
+            target: Some(TargetRef::Object(bf_bear_id)),
+            payment: spellwake_engine::mana::CastingPayment::default(),
+        },
+    });
+    assert!(
+        bad_target.is_err(),
+        "Animate Dead must reject targeting a battlefield creature"
+    );
+
+    // Positive: Cast Animate Dead targeting Bob's Grizzly Bears in graveyard.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ad_id,
+            target: Some(TargetRef::Object(gy_bear_id)),
+            payment: spellwake_engine::mana::CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Animate Dead (enters attached to graveyard card; ETB trigger goes on stack).
+    g = pass(&g);
+    g = pass(&g);
+    // Resolve ETB trigger (returns Grizzly Bears under Alice's control and attaches Animate Dead).
+    g = pass(&g);
+    g = pass(&g);
+
+    let returned_bear = object(&g, 2);
+    assert_eq!(
+        returned_bear.zone(),
+        ObjectZone::Battlefield,
+        "Animate Dead must return the enchanted graveyard creature card to the battlefield"
+    );
+    assert_eq!(
+        returned_bear.controller(),
+        Some(ALICE),
+        "Returned creature must enter under Alice's control"
+    );
+    let ad_bf_id = object(&g, 1).id();
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Animate Dead must remain on the battlefield attached to the returned creature"
+    );
+    assert_eq!(
+        g.execution().attached_to(ad_bf_id),
+        Some(TargetRef::Object(returned_bear.id())),
+        "Animate Dead must be attached to the returned creature"
+    );
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let bear_pt = eval
+        .get(returned_bear.id())
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        (
+            bear_pt.derived.power.clone(),
+            bear_pt.derived.toughness.clone()
+        ),
+        (1.into(), 2.into()),
+        "Animate Dead must give the enchanted 2/2 creature -1/-0 -> 1/2"
+    );
+
+    // Bob destroys Animate Dead -> delayed leaves-the-battlefield trigger sacrifices the returned bear!
+    g = pass(&g); // pass priority to Bob
+    let f1 = object(&g, 7).id();
+    let f2 = object(&g, 8).id();
+    let nat_id = object(&g, 6).id();
+    for src in [f1, f2] {
+        g = advance(
+            &g,
+            BOB,
+            GameCommand::ActivateMana {
+                source: src,
+                ability: ManaAbilityRef::BasicLand(BasicLandType::Forest),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: nat_id,
+            target: Some(TargetRef::Object(ad_bf_id)),
+            payment: spellwake_engine::mana::CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Naturalize (Animate Dead goes to graveyard, delayed LTB trigger goes on stack).
+    g = pass(&g);
+    g = pass(&g);
+    // Resolve delayed LTB trigger (Alice sacrifices the returned Grizzly Bears).
+    g = pass(&g);
+    g = pass(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "When Animate Dead leaves the battlefield, the returned creature must be sacrificed to its owner's graveyard"
+    );
+}
+
+#[test]
+fn wave_b25_light_up_the_night_flashback_x_nonzero_only_on_alternative_cast() {
+    use spellwake_engine::mana::CastingPayment;
+
+    use spellwake_engine::{land::BasicLandType, mana::ManaAbilityRef};
+    let vocab = test_vocab();
+    let light_up = compile_card(
+        &vocab,
+        "Light Up the Night",
+        "Sorcery",
+        Some("{X}{R}"),
+        None,
+        "Light Up the Night deals X damage to any target. It deals X plus 1 damage instead if that target is a creature or planeswalker.\nFlashback\u{2014}{3}{R}, Remove X loyalty counters from among planeswalkers you control. If you cast this spell this way, X can't be 0.",
+    );
+    let squire = compile_card(
+        &vocab,
+        "Squire",
+        "Creature \u{2014} Human Soldier",
+        Some("{1}{W}"),
+        Some(("1", "1")),
+        "",
+    );
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: light_up,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: squire,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hill_giant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+        ],
+        &[],
+        3,
+        Step::PrecombatMain,
+    );
+
+    let light_id = object(&g, 1).id();
+    let squire_id = object(&g, 2).id();
+    let giant_id = object(&g, 3).id();
+    let m1 = object(&g, 4).id();
+
+    // Normal cast from hand with X = 0 targeting 1/1 Squire: MUST succeed and deal 0 + 1 = 1 damage!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: m1,
+            ability: ManaAbilityRef::BasicLand(BasicLandType::Mountain),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: light_id,
+            target: Some(TargetRef::Object(squire_id)),
+            payment: CastingPayment {
+                chosen_x: Some(0.into()),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Normal cast of Light Up the Night with X=0 must deal 0+1=1 damage and kill the 1/1 creature"
+    );
+    let light_gy_id = object(&g, 1).id();
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    // Tap 4 Mountains for {3}{R} flashback cost.
+    for cid in [5u64, 6, 7, 8] {
+        let mid = object(&g, cid).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: mid,
+                ability: ManaAbilityRef::BasicLand(BasicLandType::Mountain),
+            },
+        )
+        .into_state();
+    }
+
+    // Negative: Flashback cast with X = 0 MUST be rejected (WhenAlternativeCast(XNonZero)).
+    let fb_zero = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: light_gy_id,
+            target: Some(TargetRef::Object(giant_id)),
+            payment: CastingPayment {
+                chosen_x: Some(0.into()),
+                ..CastingPayment::default()
+            },
+        },
+    });
+    assert!(
+        fb_zero.is_err(),
+        "Flashback cast of Light Up the Night with X=0 must be rejected"
+    );
+}
+
+#[test]
+fn wave_b25_piracy_taps_opponent_land_for_spell_only_mana() {
+    use spellwake_engine::{land::BasicLandType, mana::ManaAbilityRef};
+    let vocab = test_vocab();
+    let piracy = compile_card(
+        &vocab,
+        "Piracy",
+        "Sorcery",
+        Some("{U}{U}"),
+        None,
+        "Until end of turn, you may tap lands you don't control for mana. Spend this mana only to cast spells.",
+    );
+    let elves = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature \u{2014} Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "{T}: Add {G}.",
+    );
+    let relic = compile_card(
+        &vocab,
+        "Test Relic",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{G}: You gain 1 life.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: piracy,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: elves,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+        ],
+        &[],
+        3,
+        Step::PrecombatMain,
+    );
+
+    let piracy_id = object(&g, 1).id();
+    let elves_id = object(&g, 2).id();
+    let relic_id = object(&g, 3).id();
+    let i1 = object(&g, 4).id();
+    let i2 = object(&g, 5).id();
+    let bob_forest = object(&g, 6).id();
+
+    // Negative: Before Piracy resolves, Alice cannot tap Bob's Forest for mana.
+    let pre_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateMana {
+            source: bob_forest,
+            ability: ManaAbilityRef::BasicLand(BasicLandType::Forest),
+        },
+    });
+    assert!(
+        pre_err.is_err(),
+        "Alice must not be able to tap Bob's Forest before Piracy resolves"
+    );
+
+    // Cast and resolve Piracy.
+    for src in [i1, i2] {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: src,
+                ability: ManaAbilityRef::BasicLand(BasicLandType::Island),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: piracy_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Positive: Alice can now tap Bob's Forest for {G}.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: bob_forest,
+            ability: ManaAbilityRef::BasicLand(BasicLandType::Forest),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 6).tapped(),
+        Some(true),
+        "Bob's Forest must be tapped after Alice activates it via Piracy"
+    );
+
+    // Negative: Alice cannot spend Piracy's restricted {G} to activate a non-mana ability.
+    let relic_ab = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(relic_id)
+        .unwrap()
+        .abilities
+        .activated
+        .first()
+        .copied()
+        .unwrap();
+    let ab_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: relic_id,
+            ability: relic_ab,
+            payment: None,
+        },
+    });
+    assert!(
+        ab_err.is_err(),
+        "Mana produced via Piracy must not be spendable to activate abilities"
+    );
+
+    // Positive: Alice CAN spend Piracy's restricted {G} to cast Llanowar Elves.
+    let mut spell_pred = spellwake_engine::mana::ManaSpendPredicate::default();
+    spell_pred
+        .spell_clauses
+        .push(spellwake_engine::mana::SpellManaClause::default());
+    spell_pred.canonicalize();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: elves_id,
+            target: None,
+            payment: spellwake_engine::mana::CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                restricted_mana: vec![spellwake_engine::mana::RestrictedManaSpend {
+                    mana_type: ManaType::Green,
+                    restriction: spellwake_engine::mana::ManaRestriction::Predicate(spell_pred),
+                    amount: 1.into(),
+                }],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Alice must be able to spend Piracy's mana to cast a spell"
+    );
+}
+
+#[test]
+fn wave_b25_spellweaver_volute_copies_graveyard_instant_and_reattaches() {
+    use spellwake_engine::{land::BasicLandType, mana::ManaAbilityRef};
+
+    let vocab = test_vocab();
+    let volute = compile_card(
+        &vocab,
+        "Spellweaver Volute",
+        "Enchantment \u{2014} Aura",
+        Some("{3}{U}{U}"),
+        None,
+        "Enchant instant card in a graveyard\nWhenever you cast a sorcery spell, copy the enchanted instant card. You may cast the copy without paying its mana cost. If you do, exile the enchanted card and attach this Aura to another instant card in a graveyard.",
+    );
+    let instant_a = compile_card(
+        &vocab,
+        "Healing Salve Copy",
+        "Instant",
+        Some("{W}"),
+        None,
+        "You gain 3 life.",
+    );
+    let instant_b = compile_card(
+        &vocab,
+        "Second Instant",
+        "Instant",
+        Some("{U}"),
+        None,
+        "You gain 1 life.",
+    );
+    let sorcery = compile_card(
+        &vocab,
+        "Test Sorcery",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "You gain 1 life.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    let mut g = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: volute,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: instant_a,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: instant_b,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sorcery,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+        ],
+        &[],
+        3,
+        Step::PrecombatMain,
+    );
+
+    // Tap 5 Islands and cast Spellweaver Volute targeting instant_a in Alice's graveyard.
+    for cid in 5u64..=9 {
+        let id = object(&g, cid).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: id,
+                ability: ManaAbilityRef::BasicLand(BasicLandType::Island),
+            },
+        )
+        .into_state();
+    }
+    let volute_id = object(&g, 1).id();
+    let inst_a_id = object(&g, 2).id();
+    let inst_b_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: volute_id,
+            target: Some(TargetRef::Object(inst_a_id)),
+            payment: spellwake_engine::mana::CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    let volute_bf_id = object(&g, 1).id();
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        g.execution().attached_to(volute_bf_id),
+        Some(TargetRef::Object(inst_a_id)),
+        "Spellweaver Volute must enter attached to the targeted graveyard instant card"
+    );
+
+    // Cast Test Sorcery -> triggers Spellweaver Volute!
+    let i10 = object(&g, 10).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: i10,
+            ability: ManaAbilityRef::BasicLand(BasicLandType::Island),
+        },
+    )
+    .into_state();
+    let sorc_id = object(&g, 4).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: sorc_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    // Pass to resolve Spellweaver Volute's trigger (OptionalSequence -> accept yes).
+    g = pass(&g);
+    g = pass(&g);
+    for _ in 0..4 {
+        let Some(frame) = g.pending_decision().map(|d| d.frame().clone()) else {
+            break;
+        };
+        let dec = match frame {
+            RuleFrame::PromptChoice(_) => {
+                DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![inst_a_id]))
+            }
+            RuleFrame::OptionalEffect(_) => {
+                DecisionReply::OptionalEffect(OptionalEffectChoice::Take)
+            }
+            _ => break,
+        };
+        g = reply(&g, dec);
+    }
+    // Resolve the copied instant and the original sorcery.
+    for _ in 0..4 {
+        if !g.execution().window().entries().is_empty() {
+            g = pass(&g);
+        }
+    }
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Spellweaver Volute must exile the original enchanted instant card after casting its copy"
+    );
+    assert_eq!(
+        g.execution().attached_to(volute_bf_id),
+        Some(TargetRef::Object(inst_b_id)),
+        "Spellweaver Volute must reattach to another instant card in a graveyard"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        24.into(),
+        "Alice must gain 3 life from the CR 707.12 copy of the enchanted instant + 1 life from the sorcery"
+    );
+}

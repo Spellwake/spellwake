@@ -3618,7 +3618,11 @@ fn lower_single_trigger_event(
                     ));
                 }
             }
-            let rc = lower_resolution_condition(condition, ctx)?;
+            let mut rc = lower_resolution_condition(condition, ctx)?;
+            if !rc.is_world_evaluable() {
+                super::static_ability::bind_chosen_player_in_world_expr(&mut rc.left);
+                super::static_ability::bind_chosen_player_in_world_expr(&mut rc.right);
+            }
             if !rc.is_world_evaluable() {
                 return Err(LoweringError::Unsupported(
                     "v2:trigger-state-trigger-non-world",

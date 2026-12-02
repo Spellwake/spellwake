@@ -333,6 +333,12 @@ pub enum CastPermissionRule {
     AllSpellsCannotBeCounteredFiltered(Box<SpellFilter>),
     /// Controller may look at face-down cards exiled with this source permanent (Bane Alley Broker, Grimoire Thief).
     LookAtSourceExiledCards,
+    /// Controller may activate tap-for-mana abilities of battlefield permanents matching `filter`
+    /// even if controlled by another player, with optional spend `restriction` (Piracy).
+    TapFilterForMana {
+        filter: Box<crate::program::ObjectFilter>,
+        restriction: Option<Box<crate::mana::ManaRestriction>>,
+    },
     /// Cast qualifying spells (and optionally play lands) matching `filter` from controller's graveyard.
     GraveyardMatching {
         lands_allowed: bool,
@@ -1787,6 +1793,7 @@ impl StaticContinuousAbility {
                         | CastPermissionRule::ControllerSpellsCannotBeCounteredFiltered(_)
                         | CastPermissionRule::AllSpellsCannotBeCounteredFiltered(_)
                         | CastPermissionRule::LookAtSourceExiledCards
+                        | CastPermissionRule::TapFilterForMana { .. }
                         | CastPermissionRule::GraveyardMatching { .. }
                         | CastPermissionRule::GraveyardSelfConditional { .. }
                         | CastPermissionRule::ExileSelfConditional { .. }
@@ -2332,6 +2339,7 @@ impl StaticContinuousAbility {
                 | CastPermissionRule::AllPlayersAdditionalLandPlays(_)
                 | CastPermissionRule::UnlimitedLandPlays { .. }
                 | CastPermissionRule::LookAtSourceExiledCards
+                | CastPermissionRule::TapFilterForMana { .. }
                 | CastPermissionRule::LookAtFaceDown { .. } => return Ok(()),
                 CastPermissionRule::GrantSpellAbility {
                     matching, grant, ..
