@@ -462,6 +462,13 @@ pub(crate) fn lower_mana_spec(
             let lowered = lower_value_expr(amount, ctx)?;
             Ok(EffectManaYield::TriggerProducedMana { amount: lowered })
         }
+        v2::ManaSpec::ThatColor(amount) if ctx.bindings.last_chosen_color.is_some() => {
+            let lowered = lower_value_expr(amount, ctx)?;
+            Ok(EffectManaYield::SourceChosenColor {
+                amount: lowered,
+                restriction: None,
+            })
+        }
         v2::ManaSpec::ThatColor(_) => Err(LoweringError::Unsupported("v2:mana-spec:that-color")),
         v2::ManaSpec::Either(lhs, rhs) => {
             if let (
@@ -1307,6 +1314,8 @@ pub(crate) fn lower_keyword_kind_plain(kind: v2::KeywordKind) -> LowerResult<Key
         v2::KeywordKind::UmbraArmor => Ok(KeywordAbility::UmbraArmor),
         v2::KeywordKind::ChooseABackground => Ok(KeywordAbility::ChooseABackground),
         v2::KeywordKind::DoctorsCompanion => Ok(KeywordAbility::DoctorsCompanion),
+        v2::KeywordKind::Protection => Ok(KeywordAbility::AnyProtection),
+        v2::KeywordKind::Landwalk => Ok(KeywordAbility::AnyLandwalk),
         _ => Err(LoweringError::Unsupported("v2:keyword:non-static")),
     }
 }
@@ -3686,7 +3695,7 @@ pub(crate) fn lower_zone_dest(
             };
             Ok(EngineZoneDest::Library { position })
         }
-        v2::ZoneKind::CommandZone => Err(LoweringError::Unsupported("v2:zone-dest:command-zone")),
+        v2::ZoneKind::CommandZone => Ok(EngineZoneDest::Command),
         v2::ZoneKind::Stack => Err(LoweringError::Unsupported("v2:zone-dest:stack")),
         v2::ZoneKind::OutsideTheGame => {
             Err(LoweringError::Unsupported("v2:zone-dest:outside-the-game"))
@@ -5073,17 +5082,18 @@ pub(crate) fn lower_anaphora_to_query(
                 {
                     return Ok(ObjectQuery::Targets);
                 }
-                if ctx.link_exiles_to_source
+                if (ctx.link_exiles_to_source || ctx.intervening_if_linked_exile)
                     && ctx.in_trigger
                     && matches!(anaph, v2::AnaphoraRef::ThoseCards)
-                    && acc.instructions.iter().any(|ins| {
-                        matches!(
-                            ins,
-                            Instruction::ZoneOp(spec)
-                                if spec.bind_moved == Some(binding)
-                                    && matches!(spec.source, ObjectQuery::Source)
-                        )
-                    })
+                    && (ctx.intervening_if_linked_exile
+                        || acc.instructions.iter().any(|ins| {
+                            matches!(
+                                ins,
+                                Instruction::ZoneOp(spec)
+                                    if spec.bind_moved == Some(binding)
+                                        && matches!(spec.source, ObjectQuery::Source)
+                            )
+                        }))
                 {
                     return Ok(ObjectQuery::LinkedExile { group: None });
                 }
@@ -5223,6 +5233,18 @@ pub(crate) fn lower_anaphora_to_query(
                     filter: Box::new(flt),
                     slice: QuerySlice::All,
                 });
+            }
+            if ctx.last_exiled_cost
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatObject
+                )
+            {
+                return Ok(ObjectQuery::LastMoved);
             }
             if ctx.link_exiles_to_source
                 && ctx.in_trigger
@@ -5688,6 +5710,25 @@ fn lower_group_filter_to_query(
                 });
             }
             return Err(LoweringError::Unsupported("v2:subject:zoneless-card-group"));
+        }
+        if matches!(
+            filter.controller,
+            Some(ast::ControllerRelation::TargetPlayer | ast::ControllerRelation::TargetOpponent)
+        ) && let BodyTarget::MultiTarget(spec) = &acc.target
+            && let Some(slot) = spec.slots.iter().rev().find(|s| {
+                matches!(
+                    s.kind,
+                    SingleTargetKind::Player { .. } | SingleTargetKind::PlayerFiltered(_)
+                )
+            })
+        {
+            let mut cleaned_filter = filter.clone();
+            cleaned_filter.controller = None;
+            let ef = lower_object_filter(&cleaned_filter, ctx)?;
+            return Ok(ObjectQuery::zone(
+                QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Bound(slot.bind_to))),
+                ef,
+            ));
         }
         return Ok(ObjectQuery::zone(QueryZone::Battlefield, obj_filter));
     }

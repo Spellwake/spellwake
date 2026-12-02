@@ -7117,6 +7117,9 @@ impl EffectWindow {
                 crate::program::PublicZoneDestination::Exile
             }
             Some(crate::toolbox::ZoneDest::Hand) => crate::program::PublicZoneDestination::Hand,
+            Some(crate::toolbox::ZoneDest::Command) => {
+                crate::program::PublicZoneDestination::Command
+            }
             Some(crate::toolbox::ZoneDest::Library { .. }) => {
                 crate::program::PublicZoneDestination::Library
             }

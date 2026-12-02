@@ -180,6 +180,8 @@ pub enum ZoneDest {
         link_group: Option<LinkedExileGroup>,
     },
     Hand,
+    /// Move selected object(s) to the command zone (e.g. Leadership Vacuum, Hellkite Courser).
+    Command,
     Library {
         position: LibraryOrderPos,
     },
@@ -814,6 +816,7 @@ impl ZoneOpSpec {
             ZoneDest::None
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand
+            | ZoneDest::Command
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly => false,
         };
@@ -908,6 +911,7 @@ impl ZoneOpSpec {
             ZoneDest::None
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand
+            | ZoneDest::Command
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly
             | ZoneDest::Delayed(_) => {}

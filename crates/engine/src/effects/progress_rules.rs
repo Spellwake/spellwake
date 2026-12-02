@@ -4016,7 +4016,9 @@ impl EffectWindow {
                     | StackKind::TriggeredAbility { source } => Some(source.id()),
                     _ => None,
                 };
-                let chosen = source_id.and_then(|id| self.entry_color_choices.get(&id).copied());
+                let chosen = source_id
+                    .and_then(|id| self.entry_color_choices.get(&id).copied())
+                    .or_else(|| self.resolution_cursor().and_then(|c| c.chosen_effect_color));
                 if !resolved.is_positive() || chosen.is_none() {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);

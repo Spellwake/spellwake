@@ -121,6 +121,8 @@ pub(crate) struct LowerCtx<'a> {
     /// True when an activation or additional cost tapped permanent(s).
     #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
     pub last_tapped_cost: bool,
+    /// True when an activation cost exiled object(s) (e.g. Primordial Mist).
+    pub last_exiled_cost: bool,
     /// True after an inline energy payment ran in the current body.
     #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
     pub last_energy_paid: bool,
@@ -163,6 +165,10 @@ pub(crate) struct BindingEnv {
     /// Count expression of the most recent multi-coin flip (`CoinFlipMode::Count`), used by
     /// `ForEachDomain::CoinFlipOutcome { won: false }` to compute `total - CoinFlipsWon`.
     pub last_coin_flip_count: Option<EngineValueExpr>,
+    /// Most recent `PromptChoice(ChooseCharacteristic(Color))` binding in the current body.
+    pub last_chosen_color: Option<BindingId>,
+    /// True after a `CreateTokens` instruction ran in the current body (for nested `OneOfThem`).
+    pub has_created_tokens: bool,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -241,6 +247,7 @@ impl<'a> LowerCtx<'a> {
             last_counter_removed_cost: false,
             last_counter_removed_in_body: false,
             last_tapped_cost: false,
+            last_exiled_cost: false,
             last_energy_paid: false,
             last_prevented_damage: false,
             trigger_event_kind: None,
@@ -294,6 +301,7 @@ impl<'a> LowerCtx<'a> {
         self.last_counter_removed_in_body = false;
         self.bindings = BindingEnv::default();
         self.last_tapped_cost = false;
+        self.last_exiled_cost = false;
         self.last_energy_paid = false;
         self.last_prevented_damage = false;
         self.trigger_event_kind = None;

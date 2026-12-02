@@ -213,7 +213,6 @@ pub(crate) fn lower_zone_op(
     }
 
     if rewritten_subject_storage.is_none()
-        && !from.is_empty()
         && let v2::SubjectRef::Compound(parts) = subject
         && parts.iter().any(|p| {
             matches!(
@@ -222,15 +221,33 @@ pub(crate) fn lower_zone_op(
             )
         })
     {
-        let mut patched_parts = parts.clone();
-        for p in &mut patched_parts {
-            if let v2::SubjectRef::TargetObject { filter, .. } = p
-                && filter.zones.is_empty()
-            {
-                filter.zones = from.to_vec();
+        let shared_zones: Option<&[v2::ZoneRef]> = if !from.is_empty() {
+            Some(from)
+        } else if let Some(v2::SubjectRef::TargetObject { filter: last_f, .. }) = parts.last()
+            && !last_f.zones.is_empty()
+            && parts.iter().all(|p| {
+                matches!(
+                    p,
+                    v2::SubjectRef::TargetObject { filter, .. }
+                        if filter.zones.is_empty() || filter.zones == last_f.zones
+                )
+            })
+        {
+            Some(last_f.zones.as_slice())
+        } else {
+            None
+        };
+        if let Some(zones) = shared_zones {
+            let mut patched_parts = parts.clone();
+            for p in &mut patched_parts {
+                if let v2::SubjectRef::TargetObject { filter, .. } = p
+                    && filter.zones.is_empty()
+                {
+                    filter.zones = zones.to_vec();
+                }
             }
+            rewritten_subject_storage = Some(v2::SubjectRef::Compound(patched_parts));
         }
-        rewritten_subject_storage = Some(v2::SubjectRef::Compound(patched_parts));
     } else if rewritten_subject_storage.is_none()
         && !from.is_empty()
         && let v2::SubjectRef::TargetObject {

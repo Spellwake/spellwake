@@ -1234,6 +1234,29 @@ impl EffectWindow {
                         self.move_targeted_spell_copies(entry, index, ObjectDestination::Hand)?;
                 }
             }
+            ZoneDest::Command => {
+                let mut to_move: Vec<(ObjectId, ObjectDestination)> = selected
+                    .iter()
+                    .copied()
+                    .filter(|id| self.window.cards().get(*id).is_some())
+                    .map(|id| (id, ObjectDestination::Command))
+                    .collect();
+                self.apply_exile_if_leaves_replacement(&mut to_move);
+                if !to_move.is_empty() {
+                    let before = self.rules_snapshot(None)?;
+                    let movements = self.move_zone_op_batch(&to_move)?;
+                    moved_pre_ids.extend(movements.iter().map(|m| m.before.id()));
+                    moved_ids.extend(movements.iter().map(|m| m.after.id()));
+                    self.emit_zone_op_moves(
+                        entry,
+                        index,
+                        &before,
+                        &movements,
+                        ZoneReason::CommanderReturn,
+                        ctx.append,
+                    )?;
+                }
+            }
             ZoneDest::Library { position } => {
                 let effective_pos = chosen_library_pos.as_ref().unwrap_or(position);
                 let mut nth_offset: Option<usize> = None;

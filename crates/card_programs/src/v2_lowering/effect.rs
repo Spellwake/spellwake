@@ -9038,7 +9038,24 @@ fn lower_one_effect(
             subject,
             additional,
         } => {
-            if subject.is_some() {
+            let is_all_your_planeswalkers = match subject {
+                None => true,
+                Some(
+                    v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f),
+                ) => {
+                    f.all_types.union(f.any_types) == ast::CardTypeMask::PLANESWALKER
+                        && matches!(f.controller, None | Some(ast::ControllerRelation::You))
+                        && f.owner.is_none()
+                        && f.forbidden_types.is_empty()
+                        && f.subtypes.is_empty()
+                        && f.forbidden_subtypes.is_empty()
+                        && f.predicates.is_empty()
+                        && f.flags.is_empty()
+                        && f.zones.is_empty()
+                }
+                _ => false,
+            };
+            if !is_all_your_planeswalkers {
                 return Err(LoweringError::Unsupported(
                     "v2:effect-activate-loyalty-twice-scoped-subject",
                 ));
@@ -11545,6 +11562,9 @@ fn lower_prompt_choice(
                 ctx.has_chosen_number = true;
             }
             let bind_to = ctx.alloc_binding()?;
+            if matches!(ck, v2::CharacteristicKind::Color) {
+                ctx.bindings.last_chosen_color = Some(bind_to);
+            }
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: chooser_sel,
                 domain,
@@ -15875,6 +15895,7 @@ fn lower_unless(
             // Lower `body` directly into `acc` (then drain the newly appended instructions)
             // so both single-target registration and Single->MultiTarget upgrades (e.g. Withdraw)
             // rewrite any earlier `Targets` references in `acc` before resolving `payer`.
+            let prev_moved_before_body = ctx.last_moved_binding;
             let pre_len = acc.instructions.len();
             lower_effects_into(body, acc, ctx)?;
             let mut body_ins: Vec<Instruction> = acc.instructions.drain(pre_len..).collect();
@@ -15886,6 +15907,11 @@ fn lower_unless(
             }
             let mut body_acc = BodyAcc::new();
             body_acc.instructions = body_ins;
+            // `cost_ir` executes *before* `body` at runtime, so any `BindingId` introduced
+            // inside `body` does not exist yet when `cost_ir` is evaluated (e.g. Flash).
+            if prev_moved_before_body.is_some() {
+                ctx.last_moved_binding = prev_moved_before_body;
+            }
 
             if let Some(offer_actor @ (v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent)) =
                 payer
@@ -18519,6 +18545,7 @@ fn infer_zone_dest_query_zone(
     match dest {
         EngineZoneDest::Battlefield { .. } => Some(QueryZone::Battlefield),
         EngineZoneDest::Exile { .. } => Some(QueryZone::Exile),
+        EngineZoneDest::Command => Some(QueryZone::Command),
         EngineZoneDest::Graveyard { .. } => Some(QueryZone::Graveyard(Box::new(
             PlayerSelector::Group(AffectedPlayers::EachPlayer),
         ))),
@@ -21151,6 +21178,7 @@ fn lower_delayed_end_of_combat_zone_op(
             };
             match dest.zone {
                 v2::ZoneKind::Hand => EngineZoneDest::Hand,
+                v2::ZoneKind::CommandZone => EngineZoneDest::Command,
                 v2::ZoneKind::Graveyard => EngineZoneDest::Graveyard {
                     semantics: GraveyardSemantics::Move,
                 },

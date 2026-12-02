@@ -7349,4 +7349,172 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_c14_cross_lane_sweep_lower_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-c14-vocab".to_string(),
+            [0u8; 32],
+            [
+                "Beeble",
+                "Bird",
+                "Dragon",
+                "Fish",
+                "Human",
+                "Mount",
+                "Robot",
+                "Shapeshifter",
+                "Soldier",
+                "Spirit",
+                "Vampire",
+                "Vehicle",
+                "Warrior",
+                "Zombie",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        )
+        .expect("vocab");
+        type Case<'a> = (
+            &'a str,
+            &'a str,
+            Option<&'a str>,
+            Option<(&'a str, &'a str)>,
+            &'a str,
+        );
+        let cases: &[Case<'_>] = &[
+            (
+                "Death-Mask Duplicant",
+                "Artifact Creature — Shapeshifter",
+                Some("{7}"),
+                Some(("5", "5")),
+                "Imprint — {1}: Exile target creature card from your graveyard.\nAs long as a card exiled with this creature has flying, this creature has flying. The same is true for fear, first strike, double strike, haste, landwalk, protection, and trample.",
+            ),
+            (
+                "Cairn Wanderer",
+                "Creature — Shapeshifter",
+                Some("{4}{B}"),
+                Some(("4", "4")),
+                "Changeling\nAs long as a creature card with flying is in a graveyard, this creature has flying. The same is true for fear, first strike, double strike, deathtouch, haste, landwalk, lifelink, protection, reach, trample, shroud, and vigilance.",
+            ),
+            (
+                "Eater of Virtue",
+                "Legendary Artifact — Equipment",
+                Some("{1}"),
+                None,
+                "Whenever equipped creature dies, exile it.\nEquipped creature gets +2/+0.\nAs long as a card exiled with Eater of Virtue has flying, equipped creature has flying. The same is true for first strike, double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, protection, reach, trample, and vigilance.\nEquip {1}",
+            ),
+            (
+                "Rayami, First of the Fallen",
+                "Legendary Creature — Vampire",
+                Some("{1}{B}{G}{U}"),
+                Some(("5", "4")),
+                "If a nontoken creature would die, exile that card with a blood counter on it instead.\nAs long as an exiled creature card with a blood counter on it has flying, Rayami has flying. The same is true for first strike, double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, protection, reach, trample, and vigilance.",
+            ),
+            (
+                "Concerted Effort",
+                "Enchantment",
+                Some("{2}{W}{W}"),
+                None,
+                "At the beginning of each upkeep, creatures you control gain flying until end of turn if a creature you control has flying. The same is true for fear, first strike, double strike, landwalk, protection, trample, and vigilance.",
+            ),
+            (
+                "Bamboozling Beeble",
+                "Creature — Beeble",
+                Some("{2}{U}"),
+                Some(("2", "2")),
+                "Protection from Robots\n{1}, {T}: The next time target player would roll one or more dice this turn, instead they roll that many dice plus one and you choose one of those rolls to ignore.",
+            ),
+            (
+                "Invoke Justice",
+                "Sorcery",
+                Some("{1}{W}{W}{W}{W}"),
+                None,
+                "Return target permanent card from your graveyard to the battlefield, then distribute four +1/+1 counters among any number of creatures and/or Vehicles target player controls.",
+            ),
+            (
+                "Colfenor's Urn",
+                "Artifact",
+                Some("{3}"),
+                None,
+                "Whenever a creature with toughness 4 or greater is put into your graveyard from the battlefield, you may exile it.\nAt the beginning of the end step, if three or more cards have been exiled with this artifact, sacrifice it. If you do, return those cards to the battlefield under their owner's control.",
+            ),
+            (
+                "Primordial Mist",
+                "Enchantment",
+                Some("{4}{U}"),
+                None,
+                "At the beginning of your end step, you may manifest the top card of your library.\nExile a face-down permanent you control face up: You may play that card this turn.",
+            ),
+            (
+                "Flash",
+                "Instant",
+                Some("{1}{U}"),
+                None,
+                "You may put a creature card from your hand onto the battlefield. If you do, sacrifice it unless you pay its mana cost reduced by {2}.",
+            ),
+            (
+                "Barrow Ghoul",
+                "Creature — Zombie",
+                Some("{1}{B}"),
+                Some(("4", "4")),
+                "At the beginning of your upkeep, sacrifice this creature unless you exile the top creature card of your graveyard.",
+            ),
+            (
+                "Rhystic Cave",
+                "Land",
+                None,
+                None,
+                "{T}: Choose a color. Add one mana of that color unless any player pays {1}. Activate only as an instant.",
+            ),
+            (
+                "Leadership Vacuum",
+                "Instant",
+                Some("{2}{U}"),
+                None,
+                "Target player returns each commander they control from the battlefield to the command zone.\nDraw a card.",
+            ),
+            (
+                "Hellkite Courser",
+                "Creature — Dragon",
+                Some("{4}{R}{R}"),
+                Some(("6", "5")),
+                "Flying\nWhen this creature enters, you may put a commander you own from the command zone onto the battlefield. It gains haste. Return it to the command zone at the beginning of the next end step.",
+            ),
+            (
+                "Urza Assembles the Titans",
+                "Enchantment — Saga",
+                Some("{3}{W}{W}"),
+                None,
+                "Read ahead\nI — Scry 4, then you may reveal the top card of your library. If a planeswalker card is revealed this way, put it into your hand.\nII — You may put a planeswalker card with mana value 6 or less from your hand onto the battlefield.\nIII — You may activate the loyalty abilities of planeswalkers you control twice this turn rather than only once.",
+            ),
+            (
+                "Cartographer's Hawk",
+                "Creature — Bird",
+                Some("{1}{W}"),
+                Some(("2", "1")),
+                "Flying\nWhen this creature deals combat damage to a player who controls more lands than you, return it to its owner's hand. If you do, you may search your library for a Plains card, put it onto the battlefield tapped, then shuffle.",
+            ),
+        ];
+        let mut failures: Vec<String> = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in cases {
+            let spec = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_inventory(&spec, None, &vocab, true) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 14 (C14) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

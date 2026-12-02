@@ -331,6 +331,34 @@ fn lower_triggered_ability_with_engine_guards(
         }
     }
 
+    let rewritten_dmg_player_cond_spec;
+    let effective_spec = if let [
+        v2::TriggerEvent::DealsDamage {
+            combat_only,
+            noncombat_only,
+            source,
+            target: Some(v2::SubjectRef::PlayerWithCondition { player, condition }),
+        },
+    ] = effective_spec.events.as_slice()
+    {
+        let merged_if = match effective_spec.intervening_if.as_ref() {
+            Some(prev) => v2::ConditionExpr::And(Box::new(prev.clone()), condition.clone()),
+            None => (**condition).clone(),
+        };
+        rewritten_dmg_player_cond_spec = v2::TriggerSpec {
+            events: vec![v2::TriggerEvent::DealsDamage {
+                combat_only: *combat_only,
+                noncombat_only: *noncombat_only,
+                source: source.clone(),
+                target: Some(v2::SubjectRef::Player(*player)),
+            }],
+            intervening_if: Some(merged_if),
+        };
+        &rewritten_dmg_player_cond_spec
+    } else {
+        effective_spec
+    };
+
     let mut extracted_extremum_stat: Option<spellwake_engine::toolbox::PlayerExtremumStat> = None;
     let stripped_extremum_spec;
     let effective_spec = if let Some(cond) = effective_spec.intervening_if.as_ref()
@@ -504,6 +532,7 @@ fn lower_triggered_ability_with_engine_guards(
         }
         if intervening_if_references_linked_exile(cond) {
             ctx.intervening_if_linked_exile = true;
+            ctx.self_antecedent = true;
         }
     }
     let exec_body_res =
