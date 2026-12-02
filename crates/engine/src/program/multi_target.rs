@@ -907,6 +907,9 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
             collect_player_selector_bindings(base, out);
             collect_condition_bindings(condition, out);
         }
+        PlayerSelector::LifeExtremum { base, .. } => {
+            collect_player_selector_bindings(base, out);
+        }
         PlayerSelector::Group(crate::program::AffectedPlayers::BoundSlot(id)) => {
             out.insert(*id);
         }

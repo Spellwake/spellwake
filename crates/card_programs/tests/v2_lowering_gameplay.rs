@@ -26218,5 +26218,238 @@ fn wave_b9_attachment_restriction_and_graveyard_top_matching_cost() {
         "Necratog must be 3/4 after resolving its +2/+2 ability"
     );
 }
+#[test]
+fn wave_c11_must_attack_target_enforces_taunt_defender() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    if !members.iter().any(|m| m == "Bear") {
+        members.push("Bear".to_string());
+    }
+    members.sort();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let taunt = compile_card(
+        &vocab,
+        "Taunt",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "During target player's next turn, creatures that player controls attack you if able.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: taunt,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bears,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+        20,
+    );
+
+    let taunt_id = object(&game, 1).id();
+    let bears_id = object(&game, 2).id();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: taunt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let mut game = resolve_top(&game);
+    assert!(game.pending_decision().is_none());
+
+    // Advance to Bob's Declare Attackers decision.
+    for _ in 0..80 {
+        if game.execution().window().active_player() == BOB
+            && matches!(
+                game.pending_decision().map(|d| d.frame()),
+                Some(RuleFrame::Combat(_))
+            )
+        {
+            break;
+        }
+        if matches!(
+            game.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            game = pass(&game);
+        }
+    }
+    assert_eq!(game.execution().window().active_player(), BOB);
+    assert!(matches!(
+        game.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::Combat(_))
+    ));
+
+    // Declaring no attackers must be rejected because Taunt forces Bob's creatures to attack Alice.
+    let pending_id = game.pending_decision().expect("pending combat").id();
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: BOB,
+            command: GameCommand::Reply {
+                decision: pending_id,
+                choice: DecisionReply::DeclareAttackers(vec![]),
+            },
+        })
+        .is_err(),
+        "Taunt must reject declaring 0 attackers when Bob has an able attacker"
+    );
+
+    // Declaring Grizzly Bears attacking Alice satisfies Taunt and succeeds.
+    let game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bears_id,
+            defender: ALICE,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert_eq!(
+        game.execution().combat().map(|c| c.attackers().count()),
+        Some(1)
+    );
+}
+
+#[test]
+fn wave_c11_phase_in_restores_phased_out_creature() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    if !members.iter().any(|m| m == "Bear") {
+        members.push("Bear".to_string());
+    }
+    members.sort();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let phase_out_spell = compile_card(
+        &vocab,
+        "Vanish Test",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Target creature phases out.",
+    );
+    let time_and_tide = compile_card(
+        &vocab,
+        "Time and Tide",
+        "Instant",
+        Some("{U}{U}"),
+        None,
+        "Simultaneously, all phased-out creatures phase in and all creatures with phasing phase out.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: phase_out_spell,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: time_and_tide,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3)],
+        20,
+    );
+
+    let phase_out_id = object(&game, 1).id();
+    let time_and_tide_id = object(&game, 2).id();
+    let bears_id = object(&game, 3).id();
+
+    // Phase out Grizzly Bears.
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: phase_out_id,
+            target: Some(TargetRef::Object(bears_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert!(
+        game.execution()
+            .current_characteristics(bears_id)
+            .expect("chars")
+            .is_none(),
+        "Grizzly Bears should be phased out"
+    );
+
+    // Cast Time and Tide to phase Grizzly Bears back in.
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: time_and_tide_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert!(
+        game.execution()
+            .current_characteristics(bears_id)
+            .expect("chars")
+            .is_some(),
+        "Time and Tide must phase Grizzly Bears back in"
+    );
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

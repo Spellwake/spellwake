@@ -848,6 +848,12 @@ impl CombatState {
             entry.block_status = BlockStatus::Blocked;
         }
     }
+    /// Mark an attacking creature as unblocked (CR 509.1h, e.g., False Orders / Balduvian Warlord).
+    pub(crate) fn mark_attacker_unblocked(&mut self, attacker: ObjectId) {
+        if let Some(entry) = self.attackers.get_mut(&attacker) {
+            entry.block_status = BlockStatus::Unblocked;
+        }
+    }
     pub fn attackers(&self) -> impl Iterator<Item = &AttackingCreature> {
         self.attackers.values()
     }

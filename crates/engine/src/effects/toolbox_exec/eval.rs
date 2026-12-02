@@ -717,6 +717,38 @@ impl EffectWindow {
     ) -> Result<Vec<SeatId>, EffectError> {
         let mut out = Vec::new();
         match selector {
+            PlayerSelector::LifeExtremum { base, highest } => {
+                let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                let mut best_life: Option<RulesInteger> = None;
+                for seat in &candidates {
+                    if let Some(life) = self.life_total(*seat) {
+                        best_life = Some(match best_life {
+                            None => life.clone(),
+                            Some(cur) if *highest => {
+                                if life > &cur {
+                                    life.clone()
+                                } else {
+                                    cur
+                                }
+                            }
+                            Some(cur) => {
+                                if life < &cur {
+                                    life.clone()
+                                } else {
+                                    cur
+                                }
+                            }
+                        });
+                    }
+                }
+                if let Some(target_life) = best_life {
+                    for seat in candidates {
+                        if self.life_total(seat) == Some(&target_life) {
+                            out.push(seat);
+                        }
+                    }
+                }
+            }
             PlayerSelector::Filtered { base, condition } => {
                 let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
                 for seat in candidates {

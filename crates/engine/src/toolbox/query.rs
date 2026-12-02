@@ -39,6 +39,12 @@ pub enum PlayerSelector {
         base: Box<PlayerSelector>,
         condition: Box<crate::toolbox::ConditionExpr>,
     },
+    /// Players from `base` tied for the highest (`highest: true`) or lowest (`highest: false`)
+    /// life total.
+    LifeExtremum {
+        base: Box<PlayerSelector>,
+        highest: bool,
+    },
 }
 
 impl PlayerSelector {
@@ -62,6 +68,7 @@ impl PlayerSelector {
             Self::Group(_) | Self::Bound(_) | Self::Fixed(_) | Self::EachOtherOpponent => false,
             Self::OwnersOf(q) | Self::ControllersOf(q) => q.uses_target(),
             Self::Filtered { base, condition } => base.uses_target() || condition.uses_target(),
+            Self::LifeExtremum { base, .. } => base.uses_target(),
         }
     }
 
@@ -84,6 +91,7 @@ impl PlayerSelector {
                 base.validate_vocabulary(vocabulary)?;
                 condition.validate_vocabulary(vocabulary)
             }
+            Self::LifeExtremum { base, .. } => base.validate_vocabulary(vocabulary),
         }
     }
 }

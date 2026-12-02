@@ -137,6 +137,8 @@ pub enum TapStateOp {
 pub enum OrientationOp {
     /// Phase out each selected permanent (CR 702.26).
     PhaseOut,
+    /// Phase in each selected phased-out permanent (CR 702.26).
+    PhaseIn,
     /// Phase out each selected permanent until the ability's source leaves the battlefield (CR 702.26o).
     PhaseOutUntilSourceLeaves { tap_on_phase_in: bool },
     /// Transform each selected double-faced permanent (CR 701.28).
@@ -240,7 +242,7 @@ pub enum CounterOp {
 }
 
 /// Combat and pairing mutations executed by [`ObjectMutation::Combat`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ObjectCombatOp {
     /// Remove each selected permanent from combat (CR 506.4).
     RemoveFromCombat,
@@ -250,6 +252,14 @@ pub enum ObjectCombatOp {
     Enlist,
     /// Soulbond pairing (`entrant_only` distinguishes entrant vs existing trigger).
     SoulbondPair { entrant_only: bool },
+    /// Force selected creatures (or all creatures controlled by `attacker_controller`) to attack
+    /// the resolved player or planeswalker if able for `duration` (CR 508.1d).
+    MustAttackTarget {
+        defender_player: Option<PlayerSelector>,
+        defender_object: Option<Box<ObjectQuery>>,
+        attacker_controller: Option<PlayerSelector>,
+        duration: crate::characteristics::ResolvedDuration,
+    },
 }
 
 /// Object state-marker mutations executed by [`ObjectMutation::StateMarker`].
@@ -273,6 +283,8 @@ pub enum ObjectStateMarkerOp {
     BecomeSaddled,
     /// Clear the prepared state on each selected permanent.
     ClearPrepared,
+    /// Clear all goad designations on each selected permanent.
+    ClearGoaded,
     /// Monstrosity N on the resolving permanent (CR 701.31).
     BecomeMonstrous { amount: ValueExpr },
     /// Unlock (or lock when `allow_lock` is true) a Room door on each selected permanent (CR 709.5).
@@ -412,6 +424,22 @@ impl ObjectMutation {
                 | EachCounterKindOp::AddOneChosenPresent
                 | EachCounterKindOp::CopyFromTriggerEvent => false,
             },
+            Self::Combat(ObjectCombatOp::MustAttackTarget {
+                defender_player,
+                defender_object,
+                attacker_controller,
+                ..
+            }) => {
+                defender_player
+                    .as_ref()
+                    .is_some_and(PlayerSelector::uses_target)
+                    || defender_object
+                        .as_deref()
+                        .is_some_and(ObjectQuery::uses_target)
+                    || attacker_controller
+                        .as_ref()
+                        .is_some_and(PlayerSelector::uses_target)
+            }
             Self::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => true,
             Self::Counters(CounterOp::Move { to, amount, .. }) => {
                 to.uses_target() || amount.as_ref().is_some_and(ValueExpr::uses_target)
@@ -440,7 +468,12 @@ impl ObjectMutation {
                 | CounterOp::AddOneOfEach
                 | CounterOp::TransferFromTriggeringLki,
             )
-            | Self::Combat(_)
+            | Self::Combat(
+                ObjectCombatOp::RemoveFromCombat
+                | ObjectCombatOp::ReselectAttackDefender
+                | ObjectCombatOp::Enlist
+                | ObjectCombatOp::SoulbondPair { .. },
+            )
             | Self::StateMarker(
                 ObjectStateMarkerOp::GrantFlashback
                 | ObjectStateMarkerOp::GrantFlashbackCost(_)
@@ -451,6 +484,7 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::SetPrepared
                 | ObjectStateMarkerOp::BecomeSaddled
                 | ObjectStateMarkerOp::ClearPrepared
+                | ObjectStateMarkerOp::ClearGoaded
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_),
             )
@@ -586,6 +620,7 @@ impl ObjectMutation {
                 | ObjectStateMarkerOp::SetPrepared
                 | ObjectStateMarkerOp::BecomeSaddled
                 | ObjectStateMarkerOp::ClearPrepared
+                | ObjectStateMarkerOp::ClearGoaded
                 | ObjectStateMarkerOp::UnlockDoor { .. }
                 | ObjectStateMarkerOp::AdvanceClassLevel(_)
                 | ObjectStateMarkerOp::RememberPermanentTarget,

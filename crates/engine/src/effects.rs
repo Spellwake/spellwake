@@ -1233,6 +1233,16 @@ enum CardPlayDuration {
     WhileSourceOnBattlefield(ObjectId),
 }
 
+/// Active requirement forcing specific creatures (or all creatures controlled by specific
+/// players) to attack a particular player or planeswalker if able (CR 508.1d).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ForcedAttackTargetRule {
+    attackers: BTreeSet<ObjectId>,
+    attacker_controllers: BTreeSet<SeatId>,
+    defender: TargetRef,
+    duration: crate::characteristics::ResolvedDuration,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct TimedGoad {
     object: ObjectId,
@@ -1426,6 +1436,7 @@ pub struct EffectWindow {
     goaded: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     permanent_goaded: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     timed_goads: Vec<TimedGoad>,
+    forced_attack_targets: Vec<ForcedAttackTargetRule>,
     timed_skip_steps: Vec<TimedSkipStep>,
     phased_out_until_source_leaves: BTreeMap<ObjectId, Vec<(ObjectId, bool)>>,
     entry_color_choices: BTreeMap<ObjectId, ManaType>,
@@ -2496,6 +2507,7 @@ impl EffectWindow {
             goaded: BTreeMap::new(),
             permanent_goaded: BTreeMap::new(),
             timed_goads: Vec::new(),
+            forced_attack_targets: Vec::new(),
             timed_skip_steps: Vec::new(),
             phased_out_until_source_leaves: BTreeMap::new(),
             entry_color_choices: BTreeMap::new(),

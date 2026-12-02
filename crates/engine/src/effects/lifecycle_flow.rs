@@ -725,6 +725,8 @@ impl EffectWindow {
                 .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
             next.timed_goads
                 .retain(|tg| !tg.duration.expires_at_turn_start(active, position.number));
+            next.forced_attack_targets
+                .retain(|rule| !rule.duration.expires_at_turn_start(active, position.number));
             let mut promoted_permissions = BTreeSet::new();
             for mut grant in std::mem::take(&mut next.card_play_permissions) {
                 if let super::CardPlayDuration::DuringNextTurnWaiting(owner) = grant.duration

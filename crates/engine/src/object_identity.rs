@@ -743,6 +743,11 @@ impl GameObjects {
         Ok(changed)
     }
 
+    /// All currently phased-out permanent object ids.
+    pub(crate) fn phased_out_ids(&self) -> Vec<ObjectId> {
+        self.phased_out.keys().copied().collect()
+    }
+
     /// Phase in specific phased-out objects immediately (e.g. when a phasing-out source leaves).
     pub(crate) fn phase_in(
         &mut self,
