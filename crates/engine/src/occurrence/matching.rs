@@ -303,6 +303,7 @@ fn value_expr_needs_trigger_subject(expr: &crate::program::ValueExpr) -> bool {
                 CombatFilter::BlockingTrigger
                     | CombatFilter::BlockedByTrigger
                     | CombatFilter::BlockingOrBlockedByTrigger
+                    | CombatFilter::AttackingRelatedPlayer
             ) || matches!(c.source_relation, SourceRelation::OtherThanTriggerSubject)
         }),
         ValueExpr::Conditional {

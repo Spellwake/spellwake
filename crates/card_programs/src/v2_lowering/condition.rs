@@ -1193,9 +1193,15 @@ fn lower_object_state_filter(state: v2::ObjectStateKind) -> LowerResult<EngineOb
         v2::ObjectStateKind::Monstrous => {
             Ok(EngineObjectFilter::any().with_flags(ObjectFilterFlags::MONSTROUS))
         }
-        v2::ObjectStateKind::Paired => {
-            Err(LoweringError::Unsupported("v2:cond:state-paired-non-self"))
-        }
+        v2::ObjectStateKind::Paired => Ok(EngineObjectFilter::any().with_relation_predicate(
+            spellwake_engine::program::ObjectRelationPredicate {
+                property: spellwake_engine::program::SharedObjectProperty::PairedWith,
+                reference:
+                    spellwake_engine::program::RelationReference::AnotherBattlefieldPermanent,
+                negated: false,
+                match_all: false,
+            },
+        )),
         v2::ObjectStateKind::AttackedOrBlockedThisTurn => Err(LoweringError::Unsupported(
             "v2:cond:state-attacked-or-blocked-non-self",
         )),
@@ -7453,9 +7459,36 @@ fn lower_player_check_condition(
                 TurnEventQuery::new(TurnEventMetric::PlayedFromExile, players, aggregate),
             ))))
         }
-        v2::PlayerConditionKind::NoOtherCreaturesAttacking => Err(LoweringError::Unsupported(
-            "v2:cond:player:no-other-attacking",
-        )),
+        v2::PlayerConditionKind::NoOtherCreaturesAttacking => {
+            let combat_filter = match player {
+                v2::PlayerRef::ThatPlayer | v2::PlayerRef::DefendingPlayer if ctx.in_trigger => {
+                    CombatFilter::AttackingRelatedPlayer
+                }
+                v2::PlayerRef::You => CombatFilter::AttackingController,
+                v2::PlayerRef::AnyOpponent => CombatFilter::AttackingOpponent,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cond:player:no-other-attacking",
+                    ));
+                }
+            };
+            let mut clause = ObjectClause::creature();
+            clause.combat = combat_filter;
+            clause.source_relation = if ctx.in_trigger {
+                spellwake_engine::program::SourceRelation::OtherThanTriggerSubject
+            } else {
+                spellwake_engine::program::SourceRelation::OtherThanAbilitySource
+            };
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::Count {
+                    zone: ValueZone::Battlefield,
+                    filter: Box::new(EngineObjectFilter::Clause(clause)),
+                    controller_scope: None,
+                },
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::literal(RulesInteger::from(0)),
+            })
+        }
         v2::PlayerConditionKind::AttackedWithTotalPower { min_power } => {
             if player != v2::PlayerRef::You {
                 return Err(LoweringError::Unsupported(
@@ -9453,4 +9486,40 @@ pub(super) fn lower_branch_or_else(
         acc.push(ins);
     }
     Ok(())
+}
+
+pub(super) fn paired_partner_relation_for_cond(
+    cond: &v2::ConditionExpr,
+    acc: &super::ctx::BodyAcc,
+    ctx: &LowerCtx<'_>,
+) -> Option<spellwake_engine::program::RelationReference> {
+    use spellwake_engine::program::RelationReference;
+    let v2::ConditionExpr::SubjectState {
+        subject,
+        state: v2::ObjectStateKind::Paired,
+    } = cond
+    else {
+        return None;
+    };
+    match subject.as_ref() {
+        v2::SubjectRef::SelfObject => Some(RelationReference::Source),
+        v2::SubjectRef::TargetObject { .. } => Some(RelationReference::Target),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject,
+        ) => {
+            if acc.target_set && super::atoms::target_is_object_like(&acc.target) {
+                Some(RelationReference::Target)
+            } else if ctx.in_trigger && ctx.trigger_has_object_subject {
+                Some(RelationReference::TriggerSubject)
+            } else if ctx.self_antecedent {
+                Some(RelationReference::Source)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
 }

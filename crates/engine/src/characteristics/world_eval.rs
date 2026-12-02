@@ -8928,6 +8928,7 @@ pub(crate) fn objects_share_property(
                     .any(|r| r.blocker != reference.object && r.attacker == cand.object)
         }),
         SharedObjectProperty::ExactColorSet => cand.current_colors == reference.current_colors,
+        SharedObjectProperty::PairedWith => cand.paired_with == Some(reference.object),
     }
 }
 

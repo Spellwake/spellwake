@@ -4131,12 +4131,18 @@ fn lower_group_with_clean_filter(
                 });
             }
             if ctx.in_trigger && ctx.trigger_has_object_subject {
-                return Ok(if ef == EngineObjectFilter::any() {
+                let mut trig_ef = ef;
+                if let EngineObjectFilter::Clause(ref mut clause) = trig_ef {
+                    clause.flags = clause
+                        .flags
+                        .difference(spellwake_engine::program::ObjectFilterFlags::ALREADY_CHOSEN);
+                }
+                return Ok(if trig_ef == EngineObjectFilter::any() {
                     ObjectQuery::TriggerSubject
                 } else {
                     ObjectQuery::Filtered {
                         source: Box::new(ObjectQuery::TriggerSubject),
-                        filter: Box::new(ef),
+                        filter: Box::new(trig_ef),
                     }
                 });
             }

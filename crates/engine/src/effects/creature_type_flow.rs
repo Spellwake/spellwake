@@ -6387,6 +6387,9 @@ impl EffectWindow {
                                     SharedObjectProperty::Controller => {
                                         a.controller.is_some() && a.controller == b.controller
                                     }
+                                    SharedObjectProperty::PairedWith => {
+                                        a.paired_with == Some(b.object)
+                                    }
                                     SharedObjectProperty::CanEnchant
                                     | SharedObjectProperty::CanBeEnchantedBy
                                     | SharedObjectProperty::AttackedTarget
