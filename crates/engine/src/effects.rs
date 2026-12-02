@@ -7840,6 +7840,8 @@ impl EffectWindow {
                 next.window.enter_transformed(record.after.id())?;
             }
             next.stage_resolution_entry_choice(land, record.after.id())?;
+            next.characteristics
+                .transfer_object_state_track_ints(land, record.after.id());
             if let Some(choice @ crate::land::EntryChoice::Chapter(_)) = choice {
                 next.entry_choices.insert(record.after.id(), choice);
             }

@@ -157,6 +157,12 @@ pub(crate) struct LowerCtx<'a> {
     /// Active binding for an enclosing `RepeatLoopSpec::counter_kind_loop` iteration.
     #[allow(dead_code)] // Populated and consumed by effect.rs / mutation.rs loop lowering.
     pub counter_kind_binding: Option<BindingId>,
+    /// True when a subsequent effect in the enclosing sequence reads `CountPlayersWithCondition`
+    /// over a prior player action (e.g. Wernog, Tempt with Mayhem).
+    pub track_player_action_count: bool,
+    /// True when `as_enters_body` on this face includes a sacrifice whose count was recorded into
+    /// the source permanent's `"v2:as_enters_sacrificed"` object state track.
+    pub has_as_enters_sacrifice: bool,
     /// Explicit scope-carried binding environment for anaphora, player references, and pairs.
     pub bindings: BindingEnv,
 }
@@ -179,6 +185,9 @@ pub(crate) struct BindingEnv {
     pub last_chosen_color: Option<BindingId>,
     /// True after a `CreateTokens` instruction ran in the current body (for nested `OneOfThem`).
     pub has_created_tokens: bool,
+    /// Controller-scoped `StateTrackKeySpec` counting how many players accepted/succeeded in
+    /// the most recent multi-player optional loop.
+    pub last_player_action_count_key: Option<spellwake_engine::toolbox::StateTrackKeySpec>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -274,6 +283,8 @@ impl<'a> LowerCtx<'a> {
             prior_compare_diff: None,
             color_loop_binding: None,
             counter_kind_binding: None,
+            track_player_action_count: false,
+            has_as_enters_sacrifice: false,
             bindings: BindingEnv::default(),
         }
     }

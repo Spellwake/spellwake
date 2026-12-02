@@ -55541,3 +55541,532 @@ fn wave_c29_random_control_redistribution_scrambleverse() {
         "Redistributed Artifact must be untapped"
     );
 }
+
+#[test]
+fn wave_a26_wernog_optional_opponent_acceptance_count() {
+    let vocab = test_vocab();
+    let wernog = compile_card(
+        &vocab,
+        "Wernog, Rider's Chaplain",
+        "Legendary Creature \u{2014} Human",
+        Some("{W}{B}"),
+        Some(("1", "2")),
+        "When Wernog, Rider's Chaplain enters or leaves the battlefield, each opponent may investigate. Each opponent who doesn't loses 1 life. You investigate X times, where X is one plus the number of opponents who investigated this way.\nPartner\u{2014}Friends forever (You can have two commanders if both have this ability.)",
+    );
+
+    let clue_count = |g: &GameState, seat: SeatId| -> usize {
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .objects
+            .iter()
+            .filter(|(id, c)| {
+                g.execution().window().cards().get(**id).is_some_and(|o| {
+                    o.zone() == ObjectZone::Battlefield && o.controller() == Some(seat)
+                }) && c
+                    .defined
+                    .artifact_subtypes
+                    .contains(&spellwake_engine::program::ArtifactSubtype::Clue)
+            })
+            .count()
+    };
+
+    // Case 1: Bob ACCEPTS investigating -> Bob gets 1 Clue, loses 0 life; Alice gets 1 + 1 = 2 Clues.
+    let mut g_acc = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: wernog.clone(),
+        }],
+        &[(ALICE, ManaType::White, 1), (ALICE, ManaType::Black, 1)],
+    );
+    g_acc = advance(
+        &g_acc,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_acc, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Wernog onto the battlefield (puts ETB trigger on stack).
+    g_acc = resolve_top(&g_acc);
+    // Pass priority so the ETB trigger begins resolving and prompts Bob.
+    g_acc = advance(&g_acc, ALICE, GameCommand::Pass).into_state();
+    g_acc = advance(&g_acc, BOB, GameCommand::Pass).into_state();
+    g_acc = reply(
+        &g_acc,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+
+    if let Some(d) = g_acc.pending_decision()
+        && let RuleFrame::TimestampOrder(order) = d.frame()
+    {
+        let members = order.members().iter().map(|m| m.member).collect();
+        g_acc = reply(&g_acc, DecisionReply::TimestampOrder(members));
+    }
+    assert_eq!(
+        life(&g_acc, BOB),
+        20.into(),
+        "Bob accepted investigating so loses 0 life"
+    );
+    assert_eq!(
+        clue_count(&g_acc, BOB),
+        1,
+        "Bob accepted investigating -> 1 Clue"
+    );
+    assert_eq!(
+        clue_count(&g_acc, ALICE),
+        2,
+        "Alice investigates 1 + 1 = 2 times"
+    );
+
+    // Case 2: Bob DECLINES investigating -> Bob gets 0 Clues, loses 1 life; Alice gets 1 + 0 = 1 Clue.
+    let mut g_dec = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: wernog,
+        }],
+        &[(ALICE, ManaType::White, 1), (ALICE, ManaType::Black, 1)],
+    );
+    g_dec = advance(
+        &g_dec,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_dec, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_dec = resolve_top(&g_dec);
+    g_dec = advance(&g_dec, ALICE, GameCommand::Pass).into_state();
+    g_dec = advance(&g_dec, BOB, GameCommand::Pass).into_state();
+    g_dec = reply(
+        &g_dec,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+
+    assert_eq!(
+        life(&g_dec, BOB),
+        19.into(),
+        "Bob declined investigating so loses 1 life"
+    );
+    assert_eq!(
+        clue_count(&g_dec, BOB),
+        0,
+        "Bob declined investigating -> 0 Clues"
+    );
+    assert_eq!(
+        clue_count(&g_dec, ALICE),
+        1,
+        "Alice investigates 1 + 0 = 1 time"
+    );
+}
+
+#[test]
+fn wave_a26_tempt_with_mayhem_optional_copy_count() {
+    let vocab = test_vocab();
+    let tempt = compile_card(
+        &vocab,
+        "Tempt with Mayhem",
+        "Instant",
+        Some("{1}{R}{R}"),
+        None,
+        "Tempting offer \u{2014} Choose target instant or sorcery spell. Each opponent may copy that spell and may choose new targets for the copy they control. You copy that spell once plus an additional time for each opponent who copied the spell this way. You may choose new targets for the copies you control.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    // Case 1: Bob ACCEPTS copying Shock -> Bob gets 1 copy (retaining target Bob) and Alice gets 1 + 1 = 2 copies -> total 4 Shocks = 8 damage to Bob.
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tempt.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3), (ALICE, ManaType::Colourless, 1)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let shock_entry = g.execution().window().entries()[0].id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Stack(shock_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = advance(&g, ALICE, GameCommand::Pass).into_state();
+    g = advance(&g, BOB, GameCommand::Pass).into_state();
+    // Bob accepts the tempting offer.
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    // Retain targets for any copy retarget prompts, then resolve all copies + original Shock.
+    for _ in 0..16 {
+        if g.pending_decision().is_some() {
+            g = reply(&g, DecisionReply::CopyTargets(CopyTargetChoice::Retain));
+        } else if !g.execution().window().entries().is_empty() {
+            g = resolve_top(&g);
+        } else {
+            break;
+        }
+    }
+    assert_eq!(
+        life(&g, BOB),
+        12.into(),
+        "Original Shock + Bob's 1 copy + Alice's (1+1) copies = 4 Shocks (8 damage, 20 -> 12)"
+    );
+
+    // Case 2: Bob DECLINES copying Shock -> Alice gets only 1 + 0 = 1 copy -> total 2 Shocks = 4 damage to Bob.
+    let mut g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tempt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3), (ALICE, ManaType::Colourless, 1)],
+    );
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let shock_entry2 = g2.execution().window().entries()[0].id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 2).id(),
+            target: Some(TargetRef::Stack(shock_entry2)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = advance(&g2, ALICE, GameCommand::Pass).into_state();
+    g2 = advance(&g2, BOB, GameCommand::Pass).into_state();
+    g2 = reply(
+        &g2,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+    for _ in 0..12 {
+        if g2.pending_decision().is_some() {
+            g2 = reply(&g2, DecisionReply::CopyTargets(CopyTargetChoice::Retain));
+        } else if !g2.execution().window().entries().is_empty() {
+            g2 = resolve_top(&g2);
+        } else {
+            break;
+        }
+    }
+    assert_eq!(
+        life(&g2, BOB),
+        16.into(),
+        "Original Shock + Alice's 1 copy = 2 Shocks (4 damage, 20 -> 16)"
+    );
+}
+
+#[test]
+fn wave_a26_long_reach_defending_player_graveyard_count() {
+    let vocab = test_vocab();
+    let animus = compile_card(
+        &vocab,
+        "Animus of Night's Reach",
+        "Enchantment Creature",
+        Some("{3}{B}"),
+        Some(("0", "4")),
+        "Menace (This creature can't be blocked except by two or more creatures.)\nWhenever this creature attacks, it gets +X/+0 until end of turn, where X is the number of creature cards in defending player's graveyard.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: animus,
+            },
+            // 3 creature cards + 1 noncreature card in BOB's (defending player's) graveyard.
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: shock,
+            },
+            // 2 creature cards in ALICE's graveyard (must NOT be counted).
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+        ],
+        &[],
+    );
+
+    // Advance to Turn 3 (Alice's second turn) so Animus no longer has summoning sickness,
+    // then declare Animus attacking Bob.
+    let animus_id = object(&g, 1).id();
+    let mut attacked = false;
+    for _ in 0..40 {
+        if let Some(d) = g.pending_decision() {
+            if matches!(
+                d.frame(),
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_))
+            ) {
+                g = reply(
+                    &g,
+                    DecisionReply::DeclareAttackers(vec![
+                        spellwake_engine::combat::AttackDeclaration {
+                            attacker: animus_id,
+                            defender: BOB,
+                            defending_planeswalker: None,
+                        },
+                    ]),
+                );
+                attacked = true;
+                break;
+            }
+            break;
+        }
+        g = pass(&g);
+    }
+    assert!(
+        attacked,
+        "Animus must reach DeclareAttackers and attack Bob"
+    );
+    // Resolve the attack trigger.
+    g = resolve_top(&g);
+
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let pt = eval
+        .get(animus_id)
+        .and_then(|c| c.power_toughness.as_ref())
+        .expect("Animus P/T");
+    assert_eq!(
+        pt.derived.power,
+        3.into(),
+        "Animus of Night's Reach must get +3/+0 from the 3 creature cards in defending player's graveyard"
+    );
+    assert_eq!(pt.derived.toughness, 4.into());
+}
+
+#[test]
+fn wave_a26_wood_elemental_as_enters_sacrifice_cda() {
+    let vocab = Arc::new(
+        spellwake_contracts::creature_types::CreatureTypeVocabulary::new(
+            "wave-a26-wood-elemental".to_owned(),
+            [0u8; 32],
+            vec!["Elemental".to_owned()],
+        )
+        .expect("vocab"),
+    );
+    let wood_elemental = compile_card(
+        &vocab,
+        "Wood Elemental",
+        "Creature \u{2014} Elemental",
+        Some("{3}{G}"),
+        Some(("*", "*")),
+        "As this creature enters, sacrifice any number of untapped Forests.\nWood Elemental's power and toughness are each equal to the number of Forests sacrificed as it entered.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wood_elemental,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3)],
+    );
+
+    // Tap Forest #4 for {G}, leaving exactly 2 untapped Forests (#2 and #3) on the battlefield.
+    let f4 = object(&g, 4).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: f4,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Wood Elemental: as it enters, it sacrifices only the 2 untapped Forests (leaving tapped Forest #4).
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Tapped Forest must not be sacrificed"
+    );
+
+    let wood_id = object(&g, 1).id();
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let pt = eval
+        .get(wood_id)
+        .and_then(|c| c.power_toughness.as_ref())
+        .expect("Wood Elemental P/T");
+    assert_eq!(
+        pt.derived.power,
+        2.into(),
+        "Wood Elemental must have power equal to the 2 Forests sacrificed as it entered"
+    );
+    assert_eq!(
+        pt.derived.toughness,
+        2.into(),
+        "Wood Elemental must have toughness equal to the 2 Forests sacrificed as it entered"
+    );
+}

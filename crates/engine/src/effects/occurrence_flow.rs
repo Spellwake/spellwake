@@ -290,6 +290,8 @@ impl EffectWindow {
                     val,
                 );
             }
+            self.characteristics
+                .transfer_object_state_track_ints(movement.before.id(), movement.after.id());
             if entry.paid_conditional_cost()
                 && self.copiable_program(movement.after.id()).is_some_and(|p| {
                     matches!(

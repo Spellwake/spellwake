@@ -3929,10 +3929,17 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
     };
     match expr {
         ValueExpr::Literal(v) => v.clone(),
+        ValueExpr::StateTrackInt(spec) => match &spec.scope {
+            crate::toolbox::StateTrackScope::Object(q)
+                if matches!(q.as_ref(), crate::toolbox::ObjectQuery::Source) =>
+            {
+                ctx.state.object_state_track_int(ctx.source, &spec.name)
+            }
+            _ => 0.into(),
+        },
         ValueExpr::BoundInt(_)
         | ValueExpr::BoundCount { .. }
         | ValueExpr::BoundStat { .. }
-        | ValueExpr::StateTrackInt(_)
         | ValueExpr::ChoiceHistoryCount { .. } => 0.into(),
         ValueExpr::QueryCount(query) => {
             RulesInteger::from_usize(eval_world_object_query(ctx, query).len())

@@ -3599,18 +3599,20 @@ pub(crate) fn lower_source_zone_filter(zone: v2::ZoneRef) -> LowerResult<SourceZ
         (v2::ZoneKind::Hand, v2::ZoneOwner::Default | v2::ZoneOwner::You) => {
             Ok(SourceZoneFilter::Hand)
         }
-        (v2::ZoneKind::Hand, v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) => {
-            Ok(SourceZoneFilter::OpponentHand)
-        }
+        (
+            v2::ZoneKind::Hand,
+            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::DefendingPlayer,
+        ) => Ok(SourceZoneFilter::OpponentHand),
         (v2::ZoneKind::Hand, v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent) => {
             Ok(SourceZoneFilter::TargetPlayerHand)
         }
         (v2::ZoneKind::Graveyard, v2::ZoneOwner::Default | v2::ZoneOwner::You) => {
             Ok(SourceZoneFilter::Graveyard)
         }
-        (v2::ZoneKind::Graveyard, v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) => {
-            Ok(SourceZoneFilter::OpponentGraveyard)
-        }
+        (
+            v2::ZoneKind::Graveyard,
+            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::DefendingPlayer,
+        ) => Ok(SourceZoneFilter::OpponentGraveyard),
         (
             v2::ZoneKind::Graveyard,
             v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
@@ -3634,9 +3636,10 @@ pub(crate) fn lower_source_zone_filter(zone: v2::ZoneRef) -> LowerResult<SourceZ
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer,
         ) => Ok(SourceZoneFilter::Exile),
-        (v2::ZoneKind::Exile, v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) => {
-            Ok(SourceZoneFilter::OpponentExile)
-        }
+        (
+            v2::ZoneKind::Exile,
+            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::DefendingPlayer,
+        ) => Ok(SourceZoneFilter::OpponentExile),
         (v2::ZoneKind::Library, v2::ZoneOwner::Default | v2::ZoneOwner::You) => {
             Ok(SourceZoneFilter::YourLibrary)
         }
@@ -6382,9 +6385,10 @@ fn lower_group_filter_to_query(
 fn lower_duration_source_zone(zone: v2::ZoneRef) -> Option<SourceZoneFilter> {
     match zone.zone {
         v2::ZoneKind::Exile => Some(match zone.owner {
-            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::TargetOpponent => {
-                SourceZoneFilter::OpponentExile
-            }
+            v2::ZoneOwner::Opponent
+            | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::TargetOpponent
+            | v2::ZoneOwner::DefendingPlayer => SourceZoneFilter::OpponentExile,
             _ => SourceZoneFilter::Exile,
         }),
         v2::ZoneKind::Battlefield => Some(match zone.owner {
@@ -6393,7 +6397,7 @@ fn lower_duration_source_zone(zone: v2::ZoneRef) -> Option<SourceZoneFilter> {
         }),
         v2::ZoneKind::Graveyard => Some(match zone.owner {
             v2::ZoneOwner::You => SourceZoneFilter::Graveyard,
-            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::DefendingPlayer => {
                 SourceZoneFilter::OpponentGraveyard
             }
             v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
@@ -6402,7 +6406,9 @@ fn lower_duration_source_zone(zone: v2::ZoneRef) -> Option<SourceZoneFilter> {
             _ => SourceZoneFilter::AnyGraveyard,
         }),
         v2::ZoneKind::Hand => Some(match zone.owner {
-            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => SourceZoneFilter::OpponentHand,
+            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::DefendingPlayer => {
+                SourceZoneFilter::OpponentHand
+            }
             v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
                 SourceZoneFilter::TargetPlayerHand
             }

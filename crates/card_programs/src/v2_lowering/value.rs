@@ -3186,6 +3186,16 @@ fn lower_count_players_with_condition(
             )));
             Ok(EngineValueExpr::Sub(Box::new(total), Box::new(matching)))
         }
+        (_, v2::ConditionExpr::EventCheck(v2::EventCheckKind::PriorObjectEvent(_)))
+            if ctx.bindings.last_player_action_count_key.is_some() =>
+        {
+            let key = ctx
+                .bindings
+                .last_player_action_count_key
+                .clone()
+                .expect("checked is_some above");
+            Ok(EngineValueExpr::StateTrackInt(Box::new(key)))
+        }
         _ => Err(LoweringError::Unsupported(
             "v2:value:count-players-with-condition",
         )),
@@ -5126,11 +5136,23 @@ fn lower_filter_to_value_object_query(
                     spellwake_engine::program::AffectedPlayers::EachPlayer,
                 )))
             }
+            (v2::ZoneKind::Graveyard, v2::ZoneOwner::DefendingPlayer) => QueryZone::Graveyard(
+                Box::new(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer)),
+            ),
             (v2::ZoneKind::Graveyard, v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) => {
                 QueryZone::Graveyard(Box::new(PlayerSelector::Group(
                     spellwake_engine::program::AffectedPlayers::EachOpponent,
                 )))
             }
+            (v2::ZoneKind::Hand, v2::ZoneOwner::DefendingPlayer) => QueryZone::Hand(Box::new(
+                PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer),
+            )),
+            (v2::ZoneKind::Library, v2::ZoneOwner::DefendingPlayer) => QueryZone::Library(
+                Box::new(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer)),
+            ),
+            (v2::ZoneKind::Exile, v2::ZoneOwner::DefendingPlayer) => QueryZone::ExileOwnedBy(
+                Box::new(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer)),
+            ),
             (v2::ZoneKind::Hand, v2::ZoneOwner::You | v2::ZoneOwner::Default) => QueryZone::Hand(
                 Box::new(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
             ),

@@ -4327,19 +4327,54 @@ impl EffectWindow {
                     )?;
                 }
                 Instruction::UpdateStateTrack { key, op } => {
-                    let resolved_keys =
-                        self.eval_state_track_keys(rep.controller, None, &key, None)?;
+                    let resolved_keys = if matches!(
+                        &key.scope,
+                        crate::toolbox::StateTrackScope::Object(q)
+                            if matches!(q.as_ref(), crate::toolbox::ObjectQuery::Source)
+                    ) {
+                        rep.source
+                            .map(|id| {
+                                vec![crate::toolbox::StateTrackKey::Object(id, key.name.clone())]
+                            })
+                            .unwrap_or_default()
+                    } else {
+                        self.eval_state_track_keys(rep.controller, None, &key, None)?
+                    };
                     match op {
                         crate::toolbox::StateTrackOp::SetInt(expr) => {
-                            let v = self.resolve_inline_value_expr(rep, &expr, event_amount)?;
+                            let v = self.resolve_inline_value_expr_env(
+                                rep,
+                                &expr,
+                                event_amount,
+                                inline_env,
+                            )?;
                             for k in resolved_keys {
+                                if let crate::toolbox::StateTrackKey::Object(id, ref name) = k {
+                                    self.characteristics.set_object_state_track_int(
+                                        id,
+                                        name.clone(),
+                                        v.clone(),
+                                    );
+                                }
                                 self.state_tracks
                                     .set(k, crate::toolbox::StateTrackValue::Int(v.clone()));
                             }
                         }
                         crate::toolbox::StateTrackOp::AddInt(expr) => {
-                            let delta = self.resolve_inline_value_expr(rep, &expr, event_amount)?;
+                            let delta = self.resolve_inline_value_expr_env(
+                                rep,
+                                &expr,
+                                event_amount,
+                                inline_env,
+                            )?;
                             for k in resolved_keys {
+                                if let crate::toolbox::StateTrackKey::Object(id, ref name) = k {
+                                    self.characteristics.add_object_state_track_int(
+                                        id,
+                                        name.clone(),
+                                        &delta,
+                                    );
+                                }
                                 self.state_tracks.add_int(k, &delta);
                             }
                         }
@@ -4351,6 +4386,9 @@ impl EffectWindow {
                         }
                         crate::toolbox::StateTrackOp::Clear => {
                             for k in resolved_keys {
+                                if let crate::toolbox::StateTrackKey::Object(id, ref name) = k {
+                                    self.characteristics.clear_object_state_track_int(id, name);
+                                }
                                 self.state_tracks.clear(&k);
                             }
                         }

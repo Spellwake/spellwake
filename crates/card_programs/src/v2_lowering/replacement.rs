@@ -3166,8 +3166,36 @@ fn try_lower_as_enters_body(
         return Ok(false);
     };
     normalize_inline_replacement_body(&mut exec_body);
+    let has_sacrifice = exec_body.instructions.iter().any(|ins| {
+        matches!(
+            ins,
+            Instruction::ZoneOp(spec)
+                if matches!(
+                    spec.destination,
+                    EngineZoneDest::Graveyard {
+                        semantics: GraveyardSemantics::Sacrifice,
+                    }
+                )
+        )
+    });
+    if has_sacrifice {
+        exec_body.instructions.push(Instruction::UpdateStateTrack {
+            key: Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                )),
+                name: "v2:as_enters_sacrificed".to_owned(),
+            }),
+            op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                EngineValueExpr::EventValue(EventValueKind::LastActionCount),
+            )),
+        });
+    }
     if exec_body.target != BodyTarget::None || !is_supported_inline_replacement_body(&exec_body) {
         return Ok(false);
+    }
+    if has_sacrifice {
+        ctx.has_as_enters_sacrifice = true;
     }
 
     let require_condition = require_succeeded.then(|| {
