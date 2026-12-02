@@ -343,6 +343,10 @@ pub enum CastPermissionRule {
     GraveyardSelfConditional {
         condition: Box<crate::program::ResolutionCondition>,
     },
+    /// Self-permission to cast this card from exile when `condition` holds.
+    ExileSelfConditional {
+        condition: Box<crate::program::ResolutionCondition>,
+    },
     /// Cast qualifying cards matching `filter` from exile (optionally linked to this source).
     ExileMatching {
         filter: Box<crate::program::ObjectFilter>,
@@ -1437,6 +1441,18 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         constraint: CompanionConstraint,
     },
+    /// CR 113.6a: A deck may have up to `max` cards named `name` (e.g. Seven Dwarves, Nazgul).
+    DeckMaxCopies {
+        id: StaticAbilityId,
+        max: u8,
+        name: String,
+    },
+    /// While this card is in a graveyard, effects from spells named `spell_name` count it as `count_as` (e.g. Diligent Farmhand, Pardic Firecat).
+    GraveyardCountAsNamed {
+        id: StaticAbilityId,
+        spell_name: String,
+        count_as: String,
+    },
     /// Matching cards/permanents can't enter the battlefield (optionally restricted to `from_zones`, empty = from anywhere).
     ZoneEntryProhibition {
         id: StaticAbilityId,
@@ -1499,6 +1515,14 @@ pub enum StaticContinuousAbility {
         id: StaticAbilityId,
         selector: PermanentSelector,
         rule: CombatTargetRule,
+    },
+    /// Attacker may assign combat damage flexibly to defending player and/or creatures defending player controls (Cunning Giant, Butcher Orgg).
+    FlexibleCombatDamage {
+        id: StaticAbilityId,
+        selector: PermanentSelector,
+        target_filter: Box<crate::program::ObjectFilter>,
+        divided_among_defending_and_creatures: bool,
+        single_defending_creature: bool,
     },
     /// While `chooser` is choosing targets for a spell or ability they control, they must choose
     /// at least one legal permanent matching `filter` if able (CR 115.9, Flagbearer).
@@ -1575,6 +1599,8 @@ impl StaticContinuousAbility {
             | Self::Modifier { id, .. }
             | Self::CommandZoneActive { id, .. }
             | Self::Companion { id, .. }
+            | Self::DeckMaxCopies { id, .. }
+            | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
             | Self::ManaReplacement { id, .. }
@@ -1586,6 +1612,7 @@ impl StaticContinuousAbility {
             | Self::AsBecomesAttachedChoice { id, .. }
             | Self::AdditionalVotes { id, .. }
             | Self::CombatTargetRule { id, .. }
+            | Self::FlexibleCombatDamage { id, .. }
             | Self::MustTargetFilter { id, .. }
             | Self::OpponentEffectProhibition { id, .. }
             | Self::CountersRemainOnZoneChange { id, .. }
@@ -1608,6 +1635,8 @@ impl StaticContinuousAbility {
             | Self::Modifier { id, .. }
             | Self::CommandZoneActive { id, .. }
             | Self::Companion { id, .. }
+            | Self::DeckMaxCopies { id, .. }
+            | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
             | Self::ManaReplacement { id, .. }
@@ -1619,6 +1648,7 @@ impl StaticContinuousAbility {
             | Self::AsBecomesAttachedChoice { id, .. }
             | Self::AdditionalVotes { id, .. }
             | Self::CombatTargetRule { id, .. }
+            | Self::FlexibleCombatDamage { id, .. }
             | Self::MustTargetFilter { id, .. }
             | Self::OpponentEffectProhibition { id, .. }
             | Self::CountersRemainOnZoneChange { id, .. }
@@ -1635,6 +1665,8 @@ impl StaticContinuousAbility {
             Self::CharacteristicDefining { .. }
             | Self::CommandZoneActive { .. }
             | Self::Companion { .. }
+            | Self::DeckMaxCopies { .. }
+            | Self::GraveyardCountAsNamed { .. }
             | Self::CountersRemainOnZoneChange { .. }
             | Self::CastTargetRestriction { .. } => false,
             Self::Battlefield { .. }
@@ -1651,6 +1683,7 @@ impl StaticContinuousAbility {
             | Self::AsBecomesAttachedChoice { .. }
             | Self::AdditionalVotes { .. }
             | Self::CombatTargetRule { .. }
+            | Self::FlexibleCombatDamage { .. }
             | Self::MustTargetFilter { .. }
             | Self::OpponentEffectProhibition { .. }
             | Self::CostSacrificeRestriction { .. } => true,
@@ -1668,6 +1701,7 @@ impl StaticContinuousAbility {
                 permission,
                 CastPermissionRule::GraveyardCreatureCast
                     | CastPermissionRule::GraveyardSelfConditional { .. }
+                    | CastPermissionRule::ExileSelfConditional { .. }
                     | CastPermissionRule::ColorlessHandSpellsHaveCascade { .. }
                     | CastPermissionRule::GrantSpellCascade { .. }
                     | CastPermissionRule::ControllerSpellsCannotBeCountered(_)
@@ -1720,6 +1754,7 @@ impl StaticContinuousAbility {
                         | CastPermissionRule::LookAtSourceExiledCards
                         | CastPermissionRule::GraveyardMatching { .. }
                         | CastPermissionRule::GraveyardSelfConditional { .. }
+                        | CastPermissionRule::ExileSelfConditional { .. }
                         | CastPermissionRule::ExileMatching { .. }
                         | CastPermissionRule::GrantSpellKeyword { .. }
                         | CastPermissionRule::GrantSpellAbility { .. }
@@ -1742,11 +1777,14 @@ impl StaticContinuousAbility {
                 | Self::AsBecomesAttachedChoice { .. }
                 | Self::AdditionalVotes { .. }
                 | Self::CombatTargetRule { .. }
+                | Self::FlexibleCombatDamage { .. }
                 | Self::MustTargetFilter { .. }
                 | Self::OpponentEffectProhibition { .. }
                 | Self::CountersRemainOnZoneChange { .. }
                 | Self::CostSacrificeRestriction { .. }
                 | Self::CastTargetRestriction { .. }
+                | Self::DeckMaxCopies { .. }
+                | Self::GraveyardCountAsNamed { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
                         | StaticDrawRule::AllPlayersNoMaximumHandSize
@@ -1897,7 +1935,8 @@ impl StaticContinuousAbility {
                 | CastPermissionRule::GrantSpellCascade { matching, .. } => {
                     matching.rewrite_creature_type(change.from, change.to);
                 }
-                CastPermissionRule::GraveyardSelfConditional { condition } => {
+                CastPermissionRule::GraveyardSelfConditional { condition }
+                | CastPermissionRule::ExileSelfConditional { condition } => {
                     condition.rewrite_creature_type(change.from, change.to);
                 }
                 CastPermissionRule::SubtypeSpellsHaveReplicate(subtype)
@@ -2228,7 +2267,8 @@ impl StaticContinuousAbility {
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
                 }
-                CastPermissionRule::GraveyardSelfConditional { condition } => {
+                CastPermissionRule::GraveyardSelfConditional { condition }
+                | CastPermissionRule::ExileSelfConditional { condition } => {
                     return condition
                         .validate_world(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
@@ -2537,6 +2577,22 @@ impl StaticContinuousAbility {
                 }
                 return Ok(());
             }
+            Self::DeckMaxCopies { max, name, .. } => {
+                if *max == 0 || name.is_empty() {
+                    return Err(CharacteristicDefinitionError::EmptyParts);
+                }
+                return Ok(());
+            }
+            Self::GraveyardCountAsNamed {
+                spell_name,
+                count_as,
+                ..
+            } => {
+                if spell_name.is_empty() || count_as.is_empty() {
+                    return Err(CharacteristicDefinitionError::EmptyParts);
+                }
+                return Ok(());
+            }
             Self::ZoneEntryProhibition { filter, .. } => {
                 filter
                     .validate_vocabulary(vocabulary)
@@ -2566,6 +2622,17 @@ impl StaticContinuousAbility {
             }
             Self::CombatTargetRule { selector, .. } => {
                 return selector.validate(vocabulary);
+            }
+            Self::FlexibleCombatDamage {
+                selector,
+                target_filter,
+                ..
+            } => {
+                selector.validate(vocabulary)?;
+                target_filter
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                return Ok(());
             }
             Self::MustTargetFilter { filter, .. }
             | Self::CostSacrificeRestriction { filter, .. }

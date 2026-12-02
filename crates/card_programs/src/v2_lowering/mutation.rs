@@ -589,20 +589,50 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::GrantAbility(face) => {
-            if let Some((grant_player, cast_only, free, zone_kind)) =
+            if let Some((grant_player, cast_only, free, zone_kind, cond_opt)) =
                 extract_self_zone_cast_permission(face)
-                && subject_matches_cast_zone(subject, zone_kind)
             {
-                return lower_grant_play_permission(
-                    grant_player,
-                    cast_only,
-                    subject,
-                    free,
-                    false,
-                    duration,
-                    acc,
-                    ctx,
-                );
+                if let Some(cond) = cond_opt {
+                    let exile_anaphora = zone_kind == v2::ZoneKind::Exile
+                        && (subject_matches_cast_zone(subject, zone_kind)
+                            || ctx.last_moved_binding.is_some());
+                    if (subject_matches_cast_zone(subject, zone_kind) || exile_anaphora)
+                        && matches!(
+                            duration,
+                            v2::Duration::Permanent
+                                | v2::Duration::Instant
+                                | v2::Duration::ForAsLongAsExiled
+                                | v2::Duration::ForTheRestOfTheGame
+                        )
+                    {
+                        let ps = atoms::lower_player_ref(grant_player, acc, ctx)?;
+                        let query = lower_mutation_subject_query(subject, acc, ctx)?;
+                        let engine_cond = super::condition::lower_condition_expr(cond, ctx)?;
+                        let spec = ApplyContinuousSpec::impulse_play_permission(
+                            query,
+                            ps,
+                            spellwake_engine::program::ImpulsePlayDuration::WhileCondition(
+                                Box::new(engine_cond),
+                            ),
+                            cast_only,
+                            free,
+                            false,
+                        );
+                        acc.push(Instruction::ApplyContinuous(Box::new(spec)));
+                        return Ok(());
+                    }
+                } else if subject_matches_cast_zone(subject, zone_kind) {
+                    return lower_grant_play_permission(
+                        grant_player,
+                        cast_only,
+                        subject,
+                        free,
+                        false,
+                        duration,
+                        acc,
+                        ctx,
+                    );
+                }
             }
             if face.is_ok()
                 && face.abilities.is_empty()
@@ -9048,6 +9078,7 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         | StaticContinuousAbility::AsBecomesAttachedChoice { .. }
         | StaticContinuousAbility::AdditionalVotes { .. }
         | StaticContinuousAbility::CombatTargetRule { .. }
+        | StaticContinuousAbility::FlexibleCombatDamage { .. }
         | StaticContinuousAbility::MustTargetFilter { .. }
         | StaticContinuousAbility::OpponentEffectProhibition { .. }
         | StaticContinuousAbility::CountersRemainOnZoneChange { .. }
@@ -9056,6 +9087,8 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. }
+        | StaticContinuousAbility::DeckMaxCopies { .. }
+        | StaticContinuousAbility::GraveyardCountAsNamed { .. }
         | StaticContinuousAbility::ZoneEntryProhibition { .. } => false,
     }
 }
@@ -9332,7 +9365,13 @@ fn is_recipient_self_selector(sel: &PermanentSelector) -> bool {
 
 fn extract_self_zone_cast_permission(
     face: &v2::CompiledFaceV2,
-) -> Option<(v2::PlayerRef, bool, bool, v2::ZoneKind)> {
+) -> Option<(
+    v2::PlayerRef,
+    bool,
+    bool,
+    v2::ZoneKind,
+    Option<&v2::ConditionExpr>,
+)> {
     if !face.is_ok()
         || !face.keywords.is_empty()
         || !face.abilities.is_empty()
@@ -9341,7 +9380,7 @@ fn extract_self_zone_cast_permission(
     {
         return None;
     }
-    let (player, zone_ref, mode) = match face.statics.as_slice() {
+    let (player, zone_ref, mode, condition) = match face.statics.as_slice() {
         [
             v2::StaticAbility::ZoneCastPermission {
                 player,
@@ -9349,9 +9388,9 @@ fn extract_self_zone_cast_permission(
                 subject: None | Some(v2::SubjectRef::SelfObject),
                 zone: Some(zone_ref),
                 mode,
-                condition: None,
+                condition,
             },
-        ] => (*player, *zone_ref, mode),
+        ] => (*player, *zone_ref, mode, condition.as_ref()),
         [
             v2::StaticAbility::ZoneCastPermissionExt {
                 player,
@@ -9361,13 +9400,13 @@ fn extract_self_zone_cast_permission(
                 spend_as_any_color: false,
                 mana_source_filter: None,
                 on_cast_rider: None,
-                condition: None,
+                condition,
             },
         ] => {
             let [(zr, false)] = zones.as_slice() else {
                 return None;
             };
-            (*player, *zr, mode)
+            (*player, *zr, mode, condition.as_ref())
         }
         _ => return None,
     };
@@ -9392,7 +9431,7 @@ fn extract_self_zone_cast_permission(
         } => (true, false),
         _ => return None,
     };
-    Some((player, cast_only, free, zone_ref.zone))
+    Some((player, cast_only, free, zone_ref.zone, condition))
 }
 
 fn subject_matches_cast_zone(subject: &v2::SubjectRef, zone: v2::ZoneKind) -> bool {

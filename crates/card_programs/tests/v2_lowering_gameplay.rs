@@ -119,6 +119,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Kraken".to_string(),
         "Ooze".to_string(),
         "Wall".to_string(),
+        "Orgg".to_string(),
+        "Wraith".to_string(),
         "Zombie".to_string(),
     ];
     members.sort();
@@ -50971,4 +50973,608 @@ fn wave_c26_feature4_dynamic_and_optional_distinct_player_triggered_modes_live_g
     }
     shad_game = reply(&shad_game, DecisionReply::TriggerModes(Vec::new()));
     let _shad_done = resolve_top(&shad_game);
+}
+
+#[test]
+fn wave_b23_conditional_exile_self_cast_lukka_and_monk_class() {
+    use spellwake_card_programs::custom_card::{
+        CustomCardCompileInput, CustomCardFaceRules, compile_custom_card,
+    };
+    let vocab = Arc::new(test_vocab());
+
+    let lukka_input = CustomCardCompileInput {
+        layout: "normal".to_string(),
+        rarity: "mythic".to_string(),
+        faces: vec![CustomCardFaceRules {
+            name: "Lukka, Coppercoat Outcast".to_string(),
+            mana_cost: Some("{3}{R}{R}".to_string()),
+            type_line: "Legendary Planeswalker \u{2014} Lukka".to_string(),
+            oracle_text: "+1: Exile the top three cards of your library. Creature cards exiled this way gain \"You may cast this card from exile as long as you control a Lukka planeswalker.\"\n\u{2212}2: Exile target creature you control, then reveal cards from the top of your library until you reveal a creature card with greater mana value. Put that card onto the battlefield and the rest on the bottom of your library in a random order.\n\u{2212}7: Each creature you control deals damage equal to its power to each opponent.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: Some("5".to_string()),
+            defense: None,
+            color_indicator: None,
+        }],
+    };
+    let lukka = *compile_custom_card(&lukka_input, &vocab)
+        .program
+        .expect("Lukka, Coppercoat Outcast should lower cleanly");
+    let _monk_class = compile_card(
+        &vocab,
+        "Monk Class",
+        "Enchantment \u{2014} Class",
+        Some("{W}{U}"),
+        None,
+        "(Gain the next level as a sorcery to add its ability.)\nThe second spell you cast each turn costs {1} less to cast.\n{W}{U}: Level 2\nWhen this Class becomes level 2, return up to one target nonland permanent to its owner's hand.\n{1}{W}{U}: Level 3\nAt the beginning of your upkeep, exile the top card of your library. For as long as it remains exiled, it has \"You may cast this card from exile as long as you've cast another spell this turn.\"",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let murder_pw = compile_card(
+        &vocab,
+        "Hero's Downfall",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature or planeswalker.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lukka.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: shock.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder_pw,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Green, 4),
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 7),
+        ],
+        4,
+    );
+
+    // Cast Lukka from hand so he enters with 5 loyalty counters!
+    let lukka_hand = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: lukka_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Activate Lukka's +1 ability: exiles top 3 cards (Bear #4, Shock #3, Bear #2).
+    let lukka_id = object(&g, 1).id();
+    let plus_one_id = lukka.activated[0].id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: lukka_id,
+            ability: plus_one_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Exile);
+
+    // Negative check 1: Shock (noncreature) exiled by Lukka must NOT be castable from exile!
+    let exiled_shock = object(&g, 3).id();
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: exiled_shock,
+                target: Some(TargetRef::Player(BOB)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Lukka +1 must only grant exile cast permission to creature cards"
+    );
+
+    // Positive check: Bear #4 (creature) CAN be cast from exile while Alice controls Lukka!
+    let exiled_bear_4 = object(&g, 4).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: exiled_bear_4,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Lukka +1 must allow casting an exiled creature card while Alice controls a Lukka planeswalker"
+    );
+
+    // Negative check 2: Destroy Lukka with Hero's Downfall -> Bear #2 in exile must NO LONGER be castable!
+    let downfall_id = object(&g, 5).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: downfall_id,
+            target: Some(TargetRef::Object(lukka_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    let exiled_bear_2 = object(&g, 2).id();
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: exiled_bear_2,
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Once Alice no longer controls a Lukka planeswalker, casting Bear #2 from exile must be rejected"
+    );
+}
+
+#[test]
+fn wave_b23_deck_max_copies_and_graveyard_name_alias_flame_and_muscle_burst() {
+    let vocab = Arc::new(test_vocab());
+
+    let nazgul = compile_card(
+        &vocab,
+        "Nazg\u{00fb}l",
+        "Creature \u{2014} Wraith Knight",
+        Some("{2}{B}"),
+        Some(("1", "2")),
+        "Deathtouch\nWhen this creature enters, the Ring tempts you.\nWhenever the Ring tempts you, put a +1/+1 counter on each Wraith you control.\nA deck can have up to nine cards named Nazg\u{00fb}l.",
+    );
+    let seven_dwarves = compile_card(
+        &vocab,
+        "Seven Dwarves",
+        "Creature \u{2014} Dwarf",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "This creature gets +1/+1 for each other creature named Seven Dwarves you control.\nA deck can have up to seven cards named Seven Dwarves.",
+    );
+    assert_eq!(
+        nazgul.max_copies_in_deck(),
+        Some(9),
+        "Nazgul must report max_copies_in_deck == Some(9)"
+    );
+    assert_eq!(
+        seven_dwarves.max_copies_in_deck(),
+        Some(7),
+        "Seven Dwarves must report max_copies_in_deck == Some(7)"
+    );
+
+    let pardic_firecat = compile_card(
+        &vocab,
+        "Pardic Firecat",
+        "Creature \u{2014} Elemental Cat",
+        Some("{3}{R}"),
+        Some(("2", "3")),
+        "Haste\nIf this card is in a graveyard, effects from spells named Flame Burst count it as a card named Flame Burst.",
+    );
+    let flame_burst = compile_card(
+        &vocab,
+        "Flame Burst",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Flame Burst deals X damage to any target, where X is 2 plus the number of cards named Flame Burst in all graveyards.",
+    );
+    let diligent_farmhand = compile_card(
+        &vocab,
+        "Diligent Farmhand",
+        "Creature \u{2014} Human Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "{1}{G}, Sacrifice this creature: Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.\nIf this card is in a graveyard, effects from spells named Muscle Burst count it as a card named Muscle Burst.",
+    );
+    let muscle_burst = compile_card(
+        &vocab,
+        "Muscle Burst",
+        "Instant",
+        Some("{1}{G}"),
+        None,
+        "Target creature gets +X/+X until end of turn, where X is 3 plus the number of cards named Muscle Burst in all graveyards.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: pardic_firecat,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: diligent_farmhand,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flame_burst,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: muscle_burst,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        4,
+    );
+
+    // 1. Cast Flame Burst targeting Bob: 2 + 1 (Pardic Firecat in graveyard) = 3 damage!
+    //    (Diligent Farmhand in Bob's graveyard must NOT be counted by Flame Burst.)
+    let fb_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: fb_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        17.into(),
+        "Flame Burst must deal 2 + 1 = 3 damage counting Pardic Firecat in graveyard"
+    );
+
+    // 2. Cast Muscle Burst targeting Alice's Grizzly Bears (2/2): 3 + 1 (Diligent Farmhand in Bob's graveyard) = +4/+4 -> 6/6!
+    let mb_id = object(&g, 4).id();
+    let bear_id = object(&g, 5).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: mb_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let bear_pt = g
+        .execution()
+        .current_characteristics(bear_id)
+        .unwrap()
+        .unwrap()
+        .power_toughness
+        .unwrap()
+        .derived;
+    assert_eq!(
+        (bear_pt.power, bear_pt.toughness),
+        (6.into(), 6.into()),
+        "Muscle Burst must give +4/+4 (3 + 1 for Diligent Farmhand in graveyard)"
+    );
+}
+
+#[test]
+fn wave_b23_flexible_combat_damage_cunning_giant_and_butcher_orgg() {
+    let vocab = Arc::new(test_vocab());
+
+    let cunning_giant = compile_card(
+        &vocab,
+        "Cunning Giant",
+        "Creature \u{2014} Giant",
+        Some("{5}{R}"),
+        Some(("4", "4")),
+        "If this creature is unblocked, you may have it assign its combat damage to a creature defending player controls.",
+    );
+    let butcher_orgg = compile_card(
+        &vocab,
+        "Butcher Orgg",
+        "Creature \u{2014} Orgg",
+        Some("{4}{R}{R}{R}"),
+        Some(("6", "6")),
+        "You may assign this creature's combat damage divided as you choose among defending player and/or any number of creatures they control.",
+    );
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let fervor = compile_card(
+        &vocab,
+        "Fervor",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "Creatures you control have haste.",
+    );
+
+    // Part A: Cunning Giant unblocked -> may assign all 4 damage to Bob's Hill Giant (3/3), killing it while Bob stays at 20.
+    // Splitting Cunning Giant's damage across Bob and Hill Giant must be rejected!
+    let mut g1 = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: cunning_giant,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hill_giant.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fervor.clone(),
+            },
+        ],
+        &[],
+        4,
+        Step::BeginningCombat,
+    );
+    let cg_id = object(&g1, 1).id();
+    let hg_id = object(&g1, 2).id();
+    g1 = pass(&g1);
+    g1 = pass(&g1);
+    g1 = reply(
+        &g1,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: cg_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    g1 = pass(&g1);
+    g1 = pass(&g1);
+    // Declare 0 blockers -> Cunning Giant is unblocked
+    g1 = reply(&g1, DecisionReply::DeclareBlockers(vec![]));
+    g1 = pass(&g1);
+    g1 = pass(&g1);
+    // Negative check: splitting 2 to Bob and 2 to Hill Giant must be rejected for single_defending_creature!
+    assert!(
+        g1.advance(GameInput {
+            basis: g1.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::Reply {
+                decision: g1.pending_decision().expect("combat damage decision").id(),
+                choice: DecisionReply::AssignCombatDamage(vec![
+                    spellwake_engine::combat::CombatDamageAssignment {
+                        source: cg_id,
+                        target: spellwake_engine::damage::DamageRecipient::Player(BOB),
+                        amount: 2.into(),
+                    },
+                    spellwake_engine::combat::CombatDamageAssignment {
+                        source: cg_id,
+                        target: spellwake_engine::damage::DamageRecipient::Creature(hg_id),
+                        amount: 2.into(),
+                    },
+                ]),
+            },
+        })
+        .is_err(),
+        "Cunning Giant must reject splitting combat damage between defending player and a creature"
+    );
+    // Positive check: assign all 4 combat damage to Bob's Hill Giant -> kills Hill Giant, Bob stays at 20!
+    g1 = reply(
+        &g1,
+        DecisionReply::AssignCombatDamage(vec![spellwake_engine::combat::CombatDamageAssignment {
+            source: cg_id,
+            target: spellwake_engine::damage::DamageRecipient::Creature(hg_id),
+            amount: 4.into(),
+        }]),
+    );
+    assert_eq!(life(&g1, BOB), 20.into(), "Bob must take 0 combat damage");
+    assert_eq!(
+        object(&g1, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's Hill Giant must die from Cunning Giant's redirected 4 combat damage"
+    );
+
+    // Part B: Butcher Orgg (6/6) BLOCKED by Bob's 2/2 Bear while Bob also controls a 3/3 Hill Giant ->
+    // Alice assigns 3 to unblocking Hill Giant and 3 directly to Bob (0 to the blocking Bear!).
+    let mut g2 = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: butcher_orgg,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hill_giant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fervor,
+            },
+        ],
+        &[],
+        4,
+        Step::BeginningCombat,
+    );
+    let orgg_id = object(&g2, 1).id();
+    let bear_id = object(&g2, 2).id();
+    let hg2_id = object(&g2, 3).id();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: orgg_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: bear_id,
+            attacker: orgg_id,
+        }]),
+    );
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::AssignCombatDamage(vec![
+            spellwake_engine::combat::CombatDamageAssignment {
+                source: orgg_id,
+                target: spellwake_engine::damage::DamageRecipient::Creature(hg2_id),
+                amount: 3.into(),
+            },
+            spellwake_engine::combat::CombatDamageAssignment {
+                source: orgg_id,
+                target: spellwake_engine::damage::DamageRecipient::Player(BOB),
+                amount: 3.into(),
+            },
+        ]),
+    );
+    assert_eq!(
+        life(&g2, BOB),
+        17.into(),
+        "Butcher Orgg must deal 3 combat damage directly to Bob even while blocked"
+    );
+    assert_eq!(
+        object(&g2, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Butcher Orgg must kill Bob's unblocking 3/3 Hill Giant with 3 combat damage"
+    );
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Battlefield,
+        "Bob's blocking Bear took 0 damage and must survive"
+    );
 }

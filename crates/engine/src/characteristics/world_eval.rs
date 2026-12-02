@@ -1408,6 +1408,7 @@ fn matches_world_clause_with_loop(
     }
     if let Some(exact) = clause.exact_name
         && !exact.matches_with_rules(&p.current_names, ctx.name_rules)
+        && !graveyard_card_counts_as_named(p, exact, ctx.objects.get(&ctx.source), ctx.name_rules)
     {
         return false;
     }
@@ -6512,6 +6513,40 @@ pub(crate) fn is_granted_static_id(id: super::StaticAbilityId) -> bool {
     (id.0 & super::GRANTED_STATIC_ID_FLAG) != 0
 }
 
+/// Returns true if `candidate` is in a graveyard and has a `GraveyardCountAsNamed` static ability
+/// allowing effects from `source_spell` (currently on the stack) to count it as `exact`.
+pub(crate) fn graveyard_card_counts_as_named(
+    candidate: &ObjectCharacteristics,
+    exact: crate::program::ExactNameKey,
+    source_spell: Option<&ObjectCharacteristics>,
+    name_rules: &NameRules,
+) -> bool {
+    if !matches!(candidate.zone, ObjectZone::Graveyard(_)) {
+        return false;
+    }
+    let Some(spell) = source_spell.filter(|o| o.zone == ObjectZone::Stack) else {
+        return false;
+    };
+    candidate
+        .printed_text
+        .continuous
+        .iter()
+        .chain(&candidate.printed_text.additional_battlefield_abilities)
+        .any(|ab| {
+            let super::StaticContinuousAbility::GraveyardCountAsNamed {
+                spell_name,
+                count_as,
+                ..
+            } = ab
+            else {
+                return false;
+            };
+            exact.as_str().eq_ignore_ascii_case(count_as.as_str())
+                && crate::program::ExactNameKey::from_name(spell_name.as_str())
+                    .is_some_and(|key| key.matches_with_rules(&spell.current_names, name_rules))
+        })
+}
+
 // Wired by static_rules.rs during parent integration.
 #[allow(dead_code)]
 pub(crate) fn validate_granted_static_ability(
@@ -6521,7 +6556,9 @@ pub(crate) fn validate_granted_static_ability(
     match ability {
         super::StaticContinuousAbility::CharacteristicDefining { .. }
         | super::StaticContinuousAbility::CommandZoneActive { .. }
-        | super::StaticContinuousAbility::Companion { .. } => {
+        | super::StaticContinuousAbility::Companion { .. }
+        | super::StaticContinuousAbility::DeckMaxCopies { .. }
+        | super::StaticContinuousAbility::GraveyardCountAsNamed { .. } => {
             return Err(super::CharacteristicDefinitionError::UnsupportedTypeOperation);
         }
         super::StaticContinuousAbility::Battlefield { parts, .. } => {
@@ -6555,6 +6592,7 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::CostSacrificeRestriction { .. }
         | super::StaticContinuousAbility::CastTargetRestriction { .. }
         | super::StaticContinuousAbility::CombatTargetRule { .. }
+        | super::StaticContinuousAbility::FlexibleCombatDamage { .. }
         | super::StaticContinuousAbility::MustTargetFilter { .. }
         | super::StaticContinuousAbility::OpponentEffectProhibition { .. } => {}
     }

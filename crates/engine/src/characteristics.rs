@@ -30,7 +30,8 @@ pub use static_rules::*;
 pub use types::*;
 pub(crate) use world_eval::{
     TriggerEvalOverlay, WorldEvalCtx, eval_world_condition, eval_world_condition_expr,
-    eval_world_condition_expr_with_overlay, eval_world_value_expr, matches_world_object_filter,
+    eval_world_condition_expr_with_overlay, eval_world_value_expr, graveyard_card_counts_as_named,
+    matches_world_object_filter,
 };
 
 use crate::priority::SeatId;

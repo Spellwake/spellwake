@@ -9538,6 +9538,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 CastPermissionRule::GraveyardSelfConditional { condition } => {
                     json!({"tag":"GraveyardSelfConditional","id":id.0,"condition":format!("{condition:?}")})
                 }
+                CastPermissionRule::ExileSelfConditional { condition } => {
+                    json!({"tag":"ExileSelfConditional","id":id.0,"condition":format!("{condition:?}")})
+                }
                 CastPermissionRule::ExileMatching {
                     filter,
                     linked_to_source,
@@ -10262,6 +10265,16 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         StaticContinuousAbility::Companion { id, constraint } => {
             return json!({"tag":"Companion","id":id.0,"constraint":format!("{constraint:?}")});
         }
+        StaticContinuousAbility::DeckMaxCopies { id, max, name } => {
+            return json!({"tag":"DeckMaxCopies","id":id.0,"max":max,"name":name});
+        }
+        StaticContinuousAbility::GraveyardCountAsNamed {
+            id,
+            spell_name,
+            count_as,
+        } => {
+            return json!({"tag":"GraveyardCountAsNamed","id":id.0,"spell_name":spell_name,"count_as":count_as});
+        }
         StaticContinuousAbility::ZoneEntryProhibition {
             id,
             filter,
@@ -10330,6 +10343,22 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         }
         StaticContinuousAbility::CombatTargetRule { id, selector, rule } => {
             return json!({"tag":"CombatTargetRule","id":id.0,"selector":format!("{selector:?}"),"rule":format!("{rule:?}")});
+        }
+        StaticContinuousAbility::FlexibleCombatDamage {
+            id,
+            selector,
+            target_filter,
+            divided_among_defending_and_creatures,
+            single_defending_creature,
+        } => {
+            return json!({
+                "tag": "FlexibleCombatDamage",
+                "id": id.0,
+                "selector": format!("{selector:?}"),
+                "target_filter": format!("{target_filter:?}"),
+                "divided_among_defending_and_creatures": divided_among_defending_and_creatures,
+                "single_defending_creature": single_defending_creature,
+            });
         }
         StaticContinuousAbility::MustTargetFilter {
             id,

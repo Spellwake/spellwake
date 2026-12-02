@@ -114,6 +114,7 @@ pub struct DamageAssignmentDomain {
     power: RulesInteger,
     recipients: Vec<DamageRecipient>,
     trample_lethal: BTreeMap<ObjectId, RulesInteger>,
+    single_recipient_only: bool,
 }
 impl DamageAssignmentDomain {
     pub(crate) fn new(
@@ -126,7 +127,16 @@ impl DamageAssignmentDomain {
             power,
             recipients,
             trample_lethal: BTreeMap::new(),
+            single_recipient_only: false,
         }
+    }
+    pub(crate) fn with_single_recipient_only(mut self) -> Self {
+        self.single_recipient_only = true;
+        self
+    }
+    /// Whether all combat damage from this source must go to a single chosen recipient (e.g. Cunning Giant).
+    pub fn single_recipient_only(&self) -> bool {
+        self.single_recipient_only
     }
     pub fn source(&self) -> ObjectId {
         self.source

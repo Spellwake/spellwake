@@ -7970,7 +7970,9 @@ impl ExecutableBody {
                                             }
                                             StaticContinuousAbility::CharacteristicDefining { .. }
                                             | StaticContinuousAbility::CommandZoneActive { .. }
-                                            | StaticContinuousAbility::Companion { .. } => {
+                                            | StaticContinuousAbility::Companion { .. }
+                                            | StaticContinuousAbility::DeckMaxCopies { .. }
+                                            | StaticContinuousAbility::GraveyardCountAsNamed { .. } => {
                                                 false
                                             }
                                             _ => true,
@@ -10202,12 +10204,15 @@ impl ExecutableBody {
                     | StaticContinuousAbility::CostSacrificeRestriction { .. }
                     | StaticContinuousAbility::CastTargetRestriction { .. } => true,
                     StaticContinuousAbility::ControlChangeProhibition { selector, .. }
-                    | StaticContinuousAbility::CombatTargetRule { selector, .. } => {
+                    | StaticContinuousAbility::CombatTargetRule { selector, .. }
+                    | StaticContinuousAbility::FlexibleCombatDamage { selector, .. } => {
                         selector_allowed(selector)
                     }
                     StaticContinuousAbility::CharacteristicDefining { .. }
                     | StaticContinuousAbility::CommandZoneActive { .. }
-                    | StaticContinuousAbility::Companion { .. } => false,
+                    | StaticContinuousAbility::Companion { .. }
+                    | StaticContinuousAbility::DeckMaxCopies { .. }
+                    | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
                 };
                 if !allowed {
                     return Err(DefinitionError::InvalidInstruction);
@@ -12238,6 +12243,18 @@ impl Program {
                         crate::characteristics::StaticRestriction::ProhibitCastingChosenName(names),
                     ..
                 } => Some(names),
+                _ => None,
+            })
+    }
+
+    /// Maximum copies allowed in a constructed deck if overridden by a `DeckMaxCopies` static ability (CR 113.6a).
+    #[must_use]
+    pub fn max_copies_in_deck(&self) -> Option<u8> {
+        self.continuous
+            .iter()
+            .chain(&self.additional_battlefield_abilities)
+            .find_map(|ab| match ab {
+                StaticContinuousAbility::DeckMaxCopies { max, .. } => Some(*max),
                 _ => None,
             })
     }
