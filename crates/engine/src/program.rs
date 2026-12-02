@@ -322,6 +322,8 @@ pub enum GiftKind {
 pub enum EntryOptionEffect {
     /// Store the chosen color as the permanent's entry color choice.
     ChooseColor(crate::mana::ManaType),
+    /// Store a mask of chosen colors (e.g. two chosen colors) as the permanent's entry color choices.
+    ChooseColorMask(ColorMask),
     /// Store the chosen creature type as the permanent's entry creature-type choice.
     ChooseCreatureType(CreatureTypeId),
     /// Store both a chosen color and a chosen creature type for the permanent.
@@ -12721,6 +12723,7 @@ impl Program {
                                     EntryOptionEffect::ChooseColor(mana) => {
                                         *mana == crate::mana::ManaType::Colourless
                                     }
+                                    EntryOptionEffect::ChooseColorMask(mask) => mask.is_empty(),
                                     EntryOptionEffect::ChooseCreatureType(ct) => {
                                         vocabulary.label(*ct).is_none()
                                     }

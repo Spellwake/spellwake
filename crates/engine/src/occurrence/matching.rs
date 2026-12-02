@@ -4478,9 +4478,20 @@ pub(super) fn match_trigger_event(
                     .unwrap_or_else(|| act_src.controller().unwrap_or_else(|| act_src.owner()));
                 let source_ok = if *source_filter == ObjectFilter::any() {
                     true
-                } else if let Some(view) = after.evaluated.get(act_src.id()) {
+                } else if let Some(view) = after
+                    .evaluated
+                    .get(act_src.id())
+                    .or_else(|| before.evaluated.get(act_src.id()))
+                {
                     matches_evaluated_permanent(*source_filter, source, controller, view, after)
-                } else if let Some(app) = after.appearance(act_src.id()) {
+                } else if let Some(app) = after.appearance(act_src.id()).or_else(|| {
+                    after
+                        .window
+                        .cards()
+                        .iter()
+                        .find(|o| o.card_id() == act_src.card_id())
+                        .and_then(|o| after.appearance(o.id()))
+                }) {
                     source_filter.matches_appearance_with_names(source, controller, &app, after)
                 } else {
                     false

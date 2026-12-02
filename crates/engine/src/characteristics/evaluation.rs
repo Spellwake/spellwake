@@ -2534,7 +2534,8 @@ fn numeric(
                             | crate::program::ObjectStatKind::ManaSymbolsOfColor(_)
                             | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
                             | crate::program::ObjectStatKind::TotalToxic
-                            | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled => {
+                            | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
+                            | crate::program::ObjectStatKind::SharedColorsWithSourceChosen => {
                                 return acc;
                             }
                         };
@@ -2564,7 +2565,8 @@ fn numeric(
                             | crate::program::ObjectStatKind::ManaSymbolsOfColor(_)
                             | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
                             | crate::program::ObjectStatKind::TotalToxic
-                            | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled => {
+                            | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
+                            | crate::program::ObjectStatKind::SharedColorsWithSourceChosen => {
                                 0.into()
                             }
                         },

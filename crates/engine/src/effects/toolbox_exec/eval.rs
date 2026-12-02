@@ -52,7 +52,8 @@ pub(in crate::effects) fn snapshot_stat(
         | ObjectStatKind::ManaSymbolsOfColor(_)
         | ObjectStatKind::TimesRegeneratedThisTurn
         | ObjectStatKind::TotalToxic
-        | ObjectStatKind::SharedCardTypesWithSourceExiled => Some(RulesInteger::from(0)),
+        | ObjectStatKind::SharedCardTypesWithSourceExiled
+        | ObjectStatKind::SharedColorsWithSourceChosen => Some(RulesInteger::from(0)),
     }
 }
 
@@ -116,7 +117,8 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
         | ObjectStatKind::EntryChosenNumber
         | ObjectStatKind::TimesRegeneratedThisTurn
         | ObjectStatKind::TotalToxic
-        | ObjectStatKind::SharedCardTypesWithSourceExiled => None,
+        | ObjectStatKind::SharedCardTypesWithSourceExiled
+        | ObjectStatKind::SharedColorsWithSourceChosen => None,
     }
 }
 

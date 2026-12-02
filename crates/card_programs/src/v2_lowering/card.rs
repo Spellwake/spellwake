@@ -2787,6 +2787,46 @@ fn lower_face_v2_inner(
             ctx.has_revealed_cost_card = compiled.statics.iter().any(|s| {
                 matches!(s, v2::StaticAbility::AdditionalCost { costs, .. } if costs.iter().any(cost_has_reveal_or_choose))
             });
+            // Fold trailing `If it enters as <filter>, it enters with N <kind> counters`
+            // directly into the preceding delayed return trigger so the counter applies to
+            // the returning permanent (e.g. Teferi's Time Twist) rather than a future spell.
+            if spell_exec_effects.len() >= 2
+                && matches!(
+                    spell_exec_effects[spell_exec_effects.len() - 2],
+                    v2::Effect::DelayedTrigger { .. }
+                )
+                && let Some(v2::Effect::BranchCondition {
+                    condition: v2::ConditionExpr::EntersAsFilter(flt),
+                    then_body,
+                    else_body,
+                }) = spell_exec_effects.last()
+                && else_body.is_empty()
+                && let [v2::Effect::ApplyReplacement { replacement, .. }] = then_body.as_slice()
+                && let v2::Replacement::EntersWithCounters {
+                    subject: None,
+                    kind,
+                    count,
+                    ..
+                } = replacement.as_ref()
+            {
+                let folded = v2::Effect::BranchCondition {
+                    condition: v2::ConditionExpr::EntersAsFilter(flt.clone()),
+                    then_body: vec![v2::Effect::MutateObject {
+                        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                        mutation: v2::ObjectMutation::PutCounters {
+                            kind: kind.clone(),
+                            count: count.clone(),
+                        },
+                        duration: v2::Duration::Instant,
+                    }],
+                    else_body: Vec::new(),
+                };
+                spell_exec_effects.pop();
+                if let Some(v2::Effect::DelayedTrigger { body, .. }) = spell_exec_effects.last_mut()
+                {
+                    body.push(folded);
+                }
+            }
             let spell_res = lower_spell_effects_v2(&spell_exec_effects, &mut ctx);
             ctx.is_spell_body = prev_is_spell;
             ctx.has_exiled_cost_card = prev_exiled_cost;

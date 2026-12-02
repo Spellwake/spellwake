@@ -81,7 +81,8 @@ impl EffectWindow {
             ObjectStatKind::TotalToxic => {
                 Some(live.toxic_value.clone().unwrap_or_else(|| 0.into()))
             }
-            ObjectStatKind::SharedCardTypesWithSourceExiled => Some(0.into()),
+            ObjectStatKind::SharedCardTypesWithSourceExiled
+            | ObjectStatKind::SharedColorsWithSourceChosen => Some(0.into()),
         }
     }
 
@@ -131,7 +132,8 @@ impl EffectWindow {
             | ObjectStatKind::TimesAttackedThisTurn
             | ObjectStatKind::EntryChosenNumber
             | ObjectStatKind::TimesRegeneratedThisTurn
-            | ObjectStatKind::SharedCardTypesWithSourceExiled => Some(0.into()),
+            | ObjectStatKind::SharedCardTypesWithSourceExiled
+            | ObjectStatKind::SharedColorsWithSourceChosen => Some(0.into()),
             ObjectStatKind::TotalToxic => Some(lki.toxic_value.clone().unwrap_or_else(|| 0.into())),
         }
     }
@@ -253,9 +255,9 @@ impl EffectWindow {
             ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(i64::from(
                 self.characteristics.regenerated_this_turn(app.object.id()),
             ))),
-            ObjectStatKind::TotalToxic | ObjectStatKind::SharedCardTypesWithSourceExiled => {
-                Some(0.into())
-            }
+            ObjectStatKind::TotalToxic
+            | ObjectStatKind::SharedCardTypesWithSourceExiled
+            | ObjectStatKind::SharedColorsWithSourceChosen => Some(0.into()),
         }
     }
 
@@ -1881,6 +1883,41 @@ impl EffectWindow {
                         .read_object_or_lki_stat(id, snap, None, *stat, false, &evaluated)
                         .unwrap_or_else(|| 0.into()))
                 }
+                (
+                    ValueObjectRef::TriggerSubject | ValueObjectRef::TriggeringSpell,
+                    ObjectStatKind::SharedColorsWithSourceChosen,
+                ) => {
+                    let binding = cursor
+                        .and_then(|c| self.execution_bindings(c.entry))
+                        .and_then(|b| b.trigger.as_ref())
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let chosen_mask = self
+                        .characteristics
+                        .entry_chosen_color_mask(binding.source.object.id());
+                    let Some(member) = binding.causes.members().first() else {
+                        return Ok(0.into());
+                    };
+                    if let crate::occurrence::TriggerRelated::SpellCast(spell) = &member.related {
+                        let shared = spell
+                            .spell()
+                            .colors
+                            .iter()
+                            .filter(|c| chosen_mask.contains(**c))
+                            .count();
+                        return Ok(RulesInteger::from_usize(shared));
+                    }
+                    if let Some(id) = member.subject_object_id()
+                        && let Some(v) = self.current_characteristics(id)?
+                    {
+                        let shared = v
+                            .current_colors
+                            .iter()
+                            .filter(|c| chosen_mask.contains(**c))
+                            .count();
+                        return Ok(RulesInteger::from_usize(shared));
+                    }
+                    Ok(0.into())
+                }
                 (ValueObjectRef::TriggerSubject, stat) => {
                     let binding = cursor
                         .and_then(|c| self.execution_bindings(c.entry))
@@ -1965,7 +2002,8 @@ impl EffectWindow {
                             i64::from(self.characteristics.regenerated_this_turn(id)),
                         )),
                         ObjectStatKind::TotalToxic
-                        | ObjectStatKind::SharedCardTypesWithSourceExiled => Ok(0.into()),
+                        | ObjectStatKind::SharedCardTypesWithSourceExiled
+                        | ObjectStatKind::SharedColorsWithSourceChosen => Ok(0.into()),
                     }
                 }
                 (ValueObjectRef::TriggerSource, stat) => {
@@ -5365,6 +5403,9 @@ impl EffectWindow {
             TurnEventMetric::CountersPlaced {
                 filter: Some(_), ..
             }
+            | TurnEventMetric::CountersRemoved {
+                filter: Some(_), ..
+            }
             | TurnEventMetric::DamageDealtToPlayer {
                 source_filter: Some(_),
                 ..
@@ -5612,6 +5653,54 @@ impl EffectWindow {
                         total = total.saturating_add(u64::from(amt));
                     }
                     RulesInteger::from(i64::try_from(total).unwrap_or(i64::MAX))
+                }
+                TurnEventMetric::CountersRemoved { kind, filter } => {
+                    let excluded = BTreeSet::new();
+                    let mut total: u64 = 0;
+                    for (&(obj_id, ctrl, ck), &amt) in &self
+                        .characteristics
+                        .counters_removed_by_controller_this_turn
+                    {
+                        if ctrl != seat {
+                            continue;
+                        }
+                        if kind.is_some_and(|want| want != ck) {
+                            continue;
+                        }
+                        if let Some(flt) = filter.as_deref()
+                            && let Some(ev) = evaluated.as_ref()
+                            && let Some(perm) = ev.get(obj_id)
+                            && !self.matches_object_filter(
+                                *flt,
+                                perm,
+                                seat,
+                                ability_source,
+                                &excluded,
+                                ev,
+                            )
+                        {
+                            continue;
+                        }
+                        total = total.saturating_add(u64::from(amt));
+                    }
+                    RulesInteger::from(i64::try_from(total).unwrap_or(i64::MAX))
+                }
+                TurnEventMetric::SpellCounteredByOpponent { filter } => {
+                    if let Some(records) = self
+                        .characteristics
+                        .spells_countered_by_opponent_records_this_turn
+                        .get(&seat)
+                    {
+                        let count = records
+                            .iter()
+                            .filter(|rec| {
+                                matches_zone_move_record(*filter.as_ref(), rec, seat, &opponents)
+                            })
+                            .count();
+                        RulesInteger::from_usize(count)
+                    } else {
+                        0.into()
+                    }
                 }
                 TurnEventMetric::TokensCreated { filter } => {
                     if let Some(records) = self
@@ -6179,7 +6268,9 @@ impl EffectWindow {
                                     SharedObjectProperty::CanEnchant
                                     | SharedObjectProperty::CanBeEnchantedBy
                                     | SharedObjectProperty::AttackedTarget
-                                    | SharedObjectProperty::AttachedBy => false,
+                                    | SharedObjectProperty::AttachedBy
+                                    | SharedObjectProperty::PutOntoBattlefieldWith
+                                    | SharedObjectProperty::SoleBlockerThisCombat => false,
                                 };
                                 if shares {
                                     return true;

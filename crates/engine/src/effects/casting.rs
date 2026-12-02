@@ -3183,7 +3183,35 @@ impl EffectWindow {
                                 RulesInteger::from(i64::from(n.get()))
                             }
                             crate::characteristics::SpellDiscount::Dynamic(expr) => {
-                                self.resolve_value_expr_with_source(actor, expr, None, Some(spell))?.max(0.into())
+                                if expr.is_world_evaluable() {
+                                    let ctx = crate::characteristics::WorldEvalCtx {
+                                        active_player: self.window.active_player(),
+                                        step: self.current_step,
+                                        participants: self.window.participants(),
+                                        life: Some(&self.life),
+                                        combat: self.combat.as_ref(),
+                                        cards: self.window.cards(),
+                                        programs: &self.programs,
+                                        state: &self.characteristics,
+                                        objects: &current.objects,
+                                        source: permanent.object,
+                                        controller: actor,
+                                        name_rules: &self.name_rules,
+                                        trigger_subject: Some(spell),
+                                        related_player: None,
+                                        defending_player: None,
+                                    };
+                                    crate::characteristics::eval_world_value_expr(&ctx, expr)
+                                        .max(0.into())
+                                } else {
+                                    self.resolve_value_expr_with_source(
+                                        actor,
+                                        expr,
+                                        None,
+                                        Some(spell),
+                                    )?
+                                    .max(0.into())
+                                }
                             }
                             crate::characteristics::SpellDiscount::SourcePlusOneCounters => {
                                 self.counters_of_kind(permanent.object, CounterKind::PlusOne)
@@ -3897,7 +3925,7 @@ impl EffectWindow {
                                     source: permanent.object,
                                     controller: actor,
                                     name_rules: &self.name_rules,
-                                    trigger_subject: None,
+                                    trigger_subject: Some(spell),
                                     related_player: None,
                                     defending_player: None,
                                 };
@@ -5316,23 +5344,26 @@ impl EffectWindow {
             if c.flags
                 .contains(crate::program::ObjectFilterFlags::MATCHES_SOURCE_ENTRY_COLOR)
                 && !source_object.is_some_and(|src| {
-                    self.characteristics
-                        .entry_color_choices
-                        .get(&src)
-                        .copied()
-                        .or_else(|| {
-                            self.entry_color_choices.get(&src).copied().and_then(
-                                |mana| match mana {
-                                    ManaType::White => Some(crate::characteristics::Color::White),
-                                    ManaType::Blue => Some(crate::characteristics::Color::Blue),
-                                    ManaType::Black => Some(crate::characteristics::Color::Black),
-                                    ManaType::Red => Some(crate::characteristics::Color::Red),
-                                    ManaType::Green => Some(crate::characteristics::Color::Green),
-                                    ManaType::Colourless => None,
-                                },
-                            )
-                        })
-                        .is_some_and(|color| spell.current_colors.contains(&color))
+                    let mask = self.characteristics.entry_chosen_color_mask(src);
+                    if !mask.is_empty() {
+                        spell
+                            .current_colors
+                            .iter()
+                            .any(|color| mask.contains(*color))
+                    } else {
+                        self.entry_color_choices
+                            .get(&src)
+                            .copied()
+                            .and_then(|mana| match mana {
+                                ManaType::White => Some(crate::characteristics::Color::White),
+                                ManaType::Blue => Some(crate::characteristics::Color::Blue),
+                                ManaType::Black => Some(crate::characteristics::Color::Black),
+                                ManaType::Red => Some(crate::characteristics::Color::Red),
+                                ManaType::Green => Some(crate::characteristics::Color::Green),
+                                ManaType::Colourless => None,
+                            })
+                            .is_some_and(|color| spell.current_colors.contains(&color))
+                    }
                 })
             {
                 return false;

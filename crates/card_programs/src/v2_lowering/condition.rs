@@ -4329,14 +4329,59 @@ pub(crate) fn lower_resolution_condition(
                 ),
             ))))
         }
+        v2::ConditionExpr::CounterRemovedThisTurn { kind, subject } => {
+            let ck = match kind {
+                None | Some(v2::CounterKind::Any) => None,
+                Some(other) => Some(super::atoms::lower_counter_kind(other)?),
+            };
+            let (players, obj_filter) = match subject.as_ref() {
+                v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) => {
+                    let players = match flt.controller {
+                        None => AffectedPlayers::EachPlayer,
+                        Some(ast::ControllerRelation::You) => {
+                            AffectedPlayers::One(ResolvingPlayer::Controller)
+                        }
+                        Some(ast::ControllerRelation::Opponent) => AffectedPlayers::EachOpponent,
+                        Some(_) => {
+                            return Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5"));
+                        }
+                    };
+                    let mut cleaned = flt.clone();
+                    cleaned.controller = None;
+                    let ef = if cleaned.is_empty() {
+                        None
+                    } else {
+                        Some(Box::new(lower_object_filter(&cleaned, ctx)?))
+                    };
+                    (players, ef)
+                }
+                _ => return Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5")),
+            };
+            Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                TurnEventQuery::new(
+                    TurnEventMetric::CountersRemoved {
+                        kind: ck,
+                        filter: obj_filter,
+                    },
+                    players,
+                    TurnEventAggregate::Sum,
+                ),
+            ))))
+        }
+        v2::ConditionExpr::SacrificedFilterToActivate(_) => {
+            Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                    name: "last_activated_ability_permanents_sacrificed".to_owned(),
+                },
+            ))))
+        }
         v2::ConditionExpr::PlayerPaysCost { .. }
         | v2::ConditionExpr::EitherColorOtherIsnt
-        | v2::ConditionExpr::CounterRemovedThisTurn { .. }
         | v2::ConditionExpr::DeckNoCardExceedsDuplicateManaSymbol(_)
         | v2::ConditionExpr::DieRollExtremeResult { .. }
         | v2::ConditionExpr::DealtDamageByFilterCountThisTurn { .. }
         | v2::ConditionExpr::AttackedWithExactlyOneOther { .. }
-        | v2::ConditionExpr::SacrificedFilterToActivate(_)
         | v2::ConditionExpr::PlayerPutCardIntoZoneThisWay { .. }
         | v2::ConditionExpr::CastAnotherSpellNamedThisGame(_) => {
             Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5"))
@@ -4668,11 +4713,22 @@ pub(crate) fn lower_resolution_condition(
                 Err(LoweringError::Unsupported("v2:stage4c:cond"))
             }
         }
+        v2::ConditionExpr::EntersAsFilter(flt) => {
+            let ef = lower_object_filter(flt, ctx)?;
+            let count_expr = if let Some(binding) = ctx.last_moved_binding {
+                EngineValueExpr::BoundCount {
+                    binding,
+                    filter: Some(Box::new(ef)),
+                }
+            } else {
+                EngineValueExpr::LastActionMatchingCount(Box::new(ef))
+            };
+            Ok(rc_ge_one(count_expr))
+        }
         v2::ConditionExpr::CycledCardNamedThisGame { .. }
         | v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn { .. }
         | v2::ConditionExpr::BlockingComposition { .. }
         | v2::ConditionExpr::EachCouldExchangeBlockers { .. }
-        | v2::ConditionExpr::EntersAsFilter(_)
         | v2::ConditionExpr::PlayerPaidOnlyCost { .. }
         | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(_)
         | v2::ConditionExpr::PlayerGuessedForCardsNamed { .. }
@@ -6680,8 +6736,13 @@ fn lower_condition_flag(
                 ),
             ))))
         }
-        v2::ConditionFlag::LifePaidToActivate
-        | v2::ConditionFlag::YouControlAllListed
+        v2::ConditionFlag::LifePaidToActivate => Ok(rc_ge_one(EngineValueExpr::StateTrackInt(
+            Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: "last_activated_ability_life_paid".to_owned(),
+            }),
+        ))),
+        v2::ConditionFlag::YouControlAllListed
         | v2::ConditionFlag::NotStartingPlayer
         | v2::ConditionFlag::AllExiledCardsChosen
         | v2::ConditionFlag::CanMakeExchange
@@ -8123,6 +8184,29 @@ fn lower_subject_check_condition(
                     spellwake_engine::program::ObjectTurnHistory::HadToAttackThisTurn,
                 ),
             )))
+        }
+        v2::SubjectConditionKind::WasCastSpellCountered {
+            by_controller: Some(v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent),
+            this_turn: true,
+        } => {
+            if let v2::SubjectRef::Group(flt) = subject {
+                let mut cleaned = flt.clone();
+                cleaned.controller = None;
+                let ef = lower_object_filter(&cleaned, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::TurnEvent(Box::new(
+                    TurnEventQuery::new(
+                        TurnEventMetric::SpellCounteredByOpponent {
+                            filter: Box::new(ef),
+                        },
+                        AffectedPlayers::One(ResolvingPlayer::Controller),
+                        TurnEventAggregate::Sum,
+                    ),
+                ))))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:cond:subject:unsupported-pillar5",
+                ))
+            }
         }
         v2::SubjectConditionKind::WasCastSpellCountered { .. }
         | v2::SubjectConditionKind::DealtDamageToPlayerThisWay { .. }

@@ -117,6 +117,8 @@ pub enum ObjectStatKind {
     TotalToxic,
     /// Number of card types this object shares with cards exiled by the source permanent (e.g. Cemetery Prowler).
     SharedCardTypesWithSourceExiled,
+    /// Number of colors this object shares with the source permanent's chosen color(s) (e.g. Tablet of the Guilds, Seal of the Guildpact).
+    SharedColorsWithSourceChosen,
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -833,6 +835,13 @@ pub enum TurnEventMetric {
         kind: Option<CounterKind>,
         filter: Option<Box<ObjectFilter>>,
     },
+    /// Number of counters of `kind` (`None` = any) removed this turn from permanents controlled by the player matching `filter`.
+    CountersRemoved {
+        kind: Option<CounterKind>,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    /// Number of spells cast by the player this turn matching `filter` that were countered by a spell or ability an opponent controlled.
+    SpellCounteredByOpponent { filter: Box<ObjectFilter> },
     /// Number of tokens created by the player this turn matching `filter`.
     TokensCreated { filter: Option<Box<ObjectFilter>> },
     /// Number of permanents sacrificed by the player this turn matching `filter`.
@@ -941,6 +950,10 @@ impl TurnEventQuery {
             | TurnEventMetric::CountersPlaced {
                 filter: Some(flt), ..
             }
+            | TurnEventMetric::CountersRemoved {
+                filter: Some(flt), ..
+            }
+            | TurnEventMetric::SpellCounteredByOpponent { filter: flt }
             | TurnEventMetric::TokensCreated { filter: Some(flt) }
             | TurnEventMetric::PermanentsSacrificed { filter: Some(flt) }
             | TurnEventMetric::AttackedWith { filter: Some(flt) }
@@ -967,6 +980,7 @@ impl TurnEventQuery {
             | TurnEventMetric::GraveyardArrivals { filter, .. }
             | TurnEventMetric::GraveyardDepartures { filter }
             | TurnEventMetric::CountersPlaced { filter, .. }
+            | TurnEventMetric::CountersRemoved { filter, .. }
             | TurnEventMetric::TokensCreated { filter }
             | TurnEventMetric::PermanentsSacrificed { filter }
             | TurnEventMetric::AttackedWith { filter }
@@ -974,6 +988,7 @@ impl TurnEventQuery {
             | TurnEventMetric::ObjectTargets { filter, .. } => filter.as_deref(),
             TurnEventMetric::ControlsMatching { filter }
             | TurnEventMetric::AttackedByFilter { filter }
+            | TurnEventMetric::SpellCounteredByOpponent { filter }
             | TurnEventMetric::LeastStatTieCount { filter, .. } => Some(filter.as_ref()),
             _ => None,
         }
@@ -1521,12 +1536,19 @@ impl ValueExpr {
                 zone_ok && world_filter(filter)
             }
             Self::DistinctManaValuesInGraveyard(p) => world_player(*p),
-            Self::ObjectStat { subject, .. } => matches!(
-                subject,
-                ValueObjectRef::AbilitySource
-                    | ValueObjectRef::TriggerSource
-                    | ValueObjectRef::AttachedHost
-            ),
+            Self::ObjectStat { subject, stat } => {
+                matches!(
+                    subject,
+                    ValueObjectRef::AbilitySource
+                        | ValueObjectRef::TriggerSource
+                        | ValueObjectRef::AttachedHost
+                ) || (matches!(subject, ValueObjectRef::TriggerSubject)
+                    && matches!(
+                        stat,
+                        ObjectStatKind::SharedCardTypesWithSourceExiled
+                            | ObjectStatKind::SharedColorsWithSourceChosen
+                    ))
+            }
             Self::CounterCount { subject, .. } => match subject {
                 CounterSubjectRef::AbilitySource
                 | CounterSubjectRef::TriggerSource
@@ -3135,7 +3157,8 @@ impl ValueExpr {
                     | ObjectStatKind::ManaSymbolsOfColor(_)
                     | ObjectStatKind::TimesRegeneratedThisTurn
                     | ObjectStatKind::TotalToxic
-                    | ObjectStatKind::SharedCardTypesWithSourceExiled => {
+                    | ObjectStatKind::SharedCardTypesWithSourceExiled
+                    | ObjectStatKind::SharedColorsWithSourceChosen => {
                         if facts.has_object_or_spell_target {
                             Ok(())
                         } else {

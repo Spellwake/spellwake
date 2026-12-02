@@ -961,6 +961,13 @@ impl EffectWindow {
                                                     .insert(object, color);
                                             }
                                         }
+                                        crate::program::EntryOptionEffect::ChooseColorMask(
+                                            mask,
+                                        ) => {
+                                            self.characteristics
+                                                .entry_color_masks
+                                                .insert(object, *mask);
+                                        }
                                         crate::program::EntryOptionEffect::ChooseCreatureType(
                                             ct,
                                         ) => {
@@ -1108,6 +1115,13 @@ impl EffectWindow {
                                                     .entry_color_choices
                                                     .insert(object, color);
                                             }
+                                        }
+                                        crate::program::EntryOptionEffect::ChooseColorMask(
+                                            mask,
+                                        ) => {
+                                            self.characteristics
+                                                .entry_color_masks
+                                                .insert(object, *mask);
                                         }
                                         crate::program::EntryOptionEffect::ChooseCreatureType(
                                             ct,
@@ -2285,6 +2299,7 @@ impl EffectWindow {
                                     )?;
                                 }
                                 crate::program::EntryOptionEffect::ChooseColor(_)
+                                | crate::program::EntryOptionEffect::ChooseColorMask(_)
                                 | crate::program::EntryOptionEffect::ChooseCreatureType(_)
                                 | crate::program::EntryOptionEffect::ChooseColorAndCreatureType(
                                     _,

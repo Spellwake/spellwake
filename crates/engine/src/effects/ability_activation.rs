@@ -2562,6 +2562,16 @@ impl EffectWindow {
             ));
         }
         next.payloads.insert(entry, payload);
+        next.state_tracks.set(
+            crate::toolbox::StateTrackKey::Global("last_activated_ability_life_paid".to_owned()),
+            crate::toolbox::StateTrackValue::Int(0.into()),
+        );
+        next.state_tracks.set(
+            crate::toolbox::StateTrackKey::Global(
+                "last_activated_ability_permanents_sacrificed".to_owned(),
+            ),
+            crate::toolbox::StateTrackValue::Int(0.into()),
+        );
         // The actual entry and captured body exist before any source-cost write.
         let mut cost_before = next.rules_snapshot(None)?;
         let mut append = RulesJournal::default();
@@ -2599,6 +2609,12 @@ impl EffectWindow {
         }
         .or(selected_life);
         if let Some(life) = life_cost {
+            next.state_tracks.set(
+                crate::toolbox::StateTrackKey::Global(
+                    "last_activated_ability_life_paid".to_owned(),
+                ),
+                crate::toolbox::StateTrackValue::Int(life.clone()),
+            );
             next.pay_life_at_cut(
                 actor,
                 life,

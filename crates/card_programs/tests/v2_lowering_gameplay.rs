@@ -36365,3 +36365,992 @@ fn wave_c22_seraphic_greatsword_and_vengeful_pharaoh_combat_triggers() {
         "Vengeful Pharaoh must put itself on top of its owner's library"
     );
 }
+
+#[test]
+fn wave_b19_tablet_and_seal_two_color_entry_choice_and_overlap() {
+    let vocab = test_vocab();
+    let tablet = compile_card(
+        &vocab,
+        "Tablet of the Guilds",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "As this artifact enters, choose two colors.\nWhenever you cast a spell, if it's at least one of the chosen colors, you gain 1 life for each of the chosen colors it is.",
+    );
+    let seal = compile_card(
+        &vocab,
+        "Seal of the Guildpact",
+        "Artifact",
+        Some("{5}"),
+        None,
+        "As this artifact enters, choose two colors.\nEach spell you cast costs {1} less to cast for each of the chosen colors it is.",
+    );
+    let white_spell = compile_card(
+        &vocab,
+        "White Probe",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Draw a card.",
+    );
+    let wu_spell = compile_card(
+        &vocab,
+        "Azorius Probe",
+        "Instant",
+        Some("{2}{W}{U}"),
+        None,
+        "Draw a card.",
+    );
+    let red_spell = compile_card(
+        &vocab,
+        "Red Probe",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Draw a card.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tablet,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: seal,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: white_spell,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wu_spell,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: red_spell,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 7),
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Red, 1),
+        ],
+        4,
+    );
+
+    // Cast Tablet of the Guilds and choose option 0 ("White and Blue").
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if game.pending_decision().is_some() {
+        game = reply(
+            &game,
+            DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::OptionIndex(0)),
+        );
+    }
+
+    // Cast Seal of the Guildpact and choose option 0 ("White and Blue").
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if game.pending_decision().is_some() {
+        game = reply(
+            &game,
+            DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::OptionIndex(0)),
+        );
+    }
+
+    // Cast mono-White spell -> Tablet triggers for +1 life.
+    let life_before_w = life(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Tablet trigger
+    game = resolve_top(&game); // White Probe
+    assert_eq!(
+        life(&game, ALICE),
+        life_before_w.plus(&1.into()),
+        "Tablet of the Guilds must gain 1 life for a mono-White spell when White and Blue are chosen"
+    );
+
+    // Cast {2}{W}{U} spell paying only {W}{U} (Seal reduces generic by 2) -> Tablet triggers for +2 life.
+    let life_before_wu = life(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Tablet trigger
+    game = resolve_top(&game); // Azorius Probe
+    assert_eq!(
+        life(&game, ALICE),
+        life_before_wu.plus(&2.into()),
+        "Seal of the Guildpact must discount 2WU to WU, and Tablet must gain 2 life"
+    );
+
+    // Cast mono-Red spell -> Tablet must NOT trigger.
+    let life_before_r = life(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Red Probe only (no Tablet trigger)
+    assert_eq!(
+        life(&game, ALICE),
+        life_before_r,
+        "Tablet of the Guilds must NOT trigger for an unchosen color (Red)"
+    );
+}
+
+#[test]
+fn wave_b19_drain_life_and_soul_burn_pre_damage_cap_and_black_on_x() {
+    let vocab = test_vocab();
+    let drain_life = compile_card(
+        &vocab,
+        "Drain Life",
+        "Sorcery",
+        Some("{X}{1}{B}"),
+        None,
+        "Spend only black mana on X.\nDrain Life deals X damage to any target. You gain life equal to the damage dealt, but not more life than the player's life total before the damage was dealt, the planeswalker's loyalty before the damage was dealt, or the creature's toughness.",
+    );
+    let soul_burn = compile_card(
+        &vocab,
+        "Soul Burn",
+        "Sorcery",
+        Some("{X}{2}{B}"),
+        None,
+        "Spend only black and/or red mana on X.\nSoul Burn deals X damage to any target. You gain life equal to the damage dealt, but not more than the amount of {B} spent on X, the player's life total before the damage was dealt, the planeswalker's loyalty before the damage was dealt, or the creature's toughness.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: drain_life,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: soul_burn,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 9),
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+        2,
+    );
+
+    // Cast Drain Life with X=5 targeting Bob's 2/2 Bear -> deals 5 damage, Alice gains only 2 life (toughness cap).
+    let alice_life_before = life(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Object(object(&game, 3).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 6), (ManaType::Colourless, 1)]),
+                chosen_x: Some(5.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Drain Life X=5 must destroy Bob's 2/2 Bear"
+    );
+    assert_eq!(
+        life(&game, ALICE),
+        alice_life_before.plus(&2.into()),
+        "Drain Life targeting a 2/2 creature must cap life gain at the creature's toughness (2)"
+    );
+
+    // Cast Soul Burn with X=4 paying {2}{B} + {B}{B}{R}{R} targeting Bob -> Bob loses 4 life, Alice gains only 2 life (B spent on X).
+    let alice_life_before_sb = life(&game, ALICE);
+    let bob_life_before_sb = life(&game, BOB);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Black, 3),
+                    (ManaType::Red, 2),
+                    (ManaType::Colourless, 2),
+                ]),
+                chosen_x: Some(4.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        bob_life_before_sb.minus(&4.into()),
+        "Soul Burn X=4 must deal 4 damage to Bob"
+    );
+    assert_eq!(
+        life(&game, ALICE),
+        alice_life_before_sb.plus(&2.into()),
+        "Soul Burn with 2 Black and 2 Red spent on X must cap life gain at 2"
+    );
+}
+
+#[test]
+fn wave_b19_summoning_trap_and_teferis_time_twist_live_gameplay() {
+    let vocab = test_vocab();
+    let summoning_trap = compile_card(
+        &vocab,
+        "Summoning Trap",
+        "Instant \u{2014} Trap",
+        Some("{4}{G}{G}"),
+        None,
+        "If a creature spell you cast this turn was countered by a spell or ability an opponent controlled, you may pay {0} rather than pay this spell's mana cost.\nLook at the top seven cards of your library. You may put a creature card from among them onto the battlefield. Put the rest on the bottom of your library in any order.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let counterspell = compile_card(
+        &vocab,
+        "Counterspell",
+        "Instant",
+        Some("{U}{U}"),
+        None,
+        "Counter target spell.",
+    );
+    let time_twist = compile_card(
+        &vocab,
+        "Teferi's Time Twist",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Exile target permanent you control. Return that card to the battlefield under its owner's control at the beginning of the next end step. If it enters as a creature, it enters with an additional +1/+1 counter on it.",
+    );
+    let relic = compile_card(&vocab, "Test Relic", "Artifact", Some("{1}"), None, "");
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: counterspell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: summoning_trap,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: time_twist.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Blue, 2),
+            (ALICE, ManaType::Colourless, 3),
+            (BOB, ManaType::Blue, 2),
+        ],
+        7,
+    );
+
+    // (a) Alice casts Grizzly Bears; Bob counters it -> Summoning Trap can now be cast for {0}!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&game); // pass to Bob
+    let bear_stack_id = game.execution().window().entries().last().unwrap().id();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Stack(bear_stack_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Counterspell resolves -> Bear is countered!
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    // Cast Summoning Trap for FREE ({0}) via alternative cost.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                use_alternative: true,
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // Complete any look/order prompts cleanly.
+    while let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                );
+            }
+            RuleFrame::PromptChoice(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![])),
+                );
+            }
+            RuleFrame::OptionIndex(_) => {
+                game = reply(&game, DecisionReply::OptionIndex(0));
+            }
+            other => panic!("unexpected decision during Summoning Trap: {other:?}"),
+        }
+    }
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Summoning Trap cast for free after opponent countered a creature spell must resolve cleanly"
+    );
+
+    // (b) Teferi's Time Twist on creature (#4) -> returns at end step with +1/+1 counter.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: Some(TargetRef::Object(object(&game, 4).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 4).zone(), ObjectZone::Exile);
+
+    // Advance to Alice's end step and let the delayed trigger return the Bear.
+    for _ in 0..80 {
+        if object(&game, 4).zone() == ObjectZone::Battlefield {
+            break;
+        }
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Triggers(frame) => {
+                    let order = frame.instances().to_vec();
+                    game = reply(&game, DecisionReply::OrderTriggers(order));
+                }
+                other => {
+                    panic!("unexpected pending decision during Teferi's Time Twist: {other:?}")
+                }
+            }
+        } else {
+            game = pass(&game);
+        }
+    }
+    assert_eq!(object(&game, 4).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        game.execution().counters_of_kind(
+            object(&game, 4).id(),
+            spellwake_engine::effects::CounterKind::PlusOne,
+        ),
+        1.into(),
+        "Teferi's Time Twist must return a creature with an additional +1/+1 counter"
+    );
+
+    // (c) Teferi's Time Twist on noncreature artifact (#6) in a separate game -> returns with 0 counters.
+    let mut rgame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: time_twist,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 1)],
+        2,
+    );
+    rgame = advance(
+        &rgame,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&rgame, 7).id(),
+            target: Some(TargetRef::Object(object(&rgame, 6).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    rgame = resolve_top(&rgame);
+    assert_eq!(object(&rgame, 6).zone(), ObjectZone::Exile);
+    for _ in 0..80 {
+        if object(&rgame, 6).zone() == ObjectZone::Battlefield {
+            break;
+        }
+        if matches!(
+            rgame.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            rgame = reply(&rgame, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            rgame = pass(&rgame);
+        }
+    }
+    assert_eq!(object(&rgame, 6).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        rgame.execution().counters_of_kind(
+            object(&rgame, 6).id(),
+            spellwake_engine::effects::CounterKind::PlusOne,
+        ),
+        0.into(),
+        "Teferi's Time Twist must NOT put a +1/+1 counter on a returning noncreature artifact"
+    );
+}
+
+#[test]
+fn wave_b19_verrak_and_ashnod_ability_activation_cost_copy() {
+    let vocab = test_vocab();
+    let verrak = compile_card(
+        &vocab,
+        "Verrak, Warped Sengir",
+        "Legendary Creature \u{2014} Vampire",
+        Some("{1}{W}{B}"),
+        Some(("2", "2")),
+        "Flying, deathtouch, lifelink\nWhenever you activate an ability that isn't a mana ability, if life was paid to activate it, you may pay that much life again. If you do, copy that ability. You may choose new targets for the copy.",
+    );
+    let ashnod = compile_card(
+        &vocab,
+        "Ashnod the Uncaring",
+        "Legendary Creature \u{2014} Human",
+        Some("{2}{U}{B}{R}"),
+        Some(("1", "4")),
+        "Deathtouch\nWhenever you activate an ability of an artifact or creature that isn't a mana ability, if one or more permanents were sacrificed to activate it, you may copy that ability. You may choose new targets for the copy.",
+    );
+    let life_draw_relic = compile_card(
+        &vocab,
+        "Life Draw Relic",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}, Pay 2 life: Draw a card.",
+    );
+    let sac_draw_relic = compile_card(
+        &vocab,
+        "Sac Draw Relic",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "Sacrifice this artifact: Draw a card.",
+    );
+
+    // (a) Verrak: activate "{T}, Pay 2 life: Draw a card." -> pays 2 more life and copies ability -> draws 2 cards total!
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: verrak,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: life_draw_relic,
+            },
+        ],
+        &[],
+        6,
+    );
+    let life_before = life(&game, ALICE);
+    let hand_before = hand_count(&game, ALICE);
+    let life_relic_id = object(&game, 3).id();
+    let life_ab = first_activated_id(&game, 3);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: life_relic_id,
+            ability: life_ab,
+            payment: Default::default(),
+        },
+    )
+    .into_state();
+    // Resolve Verrak's trigger and accept optional payment of 2 life.
+    game = resolve_top(&game);
+    if let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::PromptChoice(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                );
+            }
+            RuleFrame::OptionIndex(_) => {
+                game = reply(&game, DecisionReply::OptionIndex(0));
+            }
+            other => panic!("unexpected decision during Verrak trigger: {other:?}"),
+        }
+    }
+    // Resolve copy + original ability.
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        life_before.minus(&4.into()),
+        "Verrak must deduct 2 life for activation + 2 life for copying (4 total)"
+    );
+    assert_eq!(
+        hand_count(&game, ALICE),
+        hand_before + 2,
+        "Verrak copying the draw ability must draw 2 cards total"
+    );
+
+    // (b) Ashnod: activate "Sacrifice this artifact: Draw a card." -> Ashnod triggers, copies ability -> draws 2 cards total!
+    let mut agame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ashnod,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sac_draw_relic,
+            },
+        ],
+        &[],
+        6,
+    );
+    let hand_before_ashnod = hand_count(&agame, ALICE);
+    let sac_relic_id = object(&agame, 4).id();
+    let sac_ab = first_activated_id(&agame, 4);
+    agame = advance(
+        &agame,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: sac_relic_id,
+            ability: sac_ab,
+            payment: Default::default(),
+        },
+    )
+    .into_state();
+    agame = resolve_top(&agame); // Ashnod trigger
+    if let Some(pending) = agame.pending_decision() {
+        match pending.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                agame = reply(
+                    &agame,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::PromptChoice(_) => {
+                agame = reply(
+                    &agame,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                );
+            }
+            RuleFrame::OptionIndex(_) => {
+                agame = reply(&agame, DecisionReply::OptionIndex(0));
+            }
+            other => panic!("unexpected decision during Ashnod trigger: {other:?}"),
+        }
+    }
+    agame = resolve_top(&agame); // Copy
+    agame = resolve_top(&agame); // Original
+    assert_eq!(
+        hand_count(&agame, ALICE),
+        hand_before_ashnod + 2,
+        "Ashnod the Uncaring copying the sacrifice-draw ability must draw 2 cards total"
+    );
+}
+
+#[test]
+fn wave_b19_diabolic_servitude_churning_reservoir_and_ydwen_efreet() {
+    let vocab = test_vocab();
+    let diabolic_servitude = compile_card(
+        &vocab,
+        "Diabolic Servitude",
+        "Enchantment",
+        Some("{3}{B}"),
+        None,
+        "When this enchantment enters, return target creature card from your graveyard to the battlefield.\nWhen the creature put onto the battlefield with this enchantment dies, exile it and return this enchantment to its owner's hand.\nWhen this enchantment leaves the battlefield, exile the creature put onto the battlefield with this enchantment.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let ydwen = compile_card(
+        &vocab,
+        "Ydwen Efreet",
+        "Creature \u{2014} Efreet",
+        Some("{R}{R}{R}"),
+        Some(("3", "6")),
+        "Whenever this creature blocks, flip a coin. If you lose the flip, remove this creature from combat and it can't block this turn. Creatures it was blocking that had become blocked by only this creature this combat become unblocked.",
+    );
+    assert_eq!(ydwen.triggered.len(), 1);
+    let ydwen_dbg = format!("{:?}", ydwen.triggered[0]);
+    assert!(
+        ydwen_dbg.contains("SoleBlockerThisCombat") && !ydwen_dbg.contains("BlockedBySource"),
+        "Ydwen Efreet BecomeUnblocked filter must use SoleBlockerThisCombat without stale BlockedBySource"
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: diabolic_servitude,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 3),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        2,
+    );
+
+    // Cast Diabolic Servitude -> ETB trigger returns Grizzly Bears from graveyard to battlefield.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Diabolic Servitude enters
+    // Choose target creature card in graveyard (#2) for ETB trigger if prompted.
+    if let Some(pending) = game.pending_decision()
+        && matches!(pending.frame(), RuleFrame::TriggerTarget(_))
+    {
+        game = reply(
+            &game,
+            DecisionReply::TriggerTarget(TargetRef::Object(object(&game, 2).id())),
+        );
+    }
+    game = resolve_top(&game); // ETB trigger resolves -> Bear returns to battlefield!
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Battlefield,
+        "Diabolic Servitude ETB must return Grizzly Bears to the battlefield"
+    );
+
+    // Destroy Grizzly Bears -> linked dies trigger exiles it and returns Diabolic Servitude to Alice's hand!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(object(&game, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Murder destroys Bear -> triggers Diabolic Servitude
+    game = resolve_top(&game); // Linked trigger resolves
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "Diabolic Servitude linked dies trigger must exile the returned creature"
+    );
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Hand(ALICE),
+        "Diabolic Servitude linked dies trigger must return Diabolic Servitude to owner's hand"
+    );
+
+    // (b) Churning Reservoir: {2}, {T} is rejected before an oil counter is removed, and succeeds after removing one.
+    let churning_reservoir = compile_card(
+        &vocab,
+        "Churning Reservoir",
+        "Artifact",
+        Some("{R}"),
+        None,
+        "At the beginning of your upkeep, put an oil counter on another target nontoken artifact or creature you control.\n{2}, {T}: Create a 1/1 red Goblin creature token. Activate only if an oil counter was removed from a permanent you controlled this turn or a permanent with an oil counter on it was put into a graveyard this turn.",
+    );
+    let oil_vessel = compile_card(
+        &vocab,
+        "Oil Vessel",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "This artifact enters with an oil counter on it.\nRemove an oil counter from this artifact: You gain 1 life.",
+    );
+    let mut cgame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: churning_reservoir,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: oil_vessel,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 5)],
+        2,
+    );
+    // Cast Oil Vessel so it enters with 1 oil counter.
+    cgame = advance(
+        &cgame,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&cgame, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    cgame = resolve_top(&cgame);
+    // Before removing an oil counter, Churning Reservoir's {2}, {T} must be rejected.
+    let res_id = object(&cgame, 1).id();
+    let res_ab = first_activated_id(&cgame, 1);
+    assert!(
+        cgame
+            .advance(GameInput {
+                basis: cgame.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::ActivateUntargetedAbility {
+                    source: res_id,
+                    ability: res_ab,
+                    payment: pay_mana(&[(ManaType::Colourless, 2)]),
+                },
+            })
+            .is_err(),
+        "Churning Reservoir must reject activation before any oil counter is removed this turn"
+    );
+    // Activate Oil Vessel to remove an oil counter.
+    let vessel_id = object(&cgame, 2).id();
+    let vessel_ab = first_activated_id(&cgame, 2);
+    cgame = advance(
+        &cgame,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: vessel_id,
+            ability: vessel_ab,
+            payment: Default::default(),
+        },
+    )
+    .into_state();
+    cgame = resolve_top(&cgame);
+    // Now Churning Reservoir's {2}, {T} must succeed and create a 1/1 Goblin token!
+    cgame = advance(
+        &cgame,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: res_id,
+            ability: res_ab,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    cgame = resolve_top(&cgame);
+    let goblin_tokens = cgame
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| {
+            o.zone() == ObjectZone::Battlefield && o.controller() == Some(ALICE) && o.is_token()
+        })
+        .count();
+    assert_eq!(
+        goblin_tokens, 1,
+        "Churning Reservoir must create a 1/1 Goblin token after an oil counter was removed this turn"
+    );
+}
