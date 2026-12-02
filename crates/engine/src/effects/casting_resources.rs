@@ -1185,6 +1185,10 @@ impl EffectWindow {
                     crate::toolbox::TagKey::LinkedSource(spell_obj),
                     crate::toolbox::TagValue::Text("convoke".to_owned()),
                 );
+                self.state_tracks.add_int(
+                    crate::toolbox::StateTrackKey::Object(spell_obj, "convoked_count".to_owned()),
+                    &RulesInteger::from(1),
+                );
             }
             if let CastResource::SacrificeForSpell(object) | CastResource::Emerge(object) = resource
             {

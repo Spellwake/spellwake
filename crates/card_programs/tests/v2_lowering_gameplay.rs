@@ -54050,3 +54050,238 @@ fn wave_c28_delayed_step_owner_noctis() {
         "Unblockable Noctis must deal 2 combat damage to Bob"
     );
 }
+
+// =========================================================================
+// Wave A25 live GameState tests + Program sanity audits
+// =========================================================================
+
+#[test]
+fn wave_a25_program_sanity_audit() {
+    let vocab = test_vocab();
+
+    // 1. Ancient Imperiosaur: Convoke, Trample, Ward {2}, enters with 2x convoked +1/+1 counters.
+    let imperiosaur = compile_card(
+        &vocab,
+        "Ancient Imperiosaur",
+        "Creature — Beast",
+        Some("{5}{G}{G}"),
+        Some(("6", "6")),
+        "Convoke\nTrample, ward {2}\nThis creature enters with two +1/+1 counters on it for each creature that convoked it.",
+    );
+    assert!(
+        imperiosaur
+            .printed_keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Convoke),
+        "Ancient Imperiosaur must have convoke"
+    );
+    assert!(
+        imperiosaur
+            .entry_counter_abilities
+            .iter()
+            .any(|ec| matches!(
+                ec,
+                spellwake_engine::program::EntryCounterAbility::DynamicCounter {
+                    kind: spellwake_engine::effects::CounterKind::PlusOne,
+                    ..
+                }
+            )),
+        "Ancient Imperiosaur must have DynamicCounter(+1/+1) entry replacement: {imperiosaur:#?}"
+    );
+
+    // 2. Knight-Errant of Eos: Convoke, ETB look at top 6, bind X = convoked count, reveal up to 2 creatures MV <= X.
+    let knight = compile_card(
+        &vocab,
+        "Knight-Errant of Eos",
+        "Creature — Human Knight",
+        Some("{4}{W}"),
+        Some(("4", "4")),
+        "Convoke\nWhen this creature enters, look at the top six cards of your library. You may reveal up to two creature cards with mana value X or less from among them, where X is the number of creatures that convoked this creature. Put the revealed cards into your hand, then shuffle.",
+    );
+    assert!(
+        knight
+            .printed_keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Convoke),
+        "Knight-Errant of Eos must have convoke"
+    );
+    assert_eq!(
+        knight.triggered.len(),
+        1,
+        "Knight-Errant of Eos must have 1 ETB trigger: {knight:#?}"
+    );
+
+    // 3. Self-Destruct: multi-target (creature you control + any other target), deals power damage to other target and itself.
+    let self_destruct = compile_card(
+        &vocab,
+        "Self-Destruct",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Target creature you control deals X damage to any other target and X damage to itself, where X is its power.",
+    );
+    let spell_body = match &self_destruct.kind {
+        spellwake_engine::program::ProgramKind::Spell(s) => &s.body,
+        other => panic!("Self-Destruct must be a spell, got {other:?}"),
+    };
+    assert_eq!(
+        spell_body.instructions.len(),
+        2,
+        "Self-Destruct must emit two DealDamage instructions (to other target and to itself): {spell_body:#?}"
+    );
+}
+
+#[test]
+fn wave_a25_convoked_count_ancient_imperiosaur_and_knight_errant() {
+    let vocab = test_vocab();
+    let imperiosaur = compile_card(
+        &vocab,
+        "Ancient Imperiosaur",
+        "Creature — Beast",
+        Some("{5}{G}{G}"),
+        Some(("6", "6")),
+        "Convoke\nTrample, ward {2}\nThis creature enters with two +1/+1 counters on it for each creature that convoked it.",
+    );
+    let elf1 = compile_card(
+        &vocab,
+        "Elvish Helper",
+        "Creature — Elf",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+    let elf2 = elf1.clone();
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: imperiosaur,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: elf1,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: elf2,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 5)],
+    );
+
+    let elf1_id = object(&g, 2).id();
+    let elf2_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 5)]),
+                objects: vec![
+                    CastResource::Convoke {
+                        creature: elf1_id,
+                        color: Some(spellwake_engine::characteristics::Color::Green),
+                    },
+                    CastResource::Convoke {
+                        creature: elf2_id,
+                        color: Some(spellwake_engine::characteristics::Color::Green),
+                    },
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let dino_id = object(&g, 1).id();
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let dino_eval = eval.get(dino_id).expect("dino evaluated");
+    let pt = dino_eval.power_toughness.as_ref().expect("dino P/T");
+    assert_eq!(
+        pt.derived.power,
+        10.into(),
+        "Ancient Imperiosaur convoked by 2 creatures must enter with 4 +1/+1 counters (10/10)"
+    );
+    assert_eq!(pt.derived.toughness, 10.into());
+}
+
+#[test]
+fn wave_a25_target_source_self_and_other_damage_self_destruct() {
+    let vocab = test_vocab();
+    let self_destruct = compile_card(
+        &vocab,
+        "Self-Destruct",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Target creature you control deals X damage to any other target and X damage to itself, where X is its power.",
+    );
+    let ogre = compile_card(
+        &vocab,
+        "Big Ogre",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("4", "4")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: self_destruct,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ogre,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 1)],
+    );
+
+    let ogre_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 1)]),
+                slot_targets: vec![
+                    vec![TargetRef::Object(ogre_id)],
+                    vec![TargetRef::Player(BOB)],
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Self-Destruct must have the 4/4 creature deal 4 damage to Bob (20 -> 16)"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Self-Destruct must also have the 4/4 creature deal 4 lethal damage to itself"
+    );
+}
