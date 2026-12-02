@@ -4350,10 +4350,14 @@ pub(crate) fn lower_subject_to_target(
         | v2::SubjectRef::HandOf(v2::PlayerRef::TargetOpponent) => {
             Ok((BodyTarget::SINGLE_OPPONENT, v2::TargetCount::Exact(1)))
         }
-        v2::SubjectRef::TopCardOf(z) if z.owner == v2::ZoneOwner::TargetPlayer => {
+        v2::SubjectRef::TopCardOf(z) | v2::SubjectRef::BottomCardOf(z)
+            if z.owner == v2::ZoneOwner::TargetPlayer =>
+        {
             Ok((BodyTarget::SINGLE_PLAYER, v2::TargetCount::Exact(1)))
         }
-        v2::SubjectRef::TopCardOf(z) if z.owner == v2::ZoneOwner::TargetOpponent => {
+        v2::SubjectRef::TopCardOf(z) | v2::SubjectRef::BottomCardOf(z)
+            if z.owner == v2::ZoneOwner::TargetOpponent =>
+        {
             Ok((BodyTarget::SINGLE_OPPONENT, v2::TargetCount::Exact(1)))
         }
         v2::SubjectRef::TargetPlayersWithCondition { .. } => Err(LoweringError::Unsupported(
@@ -4415,6 +4419,7 @@ pub(crate) fn lower_subject_to_target(
         | v2::SubjectRef::PlayerWithCondition { .. }
         | v2::SubjectRef::PlayerOtherThanController { .. }
         | v2::SubjectRef::TopCardOf(_)
+        | v2::SubjectRef::BottomCardOf(_)
         | v2::SubjectRef::LastChosenCard
         | v2::SubjectRef::ExiledCardsUsedToCraft => {
             Ok((BodyTarget::None, v2::TargetCount::Exact(1)))
@@ -5517,6 +5522,19 @@ pub(crate) fn lower_subject_to_query(
                 zone: qz,
                 filter: Box::new(EngineObjectFilter::any()),
                 slice: QuerySlice::Top(Box::new(EngineValueExpr::literal(1))),
+            })
+        }
+        v2::SubjectRef::BottomCardOf(zone) => {
+            if zone.zone != v2::ZoneKind::Library {
+                return Err(LoweringError::Unsupported(
+                    "v2:subject:bottom-card-non-library",
+                ));
+            }
+            let qz = lower_zone_ref(*zone, acc, ctx)?;
+            Ok(ObjectQuery::ZoneScan {
+                zone: qz,
+                filter: Box::new(EngineObjectFilter::any()),
+                slice: QuerySlice::Bottom(Box::new(EngineValueExpr::literal(1))),
             })
         }
         v2::SubjectRef::PlayerWithCondition { .. } => Err(LoweringError::Unsupported(

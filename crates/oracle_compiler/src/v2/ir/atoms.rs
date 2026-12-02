@@ -1145,6 +1145,7 @@ pub enum SubjectRef {
         of: Box<SubjectRef>,
     },
     TopCardOf(ZoneRef),
+    BottomCardOf(ZoneRef),
     LastChosenCard,
     ExiledCardsUsedToCraft,
 }

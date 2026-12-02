@@ -3723,6 +3723,98 @@ fn build_source_and_selection(
         }
     }
 
+    // CR 601.2c / 608.2b: For targeted ZoneOps (`Return up to two target creature cards...`),
+    // cardinality belongs on the cast-time target slot, never a redundant resolution-time prompt.
+    if let v2::SubjectRef::TargetObject {
+        filter,
+        count: t_count,
+        another,
+    } = subject
+    {
+        let upgraded_target = if *t_count == v2::TargetCount::Exact(1)
+            && let Some(cs) = eff_count
+            && let Some(tc) = count_spec_to_target_count(cs)
+        {
+            Some(v2::SubjectRef::TargetObject {
+                filter: filter.clone(),
+                count: tc,
+                another: *another,
+            })
+        } else {
+            None
+        };
+        let eff_subj = upgraded_target.as_ref().unwrap_or(subject);
+        let source = build_source_query(eff_subj, from, except, acc, ctx)?;
+        return Ok(BuiltZoneSource {
+            source,
+            selection: ZoneSelection::All,
+            prior_source_binding: None,
+            is_one_of_them: false,
+            max_total_power: None,
+        });
+    }
+
+    // CR 608.2c-d: Spells like Wash Out ("of the color of your choice") and Extinction
+    // ("of the creature type of your choice") carry an implicit resolution choice on the filter.
+    if ctx.is_spell_body
+        && let v2::SubjectRef::All(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Group(f)
+        | v2::SubjectRef::Counted { filter: f, .. } = subject
+    {
+        if f.predicates.contains(&v2::FilterPredicate::OfChosenColor)
+            && ctx.bindings.last_chosen_color.is_none()
+        {
+            let bind_to = ctx.alloc_binding()?;
+            ctx.bindings.last_chosen_color = Some(bind_to);
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::color(),
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+        }
+        if f.predicates
+            .contains(&v2::FilterPredicate::OfChosenCreatureType)
+            && !acc.instructions.iter().any(|i| {
+                matches!(
+                    i,
+                    Instruction::PromptChoice(p)
+                        if matches!(
+                            p.domain,
+                            PromptDomain::Subtype {
+                                kind: spellwake_engine::toolbox::SubtypeChoiceKind::Creature,
+                                ..
+                            }
+                        )
+                )
+            })
+        {
+            let bind_to = ctx.alloc_binding()?;
+            let slot = spellwake_engine::program::CreatureTypeSlot::new(
+                super::mutation::next_free_creature_type_slot_ordinal(acc),
+            );
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::Subtype {
+                    kind: spellwake_engine::toolbox::SubtypeChoiceKind::Creature,
+                    excluding: std::collections::BTreeSet::new(),
+                    legacy_slot: Some(slot),
+                },
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+        }
+    }
+
     let source = build_source_query(subject, from, except, acc, ctx)?;
 
     let Some(cs) = eff_count else {

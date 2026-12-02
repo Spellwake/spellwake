@@ -3285,6 +3285,7 @@ fn lower_face_v2_inner(
                 body,
                 restrictions,
             } => {
+                clear_ctx_body_state(&mut ctx);
                 let fused_body = fuse_create_token_grant_ability(body);
                 if let Some(lvl) = extract_class_level_up_level(&fused_body) {
                     lower_activated_ability(
