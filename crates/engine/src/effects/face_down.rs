@@ -413,6 +413,7 @@ impl EffectWindow {
                     filter,
                     count: Some(nz),
                     distinct_names,
+                    count_expr: None,
                 } => {
                     let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
                     let evaluated = self.evaluated_characteristics()?;
@@ -460,7 +461,10 @@ impl EffectWindow {
                     count,
                     exclude_source: _,
                 } => {
-                    let ids = take_unique(&mut cursor, usize::from(count.get()))?;
+                    let Some(nz) = count else {
+                        return Err(EffectError::InvalidCastResource);
+                    };
+                    let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
                     let evaluated = self.evaluated_characteristics()?;
                     let excluded = BTreeSet::new();
                     for &id in &ids {
@@ -660,6 +664,7 @@ impl EffectWindow {
                     filter,
                     count: Some(nz),
                     exclude_source: _,
+                    count_expr: None,
                 } => {
                     let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
                     let evaluated = self.evaluated_characteristics()?;

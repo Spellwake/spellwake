@@ -5614,10 +5614,12 @@ impl Activated {
                         .and_then(|s| s.parse().ok())
                         .ok_or("invalid X symbol count")?,
                     tap_source: true,
+                    from_graveyard: false,
                 },
                 "PayGenericX" => SourceCost::GenericX {
                     symbols: 1,
                     tap_source: false,
+                    from_graveyard: false,
                 },
                 "TapPutPage" => SourceCost::Counter {
                     kind: CounterKind::Page,
@@ -13388,7 +13390,7 @@ fn activated(abilities: &[ActivatedAbility]) -> Value {
             SourceCost::PayLife { amount: LifeCostAmount::Fixed(n), tap_source: true, .. } => row["source_cost"] = json!(format!("TapPayLife({n})")),
             SourceCost::PayLife { amount: LifeCostAmount::Fixed(n), .. } => row["source_cost"] = json!(format!("PayLife({n})")),
             SourceCost::PayLife { amount: LifeCostAmount::ChosenX, .. } => row["source_cost"] = json!("PayLife(X)"),
-            SourceCost::GenericX { symbols, tap_source: true } => row["source_cost"] = json!(format!("TapWithGenericX({symbols})")),
+            SourceCost::GenericX { symbols, tap_source: true, .. } => row["source_cost"] = json!(format!("TapWithGenericX({symbols})")),
             SourceCost::GenericX { .. } => row["source_cost"] = json!("PayGenericX"),
             SourceCost::Counter { kind: CounterKind::Page, delta: CounterCostDelta::Add(_), .. } => row["source_cost"] = json!("TapPutPage"),
             SourceCost::Counter { kind: CounterKind::Verse, delta: CounterCostDelta::Add(_), .. } => row["source_cost"] = json!("TapPutVerse"),

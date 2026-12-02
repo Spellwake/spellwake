@@ -1888,7 +1888,9 @@ impl EffectWindow {
                 } else if (from_free_exile
                     || resolving_parent.is_some()
                     || external_alternative.is_some()
-                    || via_gy_alt_cost.is_some())
+                    || via_gy_alt_cost.is_some()
+                    || (payment.use_alternative
+                        && current_spell.printed_text.conditional_cost.is_some()))
                     && permanent.casting_cost.is_none()
                 {
                     &triggered_base_price
@@ -2633,6 +2635,11 @@ impl EffectWindow {
             if let ConditionalCastCost::EvokeExtra { mana, extra_costs }
             | ConditionalCastCost::EndStepExtra {
                 mana, extra_costs, ..
+            }
+            | ConditionalCastCost::Alternative {
+                mana,
+                extra: extra_costs,
+                ..
             } = alternative
             {
                 let mut evoke_cost = mana.clone();
@@ -4381,6 +4388,99 @@ impl EffectWindow {
                             .unwrap_or_else(|| 0.into())
                             .plus(&RulesInteger::from(extra_life)),
                     );
+                }
+            }
+        }
+        for perm in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(perm_ctrl) = perm.controller else {
+                continue;
+            };
+            for rule in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                    modifier:
+                        crate::characteristics::SpellCostModifier::AdditionalExtraCost {
+                            filter,
+                            cost: extra_cost,
+                            is_activation: false,
+                            self_only: false,
+                            scale,
+                            ..
+                        },
+                    ..
+                } = rule
+                    && let crate::activated::ExtraActivationCost::PayLife(
+                        crate::activated::ExtraLifeCost::Fixed(n),
+                    ) = extra_cost.as_ref()
+                {
+                    let (c0, c1) = filter.clauses();
+                    let spell_matches = std::iter::once(&c0).chain(c1.as_ref()).any(|clause| {
+                        let ctrl_ok = match clause.controller {
+                            crate::program::ControllerFilter::Any => true,
+                            crate::program::ControllerFilter::You => perm_ctrl == actor,
+                            crate::program::ControllerFilter::Opponent => perm_ctrl != actor,
+                            _ => false,
+                        };
+                        if !ctrl_ok {
+                            return false;
+                        }
+                        if clause
+                            .flags
+                            .contains(crate::program::ObjectFilterFlags::TARGETS_SOURCE)
+                        {
+                            let targets_perm = target == Some(TargetRef::Object(perm.object))
+                                || payment
+                                    .fixed_targets
+                                    .contains(&TargetRef::Object(perm.object));
+                            if !targets_perm {
+                                return false;
+                            }
+                        }
+                        if !clause.any_types.is_empty()
+                            && !program
+                                .card_types
+                                .iter()
+                                .any(|ct| clause.any_types.contains(*ct))
+                        {
+                            return false;
+                        }
+                        if !clause.forbidden_types.is_empty()
+                            && program
+                                .card_types
+                                .iter()
+                                .any(|ct| clause.forbidden_types.contains(*ct))
+                        {
+                            return false;
+                        }
+                        true
+                    });
+                    if !spell_matches {
+                        continue;
+                    }
+                    let mult = match scale {
+                        crate::characteristics::AdditionalCostScale::Fixed => 1i64,
+                        crate::characteristics::AdditionalCostScale::PerTarget => target_count,
+                        crate::characteristics::AdditionalCostScale::PerManaSymbol(mt) => {
+                            i64::try_from(
+                                cost.required
+                                    .get(mt)
+                                    .and_then(RulesInteger::to_usize)
+                                    .unwrap_or(0),
+                            )
+                            .unwrap_or(0)
+                        }
+                    };
+                    let extra_life = i64::from(*n).saturating_mul(mult);
+                    if extra_life > 0 {
+                        life_payment = Some(
+                            life_payment
+                                .unwrap_or_else(|| 0.into())
+                                .plus(&RulesInteger::from(extra_life)),
+                        );
+                    }
                 }
             }
         }

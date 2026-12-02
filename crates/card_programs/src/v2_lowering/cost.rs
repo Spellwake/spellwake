@@ -1318,11 +1318,21 @@ pub(crate) fn lower_extra_cost_atom(
                 } else {
                     (lower_object_filter(filter, ctx)?, false)
                 };
-            let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:sacrifice-count")?;
+            let (opt_count, count_expr) =
+                if let Ok(c) = value_to_opt_nonzero_u8(count, "v2:cost:sacrifice-count") {
+                    (c, None)
+                } else {
+                    let expr = super::value::lower_value_expr(count, ctx)?;
+                    if !expr.is_world_evaluable() {
+                        return Err(LoweringError::Unsupported("v2:cost:sacrifice-count"));
+                    }
+                    (None, Some(Box::new(expr)))
+                };
             Ok(ExtraActivationCost::SacrificePermanent {
                 filter: obj_filter,
                 count: opt_count,
                 distinct_names,
+                count_expr,
             })
         }
         v2::Cost::TapUntapped { count, filter } => {
@@ -1366,12 +1376,15 @@ pub(crate) fn lower_extra_cost_atom(
         }
         v2::Cost::ReturnToHand { subject } => match subject {
             v2::SubjectRef::SelfObject => Ok(ExtraActivationCost::ReturnSourceToHand),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => {
+                Ok(ExtraActivationCost::ReturnSourceToHand)
+            }
             v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
                 let exclude_source = f.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
                 let obj_filter = lower_object_filter(f, ctx)?;
                 Ok(ExtraActivationCost::BouncePermanent {
                     filter: obj_filter,
-                    count: NonZeroU8::MIN,
+                    count: Some(NonZeroU8::MIN),
                     exclude_source,
                 })
             }
@@ -1381,10 +1394,10 @@ pub(crate) fn lower_extra_cost_atom(
                 }
                 let exclude_source = filter.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
                 let obj_filter = lower_object_filter(filter, ctx)?;
-                let nz = value_to_nonzero_u8(&count.count, "v2:cost:bounce-count")?;
+                let opt_count = value_to_opt_nonzero_u8(&count.count, "v2:cost:bounce-count")?;
                 Ok(ExtraActivationCost::BouncePermanent {
                     filter: obj_filter,
-                    count: nz,
+                    count: opt_count,
                     exclude_source,
                 })
             }
@@ -1398,13 +1411,23 @@ pub(crate) fn lower_extra_cost_atom(
             let zone = lower_cost_exile_zone(from, filter)?;
             let exclude_source = filter.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
             let obj_filter = lower_object_filter(filter, ctx)?;
-            let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:exile-count")?;
+            let (opt_count, count_expr) =
+                if let Ok(c) = value_to_opt_nonzero_u8(count, "v2:cost:exile-count") {
+                    (c, None)
+                } else {
+                    let expr = super::value::lower_value_expr(count, ctx)?;
+                    if !expr.is_world_evaluable() {
+                        return Err(LoweringError::Unsupported("v2:cost:exile-count"));
+                    }
+                    (None, Some(Box::new(expr)))
+                };
             ctx.last_exiled_cost = true;
             Ok(ExtraActivationCost::ExileObjects {
                 zone,
                 filter: obj_filter,
                 count: opt_count,
                 exclude_source,
+                count_expr,
             })
         }
         v2::Cost::ExileTop { zone, count } => {
@@ -1426,6 +1449,7 @@ pub(crate) fn lower_extra_cost_atom(
                         filter: ObjectFilter::any(),
                         count: opt_count,
                         exclude_source: false,
+                        count_expr: None,
                     })
                 }
                 _ => Err(LoweringError::Unsupported("v2:cost:exile-top-zone")),
@@ -1526,6 +1550,29 @@ pub(crate) fn lower_extra_cost_atom(
                         count: opt_count,
                         all: false,
                         filter: obj_filter,
+                    })
+                }
+                Some(v2::SubjectRef::Compound(parts)) if parts.len() == 2 => {
+                    let (v2::SubjectRef::Group(f1), v2::SubjectRef::Group(f2)) =
+                        (&parts[0], &parts[1])
+                    else {
+                        return Err(LoweringError::Unsupported("v2:cost:remove-counter-subject"));
+                    };
+                    let o1 = lower_object_filter(f1, ctx)?;
+                    let o2 = lower_object_filter(f2, ctx)?;
+                    let (c1, c1_extra) = o1.clauses();
+                    let (c2, c2_extra) = o2.clauses();
+                    if c1_extra.is_some() || c2_extra.is_some() {
+                        return Err(LoweringError::Unsupported("v2:cost:remove-counter-subject"));
+                    }
+                    let combined = ObjectFilter::any_of(&[c1, c2])
+                        .ok_or(LoweringError::Unsupported("v2:cost:remove-counter-subject"))?;
+                    ctx.last_counter_removed_cost = true;
+                    Ok(ExtraActivationCost::RemovePermanentCounters {
+                        kind: ck_opt,
+                        count: opt_count,
+                        all: false,
+                        filter: combined,
                     })
                 }
                 Some(_) => Err(LoweringError::Unsupported("v2:cost:remove-counter-subject")),
@@ -1652,6 +1699,7 @@ pub(crate) fn lower_extra_cost_atom(
                 filter: obj_filter,
                 count: cnt,
                 exclude_source: false,
+                count_expr: None,
             })
         }
         v2::Cost::PayObjectManaCost { .. } => {
@@ -2036,12 +2084,14 @@ pub(crate) fn lower_additional_cast_costs(
                     filter: obj_filter,
                     count: Some(nz),
                     exclude_source: true,
+                    count_expr: None,
                 }),
                 Box::new(ExtraActivationCost::ExileObjects {
                     zone: CostExileZone::Hand,
                     filter: obj_filter,
                     count: Some(nz),
                     exclude_source: false,
+                    count_expr: None,
                 }),
             ));
             idx += 2;
@@ -2150,12 +2200,14 @@ fn lower_alternative_cast_cost_parts(
                     filter: obj_filter,
                     count: Some(nz),
                     exclude_source: true,
+                    count_expr: None,
                 }),
                 Box::new(ExtraActivationCost::ExileObjects {
                     zone: CostExileZone::Hand,
                     filter: obj_filter,
                     count: Some(nz),
                     exclude_source: false,
+                    count_expr: None,
                 }),
             ));
             idx += 2;
@@ -2163,9 +2215,46 @@ fn lower_alternative_cast_cost_parts(
         }
         idx += 1;
         if let v2::Cost::Mana(mc) = atom {
-            let (part, x, hybrids, snow) = lower_v2_mana_cost(mc)?;
-            if x != 0 || !hybrids.is_empty() {
+            let (mut part, x, hybrids, snow) = lower_v2_mana_cost(mc)?;
+            if x != 0 {
                 return Err(LoweringError::Unsupported("v2:cost:alt-cast-complex-mana"));
+            }
+            for sym in hybrids {
+                let Some(slot) = part.required.get_mut(&sym.first) else {
+                    return Err(LoweringError::Unsupported("v2:cost:alt-cast-complex-mana"));
+                };
+                if !slot.is_positive() {
+                    return Err(LoweringError::Unsupported("v2:cost:alt-cast-complex-mana"));
+                }
+                *slot = slot.minus(&1.into());
+                if !slot.is_positive() {
+                    part.required.remove(&sym.first);
+                }
+                let alt = match sym.alternative {
+                    spellwake_engine::mana::HybridAlternative::Mana(c) => {
+                        ExtraActivationCost::PayMana(ManaCost::one(c))
+                    }
+                    spellwake_engine::mana::HybridAlternative::TwoGeneric => {
+                        ExtraActivationCost::PayMana(ManaCost::generic(2.into()))
+                    }
+                    spellwake_engine::mana::HybridAlternative::TwoLife => {
+                        ExtraActivationCost::PayLife(
+                            spellwake_engine::activated::ExtraLifeCost::Fixed(2),
+                        )
+                    }
+                    spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(c) => {
+                        ExtraActivationCost::Either(
+                            Box::new(ExtraActivationCost::PayMana(ManaCost::one(c))),
+                            Box::new(ExtraActivationCost::PayLife(
+                                spellwake_engine::activated::ExtraLifeCost::Fixed(2),
+                            )),
+                        )
+                    }
+                };
+                extra.push(ExtraActivationCost::Either(
+                    Box::new(ExtraActivationCost::PayMana(ManaCost::one(sym.first))),
+                    Box::new(alt),
+                ));
             }
             merge_mana_cost(&mut mana, &part);
             if let Some(nz) = NonZeroU8::new(snow) {
@@ -2552,11 +2641,16 @@ pub(crate) fn lower_activation_cost_parts(
             }
         }
         let sc = if from_graveyard && !tap_self && !exile_self {
-            return Err(LoweringError::Unsupported("v2:cost:graveyard-x-mana"));
+            SourceCost::GenericX {
+                symbols: x_symbols,
+                tap_source: false,
+                from_graveyard: true,
+            }
         } else {
             SourceCost::GenericX {
                 symbols: x_symbols,
                 tap_source: tap_self,
+                from_graveyard: false,
             }
         };
         return Ok((mana, sc, hybrids, extra_costs));

@@ -1163,6 +1163,19 @@ pub(crate) fn lower_value_expr(
                     PlayerStatExpr::CardsEnteredGraveyardThisTurn,
                 ));
             }
+            if matches!(*zone_owner, v2::ZoneOwner::Opponent)
+                && from.is_none()
+                && exclude_from.is_none()
+            {
+                return Ok(EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::GraveyardArrivals {
+                        filter: None,
+                        from_zones: Vec::new(),
+                    },
+                    AffectedPlayers::EachOpponent,
+                    TurnEventAggregate::Max,
+                ))));
+            }
             let controller = match *zone_owner {
                 v2::ZoneOwner::You | v2::ZoneOwner::Default => Some(ResolvingPlayer::Controller),
                 v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => None,

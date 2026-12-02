@@ -15924,9 +15924,31 @@ impl EffectWindow {
                                     )
                                 })
                             }
-                            StackKind::SpellCopy { .. } => self
-                                .stack_copiable_card_types(id)
-                                .is_some_and(|types| filter.matches_card_types(types)),
+                            StackKind::SpellCopy { .. } => {
+                                self.stack_copiable_card_types(id).is_some_and(|types| {
+                                    let copy_colors =
+                                        self.payloads.get(&id).and_then(|p| match p {
+                                            StackPayload::Instructions(ip) => {
+                                                ip.copiable_traits.as_ref().map(|t| &t.colors)
+                                            }
+                                            _ => None,
+                                        });
+                                    filter.object.any_clause(|clause| {
+                                        let type_ok = (clause.any_types.is_empty()
+                                            || types.iter().any(|t| clause.any_types.contains(*t)))
+                                            && clause.required_types.matches_all(types)
+                                            && clause.forbidden_types.matches_none(types);
+                                        let color_ok = match copy_colors {
+                                            Some(colors) => clause.color.matches(colors),
+                                            None => {
+                                                clause.color
+                                                    == crate::program::ObjectColorFilter::Any
+                                            }
+                                        };
+                                        type_ok && color_ok
+                                    })
+                                })
+                            }
                             _ => false,
                         }
                     }),

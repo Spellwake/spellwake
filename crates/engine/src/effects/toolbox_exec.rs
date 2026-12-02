@@ -2023,6 +2023,10 @@ impl EffectWindow {
         copied
             .printed_keywords
             .extend(exceptions.extra_keywords.iter().copied());
+        if let Some(colors) = &exceptions.override_colors {
+            copied.color_indicator = Some(colors.clone());
+            copied.effect_defined_colors = Some(colors.clone());
+        }
         if let Some(pt) = &exceptions.override_pt
             && let ProgramKind::Permanent(permanent) = &mut copied.kind
         {
@@ -2066,6 +2070,22 @@ impl EffectWindow {
                 cloned.id = crate::activated::ActivatedAbilityId(next_act);
                 next_act = next_act.saturating_add(1);
                 copied.activated.push(cloned);
+            }
+        }
+        if !exceptions.extra_statics.is_empty() {
+            let mut next_stat = copied
+                .continuous
+                .iter()
+                .chain(&copied.additional_battlefield_abilities)
+                .map(|ab| ab.id().0)
+                .max()
+                .map_or(0, |m| m.saturating_add(1));
+            for stat in &exceptions.extra_statics {
+                copied.additional_battlefield_abilities.push(
+                    stat.clone()
+                        .with_component_id(crate::characteristics::StaticAbilityId(next_stat)),
+                );
+                next_stat = next_stat.saturating_add(1);
             }
         }
     }

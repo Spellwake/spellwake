@@ -715,16 +715,21 @@ pub(crate) fn evaluate(
         }
     }
     for current in objects.values() {
-        if let Some(StaticContinuousAbility::CharacteristicDefining { id, .. }) =
-            &current.printed_text.continuous
+        for ability in current
+            .printed_text
+            .continuous
+            .iter()
+            .chain(current.printed_text.additional_battlefield_abilities.iter())
         {
-            trace.bindings.insert(
-                EffectInstanceKey::Static {
-                    source: current.object,
-                    ability: *id,
-                },
-                PassBinding::NotProcessed,
-            );
+            if let StaticContinuousAbility::CharacteristicDefining { id, .. } = ability {
+                trace.bindings.insert(
+                    EffectInstanceKey::Static {
+                        source: current.object,
+                        ability: *id,
+                    },
+                    PassBinding::NotProcessed,
+                );
+            }
         }
     }
     let mut granted_static_storage: Vec<(
@@ -1501,11 +1506,12 @@ fn apply_definitions(
                 part,
             ))
         });
-        let authored_part = current
+        let authored_parts = current
             .printed_text
             .continuous
-            .as_ref()
-            .and_then(|ability| {
+            .iter()
+            .chain(current.printed_text.additional_battlefield_abilities.iter())
+            .filter_map(|ability| {
                 let StaticContinuousAbility::CharacteristicDefining { id, parts } = ability else {
                     return None;
                 };
@@ -1514,7 +1520,26 @@ fn apply_definitions(
                     ability: *id,
                 };
                 let started = matches!(trace.bindings.get(&key), Some(PassBinding::Processed(_)));
-                if !started && current.abilities.continuous != Some(*id) {
+                let active = current.abilities.continuous == Some(*id)
+                    || current
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(id);
+                if !started && !active {
+                    return None;
+                }
+                if let Some(cond) = current.printed_text.static_conditions.get(id)
+                    && !current.controller.is_some_and(|ctrl| {
+                        static_source_condition_met(
+                            cond,
+                            world,
+                            *source,
+                            ctrl,
+                            objects,
+                            battlefield,
+                        )
+                    })
+                {
                     return None;
                 }
                 parts
@@ -1523,7 +1548,12 @@ fn apply_definitions(
                     .find(|part| part.bucket() == bucket)
                     .map(|part| (key, part))
             });
-        for (key, part) in keyword_part.into_iter().chain(authored_part) {
+        let mut cda_pt_acc: Option<(
+            Option<RulesInteger>,
+            Option<RulesInteger>,
+            EffectInstanceKey,
+        )> = None;
+        for (key, part) in keyword_part.into_iter().chain(authored_parts) {
             let operation = match part {
                 DefiningPart::CommanderChosenColor(_) => {
                     let Some(card) = world.cards.get(*source).and_then(|object| object.card_id())
@@ -1568,41 +1598,37 @@ fn apply_definitions(
                         .get(*source)
                         .ok_or(CharacteristicInvariantError::InvalidStaticParts(*source))?;
                     let controller = current.controller.unwrap_or(physical.owner());
-                    let baseline = current
-                        .power_toughness
-                        .as_ref()
-                        .map(|pt| pt.derived.clone())
-                        .unwrap_or_else(|| initial_pt(*source, &current.defined).derived);
-                    ResolvedPart::SetPT(PowerToughness {
-                        power: power
-                            .as_ref()
-                            .map(|expression| {
-                                numeric(
-                                    world,
-                                    expression,
-                                    *source,
-                                    controller,
-                                    objects,
-                                    battlefield,
-                                    world.name_rules,
-                                )
-                            })
-                            .unwrap_or(baseline.power),
-                        toughness: toughness
-                            .as_ref()
-                            .map(|expression| {
-                                numeric(
-                                    world,
-                                    expression,
-                                    *source,
-                                    controller,
-                                    objects,
-                                    battlefield,
-                                    world.name_rules,
-                                )
-                            })
-                            .unwrap_or(baseline.toughness),
-                    })
+                    let eval_p = power.as_ref().map(|expression| {
+                        numeric(
+                            world,
+                            expression,
+                            *source,
+                            controller,
+                            objects,
+                            battlefield,
+                            world.name_rules,
+                        )
+                    });
+                    let eval_t = toughness.as_ref().map(|expression| {
+                        numeric(
+                            world,
+                            expression,
+                            *source,
+                            controller,
+                            objects,
+                            battlefield,
+                            world.name_rules,
+                        )
+                    });
+                    let entry = cda_pt_acc.get_or_insert((None, None, key));
+                    if eval_p.is_some() {
+                        entry.0 = eval_p;
+                    }
+                    if eval_t.is_some() {
+                        entry.1 = eval_t;
+                    }
+                    entry.2 = key;
+                    continue;
                 }
             };
             components.push(GeneratedComponent {
@@ -1611,6 +1637,26 @@ fn apply_definitions(
                 present: true,
                 affected: BTreeSet::from([*source]),
                 generated: BTreeMap::from([(*source, operation)]),
+            });
+        }
+        if let Some((acc_p, acc_t, pt_key)) = cda_pt_acc {
+            let baseline = current
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.derived.clone())
+                .unwrap_or_else(|| initial_pt(*source, &current.defined).derived);
+            components.push(GeneratedComponent {
+                key: pt_key,
+                bucket,
+                present: true,
+                affected: BTreeSet::from([*source]),
+                generated: BTreeMap::from([(
+                    *source,
+                    ResolvedPart::SetPT(PowerToughness {
+                        power: acc_p.unwrap_or(baseline.power),
+                        toughness: acc_t.unwrap_or(baseline.toughness),
+                    }),
+                )]),
             });
         }
     }

@@ -384,8 +384,9 @@ impl EffectWindow {
                         && copy_controller.is_none()
                         && is_spell
                         && !target_entry.targets().targets().is_empty()
-                        && let Ok(copy_src) = self.capture_copy_source(target_id, 0.into())
+                        && let Ok(mut copy_src) = self.capture_copy_source(target_id, 0.into())
                     {
+                        copy_src.copy_exceptions = exceptions.clone();
                         self.start_copy_run(entry.id(), copy_src, copies)?;
                         if self.progress_copy_run(entry, index, ctx.append)? {
                             return Ok(StepOutcome::Pending(

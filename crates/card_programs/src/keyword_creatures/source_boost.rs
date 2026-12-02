@@ -250,6 +250,7 @@ pub(super) fn parse(
             SourceCost::GenericX {
                 symbols,
                 tap_source: true,
+                from_graveyard: false,
             },
             ExecutableBody::new(
                 BodyTarget::None,

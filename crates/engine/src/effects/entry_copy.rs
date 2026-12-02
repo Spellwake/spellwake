@@ -29,6 +29,7 @@ pub(super) struct EntryCopyPool {
     programs: BTreeMap<ObjectId, Arc<Program>>,
     snapshots: BTreeMap<ObjectId, ObjectCharacteristics>,
     entrant_names: BTreeMap<ObjectId, spellwake_contracts::names::ObjectNames>,
+    entrant_programs: BTreeMap<ObjectId, Arc<Program>>,
     world: Option<Arc<CopyWorldSnapshot>>,
     all_battlefield: Vec<ObjectId>,
     all_graveyard: Vec<ObjectId>,
@@ -78,6 +79,8 @@ impl EntryCopyPool {
         for object in window.window.cards().iter() {
             if let Some(face) = window.prospective_entry_face(object.id()) {
                 pool.entrant_names.insert(object.id(), face.names.clone());
+                pool.entrant_programs
+                    .insert(object.id(), Arc::new(face.clone()));
             }
             let Some(card) = current.get(object.id()) else {
                 continue;
@@ -545,11 +548,80 @@ impl EntryCopyPool {
                         .with_component_id(crate::characteristics::StaticAbilityId(next)),
                 );
             }
+            if spec.keep_own_other_abilities
+                && let Some(own) = entrant.and_then(|id| self.entrant_programs.get(&id))
+            {
+                def.printed_keywords
+                    .extend(own.printed_keywords.iter().copied());
+                for own_act in &own.activated {
+                    let next = def
+                        .activated
+                        .iter()
+                        .try_fold(0_u64, |candidate, a| {
+                            a.id.0.checked_add(1).map(|n| n.max(candidate))
+                        })
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let mut ability = own_act.clone();
+                    ability.id = crate::activated::ActivatedAbilityId(next);
+                    def.activated.push(ability);
+                }
+                for own_mana in &own.mana {
+                    let next = def
+                        .mana
+                        .iter()
+                        .try_fold(0_u64, |candidate, m| {
+                            m.id.0.checked_add(1).map(|n| n.max(candidate))
+                        })
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let mut mana_ability = own_mana.clone();
+                    mana_ability.id = crate::mana::ManaAbilityId(next);
+                    def.mana.push(mana_ability);
+                }
+                for own_trig in &own.triggered {
+                    let next = def
+                        .triggered
+                        .iter()
+                        .try_fold(0_u64, |candidate, t| {
+                            t.id.0.checked_add(1).map(|n| n.max(candidate))
+                        })
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let mut trigger = own_trig.clone();
+                    trigger.id = crate::program::TriggeredAbilityId(next);
+                    def.triggered.push(trigger);
+                }
+                for own_stat in own
+                    .continuous
+                    .iter()
+                    .chain(&own.additional_battlefield_abilities)
+                {
+                    let next = def
+                        .continuous
+                        .iter()
+                        .chain(&def.additional_battlefield_abilities)
+                        .try_fold(0_u64, |candidate, ab| {
+                            ab.id().0.checked_add(1).map(|n| n.max(candidate))
+                        })
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let new_id = crate::characteristics::StaticAbilityId(next);
+                    let cloned = own_stat.clone().with_component_id(new_id);
+                    if let Some(cond) = own.static_conditions.get(&own_stat.id()) {
+                        def.static_conditions.insert(new_id, cond.clone());
+                    }
+                    if def.continuous.is_none() {
+                        def.continuous = Some(cloned);
+                    } else if cloned.allowed_as_additional() {
+                        def.additional_battlefield_abilities.push(cloned);
+                    }
+                }
+            }
             for &(kind, count) in &spec.extra_counters {
                 if count > 0 {
                     def.entry_counter_abilities
                         .push(fixed_entry_counter(kind, count));
                 }
+            }
+            for ability in &spec.extra_counter_abilities {
+                def.entry_counter_abilities.push(ability.clone());
             }
             if let Some(world) = &self.world {
                 let donor_controller = self.snapshots.get(&donor).and_then(|snap| snap.controller);

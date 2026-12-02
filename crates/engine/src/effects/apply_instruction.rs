@@ -399,6 +399,7 @@ impl EffectWindow {
                     StackOpKind::Copy {
                         ability_mode: false,
                         copy_controller,
+                        exceptions,
                         ..
                     } => {
                         let (actor, selected) =
@@ -424,7 +425,8 @@ impl EffectWindow {
                         let TargetRef::Stack(original) = target else {
                             return Err(EffectError::InconsistentProgram);
                         };
-                        let snapshot = self.capture_copy_source(original, 0.into())?;
+                        let mut snapshot = self.capture_copy_source(original, 0.into())?;
+                        snapshot.copy_exceptions = exceptions.clone();
                         InstructionCut::Ready(self.create_copy(&snapshot, actor, selected)?)
                     }
                     _ => return Err(EffectError::InconsistentProgram),

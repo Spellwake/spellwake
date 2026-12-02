@@ -334,8 +334,12 @@ pub enum SourceCost {
         tap_source: bool,
         sacrifice: Option<SelectedSacrificeFilter>,
     },
-    /// Pay the announced X generic mana once per printed X symbol, optionally tapping the source.
-    GenericX { symbols: u8, tap_source: bool },
+    /// Pay the announced X generic mana once per printed X symbol, optionally tapping the source or activating from graveyard.
+    GenericX {
+        symbols: u8,
+        tap_source: bool,
+        from_graveyard: bool,
+    },
     /// Add or remove counters on the ability source, optionally tapping and/or sacrificing it.
     Counter {
         kind: crate::effects::CounterKind,
@@ -496,6 +500,10 @@ impl SourceCost {
                     ..
                 }
                 | Self::SacrificeSelected {
+                    from_graveyard: true,
+                    ..
+                }
+                | Self::GenericX {
                     from_graveyard: true,
                     ..
                 }
@@ -1030,6 +1038,7 @@ pub enum ExtraActivationCost {
         filter: crate::program::ObjectFilter,
         count: Option<std::num::NonZeroU8>,
         distinct_names: bool,
+        count_expr: Option<Box<crate::program::ValueExpr>>,
     },
     TapPermanent {
         filter: crate::program::ObjectFilter,
@@ -1044,7 +1053,7 @@ pub enum ExtraActivationCost {
     },
     BouncePermanent {
         filter: crate::program::ObjectFilter,
-        count: std::num::NonZeroU8,
+        count: Option<std::num::NonZeroU8>,
         exclude_source: bool,
     },
     DiscardCards {
@@ -1065,6 +1074,7 @@ pub enum ExtraActivationCost {
         filter: crate::program::ObjectFilter,
         count: Option<std::num::NonZeroU8>,
         exclude_source: bool,
+        count_expr: Option<Box<crate::program::ValueExpr>>,
     },
     CollectEvidence(u16),
     Forage,
@@ -1131,13 +1141,23 @@ impl ExtraActivationCost {
                 filter.validate_vocabulary(vocabulary)
             }
             Self::DiscardCards { filter, .. } => filter.validate_vocabulary(vocabulary),
-            Self::SacrificePermanent { filter, .. }
-            | Self::SacrificeAnyNumber(filter)
+            Self::SacrificePermanent {
+                filter, count_expr, ..
+            }
+            | Self::ExileObjects {
+                filter, count_expr, ..
+            } => {
+                filter.validate_vocabulary(vocabulary)?;
+                if let Some(expr) = count_expr {
+                    expr.validate_world_condition(vocabulary)?;
+                }
+                Ok(())
+            }
+            Self::SacrificeAnyNumber(filter)
             | Self::TapPermanent { filter, .. }
             | Self::UntapPermanent { filter, .. }
             | Self::BouncePermanent { filter, .. }
             | Self::RevealHand { filter, .. }
-            | Self::ExileObjects { filter, .. }
             | Self::ExileAnyNumber { filter, .. } => filter.validate_vocabulary(vocabulary),
             Self::PayEnergy(expr) => {
                 if expr.is_chosen_x() {
@@ -1329,14 +1349,22 @@ impl ExtraActivationCost {
                 ..
             }
             | Self::RemoveCountersAmong { count: None, .. }
-            | Self::SacrificePermanent { count: None, .. }
+            | Self::SacrificePermanent {
+                count: None,
+                count_expr: None,
+                ..
+            }
             | Self::SacrificeAnyNumber(_)
             | Self::TapPermanent {
                 count: None,
                 min_total_power: None,
                 ..
             }
-            | Self::ExileObjects { count: None, .. }
+            | Self::ExileObjects {
+                count: None,
+                count_expr: None,
+                ..
+            }
             | Self::ExileAnyNumber { .. }
             | Self::ExileTopLibrary { count: None, .. }
             | Self::SourceCounter {

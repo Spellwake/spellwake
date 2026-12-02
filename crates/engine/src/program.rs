@@ -2532,6 +2532,10 @@ pub struct EntryCopySpecExt {
     pub on_copy_rider: Option<Box<ExecutableBody>>,
     /// When true, the entry copy expires at the cleanup step of the turn it entered (e.g. Cursed Mirror).
     pub until_end_of_turn: bool,
+    /// When true, the permanent retains its own printed abilities other than the entry-copy replacement (CR 707.9a, e.g. Sakashima of a Thousand Faces).
+    pub keep_own_other_abilities: bool,
+    /// Dynamic or X-counted entry counter abilities applied as part of the copy exception (e.g. Altered Ego).
+    pub extra_counter_abilities: Vec<EntryCounterAbility>,
 }
 
 impl EntryCopySpecExt {
@@ -2564,6 +2568,8 @@ impl EntryCopySpecExt {
             extra_mana: Vec::new(),
             on_copy_rider: None,
             until_end_of_turn: false,
+            keep_own_other_abilities: false,
+            extra_counter_abilities: Vec::new(),
         }
     }
 
@@ -2583,6 +2589,18 @@ impl EntryCopySpecExt {
         for (kind, _) in &self.extra_counters {
             if !kind.is_permanent() {
                 return Err(DefinitionError::InvalidInstruction);
+            }
+        }
+        for ability in &self.extra_counter_abilities {
+            match ability {
+                EntryCounterAbility::ChosenXPlusOne => {}
+                EntryCounterAbility::DynamicCounter { kind, amount } => {
+                    if !kind.is_permanent() {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
+                    amount.validate_vocabulary(vocabulary)?;
+                }
+                _ => return Err(DefinitionError::InvalidInstruction),
             }
         }
         for (cond, kind, _) in &self.conditional_counters {
@@ -3072,6 +3090,8 @@ pub struct CopyExceptions {
     pub replace_subtypes: bool,
     pub replace_types: bool,
     pub keep_resolving_ability: bool,
+    pub override_colors: Option<BTreeSet<Color>>,
+    pub extra_statics: Vec<StaticContinuousAbility>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
