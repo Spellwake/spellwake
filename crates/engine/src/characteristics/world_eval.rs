@@ -1032,6 +1032,7 @@ pub(super) fn object_has_keyword_tag(
                 FaceUpAbility::Morph(_)
                     | FaceUpAbility::Megamorph(_)
                     | FaceUpAbility::MorphWithExtra { .. }
+                    | FaceUpAbility::MorphVariableX { .. }
             )
         }),
         KeywordTag::Disguise => p

@@ -418,6 +418,11 @@ impl SingleTargetKind {
                 source_filter: source_filter.map(|f| f.with_ability_source(source)),
                 single_target_only,
             }),
+            Self::StackEntry(StackTargetKind::LoyaltyAbility { source_filter }) => {
+                Self::StackEntry(StackTargetKind::LoyaltyAbility {
+                    source_filter: source_filter.map(|f| f.with_ability_source(source)),
+                })
+            }
             other => other,
         }
     }
@@ -430,10 +435,15 @@ impl SingleTargetKind {
                 spell.rewrite_creature_type(from, to);
                 permanent.rewrite_creature_type(from, to);
             }
-            Self::StackEntry(StackTargetKind::FilteredAbility {
-                source_filter: Some(filter),
-                ..
-            }) => filter.rewrite_creature_type(from, to),
+            Self::StackEntry(
+                StackTargetKind::FilteredAbility {
+                    source_filter: Some(filter),
+                    ..
+                }
+                | StackTargetKind::LoyaltyAbility {
+                    source_filter: Some(filter),
+                },
+            ) => filter.rewrite_creature_type(from, to),
             _ => {}
         }
     }
@@ -449,10 +459,15 @@ impl SingleTargetKind {
                 spell.object.validate_vocabulary(vocabulary)?;
                 permanent.validate_vocabulary(vocabulary)
             }
-            Self::StackEntry(StackTargetKind::FilteredAbility {
-                source_filter: Some(filter),
-                ..
-            }) => filter.validate_vocabulary(vocabulary),
+            Self::StackEntry(
+                StackTargetKind::FilteredAbility {
+                    source_filter: Some(filter),
+                    ..
+                }
+                | StackTargetKind::LoyaltyAbility {
+                    source_filter: Some(filter),
+                },
+            ) => filter.validate_vocabulary(vocabulary),
             Self::PermanentOrPlayer { permanent, .. } => permanent.validate_vocabulary(vocabulary),
             Self::Player { .. }
             | Self::PlayerFiltered(_)
@@ -680,6 +695,9 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                     if let Some(q) = from_object {
                         collect_object_query_bindings(q, out);
                     }
+                }
+                PromptDomain::SnowManaPayment { amount, .. } => {
+                    collect_value_expr_bindings(amount, out);
                 }
                 _ => {}
             }

@@ -11097,6 +11097,9 @@ pub fn body(value: &ExecutableBody) -> Value {
                 TargetZone::RecentlyDiscardedOrFromLibrary => {
                     json!({"tag":"RecentlyDiscardedOrFromLibrary"})
                 }
+                TargetZone::BattlefieldOrAnyGraveyard => {
+                    json!({"tag":"BattlefieldOrAnyGraveyard","filter":permanent_group_wire(filter)})
+                }
             },
             BodyTarget::Player { opponents_only } => {
                 if opponents_only {
@@ -11172,6 +11175,10 @@ pub fn body(value: &ExecutableBody) -> Value {
                     "controller": format!("{controller:?}"),
                     "source_filter": format!("{source_filter:?}"),
                     "single_target_only": single_target_only,
+                }),
+                StackTargetKind::LoyaltyAbility { source_filter } => json!({
+                    "tag": "LoyaltyAbility",
+                    "source_filter": format!("{source_filter:?}"),
                 }),
             },
             BodyTarget::MultiTarget(_) => unreachable!(),
@@ -13751,6 +13758,8 @@ fn face_up_abilities(values: &[spellwake_engine::face_down::FaceUpAbility]) -> V
             .map(|ability| match ability {
                 FaceUpAbility::Morph(p) => json!({"Morph":cost(p)}),
                 FaceUpAbility::MorphWithExtra { mana, .. } => json!({"MorphWithExtra":cost(mana)}),
+                FaceUpAbility::MorphVariableX { mana, x_count } =>
+                    json!({"MorphVariableX":cost(mana),"x_count":x_count}),
                 FaceUpAbility::Megamorph(p) => json!({"Megamorph":cost(p)}),
                 FaceUpAbility::Disguise(p) => json!({"Disguise":cost(p)}),
             })

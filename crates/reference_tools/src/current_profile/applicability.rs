@@ -306,6 +306,7 @@ native!(ExecutableBody, self, {
                     owned_flashback_only,
                 } => !*owned_flashback_only || *filter != ObjectFilter::any(),
                 TargetZone::RecentlyDiscardedOrFromLibrary => false,
+                TargetZone::BattlefieldOrAnyGraveyard => true,
             },
             BodyTarget::AnyTarget(kind) => matches!(
                 kind,

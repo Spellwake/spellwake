@@ -3408,6 +3408,7 @@ impl Instruction {
             Self::PromptChoice(spec) => !matches!(
                 spec.domain,
                 crate::toolbox::PromptDomain::ManaPayment { .. }
+                    | crate::toolbox::PromptDomain::SnowManaPayment { .. }
             ),
             Self::FixedTargetClause(_)
             | Self::DrawCards(_)
@@ -3928,9 +3929,15 @@ impl GraveyardCohortReturn {
 pub enum TargetZone {
     Battlefield,
     OwnGraveyard,
-    AnyGraveyard { opponents_only: bool },
-    Exile { owned_flashback_only: bool },
+    AnyGraveyard {
+        opponents_only: bool,
+    },
+    Exile {
+        owned_flashback_only: bool,
+    },
     RecentlyDiscardedOrFromLibrary,
+    /// Permanent on the battlefield or card in any graveyard (e.g. Taskmaster, Mercenary Mimic).
+    BattlefieldOrAnyGraveyard,
 }
 
 /// Recipient scope for a [`BodyTarget::AnyTarget`] target.
@@ -3960,6 +3967,10 @@ pub enum StackTargetKind {
         controller: ControllerFilter,
         source_filter: Option<ObjectFilter>,
         single_target_only: bool,
+    },
+    /// Loyalty ability on the stack (CR 606), optionally constrained by its source permanent.
+    LoyaltyAbility {
+        source_filter: Option<ObjectFilter>,
     },
 }
 
@@ -4197,7 +4208,7 @@ fn toolbox_merge_family(
 fn toolbox_object_target_family(target: &BodyTarget) -> Result<OperandFamily, DefinitionError> {
     match target {
         BodyTarget::Object {
-            zone: TargetZone::Battlefield,
+            zone: TargetZone::Battlefield | TargetZone::BattlefieldOrAnyGraveyard,
             ..
         }
         | BodyTarget::SpellOrPermanent { .. } => Ok(OperandFamily::Permanent),
@@ -4710,6 +4721,11 @@ impl BodyTarget {
                 source_filter: source_filter.map(|f| f.with_ability_source(source)),
                 single_target_only,
             }),
+            Self::StackEntry(StackTargetKind::LoyaltyAbility { source_filter }) => {
+                Self::StackEntry(StackTargetKind::LoyaltyAbility {
+                    source_filter: source_filter.map(|f| f.with_ability_source(source)),
+                })
+            }
             Self::MultiTarget(spec) => {
                 Self::MultiTarget(Box::new(spec.with_ability_source(source)))
             }
@@ -5258,10 +5274,15 @@ impl ExecutableBody {
                 spell.object.validate_vocabulary(vocabulary)?;
                 permanent.validate_vocabulary(vocabulary)?;
             }
-            BodyTarget::StackEntry(StackTargetKind::FilteredAbility {
-                source_filter: Some(filter),
-                ..
-            }) => {
+            BodyTarget::StackEntry(
+                StackTargetKind::FilteredAbility {
+                    source_filter: Some(filter),
+                    ..
+                }
+                | StackTargetKind::LoyaltyAbility {
+                    source_filter: Some(filter),
+                },
+            ) => {
                 filter.validate_vocabulary(vocabulary)?;
             }
             _ => {}
@@ -7134,7 +7155,9 @@ impl ExecutableBody {
                             let mut fam = match spec.source.to_move_subject() {
                                 Some(MoveSubjectRef::TargetObject) => match &self.target {
                                     BodyTarget::Object {
-                                        zone: TargetZone::Battlefield,
+                                        zone:
+                                            TargetZone::Battlefield
+                                            | TargetZone::BattlefieldOrAnyGraveyard,
                                         ..
                                     } => Some(OperandFamily::Permanent),
                                     BodyTarget::Object {
@@ -8102,6 +8125,15 @@ impl ExecutableBody {
                                 )?,
                             )?;
                         }
+                        crate::toolbox::PromptDomain::SnowManaPayment {
+                            amount,
+                            paid_destination,
+                            declined_destination,
+                        } => {
+                            amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                            Self::validate_destination(index, *paid_destination, length)?;
+                            Self::validate_destination(index, *declined_destination, length)?;
+                        }
                         crate::toolbox::PromptDomain::ManaPayment {
                             fixed,
                             extra_generic,
@@ -8526,6 +8558,7 @@ impl ExecutableBody {
                                 BodyTarget::StackEntry(
                                     StackTargetKind::ControlledAbility { .. }
                                         | StackTargetKind::FilteredAbility { .. }
+                                        | StackTargetKind::LoyaltyAbility { .. }
                                 )
                             ) {
                                 Some(OperandFamily::StackEntry)
@@ -8778,7 +8811,15 @@ impl ExecutableBody {
                                         spec.domain,
                                         crate::toolbox::PromptDomain::ManaPayment { .. }
                                     )
-                            ));
+                            ))
+                        || matches!(
+                            effect,
+                            Instruction::PromptChoice(spec)
+                                if matches!(
+                                    spec.domain,
+                                    crate::toolbox::PromptDomain::SnowManaPayment { .. }
+                                )
+                        );
                     if !allowed_head {
                         return Err(DefinitionError::UnsupportedOptionalEffect);
                     }
@@ -9418,10 +9459,17 @@ impl ExecutableBody {
                         (&self.target, family),
                         (
                             BodyTarget::Object {
-                                zone: TargetZone::Battlefield,
+                                zone: TargetZone::Battlefield
+                                    | TargetZone::BattlefieldOrAnyGraveyard,
                                 ..
                             },
                             OperandFamily::Permanent | OperandFamily::DamageRecipient
+                        ) | (
+                            BodyTarget::Object {
+                                zone: TargetZone::BattlefieldOrAnyGraveyard,
+                                ..
+                            },
+                            OperandFamily::GraveyardCard
                         ) | (
                             BodyTarget::Object {
                                 zone: TargetZone::OwnGraveyard
@@ -9529,6 +9577,22 @@ impl ExecutableBody {
                             facts.merge_into(&mut incoming[next]);
                         }
                         facts.merge_into(&mut incoming[*destination]);
+                    }
+                    Instruction::PromptChoice(spec)
+                        if matches!(
+                            spec.domain,
+                            crate::toolbox::PromptDomain::SnowManaPayment { .. }
+                        ) =>
+                    {
+                        if let crate::toolbox::PromptDomain::SnowManaPayment {
+                            paid_destination,
+                            declined_destination,
+                            ..
+                        } = &spec.domain
+                        {
+                            facts.merge_into(&mut incoming[*paid_destination]);
+                            facts.merge_into(&mut incoming[*declined_destination]);
+                        }
                     }
                     Instruction::PromptChoice(spec)
                         if matches!(

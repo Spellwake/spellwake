@@ -453,6 +453,15 @@ fn scale_cost_by_age_counters(cost: &v2::Cost) -> Option<v2::Cost> {
             count: scale_val(count)?,
             subject: subject.clone(),
         }),
+        v2::Cost::Mana(mc)
+            if !mc.symbols.is_empty()
+                && mc.symbols.iter().all(|s| matches!(s, v2::ManaSymbol::Snow)) =>
+        {
+            Some(v2::Cost::ScaledMana {
+                base: mc.clone(),
+                scale: *age_count(),
+            })
+        }
         _ => None,
     }
 }
@@ -638,7 +647,25 @@ fn lower_cumulative_upkeep_trigger(
         return Err(LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"));
     }
 
-    let cost_ops = cost_acc.instructions;
+    let cost_ops = if let [
+        Instruction::BindEnv { .. },
+        Instruction::PromptChoice(spec),
+        Instruction::BindEnv { .. },
+    ] = cost_acc.instructions.as_slice()
+        && let spellwake_engine::toolbox::PromptDomain::SnowManaPayment { amount, .. } =
+            &spec.domain
+    {
+        vec![Instruction::PromptChoice(Box::new(
+            spellwake_engine::toolbox::PromptChoiceSpec::pay_snow_mana(
+                ResolvingPlayer::Controller,
+                (**amount).clone(),
+                3,
+                3,
+            ),
+        ))]
+    } else {
+        cost_acc.instructions
+    };
     let mut instructions = Vec::with_capacity(cost_ops.len() + 4);
     instructions.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
         ObjectQuery::Source,
@@ -2516,6 +2543,18 @@ pub(crate) fn apply_face_keyword(
                 for mana in manas {
                     program.face_up_abilities.push(FaceUpAbility::Morph(mana));
                 }
+                return Ok(());
+            }
+            if let Some(v2::KeywordParam::Cost(costs)) = &spec.param
+                && let [v2::Cost::Mana(mc)] = costs.as_slice()
+                && let Ok((mana, x_count, hybrids, snow_count)) = lower_v2_mana_cost(mc)
+                && x_count > 0
+                && hybrids.is_empty()
+                && snow_count == 0
+            {
+                program
+                    .face_up_abilities
+                    .push(FaceUpAbility::MorphVariableX { mana, x_count });
                 return Ok(());
             }
             let (mana, hybrids, extra_costs) =
