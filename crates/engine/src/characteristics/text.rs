@@ -596,6 +596,16 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     | crate::program::EffectManaYield::TriggerProducedMana { amount } = inner
                     {
                         rewrite_amount(amount);
+                    } else if let crate::program::EffectManaYield::DistinctColorsEach {
+                        count_per_color: amount,
+                        ..
+                    }
+                    | crate::program::EffectManaYield::AnyCombinationOfLastMovedColors {
+                        amount,
+                        ..
+                    } = inner
+                    {
+                        rewrite_amount(amount);
                     }
                 }
                 crate::toolbox::PlayerMutation::BindResolutionX(expr) => {

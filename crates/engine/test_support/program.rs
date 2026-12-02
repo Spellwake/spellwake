@@ -10300,6 +10300,19 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         StaticContinuousAbility::AsBecomesAttachedChoice { id, choices } => {
             return json!({"tag":"AsBecomesAttachedChoice","id":id.0,"choices":format!("{choices:?}")});
         }
+        StaticContinuousAbility::AdditionalVotes { id, count } => {
+            return json!({"tag":"AdditionalVotes","id":id.0,"count":count});
+        }
+        StaticContinuousAbility::CombatTargetRule { id, selector, rule } => {
+            return json!({"tag":"CombatTargetRule","id":id.0,"selector":format!("{selector:?}"),"rule":format!("{rule:?}")});
+        }
+        StaticContinuousAbility::MustTargetFilter {
+            id,
+            chooser,
+            filter,
+        } => {
+            return json!({"tag":"MustTargetFilter","id":id.0,"chooser":format!("{chooser:?}"),"filter":format!("{filter:?}")});
+        }
     };
     let parts = parts.0.iter().map(|part| match part {
         StaticPart::ControlSourceController => json!({"tag":"ControlSourceController"}),
@@ -14568,7 +14581,8 @@ mod tests {
                 | ResolvingPlayer::ChosenPlayer
                 | ResolvingPlayer::LoopPlayer
                 | ResolvingPlayer::RandomOpponent
-                | ResolvingPlayer::SourceOwner => {
+                | ResolvingPlayer::SourceOwner
+                | ResolvingPlayer::SourceController => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -14612,7 +14626,8 @@ mod tests {
                 | ResolvingPlayer::ChosenPlayer
                 | ResolvingPlayer::LoopPlayer
                 | ResolvingPlayer::RandomOpponent
-                | ResolvingPlayer::SourceOwner => {
+                | ResolvingPlayer::SourceOwner
+                | ResolvingPlayer::SourceController => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -14917,7 +14932,8 @@ mod tests {
                         | ResolvingPlayer::ChosenPlayer
                         | ResolvingPlayer::LoopPlayer
                         | ResolvingPlayer::RandomOpponent
-                        | ResolvingPlayer::SourceOwner,
+                        | ResolvingPlayer::SourceOwner
+                        | ResolvingPlayer::SourceController,
                     )
                     | AffectedPlayers::BoundSlot(_)
                     | AffectedPlayers::OpponentsOf(_)

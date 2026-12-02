@@ -577,10 +577,39 @@ pub(crate) fn lower_mana_spec(
         v2::ManaSpec::EqualToObjectManaCost(_) => Err(LoweringError::Unsupported(
             "v2:mana-spec:equal-to-object-mana-cost",
         )),
-        v2::ManaSpec::CircledColors
-        | v2::ManaSpec::LastNotedMana { .. }
-        | v2::ManaSpec::AnyCombinationOfSubjectColors { .. }
-        | v2::ManaSpec::DistinctColorsEach { .. } => {
+        v2::ManaSpec::DistinctColorsEach {
+            count_per_color,
+            num_colors,
+        } => {
+            if *num_colors == 0 || *num_colors > 5 {
+                return Err(LoweringError::Unsupported("v2:stage4c:mana-spec"));
+            }
+            let per_color = lower_value_expr(count_per_color, ctx)?;
+            Ok(EffectManaYield::DistinctColorsEach {
+                count_per_color: Box::new(per_color),
+                num_colors: *num_colors,
+                restriction: None,
+            })
+        }
+        v2::ManaSpec::AnyCombinationOfSubjectColors { subject, amount } => {
+            if !matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::ThatObject
+                        | v2::AnaphoraRef::ThatPermanent
+                )
+            ) {
+                return Err(LoweringError::Unsupported("v2:stage4c:mana-spec"));
+            }
+            let amt = lower_value_expr(amount, ctx)?;
+            Ok(EffectManaYield::AnyCombinationOfLastMovedColors {
+                amount: Box::new(amt),
+                restriction: None,
+            })
+        }
+        v2::ManaSpec::CircledColors | v2::ManaSpec::LastNotedMana { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:mana-spec"))
         }
     }
@@ -2261,6 +2290,11 @@ pub(crate) fn lower_resolving_player(
             }
             if ctx.in_trigger {
                 Ok(ResolvingPlayer::TriggerSubjectController)
+            } else if !ctx.is_spell_body
+                && ctx.last_moved_binding.is_none()
+                && matches!(player, v2::PlayerRef::ItsController)
+            {
+                Ok(ResolvingPlayer::SourceController)
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:player:unbound-object-controller",

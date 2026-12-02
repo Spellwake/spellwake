@@ -52,6 +52,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Druid".to_string(),
         "Elemental".to_string(),
         "Elf".to_string(),
+        "Advisor".to_string(),
+        "Flagbearer".to_string(),
         "Frog".to_string(),
         "Giant".to_string(),
         "Goblin".to_string(),
@@ -30450,5 +30452,354 @@ fn lane_a_wave_a14_not_of_this_world_discount_checks_target_power_7_or_greater()
         object(&game_big, 3).zone(),
         ObjectZone::Battlefield,
         "7/6 Scaled Beast must remain on the battlefield after Murder is countered"
+    );
+}
+
+#[test]
+fn wave_b14_serra_avenger_early_turn_restriction_and_flagbearer_must_target() {
+    let vocab = test_vocab();
+    let serra_avenger = compile_card(
+        &vocab,
+        "Serra Avenger",
+        "Creature \u{2014} Angel",
+        Some("{W}{W}"),
+        Some(("3", "3")),
+        "You can't cast Serra Avenger during your first, second, or third turns of the game.\nFlying, vigilance",
+    );
+    let standard_bearer = compile_card(
+        &vocab,
+        "Standard Bearer",
+        "Creature \u{2014} Human Flagbearer",
+        Some("{1}{W}"),
+        Some(("1", "1")),
+        "While an opponent is choosing targets as part of casting a spell they control or activating an ability they control, that player must choose at least one Flagbearer on the battlefield if able.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    // Part A: Serra Avenger cannot be cast on Alice's Turn 1.
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: serra_avenger,
+        }],
+        &[(ALICE, ManaType::White, 2)],
+        0,
+    );
+    let avenger_id = object(&game, 1).id();
+    let turn1_cast = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: avenger_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        turn1_cast.is_err(),
+        "Serra Avenger must be rejected on controller's first turn"
+    );
+
+    // Part B: Flagbearer MustTargetFilter forces opponent's Shock onto Standard Bearer.
+    let mut flag_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: standard_bearer,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[(BOB, ManaType::Red, 1)],
+        0,
+    );
+    // Alice passes priority so Bob can cast Shock.
+    flag_game = pass(&flag_game);
+    let bearer_id = object(&flag_game, 1).id();
+    let bear_id = object(&flag_game, 2).id();
+    let shock_id = object(&flag_game, 3).id();
+
+    let illegal_shock = flag_game.advance(GameInput {
+        basis: flag_game.basis().clone(),
+        actor: BOB,
+        command: GameCommand::CastWithResources {
+            spell: shock_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        illegal_shock.is_err(),
+        "Standard Bearer must prevent opponent from targeting Grizzly Bears with Shock"
+    );
+
+    flag_game = advance(
+        &flag_game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: shock_id,
+            target: Some(TargetRef::Object(bearer_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    flag_game = resolve_top(&flag_game);
+    assert_eq!(
+        object(&flag_game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Shock targeting Standard Bearer must resolve and destroy it"
+    );
+    assert_eq!(
+        object(&flag_game, 2).zone(),
+        ObjectZone::Battlefield,
+        "Grizzly Bears must remain untouched on the battlefield"
+    );
+}
+
+#[test]
+fn wave_b14_lavabrink_venturer_dynamic_protection_and_additional_votes() {
+    let vocab = test_vocab();
+    let lavabrink = compile_card(
+        &vocab,
+        "Lavabrink Venturer",
+        "Creature \u{2014} Human Soldier",
+        Some("{2}{W}"),
+        Some(("3", "3")),
+        "As this creature enters, choose odd or even.\nThis creature has protection from each mana value of the chosen quality.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let strike = compile_card(
+        &vocab,
+        "Lightning Strike",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Lightning Strike deals 3 damage to any target.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lavabrink,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: strike,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 2),
+            (BOB, ManaType::Red, 2),
+            (BOB, ManaType::Colourless, 1),
+        ],
+        0,
+    );
+
+    // Alice casts Lavabrink Venturer and chooses Odd (option 0).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::EntryChoice(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::OptionIndex(0)),
+                );
+            }
+            RuleFrame::OptionIndex(_) => {
+                game = reply(&game, DecisionReply::OptionIndex(0));
+            }
+            other => panic!("expected Lavabrink Venturer Odd/Even choice, got {other:?}"),
+        }
+    }
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+
+    // Alice passes priority so Bob can try casting Lightning Bolt (MV 1, odd) and Lightning Strike (MV 2, even).
+    game = pass(&game);
+    let venturer_id = object(&game, 1).id();
+    let bolt_res = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: BOB,
+        command: GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(venturer_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bolt_res.is_err(),
+        "Lavabrink Venturer with Odd chosen must have protection from MV 1 Lightning Bolt"
+    );
+
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(venturer_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "MV 2 Lightning Strike must bypass Odd protection and destroy Lavabrink Venturer"
+    );
+
+    // Part B: Brago's Representative grants Alice an additional vote (2 votes vs Bob's 1).
+    let brago_rep = compile_card(
+        &vocab,
+        "Brago's Representative",
+        "Creature \u{2014} Human Advisor",
+        Some("{2}{W}"),
+        Some(("1", "4")),
+        "While voting, you get an additional vote.",
+    );
+    let vote_spell = compile_card(
+        &vocab,
+        "Council's Boon Test",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Will of the council \u{2014} Starting with you, each player votes for grace or condemnation. If grace gets more votes, you gain 4 life.",
+    );
+    let mut vgame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: brago_rep,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: vote_spell,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+        0,
+    );
+    vgame = advance(
+        &vgame,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&vgame, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    vgame = resolve_top(&vgame);
+
+    // Alice votes twice for option 0 (grace), Bob votes once for option 1 (condemnation) -> 2-1 grace wins!
+    let mut alice_votes = 0usize;
+    let mut bob_votes = 0usize;
+    while let Some(pending) = vgame.pending_decision() {
+        let RuleFrame::OptionIndex(choice) = pending.frame() else {
+            panic!("expected vote OptionIndex, got {:?}", pending.frame());
+        };
+        if choice.chooser() == ALICE {
+            alice_votes += 1;
+            vgame = reply(&vgame, DecisionReply::OptionIndex(0));
+        } else {
+            bob_votes += 1;
+            vgame = reply(&vgame, DecisionReply::OptionIndex(1));
+        }
+    }
+    assert_eq!(
+        alice_votes, 2,
+        "Brago's Representative must grant Alice 2 votes"
+    );
+    assert_eq!(bob_votes, 1, "Bob must still get 1 vote");
+    assert_eq!(
+        life(&vgame, ALICE),
+        24.into(),
+        "Winning the vote 2-1 must gain Alice 4 life (20 -> 24)"
     );
 }

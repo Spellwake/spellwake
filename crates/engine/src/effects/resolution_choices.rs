@@ -938,6 +938,15 @@ impl EffectWindow {
                     .map(|t| t.source.object.owner())
                     .unwrap_or_else(|| entry.controller()),
             },
+            ResolvingPlayer::SourceController => match entry.kind() {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    self.evaluated_characteristics()?
+                        .get(source.id())
+                        .and_then(|v| v.controller)
+                        .unwrap_or_else(|| entry.controller())
+                }
+                _ => entry.controller(),
+            },
         };
         if !self.window.original_participants().contains(&player) {
             return Err(EffectError::InvalidResolvingPlayer);

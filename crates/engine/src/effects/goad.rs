@@ -631,7 +631,34 @@ impl EffectWindow {
                         _ => false,
                     })
                 });
+                let target_cannot_be_attacked = match target {
+                    TargetRef::Object(pw_id) => current.objects.values().any(|rule_perm| {
+                        rule_perm.zone == ObjectZone::Battlefield
+                            && rule_perm.controller.is_some_and(|rule_ctrl| {
+                                rule_perm.active_battlefield_rules().any(|ab| {
+                                    matches!(
+                                        ab,
+                                        crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                            selector,
+                                            rule: crate::characteristics::CombatTargetRule::CannotBeAttacked,
+                                            ..
+                                        } if crate::characteristics::selector_matches_permanent(
+                                            self.window.cards(),
+                                            current,
+                                            rule_perm.object,
+                                            rule_ctrl,
+                                            selector,
+                                            pw_id,
+                                            &self.name_rules,
+                                        )
+                                    )
+                                })
+                            })
+                    }),
+                    _ => false,
+                };
                 if vow_protects_defender
+                    || target_cannot_be_attacked
                     || missing_required_defender_permanent
                     || !allowed_directional_defenders.contains(&defending_player)
                     || (own_rule == Some(AttackRequirement::SourceAttacksExceptOwner)
@@ -673,9 +700,81 @@ impl EffectWindow {
                                         })))
                     })
                     .count();
+                let static_must_attack_score = current.get(attacker).map_or(0, |att_view| {
+                    let att_ctrl = att_view.controller;
+                    current
+                        .objects
+                        .values()
+                        .filter(|rule_perm| rule_perm.zone == ObjectZone::Battlefield)
+                        .flat_map(|rule_perm| {
+                            let rule_ctrl = rule_perm.controller;
+                            rule_perm.active_battlefield_rules().filter_map(move |ab| match ab {
+                                crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                    selector,
+                                    rule:
+                                        crate::characteristics::CombatTargetRule::MustAttackPlayer(
+                                            target_kind,
+                                        ),
+                                    ..
+                                } if rule_ctrl.is_some_and(|rc| {
+                                    crate::characteristics::selector_matches_permanent(
+                                        self.window.cards(),
+                                        current,
+                                        rule_perm.object,
+                                        rc,
+                                        selector,
+                                        attacker,
+                                        &self.name_rules,
+                                    )
+                                }) =>
+                                {
+                                    Some((rule_perm, *target_kind))
+                                }
+                                _ => None,
+                            })
+                        })
+                        .filter(|(rule_perm, target_kind)| match target_kind {
+                            crate::characteristics::MustAttackPlayerTarget::OpponentWithMostLife => {
+                                let TargetRef::Player(player) = target else {
+                                    return false;
+                                };
+                                let Some(ctrl) = att_ctrl else {
+                                    return false;
+                                };
+                                if player == ctrl {
+                                    return false;
+                                }
+                                let max_life = self
+                                    .window
+                                    .participants()
+                                    .iter()
+                                    .copied()
+                                    .filter(|seat| *seat != ctrl)
+                                    .filter_map(|seat| self.life.get(seat))
+                                    .max();
+                                max_life.is_some() && self.life.get(player) == max_life
+                            }
+                            crate::characteristics::MustAttackPlayerTarget::AttachedController => {
+                                let host_ctrl = match rule_perm.attached_to {
+                                    Some(TargetRef::Object(host)) => {
+                                        current.get(host).and_then(|h| h.controller)
+                                    }
+                                    Some(TargetRef::Player(seat)) => Some(seat),
+                                    _ => None,
+                                };
+                                host_ctrl.is_some_and(|seat| target == TargetRef::Player(seat))
+                            }
+                        })
+                        .count()
+                });
                 scored.push((
                     target,
-                    attack_score + score + walker_score + encore_score + forced_target_score,
+                    attack_score
+                        + score
+                        + walker_score
+                        + encore_score
+                        + forced_target_score
+                        + static_must_attack_score,
                 ));
             }
             if scored.is_empty() {

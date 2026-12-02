@@ -450,6 +450,74 @@ impl EffectWindow {
         }
         true
     }
+    pub(super) fn dynamic_protection_matches(
+        quality: crate::characteristics::DynamicProtectionQuality,
+        source: &ProtectionSource,
+        defender_controller: Option<SeatId>,
+        defender_object: Option<&ObjectCharacteristics>,
+        current: &EvaluatedCharacteristics,
+        window: Option<&Self>,
+    ) -> bool {
+        use crate::characteristics::DynamicProtectionQuality as D;
+        match quality {
+            D::ManaValueNotChosenNumber => {
+                let Some(obj) = defender_object else {
+                    return false;
+                };
+                let Some(chosen) =
+                    window.and_then(|w| w.characteristics.entry_chosen_number(obj.object))
+                else {
+                    return false;
+                };
+                source
+                    .mana_value
+                    .as_ref()
+                    .is_some_and(|mv| *mv != RulesInteger::from(i64::from(chosen)))
+            }
+            D::ManaValueChosenParity => {
+                let Some(obj) = defender_object else {
+                    return false;
+                };
+                let Some(parity) = window.and_then(|w| {
+                    w.characteristics
+                        .entry_option_choices
+                        .get(&obj.object)
+                        .copied()
+                }) else {
+                    return false;
+                };
+                source
+                    .mana_value
+                    .as_ref()
+                    .and_then(RulesInteger::to_usize)
+                    .is_some_and(|n| {
+                        (parity == 0 && !n.is_multiple_of(2))
+                            || (parity == 1 && n.is_multiple_of(2))
+                    })
+            }
+            D::ColorsNotInCommanderIdentity => {
+                if source.colors.is_empty() {
+                    return false;
+                }
+                let mut cmd_colors = BTreeSet::new();
+                if let Some(def) = defender_controller {
+                    if let Some(id_colors) = window
+                        .and_then(|w| w.commander_color_identities.as_ref())
+                        .and_then(|m| m.get(&def))
+                    {
+                        cmd_colors.extend(id_colors.iter().copied());
+                    }
+                    for obj in current.objects.values() {
+                        if obj.commander_owner == Some(def) {
+                            cmd_colors.extend(obj.current_colors.iter().copied());
+                        }
+                    }
+                }
+                source.colors.iter().any(|c| !cmd_colors.contains(c))
+            }
+        }
+    }
+
     /// CR 702.16c/d: Whether protection prevents `source` from remaining attached to `host`
     /// (does NOT apply targeting-only restrictions like hexproof, shroud, or `can't be targeted by spells`).
     pub(super) fn protected_from_attachment(
@@ -486,6 +554,18 @@ impl EffectWindow {
                             KeywordAbility::ProtectionFrom(
                                 crate::characteristics::ProtectionFromQuality::WithCounter(_)
                             ) if source.is_permanent && source.has_any_counter
+                        ) || matches!(
+                            kw,
+                            KeywordAbility::ProtectionFrom(
+                                crate::characteristics::ProtectionFromQuality::Dynamic(dq)
+                            ) if Self::dynamic_protection_matches(
+                                *dq,
+                                source,
+                                object.controller,
+                                Some(object),
+                                current,
+                                None,
+                            )
                         )
                     }))
             }),
@@ -608,6 +688,16 @@ impl EffectWindow {
                 crate::characteristics::ProtectionFromQuality::WithCounter(_) => {
                     source.is_permanent && source.has_any_counter
                 }
+                crate::characteristics::ProtectionFromQuality::Dynamic(dq) => {
+                    Self::dynamic_protection_matches(
+                        dq,
+                        source,
+                        Some(player),
+                        grant_source,
+                        current,
+                        window,
+                    )
+                }
                 crate::characteristics::ProtectionFromQuality::Clause(clause) => {
                     Self::protection_clause_matches(
                         &clause,
@@ -707,7 +797,19 @@ impl EffectWindow {
                                     object.controller,
                                     Some(object),
                                     current,
-                                    None,
+                                    window,
+                                )
+                            ) || matches!(
+                                kw,
+                                KeywordAbility::ProtectionFrom(
+                                    crate::characteristics::ProtectionFromQuality::Dynamic(dq)
+                                ) if Self::dynamic_protection_matches(
+                                    *dq,
+                                    source,
+                                    object.controller,
+                                    Some(object),
+                                    current,
+                                    window,
                                 )
                             )
                         })

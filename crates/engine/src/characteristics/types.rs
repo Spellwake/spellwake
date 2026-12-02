@@ -444,6 +444,19 @@ pub enum ProtectionFromQuality {
     Clause(ProtectionClause),
     /// Protection from permanents with a counter of the given kind on them (e.g. Geyadrone Dihada).
     WithCounter(crate::effects::CounterKind),
+    /// Dynamic protection predicate evaluated against entry choices or commander identity (CR 702.16).
+    Dynamic(DynamicProtectionQuality),
+}
+
+/// Dynamic protection qualities evaluated against runtime entry choices or commander identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DynamicProtectionQuality {
+    /// Protection from each mana value other than the permanent's chosen number (Haktos the Unscarred).
+    ManaValueNotChosenNumber,
+    /// Protection from each mana value matching the permanent's chosen odd/even parity (Lavabrink Venturer).
+    ManaValueChosenParity,
+    /// Protection from each color not in the protected permanent's controller's commander color identity (Commander's Plate).
+    ColorsNotInCommanderIdentity,
 }
 
 /// Compact (~24-byte), non-recursive `Copy + Ord` predicate clause for generalized protection

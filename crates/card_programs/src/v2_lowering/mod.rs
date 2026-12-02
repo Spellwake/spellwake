@@ -8395,6 +8395,53 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn lane_b_wave_b14_cards_lower_and_validate() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = [
+            "Spider-Man 2099",
+            "Serra Avenger",
+            "Jace Reawakened",
+            "Null Summoner",
+            "Azula, Cunning Usurper",
+            "Tinybones, Bauble Burglar",
+            "Brago's Representative",
+            "Ballot Broker",
+            "Tivit, Seller of Secrets",
+            "Standard Bearer",
+            "Coalition Flag",
+            "Coalition Honor Guard",
+            "Haktos the Unscarred",
+            "Commander's Plate",
+            "Lavabrink Venturer",
+            "Xantcha, Sleeper Agent",
+            "The Aetherspark",
+            "Galactus, Devourer of Worlds",
+            "Public Enemy",
+            "Weeping Angel",
+            "Open the Omenpaths",
+            "Omnath, Locus of All",
+            "Tannuk, Steadfast Second",
+        ];
+        let mut failures = Vec::new();
+        for name in names {
+            let Some(card) = inventory.cards.iter().find(|c| c.name == name) else {
+                failures.push(format!("{name}: not found in catalogue"));
+                continue;
+            };
+            if let Err(err) = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true) {
+                failures.push(format!("{name}: {}", err.reason_code()));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane B Wave B14 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
 
 #[cfg(test)]

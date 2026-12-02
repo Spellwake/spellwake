@@ -5201,7 +5201,7 @@ fn lower_damage_replacement_rule(
                         "v2:replacement-prevent-rider-targeted",
                     ));
                 }
-                if !is_supported_inline_replacement_body(&body) {
+                if !is_supported_inline_replacement_body_with(&body, true) {
                     return Err(LoweringError::Unsupported(
                         "v2:replacement-prevent-rider-body",
                     ));
@@ -5438,7 +5438,7 @@ fn lower_damage_replacement_rule(
                     "v2:replacement-prevent-rider-targeted",
                 ));
             }
-            if !is_supported_inline_replacement_body(&body) {
+            if !is_supported_inline_replacement_body_with(&body, true) {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-prevent-rider-body",
                 ));
@@ -6523,10 +6523,6 @@ fn is_supported_inline_query_zone(zone: &spellwake_engine::toolbox::QueryZone) -
     }
 }
 
-fn is_supported_inline_object_query(query: &spellwake_engine::toolbox::ObjectQuery) -> bool {
-    is_supported_inline_object_query_with(query, false)
-}
-
 fn is_supported_inline_object_query_with(
     query: &spellwake_engine::toolbox::ObjectQuery,
     allow_trigger_subject: bool,
@@ -6569,15 +6565,20 @@ fn is_supported_inline_object_query_with(
     }
 }
 
-fn is_supported_inline_condition(cond: &spellwake_engine::toolbox::ConditionExpr) -> bool {
+fn is_supported_inline_condition_with(
+    cond: &spellwake_engine::toolbox::ConditionExpr,
+    allow_trigger_subject: bool,
+) -> bool {
     use spellwake_engine::toolbox::ConditionExpr as Ce;
     match cond {
         Ce::Always(_) | Ce::BoundBool(_) | Ce::Resolution(_) | Ce::Compare { .. } => true,
         Ce::NonEmpty(q) | Ce::AllMatch { query: q, .. } | Ce::AnyMatch { query: q, .. } => {
-            is_supported_inline_object_query(q)
+            is_supported_inline_object_query_with(q, allow_trigger_subject)
         }
-        Ce::Not(inner) => is_supported_inline_condition(inner),
-        Ce::And(cs) | Ce::Or(cs) => cs.iter().all(is_supported_inline_condition),
+        Ce::Not(inner) => is_supported_inline_condition_with(inner, allow_trigger_subject),
+        Ce::And(cs) | Ce::Or(cs) => cs
+            .iter()
+            .all(|c| is_supported_inline_condition_with(c, allow_trigger_subject)),
         Ce::RoomDoorUnlocked(_)
         | Ce::ClassLevel { .. }
         | Ce::SelectorCount { .. }
@@ -6689,18 +6690,19 @@ fn is_supported_inline_zone_selection(
     }
 }
 
-fn is_supported_inline_damage_recipients(
+fn is_supported_inline_damage_recipients_with(
     recipients: &spellwake_engine::toolbox::DamageTargetQuery,
+    allow_trigger_subject: bool,
 ) -> bool {
     match recipients {
         spellwake_engine::toolbox::DamageTargetQuery::Objects(q) => {
-            is_supported_inline_object_query(q)
+            is_supported_inline_object_query_with(q, allow_trigger_subject)
         }
         spellwake_engine::toolbox::DamageTargetQuery::Players(p) => {
             is_supported_inline_player_selector(p)
         }
         spellwake_engine::toolbox::DamageTargetQuery::Both { objects, players } => {
-            is_supported_inline_object_query(objects)
+            is_supported_inline_object_query_with(objects, allow_trigger_subject)
                 && is_supported_inline_player_selector(players)
         }
         spellwake_engine::toolbox::DamageTargetQuery::BoundTargets(_) => true,
@@ -6756,7 +6758,9 @@ fn is_supported_inline_replacement_body_with(
         return false;
     }
     body.instructions.iter().all(|ins| match ins {
-        Instruction::BranchCondition { condition, .. } => is_supported_inline_condition(condition),
+        Instruction::BranchCondition { condition, .. } => {
+            is_supported_inline_condition_with(condition, allow_trigger_subject)
+        }
         Instruction::Jump { .. }
         | Instruction::OptionalSequence { .. }
         | Instruction::DrawCards(_)
@@ -6807,7 +6811,11 @@ fn is_supported_inline_replacement_body_with(
                 DamageSourceQuery::EntrySource => true,
                 DamageSourceQuery::Objects(q) => query_ok(q),
             };
-            source_ok && is_supported_inline_damage_recipients(&spec.recipients)
+            source_ok
+                && is_supported_inline_damage_recipients_with(
+                    &spec.recipients,
+                    allow_trigger_subject,
+                )
         }
         Instruction::ZoneOp(spec) => {
             is_supported_inline_zone_selection(&spec.selection)

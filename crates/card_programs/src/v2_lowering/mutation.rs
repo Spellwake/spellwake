@@ -7774,7 +7774,10 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
         | StaticContinuousAbility::IgnoreOpponentsPlayerHexproof { .. }
         | StaticContinuousAbility::ManaSpendConversion { .. }
         | StaticContinuousAbility::IgnorableStatic { .. }
-        | StaticContinuousAbility::AsBecomesAttachedChoice { .. } => true,
+        | StaticContinuousAbility::AsBecomesAttachedChoice { .. }
+        | StaticContinuousAbility::AdditionalVotes { .. }
+        | StaticContinuousAbility::CombatTargetRule { .. }
+        | StaticContinuousAbility::MustTargetFilter { .. } => true,
         StaticContinuousAbility::CharacteristicDefining { .. }
         | StaticContinuousAbility::CommandZoneActive { .. }
         | StaticContinuousAbility::Companion { .. }
@@ -8745,6 +8748,28 @@ fn try_apply_mana_restriction_to_yield(
         } => {
             *yield_kind = EffectManaYield::AnyCombination {
                 colors,
+                amount,
+                restriction: Some(restriction),
+            };
+            true
+        }
+        EffectManaYield::DistinctColorsEach {
+            count_per_color,
+            num_colors,
+            restriction: None,
+        } => {
+            *yield_kind = EffectManaYield::DistinctColorsEach {
+                count_per_color,
+                num_colors,
+                restriction: Some(restriction),
+            };
+            true
+        }
+        EffectManaYield::AnyCombinationOfLastMovedColors {
+            amount,
+            restriction: None,
+        } => {
+            *yield_kind = EffectManaYield::AnyCombinationOfLastMovedColors {
                 amount,
                 restriction: Some(restriction),
             };

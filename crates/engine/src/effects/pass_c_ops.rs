@@ -520,10 +520,34 @@ impl EffectWindow {
                             .results
                             .voters_initialized;
                         if !initialized {
-                            let mut voters: Vec<SeatId> = self.window.apnap_players()?.collect();
-                            if let Some(pos) = voters.iter().position(|p| *p == entry.controller())
+                            let mut base_voters: Vec<SeatId> =
+                                self.window.apnap_players()?.collect();
+                            if let Some(pos) =
+                                base_voters.iter().position(|p| *p == entry.controller())
                             {
-                                voters.rotate_left(pos);
+                                base_voters.rotate_left(pos);
+                            }
+                            let evaluated = self.evaluated_characteristics()?;
+                            let mut voters = Vec::with_capacity(base_voters.len());
+                            for voter in base_voters {
+                                let extra: usize = evaluated
+                                    .objects
+                                    .values()
+                                    .filter(|perm| {
+                                        perm.zone == ObjectZone::Battlefield
+                                            && perm.controller == Some(voter)
+                                    })
+                                    .flat_map(|perm| perm.active_battlefield_rules())
+                                    .map(|ab| match ab {
+                                        crate::characteristics::StaticContinuousAbility::AdditionalVotes { count, .. } => {
+                                            usize::from(*count)
+                                        }
+                                        _ => 0,
+                                    })
+                                    .sum();
+                                for _ in 0..=extra {
+                                    voters.push(voter);
+                                }
                             }
                             if let Some(cur) = self.resolution_cursor_mut() {
                                 cur.results.pending_voters = voters.into();
