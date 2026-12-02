@@ -8207,12 +8207,24 @@ impl ExecutableBody {
                             paid_destination,
                             declined_destination,
                             from_object,
+                            scaled_mana,
                         } => {
                             if !fixed.valid() {
                                 return Err(DefinitionError::InvalidResolutionPaymentCost);
                             }
                             if let Some(snow) = snow_required {
                                 snow.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                            }
+                            if let Some((unit, count)) = scaled_mana {
+                                if !unit.valid() {
+                                    return Err(DefinitionError::InvalidResolutionPaymentCost);
+                                }
+                                count.validate_amount(
+                                    &defined_slots,
+                                    context,
+                                    &facts,
+                                    vocabulary,
+                                )?;
                             }
                             let is_chosen_x_payment = **extra_generic == ValueExpr::chosen_x()
                                 || matches!(

@@ -187,6 +187,11 @@ pub enum BlockTriggerKind {
         min_count: u8,
         blocker_filter: Option<Box<ObjectFilter>>,
     },
+    /// `subject` blocks at least `min_count` creatures (optionally matching `attacker_filter`).
+    BlocksAtLeast {
+        min_count: u8,
+        attacker_filter: Option<Box<ObjectFilter>>,
+    },
     /// `subject` blocks or becomes blocked by a creature matching `ObjectFilter`.
     BlocksOrBlockedByMatching(Box<ObjectFilter>),
 }
@@ -335,7 +340,8 @@ pub enum PlayerTriggerAction {
     PaidLife,
     GaveGift,
     WonClash,
-    CopiedSpellOrAbility,
+    /// Player copied a spell or ability (optionally restricted by `SpellFilter`).
+    CopiedSpellOrAbility(Option<SpellFilter>),
     Enlisted,
     Trained,
     KickedSpell,
@@ -385,6 +391,14 @@ pub enum StatusTriggerKind {
     Evolves,
     /// Card becomes plotted (CR 702.170).
     BecomesPlotted,
+    /// Creature enlists another creature (CR 702.154).
+    Enlisted,
+    /// Creature trains (CR 702.149b: puts a +1/+1 counter on itself with its training ability).
+    Trained,
+    /// Creature mentors another creature (CR 702.134).
+    Mentored,
+    /// Creature is chosen as a player's Ring-bearer (CR 701.52a).
+    ChosenAsRingBearer,
 }
 
 /// Keyword cost family tracked by [`TriggerKeywordEvent::KeywordCostOutcome`].
@@ -434,6 +448,10 @@ pub enum TriggerKeywordEvent {
     KeywordCostOutcome {
         keyword: KeywordCostKind,
         paid: bool,
+    },
+    /// Damage that would be dealt to a player matching `target` is prevented (CR 615).
+    DamagePrevented {
+        target: PlayerRelation,
     },
 }
 
@@ -850,6 +868,10 @@ impl TriggerEvent {
                     | BlockTriggerKind::BlockedByAtLeast {
                         blocker_filter: Some(other),
                         ..
+                    }
+                    | BlockTriggerKind::BlocksAtLeast {
+                        attacker_filter: Some(other),
+                        ..
                     } => {
                         other.rewrite_creature_type(from, to);
                     }
@@ -1010,6 +1032,10 @@ impl TriggerEvent {
                     | BlockTriggerKind::BlocksOrBlockedByMatching(other)
                     | BlockTriggerKind::BlockedByAtLeast {
                         blocker_filter: Some(other),
+                        ..
+                    }
+                    | BlockTriggerKind::BlocksAtLeast {
+                        attacker_filter: Some(other),
                         ..
                     } => {
                         other.validate_vocabulary(vocabulary)?;

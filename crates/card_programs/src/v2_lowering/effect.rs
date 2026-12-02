@@ -2148,6 +2148,173 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 4e-2. Fuse `[Unless { body, payer, cost: Some(Mana(base)), condition: None }, CostReducedBy { delta, scale }]`
+        //       (e.g. Draco upkeep: "sacrifice this creature unless you pay {10}. This cost is reduced by {2} for each basic land type among lands you control.")
+        if let v2::Effect::Unless {
+            body: unless_body,
+            payer,
+            cost: Some(v2::Cost::Mana(base_cost)),
+            condition: None,
+        } = &effects[i]
+            && let Some(v2::Effect::CostReducedBy { delta, scale }) = effects.get(i + 1)
+            && let Ok((base_fixed, 0, base_hybrids)) = atoms::lower_mana_cost(base_cost)
+            && base_hybrids.is_empty()
+            && let Ok((delta_fixed, 0, delta_hybrids)) = atoms::lower_mana_cost(delta)
+            && delta_hybrids.is_empty()
+            && delta_fixed.required.is_empty()
+        {
+            let reduction_expr = match scale {
+                Some(s) => EngineValueExpr::Scale {
+                    expr: Box::new(value::lower_value_expr(s, ctx)?),
+                    factor: delta_fixed.generic,
+                },
+                None => EngineValueExpr::Literal(delta_fixed.generic),
+            };
+            let diff_expr = EngineValueExpr::Sub(
+                Box::new(EngineValueExpr::Literal(base_fixed.generic.clone())),
+                Box::new(reduction_expr),
+            );
+            let extra_generic = EngineValueExpr::conditional(
+                diff_expr.clone(),
+                Comparison::Greater,
+                EngineValueExpr::literal(0),
+                diff_expr,
+                EngineValueExpr::literal(0),
+            );
+            let mut fixed_colored = base_fixed;
+            fixed_colored.generic = 0.into();
+            let payer_rp = match payer {
+                Some(p) => atoms::lower_resolving_player(*p, acc, ctx)?,
+                None => ResolvingPlayer::TargetController,
+            };
+            let mut body_acc = BodyAcc::new();
+            lower_effects_into(unless_body, &mut body_acc, ctx)?;
+            if !body_acc.target_set {
+                let paid_slot = ctx.alloc_binding()?;
+                acc.push(Instruction::BindEnv {
+                    binding: paid_slot,
+                    value: Box::new(ExecValue::Bool(false)),
+                });
+                let prompt_idx = acc.instructions.len();
+                let paid_start = prompt_idx + 1;
+                let body_start = prompt_idx + 3;
+                acc.push(Instruction::PromptChoice(Box::new(
+                    PromptChoiceSpec::offer_dynamic_mana_payment(
+                        payer_rp,
+                        fixed_colored,
+                        extra_generic,
+                        paid_start,
+                        body_start,
+                    ),
+                )));
+                acc.push(Instruction::BindEnv {
+                    binding: paid_slot,
+                    value: Box::new(ExecValue::Bool(true)),
+                });
+                let jump_idx = acc.instructions.len();
+                acc.push(Instruction::Jump { destination: 0 });
+                splice_untargeted_instructions(acc, body_acc.instructions);
+                let after_body = acc.instructions.len();
+                if let Some(Instruction::Jump { destination }) = acc.instructions.get_mut(jump_idx)
+                {
+                    *destination = after_body;
+                }
+                ctx.last_succeeded_binding = Some(paid_slot);
+                i += 2;
+                continue;
+            }
+        }
+
+        // 4e-3. Fuse `[MutateObject(SelfObject, ModifyPT), DelayedTrigger(WhenStatBecomesThisWay { subject: Self|It, stat, value }, body)]`
+        //       (e.g. Inferno of the Star Mounts: "{R}: gets +1/+0 until end of turn. When its power becomes 20 this way, it deals 20 damage to any target.")
+        if let v2::Effect::MutateObject {
+            subject: v2::SubjectRef::SelfObject,
+            mutation: v2::ObjectMutation::ModifyPT { .. },
+            ..
+        } = &effects[i]
+            && let Some(v2::Effect::DelayedTrigger {
+                trigger:
+                    v2::DelayedTriggerKind::WhenStatBecomesThisWay {
+                        subject: stat_subj,
+                        stat,
+                        value: target_val,
+                    },
+                body: trig_body,
+            }) = effects.get(i + 1)
+            && matches!(
+                stat_subj.as_ref(),
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+            )
+        {
+            let stat_kind = match stat {
+                ast::StatKind::Power => spellwake_engine::program::ObjectStatKind::Power,
+                ast::StatKind::Toughness => spellwake_engine::program::ObjectStatKind::Toughness,
+                ast::StatKind::ManaValue => spellwake_engine::program::ObjectStatKind::ManaValue,
+                ast::StatKind::Loyalty => spellwake_engine::program::ObjectStatKind::Loyalty,
+            };
+            let target_expr = value::lower_value_expr(target_val, ctx)?;
+            let stat_expr = EngineValueExpr::ObjectStat {
+                subject: ValueObjectRef::AbilitySource,
+                stat: stat_kind,
+            };
+            let saved_self = ctx.self_antecedent;
+            ctx.self_antecedent = true;
+            let mut trig_acc = BodyAcc::new();
+            lower_effects_into(trig_body, &mut trig_acc, ctx)?;
+            ctx.self_antecedent = saved_self;
+            let mut mut_acc = BodyAcc::new();
+            lower_one_effect(&effects[i], &mut mut_acc, ctx)?;
+            if !mut_acc.target_set {
+                // `BranchCondition` jumps when its condition is FALSE:
+                // - If `stat != target_expr` is FALSE (i.e. stat was ALREADY target_expr), jump to `plain_start`.
+                // - Otherwise apply buff; then if `stat == target_expr` is FALSE, jump to `end_idx`.
+                let pre_branch_idx = acc.instructions.len();
+                acc.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::Compare {
+                        left: Box::new(stat_expr.clone()),
+                        op: Comparison::NotEqual,
+                        right: Box::new(target_expr.clone()),
+                    }),
+                    destination: 0,
+                });
+                splice_untargeted_instructions(acc, mut_acc.instructions.clone());
+                let post_branch_idx = acc.instructions.len();
+                acc.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::Compare {
+                        left: Box::new(stat_expr),
+                        op: Comparison::Equal,
+                        right: Box::new(target_expr),
+                    }),
+                    destination: 0,
+                });
+                acc.push(Instruction::EmitReflexiveTrigger {
+                    body: Box::new(ExecutableBody::new(trig_acc.target, trig_acc.instructions)),
+                });
+                let skip_plain_idx = acc.instructions.len();
+                acc.push(Instruction::Jump { destination: 0 });
+                let plain_start = acc.instructions.len();
+                splice_untargeted_instructions(acc, mut_acc.instructions);
+                let end_idx = acc.instructions.len();
+                if let Some(Instruction::BranchCondition { destination, .. }) =
+                    acc.instructions.get_mut(pre_branch_idx)
+                {
+                    *destination = plain_start;
+                }
+                if let Some(Instruction::BranchCondition { destination, .. }) =
+                    acc.instructions.get_mut(post_branch_idx)
+                {
+                    *destination = end_idx;
+                }
+                if let Some(Instruction::Jump { destination }) =
+                    acc.instructions.get_mut(skip_plain_idx)
+                {
+                    *destination = end_idx;
+                }
+                i += 2;
+                continue;
+            }
+        }
+
         // 4e. Collect objects moved inside `ForEach(Player(_), body)` into `ctx.last_moved_binding`
         //     via a temporary object tag when a subsequent effect in the same slice uses object
         //     anaphora (e.g. Jace, Architect of Thought -8).
@@ -10969,7 +11136,18 @@ fn lower_one_effect(
             }
         }
         v2::Effect::HasNoEffect(_) => Err(LoweringError::Unsupported("v2:effect-has-no-effect")),
-        v2::Effect::IfDidntPay { .. } => Err(LoweringError::Unsupported("v2:effect-if-didnt-pay")),
+        v2::Effect::IfDidntPay { body, .. } => {
+            // When the preceding optional/payment did not happen, any `last_moved_binding`
+            // populated inside the skipped branch is empty at runtime; fall back to the
+            // outer target if one is bound (e.g. Clash of Elements).
+            let saved_moved = ctx.last_moved_binding;
+            if ctx.has_object_target {
+                ctx.last_moved_binding = None;
+            }
+            let res = lower_if_previous(false, body, acc, ctx);
+            ctx.last_moved_binding = saved_moved;
+            res
+        }
         v2::Effect::BiddingAction(_) => Err(LoweringError::Unsupported("v2:effect-bidding-action")),
         v2::Effect::RestrictionNote(note) => {
             mutation::lower_effect_restriction_note(note, acc, ctx)
@@ -18190,8 +18368,49 @@ fn lower_unless(
             if matches!(cost_ir, v2::Cost::Mana(_) | v2::Cost::ScaledMana { .. })
                 && !is_energy_only_mana_cost(cost_ir)
             {
-                let (options, extra_generic) =
-                    zone_op::lower_unless_mana_cost_options(cost_ir, ctx)?;
+                let (options, extra_generic, scaled_mana_opt) =
+                    if let v2::Cost::ScaledMana { base, scale } = cost_ir
+                        && let Ok((unit, 0, hybrids)) = atoms::lower_mana_cost(base)
+                        && hybrids.is_empty()
+                        && !unit.required.is_empty()
+                    {
+                        let count_expr = value::lower_value_expr(scale, ctx)?;
+                        (
+                            vec![ManaCost::free()],
+                            EngineValueExpr::literal(0),
+                            Some((unit, count_expr)),
+                        )
+                    } else {
+                        let (opts, eg) = zone_op::lower_unless_mana_cost_options(cost_ir, ctx)?;
+                        (opts, eg, None)
+                    };
+                // Cyclone pattern: "put a wind counter on this enchantment, then sacrifice it unless
+                // you pay {G} for each wind counter on it." The leading PutCounters executes
+                // unconditionally BEFORE evaluating the unless-payment cost.
+                if scaled_mana_opt.is_some()
+                    && body.len() == 2
+                    && matches!(
+                        &body[0],
+                        v2::Effect::MutateObject {
+                            subject: v2::SubjectRef::SelfObject,
+                            mutation: v2::ObjectMutation::PutCounters { .. },
+                            ..
+                        }
+                    )
+                    && matches!(
+                        &body[1],
+                        v2::Effect::ZoneOp {
+                            op: v2::ZoneOpKind::Sacrifice,
+                            subject: v2::SubjectRef::SelfObject,
+                            ..
+                        }
+                    )
+                {
+                    lower_one_effect(&body[0], acc, ctx)?;
+                    let mut sac_acc = BodyAcc::new();
+                    lower_one_effect(&body[1], &mut sac_acc, ctx)?;
+                    body_acc = sac_acc;
+                }
                 let bound_ctrl_selector = if matches!(acc.target, BodyTarget::MultiTarget(_))
                     && matches!(payer, Some(v2::PlayerRef::ItsController) | None)
                     && let Some(slot) = ctx.last_moved_binding
@@ -18227,6 +18446,9 @@ fn lower_unless(
                         paid_start,
                         body_start,
                     );
+                    if let Some((unit, count_expr)) = scaled_mana_opt {
+                        prompt = prompt.with_scaled_mana(unit, count_expr);
+                    }
                     if let Some(sel) = bound_ctrl_selector {
                         prompt.chooser = sel;
                     }

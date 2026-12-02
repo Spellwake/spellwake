@@ -8035,6 +8035,7 @@ fn lower_inline_pay_cost(
                     paid_destination: prompt_idx + 1,
                     declined_destination: prompt_idx + 2,
                     from_object: Some(obj_query),
+                    scaled_mana: None,
                 },
                 category: ChoiceCategory::Generic,
                 bind_to: BindingId(0),

@@ -2623,6 +2623,43 @@ pub(super) fn match_trigger_event(
                         }
                     }
                 }
+                BlockTriggerKind::BlocksAtLeast {
+                    min_count,
+                    attacker_filter,
+                } => {
+                    let min = usize::from(*min_count);
+                    let mut counts: BTreeMap<ObjectId, usize> = BTreeMap::new();
+                    for pair in selected {
+                        if !subject_matches(pair.blocker)? {
+                            continue;
+                        }
+                        if let Some(filter) = attacker_filter.as_deref() {
+                            let attacker = after
+                                .evaluated
+                                .get(pair.attacker)
+                                .ok_or(TriggerError::InvalidWorld)?;
+                            if !matches_evaluated_permanent(
+                                *filter, source, controller, attacker, after,
+                            ) {
+                                continue;
+                            }
+                        }
+                        *counts.entry(pair.blocker).or_insert(0) += 1;
+                    }
+                    for (blocker_id, count) in counts {
+                        if count >= min {
+                            members.push(TriggerCauseMember {
+                                occurrence: occurrence.id,
+                                related_player: after
+                                    .evaluated
+                                    .get(blocker_id)
+                                    .and_then(|v| v.controller)
+                                    .or(Some(controller)),
+                                related: TriggerRelated::Combatant(blocker_id),
+                            });
+                        }
+                    }
+                }
                 BlockTriggerKind::BlockedByAtLeast {
                     min_count,
                     blocker_filter,
@@ -2935,6 +2972,66 @@ pub(super) fn match_trigger_event(
                         occurrence: occurrence.id,
                         related_player: Some(*player),
                         related: TriggerRelated::StateTriggerSource(*object),
+                    });
+                }
+            }
+            TriggerKeywordEvent::DamagePrevented { target } => {
+                let prevented = match value {
+                    RulesOccurrence::DamagePrevented { application, .. }
+                        if application.amount.is_positive() =>
+                    {
+                        application
+                            .allocations
+                            .first()
+                            .map(|a| (application.target, a.attempt, application.amount.clone()))
+                    }
+                    RulesOccurrence::TurnDamagePrevented {
+                        recipient,
+                        allocations,
+                        ..
+                    }
+                    | RulesOccurrence::StaticDamagePrevented {
+                        recipient,
+                        allocations,
+                        ..
+                    }
+                    | RulesOccurrence::EmblemDamagePrevented {
+                        recipient,
+                        allocations,
+                        ..
+                    } => {
+                        let total = allocations
+                            .iter()
+                            .fold(RulesInteger::from(0), |acc, a| acc.plus(&a.amount));
+                        if total.is_positive() {
+                            allocations.first().map(|a| (*recipient, a.attempt, total))
+                        } else {
+                            None
+                        }
+                    }
+                    RulesOccurrence::ProtectionPrevented(prot) => {
+                        let total = prot
+                            .allocations
+                            .iter()
+                            .fold(RulesInteger::from(0), |acc, a| acc.plus(&a.amount));
+                        if total.is_positive() {
+                            prot.allocations
+                                .first()
+                                .map(|a| (prot.recipient, a.attempt, total))
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some((crate::damage::DamageRecipient::Player(player), attempt, amount)) =
+                    prevented
+                    && player_matches(target, controller, player, after)
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(player),
+                        related: TriggerRelated::DamageReceived { attempt, amount },
                     });
                 }
             }
@@ -5012,6 +5109,71 @@ pub(super) fn match_trigger_event(
                     });
                 }
             }
+            StatusTriggerKind::Enlisted => {
+                if let RulesOccurrence::CreatureEnlisted {
+                    object,
+                    controller: enlist_ctrl,
+                } = value
+                    && after.appearance(*object).is_some_and(|app| {
+                        subject.matches_appearance_with_names(source, controller, &app, after)
+                    })
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(*enlist_ctrl),
+                        related: TriggerRelated::StateTriggerSource(*object),
+                    });
+                }
+            }
+            StatusTriggerKind::Trained => {
+                if let RulesOccurrence::CreatureTrained {
+                    object,
+                    controller: train_ctrl,
+                } = value
+                    && after.appearance(*object).is_some_and(|app| {
+                        subject.matches_appearance_with_names(source, controller, &app, after)
+                    })
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(*train_ctrl),
+                        related: TriggerRelated::StateTriggerSource(*object),
+                    });
+                }
+            }
+            StatusTriggerKind::Mentored => {
+                if let RulesOccurrence::CreatureMentored {
+                    source: mentor,
+                    target,
+                } = value
+                    && after.appearance(*mentor).is_some_and(|app| {
+                        subject.matches_appearance_with_names(source, controller, &app, after)
+                    })
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: after
+                            .evaluated
+                            .get(*target)
+                            .and_then(|v| v.controller)
+                            .or(Some(controller)),
+                        related: TriggerRelated::StateTriggerSource(*target),
+                    });
+                }
+            }
+            StatusTriggerKind::ChosenAsRingBearer => {
+                if let RulesOccurrence::RingBearerChosen { player, bearer } = value
+                    && after.appearance(*bearer).is_some_and(|app| {
+                        subject.matches_appearance_with_names(source, controller, &app, after)
+                    })
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(*player),
+                        related: TriggerRelated::StateTriggerSource(*bearer),
+                    });
+                }
+            }
             StatusTriggerKind::BecomesPlotted => {
                 if let RulesOccurrence::ZoneChange(change) = value
                     && change.reason == ZoneReason::Plot
@@ -5842,6 +6004,39 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
+                PlayerTriggerAction::CopiedSpellOrAbility(spell_filter) => match value {
+                    RulesOccurrence::CopyCreated {
+                        entry,
+                        controller: copying_player,
+                        copiable_card_types,
+                        ..
+                    } if player_matches(*relation, controller, *copying_player, after)
+                        && spell_filter
+                            .is_none_or(|f| f.matches_card_types(copiable_card_types)) =>
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(*copying_player),
+                            related: TriggerRelated::SpellCopied {
+                                entry: *entry,
+                                card_types: copiable_card_types.clone(),
+                            },
+                        });
+                    }
+                    RulesOccurrence::KeywordActionPerformed {
+                        player: actor,
+                        action: PlayerTriggerAction::CopiedSpellOrAbility(None),
+                    } if spell_filter.is_none()
+                        && player_matches(*relation, controller, *actor, after) =>
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(*actor),
+                            related: TriggerRelated::StateTriggerSource(source.object.id()),
+                        });
+                    }
+                    _ => {}
+                },
                 other @ (PlayerTriggerAction::Investigated
                 | PlayerTriggerAction::Connived
                 | PlayerTriggerAction::Foraged
@@ -5862,7 +6057,6 @@ pub(super) fn match_trigger_event(
                 | PlayerTriggerAction::PaidLife
                 | PlayerTriggerAction::GaveGift
                 | PlayerTriggerAction::WonClash
-                | PlayerTriggerAction::CopiedSpellOrAbility
                 | PlayerTriggerAction::Enlisted
                 | PlayerTriggerAction::Trained
                 | PlayerTriggerAction::KickedSpell

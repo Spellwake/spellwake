@@ -4535,6 +4535,15 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         } => {
             json!({"tag":"TriggeredAbilityPlaced","entry":opaque(entry),"ability_source":opaque(ability_source),"ability_controller":ability_controller.0,"cause":format!("{cause:?}"),"causing_permanent":opaque(causing_permanent)})
         }
+        RulesOccurrence::CreatureEnlisted { object, controller } => {
+            json!({"tag":"CreatureEnlisted","object":opaque(object),"controller":controller.0})
+        }
+        RulesOccurrence::CreatureTrained { object, controller } => {
+            json!({"tag":"CreatureTrained","object":opaque(object),"controller":controller.0})
+        }
+        RulesOccurrence::RingBearerChosen { player, bearer } => {
+            json!({"tag":"RingBearerChosen","player":player.0,"bearer":opaque(bearer)})
+        }
     }
 }
 /// Common exact placement fields for journals and pending executor snapshots.

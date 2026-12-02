@@ -1904,7 +1904,10 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::UpkeepKeywordOutcome { .. }
         | RulesOccurrence::ChoiceMade { .. }
         | RulesOccurrence::KeywordCostResolved { .. }
-        | RulesOccurrence::TriggeredAbilityPlaced { .. } => Ok(()),
+        | RulesOccurrence::TriggeredAbilityPlaced { .. }
+        | RulesOccurrence::CreatureEnlisted { .. }
+        | RulesOccurrence::CreatureTrained { .. }
+        | RulesOccurrence::RingBearerChosen { .. } => Ok(()),
     }
 });
 
