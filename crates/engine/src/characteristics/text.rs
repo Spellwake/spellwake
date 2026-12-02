@@ -510,9 +510,14 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     | crate::toolbox::DamageTargetQuery::Both { objects: q, .. } => {
                         rewrite_object_query(change, q);
                     }
-                    crate::toolbox::DamageTargetQuery::Fight { first, second } => {
+                    crate::toolbox::DamageTargetQuery::Fight { first, second }
+                    | crate::toolbox::DamageTargetQuery::FightPairwise { first, second } => {
                         rewrite_object_query(change, first);
                         rewrite_object_query(change, second);
+                    }
+                    crate::toolbox::DamageTargetQuery::DividedEvenly { objects, total } => {
+                        rewrite_object_query(change, objects);
+                        rewrite_amount(total);
                     }
                     crate::toolbox::DamageTargetQuery::Relative(rel) => {
                         if let crate::program::DamageRecipientsRef::Group(group) = rel.as_mut() {

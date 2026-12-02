@@ -51,6 +51,8 @@ pub enum PlayerSelector {
         base: Box<PlayerSelector>,
         source_name: String,
     },
+    /// Ordered deduplicated union of multiple player selectors (e.g. "you and another target player").
+    Union(Vec<PlayerSelector>),
 }
 
 /// Player metric compared by [`PlayerSelector::StatExtremum`].
@@ -96,6 +98,7 @@ impl PlayerSelector {
                     )
             }
             Self::DealtCombatDamageByNameThisGame { base, .. } => base.uses_target(),
+            Self::Union(sels) => sels.iter().any(Self::uses_target),
         }
     }
 
@@ -128,6 +131,12 @@ impl PlayerSelector {
             }
             Self::DealtCombatDamageByNameThisGame { base, .. } => {
                 base.validate_vocabulary(vocabulary)
+            }
+            Self::Union(sels) => {
+                for sel in sels {
+                    sel.validate_vocabulary(vocabulary)?;
+                }
+                Ok(())
             }
         }
     }

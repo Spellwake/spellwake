@@ -723,6 +723,16 @@ impl EffectWindow {
     ) -> Result<Vec<SeatId>, EffectError> {
         let mut out = Vec::new();
         match selector {
+            PlayerSelector::Union(sels) => {
+                for sel in sels {
+                    for seat in self.eval_player_selector_at(controller, entry, sel, cursor)? {
+                        if !out.contains(&seat) {
+                            out.push(seat);
+                        }
+                    }
+                }
+                return Ok(out);
+            }
             PlayerSelector::DealtCombatDamageByNameThisGame { base, source_name } => {
                 let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
                 return Ok(candidates

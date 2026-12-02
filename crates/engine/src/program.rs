@@ -4402,6 +4402,19 @@ fn validate_toolbox_player_selector(
         | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. } => {
             validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
+        PlayerSelector::Union(sels) => {
+            let mut merged = None;
+            for sel in sels {
+                let fam = validate_toolbox_player_selector(
+                    sel,
+                    context,
+                    target,
+                    definitely_exiled_target,
+                )?;
+                merged = toolbox_merge_family(merged, fam)?;
+            }
+            Ok(merged)
+        }
         PlayerSelector::Filtered { base, condition } => {
             let b =
                 validate_toolbox_player_selector(base, context, target, definitely_exiled_target)?;
@@ -6091,7 +6104,8 @@ impl ExecutableBody {
                             }
                             Some(OperandFamily::DamageRecipient)
                         }
-                        crate::toolbox::DamageTargetQuery::Fight { first, second } => {
+                        crate::toolbox::DamageTargetQuery::Fight { first, second }
+                        | crate::toolbox::DamageTargetQuery::FightPairwise { first, second } => {
                             let mut fight_fam = None;
                             for query in [first.as_ref(), second.as_ref()] {
                                 let qf = match query.to_move_subject() {
@@ -6133,6 +6147,19 @@ impl ExecutableBody {
                                 fight_fam = merge_family(fight_fam, qf)?;
                             }
                             fight_fam
+                        }
+                        crate::toolbox::DamageTargetQuery::DividedEvenly { objects, total } => {
+                            total.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                            let obj_fam = validate_toolbox_object_query(
+                                objects,
+                                context,
+                                &self.target,
+                                facts.definitely_exiled_target,
+                            )?;
+                            toolbox_merge_family(
+                                obj_fam,
+                                total.required_operand_family(&self.target)?,
+                            )?
                         }
                         crate::toolbox::DamageTargetQuery::Divided { total, .. } => {
                             total.validate_amount(&defined_slots, context, &facts, vocabulary)?;

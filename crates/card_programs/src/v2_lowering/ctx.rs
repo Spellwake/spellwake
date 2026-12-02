@@ -1355,6 +1355,9 @@ fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: Bind
         Instruction::DealDamage(spec) => match &mut spec.recipients {
             DamageTargetQuery::Players(p) => rewrite_player_selector_legacy_target(p, bind_to),
             DamageTargetQuery::Objects(q) => rewrite_object_query_legacy_player_target(q, bind_to),
+            DamageTargetQuery::DividedEvenly { objects, .. } => {
+                rewrite_object_query_legacy_player_target(objects, bind_to)
+            }
             DamageTargetQuery::Both { objects, players } => {
                 let a = rewrite_object_query_legacy_player_target(objects, bind_to);
                 let b = rewrite_player_selector_legacy_target(players, bind_to);
@@ -1846,10 +1849,14 @@ fn rewrite_damage_target_legacy_object_target(
         DamageTargetQuery::Objects(q) | DamageTargetQuery::Both { objects: q, .. } => {
             rewrite_object_query_legacy_object_target(q, bind_to)
         }
-        DamageTargetQuery::Fight { first, second } => {
+        DamageTargetQuery::Fight { first, second }
+        | DamageTargetQuery::FightPairwise { first, second } => {
             let a = rewrite_object_query_legacy_object_target(first, bind_to);
             let b = rewrite_object_query_legacy_object_target(second, bind_to);
             a || b
+        }
+        DamageTargetQuery::DividedEvenly { objects, .. } => {
+            rewrite_object_query_legacy_object_target(objects, bind_to)
         }
         _ => false,
     }
@@ -1965,7 +1972,16 @@ fn collect_player_sel_bindings(sel: &PlayerSelector, out: &mut BTreeSet<BindingI
         PlayerSelector::OwnersOf(q) | PlayerSelector::ControllersOf(q) => {
             collect_obj_query_bindings(q, out);
         }
-        PlayerSelector::Filtered { base, .. } => collect_player_sel_bindings(base, out),
+        PlayerSelector::Filtered { base, .. }
+        | PlayerSelector::StatExtremum { base, .. }
+        | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. } => {
+            collect_player_sel_bindings(base, out);
+        }
+        PlayerSelector::Union(sels) => {
+            for sel in sels {
+                collect_player_sel_bindings(sel, out);
+            }
+        }
         _ => {}
     }
 }
@@ -2062,9 +2078,13 @@ fn collect_ins_bindings(ins: &Instruction, out: &mut BTreeSet<BindingId>) {
                     collect_obj_query_bindings(objects, out);
                     collect_player_sel_bindings(players, out);
                 }
-                DamageTargetQuery::Fight { first, second } => {
+                DamageTargetQuery::Fight { first, second }
+                | DamageTargetQuery::FightPairwise { first, second } => {
                     collect_obj_query_bindings(first, out);
                     collect_obj_query_bindings(second, out);
+                }
+                DamageTargetQuery::DividedEvenly { objects, .. } => {
+                    collect_obj_query_bindings(objects, out);
                 }
                 _ => {}
             }
@@ -2192,9 +2212,13 @@ fn rebind_instructions_slot_id(instructions: &mut [Instruction], from: BindingId
                         rebind_obj_query(objects, from, to);
                         rebind_player_sel(players, from, to);
                     }
-                    DamageTargetQuery::Fight { first, second } => {
+                    DamageTargetQuery::Fight { first, second }
+                    | DamageTargetQuery::FightPairwise { first, second } => {
                         rebind_obj_query(first, from, to);
                         rebind_obj_query(second, from, to);
+                    }
+                    DamageTargetQuery::DividedEvenly { objects, .. } => {
+                        rebind_obj_query(objects, from, to);
                     }
                     _ => {}
                 }

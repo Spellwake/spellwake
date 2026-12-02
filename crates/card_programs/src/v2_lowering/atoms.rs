@@ -2858,6 +2858,23 @@ pub(crate) fn lower_player_ref(
             )?;
             Ok(PlayerSelector::Bound(bind))
         }
+        v2::PlayerRef::Targeted {
+            scope: v2::PlayerTargetScope::AnyPlayer,
+            count: v2::PlayerTargetCount::YouAndAnother,
+            filter: v2::PlayerTargetFilter::Any,
+        } => {
+            let bind = alloc_player_target_binding(acc);
+            acc.register_filtered_player_slot(
+                spellwake_engine::program::PlayerTargetFilter::ExcludeTriggerController,
+                spellwake_engine::program::TargetBound::Fixed(1),
+                spellwake_engine::program::TargetBound::Fixed(1),
+                bind,
+            )?;
+            Ok(PlayerSelector::Union(vec![
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                PlayerSelector::Bound(bind),
+            ]))
+        }
         v2::PlayerRef::ThosePlayers | v2::PlayerRef::ThoseOpponents => {
             if let Some(slot) = find_multi_target_player_slot(acc) {
                 Ok(PlayerSelector::Bound(slot))

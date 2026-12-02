@@ -802,7 +802,12 @@ impl EffectWindow {
                 }
                 return Ok(StepOutcome::Continue);
             }
-            DamageTargetQuery::Fight { first, second } => {
+            DamageTargetQuery::Fight { first, second }
+            | DamageTargetQuery::FightPairwise { first, second } => {
+                let pairwise = matches!(
+                    effective_recipients,
+                    DamageTargetQuery::FightPairwise { .. }
+                );
                 let resolve_side =
                     |q: &crate::toolbox::ObjectQuery| -> Result<Vec<ObjectId>, EffectError> {
                         if matches!(q, crate::toolbox::ObjectQuery::Targets)
@@ -826,15 +831,100 @@ impl EffectWindow {
                 let first_objs = resolve_side(first)?;
                 let second_objs = resolve_side(second)?;
                 let mut pairs = Vec::new();
-                for &a in &first_objs {
-                    for &b in &second_objs {
+                if pairwise {
+                    for (a, b) in first_objs.into_iter().zip(second_objs) {
                         if a != b {
                             pairs.push((a, b));
+                        }
+                    }
+                } else {
+                    for &a in &first_objs {
+                        for &b in &second_objs {
+                            if a != b {
+                                pairs.push((a, b));
+                            }
                         }
                     }
                 }
                 self.emit_fight_occurrences(entry.id(), index, &pairs, ctx.append)?;
                 let inputs = self.fight_damage_inputs(&pairs)?;
+                if inputs.is_empty() {
+                    self.advance_instruction()?;
+                } else {
+                    self.install_damage_batch(
+                        DamageOrigin::Resolution {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        DamageKind::Noncombat,
+                        inputs,
+                        ctx.journal,
+                    )?;
+                }
+                return Ok(StepOutcome::Continue);
+            }
+            DamageTargetQuery::DividedEvenly { objects, total } => {
+                let recipients = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    objects,
+                    cursor_snap.as_ref(),
+                )?;
+                let total_amt = self.resolve_value_expr(controller, total)?;
+                let per_target = if recipients.is_empty() || !total_amt.is_positive() {
+                    0usize
+                } else {
+                    total_amt.to_usize().unwrap_or(0) / recipients.len()
+                };
+                let mut inputs = Vec::new();
+                if per_target > 0 {
+                    let per_target_int: RulesInteger =
+                        i64::try_from(per_target).unwrap_or(i64::MAX).into();
+                    let sources: Vec<crate::damage::DamageSource> = match &spec.source {
+                        DamageSourceQuery::EntrySource => {
+                            vec![self.resolution_damage_source(entry)?]
+                        }
+                        DamageSourceQuery::Objects(q) => {
+                            let src_ids = self.eval_object_query_at(
+                                controller,
+                                Some(entry),
+                                q,
+                                cursor_snap.as_ref(),
+                            )?;
+                            let current_views = self.evaluated_characteristics()?;
+                            let mut out = Vec::with_capacity(src_ids.len());
+                            for src_id in src_ids {
+                                let Some(src_card) = self.window.cards().get(src_id).cloned()
+                                else {
+                                    continue;
+                                };
+                                let src_controller = current_views
+                                    .get(src_id)
+                                    .and_then(|v| v.controller)
+                                    .unwrap_or(controller);
+                                out.push(DamageSource::Object {
+                                    object: src_card,
+                                    controller: src_controller,
+                                });
+                            }
+                            out
+                        }
+                    };
+                    for src in &sources {
+                        for &obj_id in &recipients {
+                            if let Some(target) = self
+                                .current_characteristics(obj_id)?
+                                .and_then(|view| view.damage_recipient())
+                            {
+                                inputs.push(DamageInput {
+                                    source: src.clone(),
+                                    target,
+                                    amount: per_target_int.clone(),
+                                });
+                            }
+                        }
+                    }
+                }
                 if inputs.is_empty() {
                     self.advance_instruction()?;
                 } else {
@@ -1071,7 +1161,9 @@ impl EffectWindow {
             | DamageTargetQuery::OrderedTargets { .. }
             | DamageTargetQuery::DivideThree
             | DamageTargetQuery::Divided { .. }
+            | DamageTargetQuery::DividedEvenly { .. }
             | DamageTargetQuery::Fight { .. }
+            | DamageTargetQuery::FightPairwise { .. }
             | DamageTargetQuery::FromGrantingPermanent
             | DamageTargetQuery::ExcessToController { .. } => unreachable!("handled above"),
         };

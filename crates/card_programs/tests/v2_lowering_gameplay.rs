@@ -123,6 +123,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Orgg".to_string(),
         "Wraith".to_string(),
         "Zombie".to_string(),
+        "Ninja".to_string(),
+        "Phyrexian".to_string(),
     ];
     members.sort();
     members.dedup();
@@ -52346,5 +52348,580 @@ fn wave_a24_muldrotha_per_permanent_type_graveyard_play() {
         object(&g, 4).zone(),
         ObjectZone::Battlefield,
         "Per-permanent-type slots must reset on Alice's next turn"
+    );
+}
+
+#[test]
+fn wave_c27_pairwise_fight_ezuris_predation() {
+    let vocab = test_vocab();
+    let predation = compile_card(
+        &vocab,
+        "Ezuri's Predation",
+        "Sorcery",
+        Some("{5}{G}{G}{G}"),
+        None,
+        "For each creature your opponents control, create a 4/4 green Phyrexian Beast creature token. Each of those tokens fights a different one of those creatures.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let wurm = compile_card(
+        &vocab,
+        "Craw Wurm Test",
+        "Creature \u{2014} Wurm",
+        Some("{4}{G}{G}"),
+        Some(("5", "5")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: predation,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: wurm,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 8)],
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 8)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if let Some(pending) = game.pending_decision()
+        && let RuleFrame::TimestampOrder(order) = pending.frame()
+    {
+        let members: Vec<_> = order.members().iter().map(|m| m.member).collect();
+        game = reply(&game, DecisionReply::TimestampOrder(members));
+    }
+
+    // Bob's 2/2 Bear took 4 damage from its paired 4/4 Beast and died.
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 2/2 Bear must die from fighting its paired 4/4 Beast token"
+    );
+    // Bob's 5/5 Wurm fought ONLY ONE 4/4 Beast token (4 damage marked, NOT 8), so it survives!
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Battlefield,
+        "Bob's 5/5 Wurm must survive pairwise fight (took 4 damage from 1 token, not 8)"
+    );
+    assert_eq!(
+        game.execution()
+            .battlefield_marked_damage(object(&game, 3).id()),
+        Some(4.into()),
+        "Bob's 5/5 Wurm must have exactly 4 damage marked from its single paired 4/4 Beast"
+    );
+    // Exactly 1 of Alice's two 4/4 Beast tokens survived (the one paired with the 2/2 Bear, taking 2 damage);
+    // the other Beast token fought the 5/5 Wurm, took 5 damage, and died.
+    let surviving_tokens: Vec<_> = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
+        .collect();
+    assert_eq!(
+        surviving_tokens.len(),
+        1,
+        "Exactly 1 of the 2 Beast tokens must survive (the one paired with the 2/2 Bear)"
+    );
+    assert_eq!(
+        game.execution()
+            .battlefield_marked_damage(surviving_tokens[0].id()),
+        Some(2.into()),
+        "Surviving 4/4 Beast token must have 2 damage marked from fighting the 2/2 Bear"
+    );
+}
+
+#[test]
+fn wave_c27_reflexive_excess_damage_rhinos_rampage() {
+    let vocab = test_vocab();
+    let rhinos_rampage = compile_card(
+        &vocab,
+        "Rhino's Rampage",
+        "Sorcery",
+        Some("{R/G}"),
+        None,
+        "Target creature you control gets +1/+0 until end of turn. It fights target creature an opponent controls. When excess damage is dealt to the creature an opponent controls this way, destroy up to one target noncreature artifact with mana value 3 or less.",
+    );
+    let beast_3_3 = compile_card(
+        &vocab,
+        "Hill Beast",
+        "Creature \u{2014} Beast",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+    let elf_1_1 = compile_card(
+        &vocab,
+        "Llanowar Scout Test",
+        "Creature \u{2014} Elf",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+    let bear_2_2 = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let wurm_5_5 = compile_card(
+        &vocab,
+        "Wurm Test",
+        "Creature \u{2014} Wurm",
+        Some("{4}{G}"),
+        Some(("5", "5")),
+        "",
+    );
+    let relic = compile_card(
+        &vocab,
+        "Arcane Signet Test",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "",
+    );
+
+    // (a) Positive case: 3/3 (+1/+0 -> 4/3) fights Bob's 2/2 -> 2 excess damage to opponent's creature
+    //     -> reflexive trigger fires and destroys Bob's 2-MV noncreature artifact.
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rhinos_rampage.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast_3_3,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_2_2,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2)],
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                hybrid_choices: vec![spellwake_engine::mana::HybridSide::Second],
+                fixed_targets: vec![
+                    TargetRef::Object(object(&game, 2).id()),
+                    TargetRef::Object(object(&game, 3).id()),
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 2/2 Bear must die from taking 4 damage"
+    );
+    // Reflexive trigger must now be prompting Alice to choose up to one target noncreature artifact (MV <= 3).
+    assert!(
+        game.pending_decision().is_some(),
+        "Reflexive excess-damage trigger must fire when opponent's creature took excess damage"
+    );
+    game = reply(
+        &game,
+        DecisionReply::TriggerPermanentTargets(vec![TargetRef::Object(object(&game, 4).id())]),
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Reflexive trigger must destroy Bob's 2-MV noncreature artifact"
+    );
+
+    // (b) Negative case (CR 120.4a): Alice's 1/1 (+1/+0 -> 2/1) fights Bob's 5/5.
+    //     Bob's 5/5 deals 4 excess damage to ALICE's creature, but 0 excess damage is dealt to BOB's creature.
+    //     The reflexive trigger MUST NOT fire, and Bob's artifact must survive.
+    let mut neg = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rhinos_rampage,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: elf_1_1,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: wurm_5_5,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+    );
+
+    neg = advance(
+        &neg,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&neg, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                hybrid_choices: vec![spellwake_engine::mana::HybridSide::First],
+                fixed_targets: vec![
+                    TargetRef::Object(object(&neg, 2).id()),
+                    TargetRef::Object(object(&neg, 3).id()),
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    neg = resolve_top(&neg);
+    assert_eq!(
+        object(&neg, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Alice's 2/1 Elf must die from taking 5 damage"
+    );
+    assert!(
+        neg.pending_decision().is_none(),
+        "Reflexive trigger must NOT fire when excess damage was dealt only to your own creature"
+    );
+    assert_eq!(
+        object(&neg, 4).zone(),
+        ObjectZone::Battlefield,
+        "Bob's artifact must remain untouched when no excess damage was dealt to opponent's creature"
+    );
+}
+
+#[test]
+fn wave_c27_evenly_divided_non_target_damage_dwarven_catapult() {
+    let vocab = test_vocab();
+    let catapult = compile_card(
+        &vocab,
+        "Dwarven Catapult",
+        "Instant",
+        Some("{X}{R}"),
+        None,
+        "Dwarven Catapult deals X damage divided evenly, rounded down, among all creatures target opponent controls.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Hill Beast",
+        "Creature \u{2014} Beast",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("4", "4")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: catapult.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: catapult,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: beast,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 10)],
+    );
+
+    // Cast Dwarven Catapult with X = 7 targeting Bob (3 creatures -> floor(7 / 3) = 2 each).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 8)]),
+                chosen_x: Some(7.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 2/2 Bear must die from floor(7/3) = 2 damage"
+    );
+    assert_eq!(
+        game.execution()
+            .battlefield_marked_damage(object(&game, 5).id()),
+        Some(2.into()),
+        "Bob's 3/3 Beast must take floor(7/3) = 2 damage (rounded down)"
+    );
+    assert_eq!(
+        game.execution()
+            .battlefield_marked_damage(object(&game, 6).id()),
+        Some(2.into()),
+        "Bob's 4/4 Giant must take floor(7/3) = 2 damage (rounded down)"
+    );
+    assert_eq!(
+        game.execution()
+            .battlefield_marked_damage(object(&game, 3).id())
+            .unwrap_or_else(|| 0.into()),
+        0.into(),
+        "Alice's own creature must not be damaged by Dwarven Catapult targeting Bob"
+    );
+
+    // Edge case: X = 1 with 2 remaining Bob creatures -> floor(1 / 2) = 0 damage.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                chosen_x: Some(1.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution()
+            .battlefield_marked_damage(object(&game, 5).id()),
+        Some(2.into()),
+        "floor(1/2) = 0 must deal no additional damage to Bob's 3/3 Beast"
+    );
+}
+
+#[test]
+fn wave_c27_player_selector_union_you_and_another_splinter() {
+    let vocab = test_vocab();
+    let splinter = compile_card(
+        &vocab,
+        "Splinter, Aging Champion",
+        "Legendary Creature \u{2014} Mutant Ninja Rat",
+        Some("{2}{W}{B}"),
+        Some(("3", "3")),
+        "When Splinter enters, destroy up to one target tapped creature.\nWhen Splinter leaves the battlefield, you and another target player each draw a card.",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let filler = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: splinter,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: filler,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 3)],
+    );
+
+    let alice_hand_before = hand_count(&game, ALICE) - 1; // minus Murder about to be cast
+    let bob_hand_before = hand_count(&game, BOB);
+
+    // Destroy Splinter -> LTB trigger prompts Alice to choose "another target player".
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(object(&game, 1).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Graveyard(ALICE));
+    assert!(
+        game.pending_decision().is_some(),
+        "Splinter LTB trigger must prompt for 'another target player'"
+    );
+
+    // Targeting ALICE herself must be rejected by ExcludeTriggerController.
+    let decision_id = game.pending_decision().expect("pending decision").id();
+    let self_target_err = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: decision_id,
+            choice: DecisionReply::TriggerSlotTargets {
+                slot_targets: vec![vec![TargetRef::Player(ALICE)]],
+                target_division: Vec::new(),
+            },
+        },
+    });
+    assert!(
+        self_target_err.is_err(),
+        "'another target player' must reject targeting the trigger's own controller"
+    );
+
+    // Targeting BOB succeeds, and resolving makes BOTH Alice and Bob draw 1 card!
+    game = reply(
+        &game,
+        DecisionReply::TriggerSlotTargets {
+            slot_targets: vec![vec![TargetRef::Player(BOB)]],
+            target_division: Vec::new(),
+        },
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        alice_hand_before + 1,
+        "Alice ('you') must draw 1 card from Splinter's LTB trigger"
+    );
+    assert_eq!(
+        hand_count(&game, BOB),
+        bob_hand_before + 1,
+        "Bob ('another target player') must draw 1 card from Splinter's LTB trigger"
     );
 }
