@@ -1900,6 +1900,7 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::VotesCast { .. }
         | RulesOccurrence::BecameMonstrous { .. }
         | RulesOccurrence::PermanentFought { .. }
+        | RulesOccurrence::UpkeepKeywordOutcome { .. }
         | RulesOccurrence::ChoiceMade { .. } => Ok(()),
     }
 });

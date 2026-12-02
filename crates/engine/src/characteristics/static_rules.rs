@@ -1025,6 +1025,8 @@ pub enum StaticRestriction {
     CantBeTargetedByExtended {
         selector: Box<PermanentSelector>,
         any_spell: bool,
+        any_activated_ability: bool,
+        players: Option<crate::program::PlayerRelation>,
         non_colors: crate::program::ColorMask,
         opponent_spells_of_colors: crate::program::ColorMask,
         other_auras: bool,

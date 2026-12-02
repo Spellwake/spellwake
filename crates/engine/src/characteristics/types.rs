@@ -3381,6 +3381,8 @@ pub struct ObjectCharacteristics {
     pub cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask,
     /// Active restriction prevents any spell from targeting this permanent (Spectral Shield, Anti-Magic Aura).
     pub cannot_be_targeted_by_spells: bool,
+    /// Active restriction prevents any activated ability from targeting this permanent (Peace Talks).
+    pub cannot_be_targeted_by_activated_abilities: bool,
     /// Active restrictions preventing spells or abilities lacking a color in each mask from targeting this permanent (Gaea's Revenge: non-green).
     pub cannot_be_targeted_by_non_colors: Vec<crate::program::ColorMask>,
     /// Active restriction prevents spells of any color in this mask controlled by an opponent from targeting this permanent (Fiendslayer Paladin).
@@ -4050,6 +4052,8 @@ pub struct EvaluatedCharacteristics {
     pub(crate) player_color_protection: BTreeMap<SeatId, BTreeSet<Color>>,
     pub(crate) player_granted_keywords: BTreeMap<SeatId, BTreeSet<KeywordAbility>>,
     pub(crate) player_sourced_keywords: BTreeMap<SeatId, Vec<(ObjectId, KeywordAbility)>>,
+    pub(crate) player_targeting_restrictions:
+        Vec<(SeatId, crate::program::PlayerRelation, bool, bool)>,
     pub(crate) emblem_rules: Vec<(SeatId, StaticContinuousAbility)>,
 }
 impl EvaluatedCharacteristics {

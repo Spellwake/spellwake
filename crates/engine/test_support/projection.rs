@@ -4509,6 +4509,14 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         RulesOccurrence::PermanentFought { object, opponent } => {
             json!({"tag":"PermanentFought","object":opaque(object),"opponent":opaque(opponent)})
         }
+        RulesOccurrence::UpkeepKeywordOutcome {
+            object,
+            player,
+            keyword,
+            paid,
+        } => {
+            json!({"tag":"UpkeepKeywordOutcome","object":opaque(object),"player":player.0,"keyword":format!("{keyword:?}"),"paid":paid})
+        }
     }
 }
 /// Common exact placement fields for journals and pending executor snapshots.

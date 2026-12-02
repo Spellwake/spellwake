@@ -2584,6 +2584,16 @@ impl EffectWindow {
         if destination != frame.instruction {
             self.set_instruction(destination)?;
         }
+        let upkeep_info = self
+            .execution_bindings(frame.entry)
+            .and_then(|b| b.trigger.as_ref())
+            .and_then(|t| t.upkeep_keyword.map(|kw| (t.source.object.id(), kw)));
+        let paid_outcome = matches!(outcome, ResolutionPaymentOutcome::Paid(_));
+        let body_len = self
+            .payloads
+            .get(&frame.entry)
+            .and_then(StackPayload::body)
+            .map_or(0, |b| b.instructions.len());
         append
             .records
             .push(crate::occurrence::RulesRecord::ResolutionPaymentOutcome {
@@ -2595,6 +2605,35 @@ impl EffectWindow {
                 outcome,
                 next: destination,
             });
+        if let Some((source_id, keyword)) = upkeep_info
+            && matches!(
+                keyword,
+                crate::program::UpkeepKeyword::Echo
+                    | crate::program::UpkeepKeyword::CumulativeUpkeep
+            )
+            && (!paid_outcome || destination >= body_len)
+        {
+            let snapshot = self.rules_snapshot(None)?;
+            self.emit_from(
+                crate::occurrence::EventCause::Instruction {
+                    entry: frame.entry,
+                    instruction: frame.instruction,
+                },
+                &snapshot,
+                None,
+                append,
+                |_, _, _| {
+                    Ok(vec![
+                        crate::occurrence::RulesOccurrence::UpkeepKeywordOutcome {
+                            object: source_id,
+                            player: frame.payer,
+                            keyword,
+                            paid: paid_outcome,
+                        },
+                    ])
+                },
+            )?;
+        }
         Ok(())
     }
 }

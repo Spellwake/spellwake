@@ -274,7 +274,16 @@ pub(super) fn parse_temporary_static_clause(ts: &mut TokenStream<'_>) -> PResult
         "targets",
         "of",
     ]) {
-        let src = parse_object_filter(ts)?;
+        let src = if ts.eat_phrase(&["spells", "or", "activated", "abilities"]) {
+            ObjectFilter {
+                any_spell: true,
+                is_ability: true,
+                predicates: vec![crate::v2::ir::FilterPredicate::ActivatedAbilityOnly],
+                ..Default::default()
+            }
+        } else {
+            parse_object_filter(ts)?
+        };
         return Ok(apply_continuous(
             StaticAbility::RuleRestriction {
                 subject: Some(SubjectRef::Compound(vec![

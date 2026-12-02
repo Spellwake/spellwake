@@ -16,6 +16,7 @@ pub(in crate::effects) struct ProtectionSource {
     pub is_creature: bool,
     pub controller: Option<SeatId>,
     pub is_ability: bool,
+    pub is_activated_ability: bool,
     pub is_aura: bool,
     pub object_id: Option<ObjectId>,
     pub tapped: Option<bool>,
@@ -32,9 +33,11 @@ impl ProtectionSource {
         self
     }
 
+    /// Marks the source as an activated ability controlled by `controller`.
     pub(super) fn with_ability_controller(mut self, controller: SeatId) -> Self {
         self.controller = Some(controller);
         self.is_ability = true;
+        self.is_activated_ability = true;
         self.is_spell = false;
         self
     }
@@ -55,6 +58,7 @@ impl From<&ObjectCharacteristics> for ProtectionSource {
             is_creature: source.is_creature(),
             controller: source.controller,
             is_ability: false,
+            is_activated_ability: false,
             is_aura: matches!(
                 source.attachment_kind,
                 Some(crate::attachment::AttachmentKind::Aura(_))
@@ -817,6 +821,8 @@ impl EffectWindow {
                         && !source.is_ability
                         && !object.cannot_be_enchanted_by_other_auras.is_empty())
                     || (object.cannot_be_targeted_by_spells && !source.is_ability)
+                    || (object.cannot_be_targeted_by_activated_abilities
+                        && source.is_activated_ability)
                     || (!object.cannot_be_targeted_by_colors.is_empty()
                         && object
                             .cannot_be_targeted_by_colors
@@ -919,6 +925,18 @@ impl EffectWindow {
                                 true,
                             )
                         })
+                    || current.player_targeting_restrictions.iter().any(
+                        |&(ctrl, rel, any_spell, any_activated_ability)| {
+                            let player_matches = match rel {
+                                crate::program::PlayerRelation::Controller => player == ctrl,
+                                crate::program::PlayerRelation::Opponent => player != ctrl,
+                                crate::program::PlayerRelation::AnyParticipant => true,
+                            };
+                            player_matches
+                                && ((any_spell && !source.is_ability)
+                                    || (any_activated_ability && source.is_activated_ability))
+                        },
+                    )
             }
             TargetRef::Stack(_) => false,
         }
@@ -930,6 +948,7 @@ impl EffectWindow {
     ) -> ProtectionSource {
         let mut out = match entry.kind() {
             StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                let is_activated = matches!(entry.kind(), StackKind::ActivatedAbility { .. });
                 let mut s = current
                     .get(source.id())
                     .map(ProtectionSource::from)
@@ -943,6 +962,7 @@ impl EffectWindow {
                                 is_creature: source.was_creature,
                                 controller: None,
                                 is_ability: true,
+                                is_activated_ability: is_activated,
                                 is_aura: false,
                                 ..Default::default()
                             })
@@ -959,6 +979,7 @@ impl EffectWindow {
                     })
                     .unwrap_or_default();
                 s.is_ability = true;
+                s.is_activated_ability = is_activated;
                 s.is_spell = false;
                 s
             }
@@ -994,7 +1015,7 @@ impl EffectWindow {
         source: &SupportedAppearance,
         current: &EvaluatedCharacteristics,
     ) -> ProtectionSource {
-        current
+        let mut out = current
             .get(source.object.id())
             .map(ProtectionSource::from)
             .or_else(|| {
@@ -1006,7 +1027,8 @@ impl EffectWindow {
                         card_types: BTreeSet::new(),
                         is_creature: source.was_creature,
                         controller: None,
-                        is_ability: false,
+                        is_ability: true,
+                        is_activated_ability: false,
                         is_aura: false,
                         object_id: Some(source.object.id()),
                         ..Default::default()
@@ -1018,11 +1040,16 @@ impl EffectWindow {
                 card_types: source.types.clone(),
                 is_creature: source.types.contains(&CardType::Creature),
                 controller: source.object.controller(),
-                is_ability: false,
+                is_ability: true,
+                is_activated_ability: false,
                 is_aura: false,
                 object_id: Some(source.object.id()),
                 ..Default::default()
-            })
+            });
+        out.is_ability = true;
+        out.is_activated_ability = false;
+        out.is_spell = false;
+        out
     }
 
     pub(super) fn targeting_entry_colors(

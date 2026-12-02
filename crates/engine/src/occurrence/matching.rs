@@ -2793,6 +2793,24 @@ pub(super) fn match_trigger_event(
                     });
                 }
             }
+            TriggerKeywordEvent::UpkeepOutcome { keyword, paid } => {
+                if let RulesOccurrence::UpkeepKeywordOutcome {
+                    object,
+                    player,
+                    keyword: occ_kw,
+                    paid: occ_paid,
+                } = value
+                    && *object == source.object.id()
+                    && *occ_kw == keyword
+                    && *occ_paid == paid
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(*player),
+                        related: TriggerRelated::StateTriggerSource(*object),
+                    });
+                }
+            }
             TriggerKeywordEvent::HauntSpellResolved => {
                 if let RulesOccurrence::ZoneChange(change) = value
                     && change.reason == ZoneReason::ResolutionExit

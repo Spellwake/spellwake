@@ -18,8 +18,9 @@ use spellwake_engine::{
         PlayerStatExpr, PlayerTriggerAction, ResolutionCondition, ResolvingPlayer,
         SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetShape, StateThresholdKind,
         StatusTriggerKind, TargetSourceKind, TriggerEvent as EngineTriggerEvent, TriggerFromZone,
-        TriggerGrouping, TriggerPlayerScope, TriggerSpec as EngineTriggerSpec, TriggerZone,
-        TriggeredAbility, TriggeredModes, ValueExpr as EngineValueExpr, ValueZone,
+        TriggerGrouping, TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec as EngineTriggerSpec,
+        TriggerZone, TriggeredAbility, TriggeredModes, UpkeepKeyword, ValueExpr as EngineValueExpr,
+        ValueZone,
     },
     toolbox::{
         ChoiceCategory, ConditionExpr as EngineConditionExpr, PlayerSelector, PromptChoiceSpec,
@@ -2088,7 +2089,8 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
         | EngineTriggerEvent::PutSticker { .. }
         | EngineTriggerEvent::PlayerCountersChanged { .. }
         | EngineTriggerEvent::DealsExcessDamage { .. }
-        | EngineTriggerEvent::PlayerTapsPermanent { .. } => true,
+        | EngineTriggerEvent::PlayerTapsPermanent { .. }
+        | EngineTriggerEvent::Keyword(TriggerKeywordEvent::UpkeepOutcome { .. }) => true,
         EngineTriggerEvent::DealtDamage { linked_player, .. } => *linked_player,
         EngineTriggerEvent::Attacks { mode, .. } => matches!(
             mode,
@@ -3420,6 +3422,27 @@ fn lower_single_trigger_event(
                     TriggerGrouping::EachOccurrence,
                 ));
             }
+            if let v2::ConditionExpr::Not(inner) = condition.as_ref()
+                && let v2::ConditionExpr::EventCheck(v2::EventCheckKind::KeywordCostPaid(kw)) =
+                    inner.as_ref()
+            {
+                let upkeep_kw = match kw {
+                    v2::KeywordKind::Echo => Some(UpkeepKeyword::Echo),
+                    v2::KeywordKind::CumulativeUpkeep => Some(UpkeepKeyword::CumulativeUpkeep),
+                    _ => None,
+                };
+                if let Some(keyword) = upkeep_kw {
+                    return Ok((
+                        vec![EngineTriggerSpec::new(EngineTriggerEvent::Keyword(
+                            TriggerKeywordEvent::UpkeepOutcome {
+                                keyword,
+                                paid: false,
+                            },
+                        ))],
+                        TriggerGrouping::EachOccurrence,
+                    ));
+                }
+            }
             let rc = lower_resolution_condition(condition, ctx)?;
             if !rc.is_world_evaluable() {
                 return Err(LoweringError::Unsupported(
@@ -3439,6 +3462,24 @@ fn lower_single_trigger_event(
                     PlayerRelation::Controller,
                     PlayerTriggerAction::GaveGift,
                 )],
+                TriggerGrouping::EachOccurrence,
+            )),
+            v2::KeywordKind::Echo => Ok((
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::Keyword(
+                    TriggerKeywordEvent::UpkeepOutcome {
+                        keyword: UpkeepKeyword::Echo,
+                        paid: true,
+                    },
+                ))],
+                TriggerGrouping::EachOccurrence,
+            )),
+            v2::KeywordKind::CumulativeUpkeep => Ok((
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::Keyword(
+                    TriggerKeywordEvent::UpkeepOutcome {
+                        keyword: UpkeepKeyword::CumulativeUpkeep,
+                        paid: true,
+                    },
+                ))],
                 TriggerGrouping::EachOccurrence,
             )),
             _ => Err(LoweringError::Unsupported("v2:trigger-keyword-cost-paid")),

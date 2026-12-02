@@ -9623,6 +9623,8 @@ fn lower_rule_restriction_into_program(
                     rule: StaticRestriction::CantBeTargetedByExtended {
                         selector: Box::new(sel),
                         any_spell: false,
+                        any_activated_ability: false,
+                        players: None,
                         non_colors: EngineColorMask::EMPTY,
                         opponent_spells_of_colors: EngineColorMask::EMPTY,
                         other_auras: false,
@@ -9975,6 +9977,8 @@ fn lower_rule_restriction_into_program(
                             rule: StaticRestriction::CantBeTargetedByExtended {
                                 selector: Box::new(sel),
                                 any_spell: false,
+                                any_activated_ability: false,
+                                players: None,
                                 non_colors: EngineColorMask::EMPTY,
                                 opponent_spells_of_colors: EngineColorMask::EMPTY,
                                 other_auras: false,
@@ -10046,6 +10050,7 @@ fn lower_rule_restriction_into_program(
             let spec = lower_cant_be_targeted_by_spec(flt, ctx)?;
             let has_basic = spec.auras_only || !spec.colors.is_empty();
             let has_ext = spec.any_spell
+                || spec.any_activated_ability
                 || !spec.non_colors.is_empty()
                 || !spec.opponent_spells_of_colors.is_empty()
                 || spec.source_filter.is_some()
@@ -10073,6 +10078,8 @@ fn lower_rule_restriction_into_program(
                         rule: StaticRestriction::CantBeTargetedByExtended {
                             selector: Box::new(sel),
                             any_spell: spec.any_spell,
+                            any_activated_ability: spec.any_activated_ability,
+                            players: None,
                             non_colors: spec.non_colors,
                             opponent_spells_of_colors: spec.opponent_spells_of_colors,
                             other_auras: false,
@@ -10428,6 +10435,8 @@ fn lower_rule_restriction_into_program(
                         rule: StaticRestriction::CantBeTargetedByExtended {
                             selector: Box::new(sel),
                             any_spell: false,
+                            any_activated_ability: false,
+                            players: None,
                             non_colors: EngineColorMask::EMPTY,
                             opponent_spells_of_colors: EngineColorMask::EMPTY,
                             other_auras: true,
@@ -17370,7 +17379,12 @@ fn lower_temp_rule_restriction(
         v2::RuleRestrictionKind::CantBeTargetedBy(flt)
             if matches!(
                 subject,
-                Some(v2::SubjectRef::All(_) | v2::SubjectRef::Each(_) | v2::SubjectRef::Group(_))
+                Some(
+                    v2::SubjectRef::All(_)
+                        | v2::SubjectRef::Each(_)
+                        | v2::SubjectRef::Group(_)
+                        | v2::SubjectRef::Compound(_)
+                )
             ) =>
         {
             let Some(subj) = subject else {
@@ -17378,16 +17392,48 @@ fn lower_temp_rule_restriction(
                     "v2:temp-rule-restriction-no-subject",
                 ));
             };
-            let sel = lower_subject_to_permanent_selector(subj, ctx)?;
+            let (sel, players) = match subj {
+                v2::SubjectRef::Compound(parts) => {
+                    let mut player_rel = None;
+                    let mut perm_sel = None;
+                    for part in parts {
+                        match part {
+                            v2::SubjectRef::Player(v2::PlayerRef::EachPlayer)
+                                if player_rel.is_none() =>
+                            {
+                                player_rel = Some(PlayerRelation::AnyParticipant);
+                            }
+                            v2::SubjectRef::All(_)
+                            | v2::SubjectRef::Each(_)
+                            | v2::SubjectRef::Group(_)
+                                if perm_sel.is_none() =>
+                            {
+                                perm_sel = Some(lower_subject_to_permanent_selector(part, ctx)?);
+                            }
+                            _ => {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:subject:player-as-object",
+                                ));
+                            }
+                        }
+                    }
+                    let Some(sel) = perm_sel else {
+                        return Err(LoweringError::Unsupported("v2:subject:player-as-object"));
+                    };
+                    (sel, player_rel)
+                }
+                _ => (lower_subject_to_permanent_selector(subj, ctx)?, None),
+            };
             if !selector_allowed_in_temp_static(&sel, ctx.is_spell_body) {
                 return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
             }
             let spec = lower_cant_be_targeted_by_spec(flt, ctx)?;
             let has_basic = spec.auras_only || !spec.colors.is_empty();
             let has_ext = spec.any_spell
+                || spec.any_activated_ability
                 || !spec.non_colors.is_empty()
                 || !spec.opponent_spells_of_colors.is_empty();
-            if has_basic {
+            if has_basic && players.is_none() {
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(
                         TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
@@ -17401,6 +17447,8 @@ fn lower_temp_rule_restriction(
                         duration.clone(),
                     ),
                 )));
+            } else if has_basic && players.is_some() {
+                return Err(LoweringError::Unsupported("v2:subject:player-as-object"));
             }
             if has_ext {
                 acc.push(Instruction::ApplyContinuous(Box::new(
@@ -17410,6 +17458,8 @@ fn lower_temp_rule_restriction(
                             rule: StaticRestriction::CantBeTargetedByExtended {
                                 selector: Box::new(sel),
                                 any_spell: spec.any_spell,
+                                any_activated_ability: spec.any_activated_ability,
+                                players,
                                 non_colors: spec.non_colors,
                                 opponent_spells_of_colors: spec.opponent_spells_of_colors,
                                 other_auras: false,
@@ -19000,6 +19050,7 @@ struct CantBeTargetedBySpec {
     auras_only: bool,
     colors: EngineColorMask,
     any_spell: bool,
+    any_activated_ability: bool,
     non_colors: EngineColorMask,
     opponent_spells_of_colors: EngineColorMask,
     source_filter: Option<Box<spellwake_engine::program::ObjectFilter>>,
@@ -19294,6 +19345,7 @@ fn lower_cant_be_targeted_by_spec(
             merged.auras_only |= s.auras_only;
             merged.colors = merged.colors.union(s.colors);
             merged.any_spell |= s.any_spell;
+            merged.any_activated_ability |= s.any_activated_ability;
             merged.non_colors = merged.non_colors.union(s.non_colors);
             merged.opponent_spells_of_colors = merged
                 .opponent_spells_of_colors
@@ -19316,6 +19368,21 @@ fn lower_cant_be_targeted_by_spec(
     if let Some((true, true, sub)) = extract_only_targets_subtype_branch(flt, ctx) {
         return Ok(CantBeTargetedBySpec {
             only_targets_subtype: Some(sub),
+            ..Default::default()
+        });
+    }
+    if flt.any_spell
+        && flt.is_ability
+        && matches!(
+            flt.predicates.as_slice(),
+            [v2::FilterPredicate::ActivatedAbilityOnly]
+        )
+        && is_plain_targeting_source_fields(flt)
+        && flt.controller.is_none()
+    {
+        return Ok(CantBeTargetedBySpec {
+            any_spell: true,
+            any_activated_ability: true,
             ..Default::default()
         });
     }

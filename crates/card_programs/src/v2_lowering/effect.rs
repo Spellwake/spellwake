@@ -20066,10 +20066,23 @@ fn lower_delayed_trigger(
 ) -> LowerResult<()> {
     match delayed {
         v2::DelayedTriggerKind::Step { step, owner } => {
-            if explicit_expiry.is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:delayed-step-trigger-with-scoped-duration",
-                ));
+            if let Some(expires) = explicit_expiry {
+                let step_trig = v2::TriggerSpec {
+                    events: vec![v2::TriggerEvent::StepBegins {
+                        step: *step,
+                        owner: *owner,
+                    }],
+                    intervening_if: None,
+                };
+                return lower_delayed_event_trigger(
+                    &step_trig,
+                    false,
+                    Some(expires),
+                    body,
+                    None,
+                    acc,
+                    ctx,
+                );
             }
             // If `DelayedTrigger(Step, [BindVariable(X, expr_reading_outer_target, inner)])`
             // wraps a target-dependent X binding (e.g. Plasm Capture), evaluate `expr` now into a
