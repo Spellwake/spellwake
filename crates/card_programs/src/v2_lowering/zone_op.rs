@@ -2643,6 +2643,10 @@ fn lower_counter_spell(
                 f.controller,
                 Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents)
             );
+            let controlled_only = matches!(
+                f.controller,
+                Some(spellwake_oracle_compiler::ast::ControllerRelation::You)
+            );
             let include_abilities = f.is_ability;
             let include_spells = !f.is_ability || f.any_spell;
             let filter_opt = (sf != SpellFilter::any()).then(|| Box::new(sf));
@@ -2652,6 +2656,7 @@ fn lower_counter_spell(
                     include_spells,
                     include_abilities,
                     opponents_only,
+                    controlled_only,
                 },
                 None,
             )
@@ -6078,6 +6083,7 @@ fn try_lower_compound_matching_counter(
         include_spells,
         include_abilities,
         opponents_only,
+        controlled_only: false,
     }))
 }
 

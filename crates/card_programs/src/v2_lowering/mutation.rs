@@ -2999,12 +2999,14 @@ fn lower_player_mutation_inner(
                     f.controller,
                     Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents)
                 );
+                let controlled_only = matches!(f.controller, Some(ast::ControllerRelation::You));
                 acc.push(Instruction::StackOp(Box::new(StackOpSpec {
                     target: StackTargetSelector::Matching {
                         filter: None,
                         include_spells: f.any_spell,
                         include_abilities: f.is_ability,
                         opponents_only,
+                        controlled_only,
                     },
                     op: StackOpKind::Retarget {
                         single_target_only: force_change_other
@@ -3022,12 +3024,14 @@ fn lower_player_mutation_inner(
                     f.controller,
                     Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents)
                 );
+                let controlled_only = matches!(f.controller, Some(ast::ControllerRelation::You));
                 acc.push(Instruction::StackOp(Box::new(StackOpSpec {
                     target: StackTargetSelector::Matching {
                         filter: None,
                         include_spells: f.any_spell,
                         include_abilities: f.is_ability,
                         opponents_only,
+                        controlled_only,
                     },
                     op: StackOpKind::Retarget {
                         single_target_only: force_change_other
@@ -3313,6 +3317,9 @@ fn lower_player_mutation_inner(
                                                     exile_on_gy: true,
                                                     any_type: false,
                                                     bound_zone_owner: false,
+                                                    plot_from_zone: false,
+                                                    grant_plot_equal_to_mana_cost: false,
+                                                    per_permanent_type_each_turn: false,
                                                 },
                                             ),
                                         );

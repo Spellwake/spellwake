@@ -506,6 +506,12 @@ pub struct ZoneCastPermissionSpec {
     pub any_type: bool,
     /// When true on a temporary rule, target zone belongs to the bound player (e.g. Xanathar).
     pub bound_zone_owner: bool,
+    /// When true, allows plotting qualifying cards from the listed zone(s) (CR 702.170, e.g. Fblthp).
+    pub plot_from_zone: bool,
+    /// When true, qualifying cards in the listed zone(s) have plot with plot cost equal to their mana cost.
+    pub grant_plot_equal_to_mana_cost: bool,
+    /// When true, allows one play or cast of each permanent type per turn from the listed zone(s) (e.g. Muldrotha).
+    pub per_permanent_type_each_turn: bool,
 }
 
 /// Which damage recipients a generalized [`StaticDamageRule::ModifyDamage`] matches.

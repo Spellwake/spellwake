@@ -63,6 +63,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Efreet".to_string(),
         "Elemental".to_string(),
         "Elf".to_string(),
+        "Homunculus".to_string(),
         "Advisor".to_string(),
         "Flagbearer".to_string(),
         "Frog".to_string(),
@@ -51576,5 +51577,774 @@ fn wave_b23_flexible_combat_damage_cunning_giant_and_butcher_orgg() {
         object(&g2, 2).zone(),
         ObjectZone::Battlefield,
         "Bob's blocking Bear took 0 damage and must survive"
+    );
+}
+
+#[test]
+fn wave_a24_drought_spell_and_activation_black_pip_surcharge() {
+    let vocab = test_vocab();
+    let drought_prog = compile_card(
+        &vocab,
+        "Drought",
+        "Enchantment",
+        Some("{2}{W}{W}"),
+        None,
+        "At the beginning of your upkeep, sacrifice this enchantment unless you pay {W}{W}.\n\
+         Spells cost an additional \"Sacrifice a Swamp\" to cast for each black mana symbol in their mana costs.\n\
+         Activated abilities cost an additional \"Sacrifice a Swamp\" to activate for each black mana symbol in their activation costs.",
+    );
+    // Program sanity audit: 1 upkeep trigger + 2 AdditionalExtraCost statics (spell + activation).
+    assert_eq!(
+        drought_prog.triggered.len(),
+        1,
+        "Drought must keep its upkeep sacrifice-unless-pay trigger"
+    );
+    let drought_statics = || {
+        drought_prog
+            .continuous
+            .iter()
+            .chain(&drought_prog.additional_battlefield_abilities)
+    };
+    let spell_surcharges = drought_statics()
+        .filter(|r| {
+            matches!(
+                r,
+                spellwake_engine::characteristics::StaticContinuousAbility::CostModifier {
+                    modifier: spellwake_engine::characteristics::SpellCostModifier::AdditionalExtraCost {
+                        is_activation: false,
+                        scale: spellwake_engine::characteristics::AdditionalCostScale::PerManaSymbol(
+                            ManaType::Black
+                        ),
+                        ..
+                    },
+                    ..
+                }
+            )
+        })
+        .count();
+    let act_surcharges = drought_statics()
+        .filter(|r| {
+            matches!(
+                r,
+                spellwake_engine::characteristics::StaticContinuousAbility::CostModifier {
+                    modifier: spellwake_engine::characteristics::SpellCostModifier::AdditionalExtraCost {
+                        is_activation: true,
+                        scale: spellwake_engine::characteristics::AdditionalCostScale::PerManaSymbol(
+                            ManaType::Black
+                        ),
+                        ..
+                    },
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(
+        spell_surcharges, 1,
+        "Drought must have spell {{B}} surcharge"
+    );
+    assert_eq!(
+        act_surcharges, 1,
+        "Drought must have activated ability {{B}} surcharge"
+    );
+
+    let bb_spell = compile_card(
+        &vocab,
+        "Dark Pact",
+        "Sorcery",
+        Some("{B}{B}"),
+        None,
+        "You gain 2 life.",
+    );
+    let red_spell = compile_card(
+        &vocab,
+        "Spark",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "You gain 1 life.",
+    );
+    let black_activator = compile_card(
+        &vocab,
+        "Black Engine",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{B}: You gain 3 life.",
+    );
+    let swamp = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land — Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: drought_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bb_spell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: red_spell,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: black_activator,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 3), (ALICE, ManaType::Red, 1)],
+    );
+
+    // 1. Casting a {B}{B} spell without sacrificing 2 Swamps must fail.
+    let err_no_sac = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        err_no_sac.is_err(),
+        "Drought must require sacrificing 2 Swamps for a {{B}}{{B}} spell"
+    );
+
+    // 2. Casting {B}{B} with 2 Swamp sacrifices succeeds.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                objects: vec![
+                    CastResource::ExtraCost(object(&g, 5).id()),
+                    CastResource::ExtraCost(object(&g, 6).id()),
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&g, 6).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(life(&g, ALICE), 22.into());
+
+    // 3. Casting a {R} spell (0 black symbols) needs no Swamp sacrifice.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(life(&g, ALICE), 23.into());
+
+    // 4. Activating {B}: You gain 3 life without sacrificing a Swamp must fail.
+    let ab_id = first_activated_id(&g, 4);
+    let err_act = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 4).id(),
+            ability: ab_id,
+            payment: pay_mana(&[(ManaType::Black, 1)]),
+        },
+    });
+    assert!(
+        err_act.is_err(),
+        "Drought must require sacrificing 1 Swamp for a {{B}} activated ability"
+    );
+
+    // 5. Activating {B}: You gain 3 life while sacrificing the 3rd Swamp succeeds.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: object(&g, 4).id(),
+            ability: ab_id,
+            granting_effect: None,
+            target: None,
+            objects: vec![object(&g, 7).id()],
+            payment: pay_mana(&[(ManaType::Black, 1)]),
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(object(&g, 7).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(life(&g, ALICE), 26.into());
+}
+
+#[test]
+fn wave_a24_ulalek_copies_spells_and_other_abilities() {
+    let vocab = test_vocab();
+    let ulalek_prog = compile_card(
+        &vocab,
+        "Ulalek, Fused Atrocity",
+        "Legendary Creature — Eldrazi",
+        Some("{C/W}{C/U}{C/B}{C/R}{C/G}"),
+        Some(("2", "5")),
+        "Devoid\n\
+         Whenever you cast an Eldrazi spell, you may pay {C}{C}. If you do, copy all spells you control, then copy all other activated and triggered abilities you control. You may choose new targets for the copies.",
+    );
+    // Program sanity audit: 1 SpellCast trigger with optional {C}{C} and two bulk StackOp::Copy instructions.
+    assert_eq!(
+        ulalek_prog.triggered.len(),
+        1,
+        "Ulalek must have 1 Eldrazi SpellCast trigger"
+    );
+
+    let life_rock = compile_card(
+        &vocab,
+        "Life Rock",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: You gain 2 life.",
+    );
+    let eldrazi_instant = compile_card(
+        &vocab,
+        "Eldrazi Pulse",
+        "Kindred Instant — Eldrazi",
+        Some("{1}"),
+        None,
+        "You gain 3 life.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ulalek_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: life_rock,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: eldrazi_instant,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3)],
+    );
+
+    // 1. Activate Life Rock ({T}: You gain 2 life) and hold priority.
+    let rock_ab = first_activated_id(&g, 2);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 2).id(),
+            ability: rock_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+
+    // 2. While Life Rock's ability is on the stack, cast Eldrazi Pulse ({1}: You gain 3 life).
+    //    Ulalek triggers on top of the stack.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    // 3. Pass priority so Ulalek's trigger resolves and prompts to pay {C}{C}.
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_some(),
+        "Ulalek trigger must prompt Alice to pay {{C}}{{C}}"
+    );
+    g = reply(
+        &g,
+        DecisionReply::ResolutionPayment(ResolutionPaymentReply::Pay(
+            pay_mana(&[(ManaType::Colourless, 2)]).unwrap(),
+        )),
+    );
+
+    // 4. Resolve all remaining stack entries (copied ability + copied spell + original spell + original ability).
+    for _ in 0..20 {
+        if g.execution().window().entries().is_empty() && g.pending_decision().is_none() {
+            break;
+        }
+        g = pass(&g);
+    }
+
+    // 20 starting + 3 (Eldrazi Pulse) + 3 (copy) + 2 (Life Rock) + 2 (copy) = 30.
+    assert_eq!(
+        life(&g, ALICE),
+        30.into(),
+        "Ulalek must copy both the controlled Eldrazi spell and the other controlled activated ability"
+    );
+}
+
+#[test]
+fn wave_a24_fblthp_plots_nonland_from_library_top() {
+    let vocab = test_vocab();
+    let fblthp_prog = compile_card(
+        &vocab,
+        "Fblthp, Lost on the Range",
+        "Legendary Creature — Homunculus",
+        Some("{1}{U}{U}"),
+        Some(("1", "1")),
+        "Ward {2}\n\
+         You may look at the top card of your library any time.\n\
+         The top card of your library has plot. The plot cost is equal to its mana cost.\n\
+         You may plot nonland cards from the top of your library.",
+    );
+    // Program sanity audit: SeeLibraryTop + grant_plot_equal_to_mana_cost + plot_from_zone.
+    let fblthp_statics = || {
+        fblthp_prog
+            .continuous
+            .iter()
+            .chain(&fblthp_prog.additional_battlefield_abilities)
+    };
+    let has_see_top = fblthp_statics().any(|r| {
+        matches!(
+            r,
+            spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                permission: spellwake_engine::characteristics::CastPermissionRule::SeeLibraryTop {
+                    public: false
+                },
+                ..
+            }
+        )
+    });
+    let has_grant_plot = fblthp_statics().any(|r| {
+        matches!(
+            r,
+            spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                permission: spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                ..
+            } if spec.grant_plot_equal_to_mana_cost
+        )
+    });
+    let has_plot_from_top = fblthp_statics().any(|r| {
+        matches!(
+            r,
+            spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                permission: spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                ..
+            } if spec.plot_from_zone
+        )
+    });
+    assert!(has_see_top, "Fblthp must have SeeLibraryTop");
+    assert!(has_grant_plot, "Fblthp must grant plot equal to mana cost");
+    assert!(
+        has_plot_from_top,
+        "Fblthp must allow plotting nonland cards from library top"
+    );
+
+    let top_spell = compile_card(
+        &vocab,
+        "Top Bear",
+        "Creature — Bear",
+        Some("{1}{U}"),
+        Some(("2", "2")),
+        "",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    // Push Island first to LibraryTop, then Top Bear to LibraryTop so Top Bear is on top of Island.
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fblthp_prog,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: top_spell,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2)],
+    );
+
+    // 1. Direct casting from library top must still be rejected (Fblthp only grants plotting, not casting).
+    let err_cast = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        err_cast.is_err(),
+        "Fblthp must not allow casting the top card directly without plotting"
+    );
+
+    // 2. Plotting the nonland top card by paying its mana cost ({1}{U}) succeeds.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::Plot {
+            source: object(&g, 2).id(),
+            payment: pay_mana(&[(ManaType::Blue, 2)]),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Plotted card must move from top of library to exile"
+    );
+    assert!(
+        g.execution().plotted_on(object(&g, 2).id()).is_some(),
+        "Exiled card must be marked plotted"
+    );
+
+    // 3. The new top card is Island (a land); plotting it must be rejected.
+    let err_land = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Plot {
+            source: object(&g, 3).id(),
+            payment: None,
+        },
+    });
+    assert!(
+        err_land.is_err(),
+        "Fblthp must not allow plotting a land card from the top of the library"
+    );
+
+    // 4. Advance to Alice's next turn and cast the plotted card from exile for free.
+    for _ in 0..40 {
+        if g.turn().unwrap().position().number >= 3
+            && g.execution().window().active_player() == ALICE
+            && g.turn().unwrap().position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        g = pass(&g);
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Plotted creature must be castable for free on a later turn"
+    );
+}
+
+#[test]
+fn wave_a24_muldrotha_per_permanent_type_graveyard_play() {
+    let vocab = test_vocab();
+    let muldrotha_prog = compile_card(
+        &vocab,
+        "Muldrotha, the Gravetide",
+        "Legendary Creature — Elemental Avatar",
+        Some("{3}{B}{G}{U}"),
+        Some(("6", "6")),
+        "During each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard.",
+    );
+    // Program sanity audit: 1 ZoneCastExt with lands_allowed, own_turn_only, per_permanent_type_each_turn.
+    let has_per_type = muldrotha_prog.continuous.iter().any(|r| {
+        matches!(
+            r,
+            spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                permission: spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                ..
+            } if spec.lands_allowed && spec.own_turn_only && spec.per_permanent_type_each_turn
+        )
+    });
+    assert!(
+        has_per_type,
+        "Muldrotha must lower to a per_permanent_type_each_turn graveyard ZoneCastExt"
+    );
+
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}"),
+        Some(("2", "2")),
+        "",
+    );
+    let relic = compile_card(&vocab, "Sol Relic", "Artifact", Some("{1}"), None, "");
+    let instant = compile_card(
+        &vocab,
+        "Quick Gain",
+        "Instant",
+        Some("{1}"),
+        None,
+        "You gain 1 life.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: muldrotha_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: instant,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 4)],
+    );
+
+    // 1. Play 1 Land from graveyard -> succeeds.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::PlayLand {
+            land: object(&g, 2).id(),
+        },
+    )
+    .into_state();
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+
+    // 2. Cast 1 Creature from graveyard -> succeeds.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+
+    // 3. Cast 1 Artifact from graveyard in the same turn -> succeeds (distinct permanent type).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Battlefield);
+
+    // 4. Attempting to cast a 2nd Creature from graveyard in the same turn must fail.
+    let err_second_creature = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        err_second_creature.is_err(),
+        "Muldrotha must allow only one creature spell from graveyard per turn"
+    );
+
+    // 5. Attempting to cast an Instant from graveyard must fail (not a permanent spell).
+    let err_instant = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 6).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        err_instant.is_err(),
+        "Muldrotha must not allow casting instant spells from graveyard"
+    );
+
+    // 6. On Alice's next turn, the creature slot resets and the 2nd Creature can be cast.
+    for _ in 0..40 {
+        if g.turn().unwrap().position().number >= 3
+            && g.execution().window().active_player() == ALICE
+            && g.turn().unwrap().position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        g = pass(&g);
+    }
+    // Tap Forest for {G} to cast the 2nd Bear.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 2).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Per-permanent-type slots must reset on Alice's next turn"
     );
 }

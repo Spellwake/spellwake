@@ -420,8 +420,90 @@ impl EffectWindow {
             }
             None
         };
+        let mut extra_activation_costs_owned: Vec<crate::activated::ExtraActivationCost> =
+            terms.extra_costs.clone();
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(perm_ctrl) = perm.controller else {
+                continue;
+            };
+            for rule in perm.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::CostModifier {
+                    modifier:
+                        crate::characteristics::SpellCostModifier::AdditionalExtraCost {
+                            filter,
+                            cost: extra_cost,
+                            is_activation: true,
+                            mana_abilities_only: false,
+                            self_only: false,
+                            scale,
+                            ..
+                        },
+                    ..
+                } = rule
+                else {
+                    continue;
+                };
+                let (c0, c1) = filter.clauses();
+                let source_matches = std::iter::once(&c0).chain(c1.as_ref()).any(|clause| {
+                    let ctrl_ok = match clause.controller {
+                        crate::program::ControllerFilter::Any => true,
+                        crate::program::ControllerFilter::You => perm_ctrl == actor,
+                        crate::program::ControllerFilter::Opponent => perm_ctrl != actor,
+                        _ => false,
+                    };
+                    if !ctrl_ok {
+                        return false;
+                    }
+                    if !clause.any_types.is_empty()
+                        && !current
+                            .current_types
+                            .iter()
+                            .any(|ct| clause.any_types.contains(*ct))
+                    {
+                        return false;
+                    }
+                    if !clause.forbidden_types.is_empty()
+                        && current
+                            .current_types
+                            .iter()
+                            .any(|ct| clause.forbidden_types.contains(*ct))
+                    {
+                        return false;
+                    }
+                    true
+                });
+                if !source_matches {
+                    continue;
+                }
+                let mult = match scale {
+                    crate::characteristics::AdditionalCostScale::Fixed => 1usize,
+                    crate::characteristics::AdditionalCostScale::PerTarget => match &origin {
+                        ActivationOrigin::Targeted(_) => 1,
+                        ActivationOrigin::PermanentTargets(t)
+                        | ActivationOrigin::SelectedCostWithTargets { targets: t, .. } => t.len(),
+                        ActivationOrigin::SlotTargets { slot_targets, .. } => {
+                            slot_targets.iter().map(Vec::len).sum()
+                        }
+                        _ => 0,
+                    },
+                    crate::characteristics::AdditionalCostScale::PerManaSymbol(mt) => selected
+                        .mana_cost
+                        .required
+                        .get(mt)
+                        .and_then(RulesInteger::to_usize)
+                        .unwrap_or(0),
+                };
+                for _ in 0..mult {
+                    extra_activation_costs_owned.push((**extra_cost).clone());
+                }
+            }
+        }
         let extra_activation_costs: &[crate::activated::ExtraActivationCost] =
-            terms.extra_costs.as_slice();
+            extra_activation_costs_owned.as_slice();
         let table_x_symbols = current
             .printed_text
             .activation_tables

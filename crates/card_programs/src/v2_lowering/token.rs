@@ -1164,6 +1164,7 @@ fn try_lower_stack_copy(
         {
             true
         }
+        v2::SubjectRef::All(f) if f.any_spell || f.is_ability => true,
         v2::SubjectRef::SelfObject if !ctx.in_trigger && ctx.is_spell_body => true,
         _ => false,
     };
@@ -1352,6 +1353,40 @@ fn try_lower_stack_copy(
             let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
             Ok(Some(StackOpSpec::copy_stack_for(
                 StackCopyTarget::TargetSpell,
+                amount,
+                true,
+                copy_controller,
+            )))
+        }
+        v2::SubjectRef::All(f) if f.any_spell || f.is_ability => {
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            let opponents_only = matches!(
+                f.controller,
+                Some(
+                    spellwake_oracle_compiler::ast::ControllerRelation::Opponent
+                        | spellwake_oracle_compiler::ast::ControllerRelation::Opponents
+                )
+            );
+            let controlled_only = matches!(
+                f.controller,
+                Some(spellwake_oracle_compiler::ast::ControllerRelation::You)
+            );
+            let mut stripped = f.as_ref().clone();
+            stripped.controller = None;
+            stripped.is_ability = false;
+            stripped.any_spell = false;
+            stripped.flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+            let sf = super::filter::lower_spell_filter(&stripped, ctx)?;
+            let filter_opt =
+                (sf != spellwake_engine::program::SpellFilter::any()).then(|| Box::new(sf));
+            Ok(Some(StackOpSpec::copy_matching(
+                spellwake_engine::toolbox::StackTargetSelector::Matching {
+                    filter: filter_opt,
+                    include_spells: f.any_spell,
+                    include_abilities: f.is_ability,
+                    opponents_only,
+                    controlled_only,
+                },
                 amount,
                 true,
                 copy_controller,

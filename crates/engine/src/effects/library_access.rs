@@ -16,6 +16,11 @@ pub(super) struct StaticExileCastGrant {
     pub(super) consumed_once: Option<(ObjectId, crate::characteristics::StaticAbilityId)>,
 }
 
+pub(super) type LandPlayExtGrant = (
+    bool,
+    Option<(ObjectId, crate::characteristics::StaticAbilityId, bool)>,
+);
+
 impl EffectWindow {
     fn filter_allows_land_type(filter: crate::program::ObjectFilter) -> bool {
         let clause_allows_land = |c: crate::program::ObjectClause| {
@@ -202,6 +207,8 @@ impl EffectWindow {
                     permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
                 } if ctrl == Some(owner)
                     && viewer == owner
+                    && !spec.plot_from_zone
+                    && !spec.grant_plot_equal_to_mana_cost
                     && spec
                         .zones
                         .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
@@ -392,9 +399,11 @@ impl EffectWindow {
                     crate::characteristics::StaticContinuousAbility::CastPermission {
                         id: ability_id,
                         permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
-                    } if spec
-                        .zones
-                        .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
+                    } if !spec.plot_from_zone
+                        && !spec.grant_plot_equal_to_mana_cost
+                        && spec
+                            .zones
+                            .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
                         && (!spec.own_turn_only || self.window.active_player() == actor)
                         && (!spec.linked_to_source
                             || self.is_linked_exile_of(source.object, card.object))
@@ -479,6 +488,8 @@ impl EffectWindow {
                     permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
                     ..
                 } if !spec.once_each_turn
+                    && !spec.plot_from_zone
+                    && !spec.grant_plot_equal_to_mana_cost
                     && !spec.linked_to_source
                     && spec
                         .zones
@@ -558,6 +569,8 @@ impl EffectWindow {
                     permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
                     ..
                 } if !spec.once_each_turn
+                    && !spec.plot_from_zone
+                    && !spec.grant_plot_equal_to_mana_cost
                     && spec
                         .zones
                         .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
@@ -646,13 +659,7 @@ impl EffectWindow {
         &self,
         id: ObjectId,
         actor: SeatId,
-    ) -> Result<
-        (
-            bool,
-            Option<(ObjectId, crate::characteristics::StaticAbilityId)>,
-        ),
-        EffectError,
-    > {
+    ) -> Result<LandPlayExtGrant, EffectError> {
         let Some(card) = self.window.cards().get(id) else {
             return Ok((false, None));
         };
@@ -665,7 +672,8 @@ impl EffectWindow {
             ObjectZone::Library(owner) if self.window.cards().library(owner).first() == Some(&id)
         );
         let mut unlimited = false;
-        let mut once_candidate: Option<(ObjectId, crate::characteristics::StaticAbilityId)> = None;
+        let mut once_candidate: Option<(ObjectId, crate::characteristics::StaticAbilityId, bool)> =
+            None;
         let mut consider = |rule: &crate::characteristics::StaticContinuousAbility,
                             rule_ctrl: SeatId,
                             rule_source: Option<ObjectId>| {
@@ -676,7 +684,11 @@ impl EffectWindow {
             else {
                 return;
             };
-            if !spec.lands_allowed || rule_ctrl != actor {
+            if !spec.lands_allowed
+                || spec.plot_from_zone
+                || spec.grant_plot_equal_to_mana_cost
+                || rule_ctrl != actor
+            {
                 return;
             }
             let zone_ok = spec.zones.iter().any(|z| match z {
@@ -706,6 +718,15 @@ impl EffectWindow {
             {
                 return;
             }
+            if spec.per_permanent_type_each_turn
+                && let Some(src_obj) = rule_source
+                && self
+                    .source_cast_type_uses
+                    .get(&(src_obj, *ability_id))
+                    .is_some_and(|used| used.contains(&CardType::Land))
+            {
+                return;
+            }
             if spec.linked_to_source
                 && !rule_source.is_some_and(|src_obj| self.is_linked_exile_of(src_obj, id))
             {
@@ -726,11 +747,17 @@ impl EffectWindow {
             ) {
                 return;
             }
-            if spec.once_each_turn {
+            if spec.per_permanent_type_each_turn {
                 if let Some(src_obj) = rule_source
                     && once_candidate.is_none()
                 {
-                    once_candidate = Some((src_obj, *ability_id));
+                    once_candidate = Some((src_obj, *ability_id, true));
+                }
+            } else if spec.once_each_turn {
+                if let Some(src_obj) = rule_source
+                    && once_candidate.is_none()
+                {
+                    once_candidate = Some((src_obj, *ability_id, false));
                 }
             } else {
                 unlimited = true;

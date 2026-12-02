@@ -23498,6 +23498,9 @@ fn try_fuse_temp_cast_permission_riders(
                 exile_on_gy: false,
                 any_type: false,
                 bound_zone_owner: false,
+                plot_from_zone: false,
+                grant_plot_equal_to_mana_cost: false,
+                per_permanent_type_each_turn: false,
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
@@ -23599,6 +23602,9 @@ fn try_fuse_temp_cast_permission_riders(
                     exile_on_gy: false,
                     any_type: false,
                     bound_zone_owner: false,
+                    plot_from_zone: false,
+                    grant_plot_equal_to_mana_cost: false,
+                    per_permanent_type_each_turn: false,
                 };
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(
@@ -23682,6 +23688,9 @@ fn try_fuse_temp_cast_permission_riders(
                     exile_on_gy: false,
                     any_type: false,
                     bound_zone_owner: false,
+                    plot_from_zone: false,
+                    grant_plot_equal_to_mana_cost: false,
+                    per_permanent_type_each_turn: false,
                 };
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(
@@ -23778,6 +23787,9 @@ fn try_fuse_temp_cast_permission_riders(
             exile_on_gy: false,
             any_type: false,
             bound_zone_owner: false,
+            plot_from_zone: false,
+            grant_plot_equal_to_mana_cost: false,
+            per_permanent_type_each_turn: false,
         };
         acc.push(Instruction::ApplyContinuous(Box::new(
             ApplyContinuousSpec::temporary_rule(
