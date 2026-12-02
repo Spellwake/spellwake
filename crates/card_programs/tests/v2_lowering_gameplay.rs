@@ -50071,3 +50071,904 @@ fn wave_a23_krovikan_vampire_end_step_return_and_lose_control_sacrifice() {
         "Losing control of Krovikan Vampire must trigger the delayed sacrifice of the returned creature"
     );
 }
+
+#[test]
+fn wave_c26_feature1_roll_die_and_ignore_signed_bonus_and_tables_live_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. Iron Mastiff: RollDieAndIgnore with keep_highest_only + 3 table bands.
+    let iron_mastiff = compile_card(
+        &vocab,
+        "Iron Mastiff",
+        "Artifact Creature \u{2014} Goblin",
+        Some("{4}"),
+        Some(("3", "3")),
+        "Whenever this creature attacks, roll a d20 for each player being attacked and ignore all but the highest roll.\n1\u{2014}9 | This creature deals damage equal to its power to you.\n10\u{2014}19 | This creature deals damage equal to its power to defending player.\n20 | This creature deals damage equal to its power to each opponent.",
+    );
+    assert_eq!(iron_mastiff.triggered.len(), 1);
+    assert!(
+        iron_mastiff.triggered[0]
+            .body
+            .instructions
+            .iter()
+            .any(|op| {
+                matches!(
+                    op,
+                    spellwake_engine::program::Instruction::MutatePlayer(spec)
+                        if matches!(
+                            &spec.op,
+                            spellwake_engine::toolbox::PlayerMutation::RandomEvent(
+                                spellwake_engine::toolbox::RandomEventOp::RollDie {
+                                    mode: spellwake_engine::program::DieRollMode::KeepHighest,
+                                    bands,
+                                    ..
+                                }
+                            ) if bands.len() == 3
+                        )
+                )
+            }),
+        "Iron Mastiff must lower to RollDie(KeepHighest) with 3 attached result bands"
+    );
+
+    // 2. The Deck of Many Things: RollDieAndIgnore with signed subtract (CardsInHand) + <= 0 discard hand + 3 bands.
+    let deck_of_many = compile_card(
+        &vocab,
+        "The Deck of Many Things",
+        "Legendary Artifact",
+        Some("{5}"),
+        None,
+        "{2}, {T}: Roll a d20 and subtract the number of cards in your hand. If the result is 0 or less, discard your hand.\n1\u{2014}9 | Return a card at random from your graveyard to your hand.\n10\u{2014}19 | Draw two cards.\n20 | Put a creature card from any graveyard onto the battlefield under your control. When that creature dies, its owner loses the game.",
+    );
+    assert_eq!(deck_of_many.activated.len(), 1);
+    assert!(
+        deck_of_many.activated[0]
+            .body
+            .instructions
+            .iter()
+            .any(|op| {
+                matches!(
+                    op,
+                    spellwake_engine::program::Instruction::MutatePlayer(spec)
+                        if matches!(
+                            &spec.op,
+                            spellwake_engine::toolbox::PlayerMutation::RandomEvent(
+                                spellwake_engine::toolbox::RandomEventOp::RollDie {
+                                    bonus: Some(_),
+                                    bands,
+                                    ..
+                                }
+                            ) if bands.len() == 3
+                        )
+                )
+            }),
+        "The Deck of Many Things must lower to RollDie with signed subtract bonus and 3 bands"
+    );
+
+    let filler = compile_card(
+        &vocab,
+        "Filler Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Case A: Alice has 20 cards in hand -> any d20 roll minus 20 is <= 0 -> no band fires and Alice discards her hand!
+    let mut seeds = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Battlefield { controller: ALICE },
+        program: deck_of_many.clone(),
+    }];
+    for i in 2..=21u32 {
+        seeds.push(SeedCard {
+            card: CardId(u64::from(i)),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: filler.clone(),
+        });
+    }
+    let mut game = start_game_with_entropy(
+        Arc::clone(&vocab),
+        seeds,
+        &[(ALICE, ManaType::Colourless, 2)],
+        vec![4u64; 64],
+    );
+    let deck_id = object(&game, 1).id();
+    let act_id = first_activated_id(&game, 1);
+    assert_eq!(hand_count(&game, ALICE), 20);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: deck_id,
+            ability: act_id,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        0,
+        "Deck of Many Things rolling <= 0 after subtracting hand size must skip bands and discard hand"
+    );
+
+    // Case B: Alice has 0 cards in hand and 1 card in graveyard; roll matches 1..=9 or 10..=19 or 20, never discarding.
+    let mut game_b = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: deck_of_many,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        vec![15u64; 64],
+    );
+    let deck_id_b = object(&game_b, 1).id();
+    let act_id_b = first_activated_id(&game_b, 1);
+    let lib_before = game_b.execution().window().cards().library(ALICE).len();
+    game_b = advance(
+        &game_b,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: deck_id_b,
+            ability: act_id_b,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    game_b = resolve_top(&game_b);
+    let hand_after = hand_count(&game_b, ALICE);
+    let lib_after = game_b.execution().window().cards().library(ALICE).len();
+    let bf_bear = object(&game_b, 2).zone() == ObjectZone::Battlefield;
+    assert!(
+        hand_after >= 1 || lib_after < lib_before || bf_bear,
+        "Deck of Many Things with 0 cards in hand must execute one of its positive result bands"
+    );
+
+    // Case C: Iron Mastiff attacks Bob -> triggers RollDie(KeepHighest) and deals 3 damage to Alice or Bob.
+    let mut game_c = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: iron_mastiff,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: filler,
+            },
+        ],
+        &[],
+        vec![15u64; 64],
+    );
+    let mastiff_id = object(&game_c, 1).id();
+    // Advance to Alice's Turn 3 Declare Attackers (past summoning sickness).
+    while !(game_c.execution().window().active_player() == ALICE
+        && game_c.turn().unwrap().position().step == Step::DeclareAttackers
+        && game_c.pending_decision().is_some())
+    {
+        if game_c.pending_decision().is_some() {
+            game_c = reply(&game_c, DecisionReply::DeclareAttackers(Vec::new()));
+        } else {
+            game_c = pass(&game_c);
+        }
+    }
+    let alice_life_before = life(&game_c, ALICE);
+    let bob_life_before = life(&game_c, BOB);
+    game_c = reply(
+        &game_c,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: mastiff_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    game_c = resolve_top(&game_c);
+    assert!(
+        life(&game_c, ALICE) == alice_life_before.minus(&3.into())
+            || life(&game_c, BOB) == bob_life_before.minus(&3.into()),
+        "Iron Mastiff attack trigger must resolve its KeepHighest d20 table band and deal 3 damage"
+    );
+}
+
+#[test]
+fn wave_c26_feature2_temporary_encore_and_embalm_graveyard_grants_live_gameplay() {
+    let vocab = test_vocab();
+
+    let cursecloth = compile_card(
+        &vocab,
+        "Cursecloth Wrappings",
+        "Artifact",
+        Some("{2}{B}{B}"),
+        None,
+        "Zombies you control get +1/+1.\n{T}: Target creature card in your graveyard gains embalm until end of turn. The embalm cost is equal to its mana cost.",
+    );
+    let araumi = compile_card(
+        &vocab,
+        "Araumi of the Dead Tide",
+        "Legendary Creature \u{2014} Merfolk Wizard",
+        Some("{1}{U}{B}"),
+        Some(("1", "4")),
+        "{T}, Exile cards from your graveyard equal to the number of opponents you have: Target creature card in your graveyard gains encore until end of turn. The encore cost is equal to its mana cost.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let squire = compile_card(
+        &vocab,
+        "Squire",
+        "Creature \u{2014} Human Soldier",
+        Some("{1}{W}"),
+        Some(("1", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: cursecloth,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: araumi,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: squire,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        4,
+    );
+
+    // 1. Cursecloth Wrappings grants Embalm ({1}{G}) to Grizzly Bears in Alice's graveyard.
+    let wrap_id = object(&game, 1).id();
+    let gy_bear_id = object(&game, 2).id();
+    let wrap_act = first_activated_id(&game, 1);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: wrap_id,
+            ability: wrap_act,
+            target: TargetRef::Object(gy_bear_id),
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let bear_chars = game
+        .execution()
+        .current_characteristics(gy_bear_id)
+        .unwrap()
+        .unwrap();
+    let embalm_ref = bear_chars
+        .granted_activated
+        .keys()
+        .next()
+        .copied()
+        .expect("Grizzly Bears in graveyard must have granted Embalm ability");
+    let embalm_ab_id = bear_chars.granted_activated[&embalm_ref].id;
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: gy_bear_id,
+            ability: embalm_ab_id,
+            granting_effect: Some(embalm_ref),
+            origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+            chosen_x: None,
+            payment: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Green, 1)]),
+            restricted_mana: Vec::new(),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "Activating granted Embalm must exile Grizzly Bears from the graveyard"
+    );
+    let zombie_id = vocab.resolve_label("Zombie").expect("Zombie subtype");
+    let embalm_token = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|obj| obj.zone() == ObjectZone::Battlefield)
+        .find(|obj| {
+            let chars = game
+                .execution()
+                .current_characteristics(obj.id())
+                .unwrap()
+                .unwrap();
+            chars.current_creature_subtypes.contains(&zombie_id) && chars.is_token
+        })
+        .expect("Granted Embalm must create a Zombie token copy on the battlefield");
+    let tok_chars = game
+        .execution()
+        .current_characteristics(embalm_token.id())
+        .unwrap()
+        .unwrap();
+    assert!(
+        tok_chars
+            .current_colors
+            .contains(&spellwake_engine::characteristics::Color::White)
+            && tok_chars.current_colors.len() == 1,
+        "Embalm token must be white"
+    );
+    assert_eq!(
+        tok_chars.power_toughness.as_ref().unwrap().derived.power,
+        3.into(),
+        "Embalm Zombie Bear token must receive +1/+1 from Cursecloth Wrappings (3/3)"
+    );
+
+    // 2. Advance to Alice's Turn 3 (Araumi has no summoning sickness), activate Araumi to grant Encore to Squire!
+    while !(game.execution().window().active_player() == ALICE
+        && game.turn().unwrap().position().step == Step::PrecombatMain
+        && game.turn().unwrap().position().number >= 3)
+    {
+        if game.pending_decision().is_some() {
+            game = reply(&game, DecisionReply::DeclareAttackers(Vec::new()));
+        } else {
+            game = pass(&game);
+        }
+    }
+    let araumi_id = object(&game, 3).id();
+    let gy_squire_id = object(&game, 4).id();
+    let gy_fodder_id = object(&game, 5).id();
+    let araumi_act = first_activated_id(&game, 3);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: araumi_id,
+            ability: araumi_act,
+            granting_effect: None,
+            target: Some(TargetRef::Object(gy_squire_id)),
+            objects: vec![gy_fodder_id],
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let squire_chars = game
+        .execution()
+        .current_characteristics(gy_squire_id)
+        .unwrap()
+        .unwrap();
+    let encore_ref = squire_chars
+        .granted_activated
+        .keys()
+        .next()
+        .copied()
+        .expect("Squire in graveyard must have granted Encore ability");
+    assert_eq!(
+        squire_chars.granted_activated[&encore_ref]
+            .mana_cost
+            .total(),
+        2.into(),
+        "Granted Encore cost must equal Squire's printed mana cost {{1}}{{W}} (total 2)"
+    );
+}
+
+#[test]
+fn wave_c26_feature3_players_who_searched_library_tracking_live_gameplay() {
+    let vocab = test_vocab();
+
+    // Verify Natural Balance lowers `Then each player who searched their library this way shuffles.`
+    // to `ZoneOp { shuffle_library: Some(PlayerSelector::Bound(BindingId::SEARCHED_LIBRARY_PLAYERS)) }`.
+    let natural_balance = compile_card(
+        &vocab,
+        "Natural Balance",
+        "Sorcery",
+        Some("{2}{G}{G}"),
+        None,
+        "Each player who controls six or more lands chooses five lands they control and sacrifices the rest. Each player who controls four or fewer lands may search their library for up to X basic land cards and put them onto the battlefield, where X is five minus the number of lands they control. Then each player who searched their library this way shuffles.",
+    );
+    let spell_body = match &natural_balance.kind {
+        spellwake_engine::program::ProgramKind::Spell(s) => &s.body,
+        _ => panic!("Natural Balance must be a spell"),
+    };
+    assert!(
+        spell_body.instructions.iter().any(|op| {
+            matches!(
+                op,
+                spellwake_engine::program::Instruction::ZoneOp(spec)
+                    if spec.shuffle_library
+                        == Some(spellwake_engine::toolbox::PlayerSelector::Bound(
+                            spellwake_engine::toolbox::BindingId::SEARCHED_LIBRARY_PLAYERS
+                        ))
+            )
+        }),
+        "Natural Balance must lower 'each player who searched their library this way shuffles' to SEARCHED_LIBRARY_PLAYERS"
+    );
+
+    // Live GameState test of `PlayersWhoSearched` (CR 701.19):
+    // Spell: "Each player may search their library for a basic land card and put it onto the battlefield.
+    // Then each player who searched their library this way shuffles."
+    // Case 1: Alice takes the search and finds a Forest; Bob declines -> Alice shuffles, Bob does NOT shuffle!
+    let group_search = compile_card(
+        &vocab,
+        "Shared Search Probe",
+        "Sorcery",
+        Some("{1}{G}"),
+        None,
+        "Each player may search their library for a basic land card and put it onto the battlefield. Then each player who searched their library this way shuffles.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: group_search,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        vec![7u64; 64],
+    );
+
+    let bob_lib_before: Vec<_> = game.execution().window().cards().library(BOB).to_vec();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let mut alice_searched = false;
+    let mut bob_declined = false;
+    for _ in 0..8 {
+        let Some(pending) = game.pending_decision() else {
+            break;
+        };
+        match pending.frame() {
+            RuleFrame::OptionalEffect(opt) => {
+                if opt.chooser() == ALICE {
+                    alice_searched = true;
+                    game = reply(
+                        &game,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                } else {
+                    bob_declined = true;
+                    game = reply(
+                        &game,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                    );
+                }
+            }
+            RuleFrame::LibraryTop(lt) => {
+                let pick = lt.eligible_results().first().copied();
+                game = reply(
+                    &game,
+                    DecisionReply::LibraryTop(spellwake_engine::effects::LibraryTopReply::Search {
+                        selected: pick,
+                    }),
+                );
+            }
+            other => panic!("unexpected frame during Shared Search Probe: {other:?}"),
+        }
+    }
+    assert!(
+        alice_searched,
+        "Alice must be offered the optional library search"
+    );
+    assert!(
+        bob_declined,
+        "Bob must be offered the optional library search"
+    );
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Battlefield,
+        "Alice's searched Forest must enter the battlefield"
+    );
+    assert_eq!(
+        game.execution().window().cards().library(BOB),
+        bob_lib_before.as_slice(),
+        "Bob declined to search, so Bob's library must remain untouched"
+    );
+}
+
+#[test]
+fn wave_c26_feature4_dynamic_and_optional_distinct_player_triggered_modes_live_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. Bumi, King of Three Trials: TriggeredModes { dynamic_max: Some(Count(Lesson in GY)) }
+    let bumi = compile_card(
+        &vocab,
+        "Bumi, King of Three Trials",
+        "Legendary Creature \u{2014} Human Warrior",
+        Some("{4}{G}"),
+        Some(("4", "4")),
+        "When Bumi enters, choose up to X, where X is the number of Lesson cards in your graveyard \u{2014}\n\u{2022} Put three +1/+1 counters on Bumi.\n\u{2022} Target player scries 3.\n\u{2022} Earthbend 3.",
+    );
+    let lesson = compile_card(
+        &vocab,
+        "Environmental Sciences",
+        "Sorcery \u{2014} Lesson",
+        Some("{2}"),
+        None,
+        "You gain 2 life.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut bumi_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bumi,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: lesson,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        4,
+    );
+    bumi_game = advance(
+        &bumi_game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&bumi_game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    bumi_game = resolve_top(&bumi_game);
+    let pending_bumi = bumi_game
+        .pending_decision()
+        .expect("Bumi ETB must prompt for TriggerModesChoice");
+    let RuleFrame::TriggerTarget(tt) = pending_bumi.frame() else {
+        panic!("expected TriggerTarget for Bumi ETB");
+    };
+    let modal = tt.modal().expect("Bumi ETB must be modal");
+    assert_eq!(modal.minimum, 0);
+    assert_eq!(
+        modal.maximum, 1,
+        "Bumi dynamic_max must cap modes to 1 (number of Lesson cards in Alice's graveyard)"
+    );
+    // Reject choosing 2 modes when X = 1.
+    let too_many = bumi_game.advance(GameInput {
+        basis: bumi_game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending_bumi.id(),
+            choice: DecisionReply::TriggerModes(vec![
+                spellwake_engine::mana::CastMode {
+                    mode: 0,
+                    target: None,
+                    targets: Vec::new(),
+                },
+                spellwake_engine::mana::CastMode {
+                    mode: 1,
+                    target: Some(TargetRef::Player(ALICE)),
+                    targets: Vec::new(),
+                },
+            ]),
+        },
+    });
+    assert!(
+        too_many.is_err(),
+        "Bumi must reject choosing 2 modes when only 1 Lesson is in graveyard"
+    );
+    // Accept choosing 1 mode (mode 0: three +1/+1 counters on Bumi -> 7/7).
+    bumi_game = reply(
+        &bumi_game,
+        DecisionReply::TriggerModes(vec![spellwake_engine::mana::CastMode {
+            mode: 0,
+            target: None,
+            targets: Vec::new(),
+        }]),
+    );
+    bumi_game = resolve_top(&bumi_game);
+    let bumi_chars = bumi_game
+        .execution()
+        .current_characteristics(object(&bumi_game, 1).id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        bumi_chars.power_toughness.as_ref().unwrap().derived.power,
+        7.into(),
+        "Bumi mode 0 must put three +1/+1 counters on Bumi (4/4 -> 7/7)"
+    );
+
+    // 2. Shadrix Silverquill: TriggeredModes { minimum: 2, maximum: 2, distinct_targets: true, optional: true }
+    let shadrix = compile_card(
+        &vocab,
+        "Shadrix Silverquill",
+        "Legendary Creature \u{2014} Dragon",
+        Some("{3}{W}{B}"),
+        Some(("2", "5")),
+        "Flying, double strike\nAt the beginning of combat on your turn, you may choose two. Each mode must target a different player.\n\u{2022} Target player creates a 2/1 white and black Bird creature token with flying.\n\u{2022} Target player draws a card and loses 1 life.\n\u{2022} Target player puts a +1/+1 counter on each creature they control.",
+    );
+    let mut shad_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: shadrix,
+        }],
+        &[],
+        6,
+    );
+    while shad_game.pending_decision().is_none() {
+        shad_game = pass(&shad_game);
+    }
+    let pending_shad = shad_game
+        .pending_decision()
+        .expect("Shadrix beginning of combat must prompt TriggerModesChoice");
+    let RuleFrame::TriggerTarget(st) = pending_shad.frame() else {
+        panic!("expected TriggerTarget for Shadrix");
+    };
+    let smodal = st.modal().expect("Shadrix must be modal");
+    assert_eq!(smodal.minimum, 2);
+    assert_eq!(smodal.maximum, 2);
+    assert!(smodal.distinct_targets);
+    assert!(smodal.optional);
+
+    // Reject 1 mode ("you may choose two" allows 0 or 2, NOT 1).
+    let bad_one = shad_game.advance(GameInput {
+        basis: shad_game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending_shad.id(),
+            choice: DecisionReply::TriggerModes(vec![spellwake_engine::mana::CastMode {
+                mode: 0,
+                target: Some(TargetRef::Player(ALICE)),
+                targets: Vec::new(),
+            }]),
+        },
+    });
+    assert!(
+        bad_one.is_err(),
+        "Shadrix Silverquill must reject choosing only 1 mode"
+    );
+
+    // Reject 2 modes targeting the same player.
+    let bad_same = shad_game.advance(GameInput {
+        basis: shad_game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending_shad.id(),
+            choice: DecisionReply::TriggerModes(vec![
+                spellwake_engine::mana::CastMode {
+                    mode: 0,
+                    target: Some(TargetRef::Player(ALICE)),
+                    targets: Vec::new(),
+                },
+                spellwake_engine::mana::CastMode {
+                    mode: 1,
+                    target: Some(TargetRef::Player(ALICE)),
+                    targets: Vec::new(),
+                },
+            ]),
+        },
+    });
+    assert!(
+        bad_same.is_err(),
+        "Shadrix Silverquill must reject two modes targeting the same player"
+    );
+
+    // Accept 2 modes targeting different players: mode 0 -> ALICE (2/1 Inkling), mode 1 -> BOB (draw 1, lose 1 life).
+    let bob_life_before = life(&shad_game, BOB);
+    let bob_hand_before = hand_count(&shad_game, BOB);
+    shad_game = reply(
+        &shad_game,
+        DecisionReply::TriggerModes(vec![
+            spellwake_engine::mana::CastMode {
+                mode: 0,
+                target: Some(TargetRef::Player(ALICE)),
+                targets: Vec::new(),
+            },
+            spellwake_engine::mana::CastMode {
+                mode: 1,
+                target: Some(TargetRef::Player(BOB)),
+                targets: Vec::new(),
+            },
+        ]),
+    );
+    shad_game = resolve_top(&shad_game);
+    assert_eq!(
+        life(&shad_game, BOB),
+        bob_life_before.minus(&1.into()),
+        "Shadrix mode 1 targeting Bob must make Bob lose 1 life"
+    );
+    assert_eq!(
+        hand_count(&shad_game, BOB),
+        bob_hand_before + 1,
+        "Shadrix mode 1 targeting Bob must make Bob draw 1 card"
+    );
+    let bird_id = vocab.resolve_label("Bird").expect("Bird subtype");
+    assert!(
+        shad_game.execution().window().cards().iter().any(|o| {
+            o.zone() == ObjectZone::Battlefield
+                && o.controller() == Some(ALICE)
+                && shad_game
+                    .execution()
+                    .current_characteristics(o.id())
+                    .unwrap()
+                    .unwrap()
+                    .current_creature_subtypes
+                    .contains(&bird_id)
+        }),
+        "Shadrix mode 0 targeting Alice must create a Bird token for Alice"
+    );
+
+    // Advance to Alice's next Beginning of Combat and verify declining (0 modes) is accepted!
+    while !(shad_game.execution().window().active_player() == ALICE
+        && shad_game.turn().unwrap().position().step == Step::BeginningCombat
+        && shad_game.turn().unwrap().position().number >= 3
+        && shad_game.pending_decision().is_some())
+    {
+        if shad_game.pending_decision().is_some() {
+            shad_game = reply(&shad_game, DecisionReply::DeclareAttackers(Vec::new()));
+        } else {
+            shad_game = pass(&shad_game);
+        }
+    }
+    shad_game = reply(&shad_game, DecisionReply::TriggerModes(Vec::new()));
+    let _shad_done = resolve_top(&shad_game);
+}

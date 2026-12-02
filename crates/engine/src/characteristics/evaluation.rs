@@ -3753,10 +3753,31 @@ fn generate(
             (affected, operation)
         }
         InstanceOrigin::Resolved(effect) => {
+            let allows_graveyard = effect.parts.0.iter().any(|part| {
+                matches!(
+                    part,
+                    ResolvedPart::GrantActivated(ab)
+                        | ResolvedPart::GrantActivatedRestricted { ability: ab, .. }
+                        if matches!(
+                            ab.source_cost,
+                            crate::activated::SourceCost::Exile {
+                                from_graveyard: true,
+                                ..
+                            }
+                        )
+                )
+            });
             let affected: BTreeSet<_> = effect
                 .affected
-                .intersection(battlefield)
+                .iter()
                 .copied()
+                .filter(|id| {
+                    battlefield.contains(id)
+                        || (allows_graveyard
+                            && objects
+                                .get(id)
+                                .is_some_and(|o| matches!(o.zone, ObjectZone::Graveyard(_))))
+                })
                 .filter(|&id| {
                     let watch = effect.condition_object.unwrap_or(id);
                     is_target_duration_active(

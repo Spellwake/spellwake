@@ -289,6 +289,42 @@ pub(crate) fn lower_object_mutation(
             }
             if kws.len() == 1
                 && kws[0].param.is_none()
+                && matches!(
+                    duration,
+                    v2::Duration::Instant | v2::Duration::UntilEndOfTurn
+                )
+            {
+                let graveyard_kw = match kws[0].kind {
+                    v2::KeywordKind::Encore => {
+                        Some(spellwake_engine::toolbox::GraveyardGrantedKeyword::Encore)
+                    }
+                    v2::KeywordKind::Embalm => {
+                        let zombie_type = ctx
+                            .vocab
+                            .resolve_label("Zombie")
+                            .ok_or(LoweringError::Unsupported("v2:kw:zombie-subtype-missing"))?;
+                        Some(spellwake_engine::toolbox::GraveyardGrantedKeyword::Embalm {
+                            zombie_type,
+                        })
+                    }
+                    _ => None,
+                };
+                if let Some(kind) = graveyard_kw {
+                    let (source, selection) =
+                        lower_mutation_source_and_selection(subject, acc, ctx)?;
+                    return emit_object_mutation_selected(
+                        source,
+                        selection,
+                        EngineObjectMutation::StateMarker(
+                            ObjectStateMarkerOp::GrantGraveyardKeyword(kind),
+                        ),
+                        acc,
+                        ctx,
+                    );
+                }
+            }
+            if kws.len() == 1
+                && kws[0].param.is_none()
                 && matches!(duration, v2::Duration::Permanent | v2::Duration::Instant)
             {
                 match kws[0].kind {
@@ -3426,9 +3462,47 @@ fn lower_player_mutation_inner(
                 "v2:stage4c:player-mutation-note-characteristic",
             )),
         },
-        v2::PlayerMutation::RollDieAndIgnore { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-roll-die-and-ignore",
-        )),
+        v2::PlayerMutation::RollDieAndIgnore {
+            sides,
+            count,
+            keep_highest_only,
+            ignore_lowest,
+            subtract,
+        } => {
+            require_instant_duration(duration, "v2:roll-die-unexpected-duration")?;
+            let Some(nz_sides) = NonZeroU16::new(u16::from(*sides)) else {
+                return Err(LoweringError::Unsupported("v2:roll-die-zero-sides"));
+            };
+            let count_expr = value::lower_value_expr(count, ctx)?;
+            let mode = if *keep_highest_only {
+                DieRollMode::KeepHighest
+            } else if *ignore_lowest {
+                DieRollMode::IgnoreLowest
+            } else {
+                DieRollMode::Sum
+            };
+            let bonus = match subtract {
+                Some(sub_expr) => Some(EngineValueExpr::Sub(
+                    Box::new(EngineValueExpr::literal(0)),
+                    Box::new(value::lower_value_expr(sub_expr, ctx)?),
+                )),
+                None => None,
+            };
+            let rp = atoms::lower_resolving_player(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(rp),
+                EnginePlayerMutation::RandomEvent(
+                    spellwake_engine::toolbox::RandomEventOp::RollDie {
+                        sides: nz_sides,
+                        count: count_expr,
+                        mode,
+                        bonus,
+                        bands: Vec::new(),
+                    },
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerMutation::RollDieAndStore { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-roll-die-and-store",
         )),

@@ -2762,6 +2762,9 @@ pub(crate) fn lower_player_ref(
         v2::PlayerRef::EachOtherPlayer => {
             Ok(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
         }
+        v2::PlayerRef::SearchedLibraryPlayer => {
+            Ok(PlayerSelector::Bound(BindingId::SEARCHED_LIBRARY_PLAYERS))
+        }
         v2::PlayerRef::LowestLifePlayer => Ok(PlayerSelector::StatExtremum {
             base: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
             stat: spellwake_engine::toolbox::PlayerExtremumStat::LifeTotal,

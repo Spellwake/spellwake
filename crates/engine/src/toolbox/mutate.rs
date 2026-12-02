@@ -270,6 +270,16 @@ pub enum ObjectCombatOp {
     ChangeAttackDefender(PlayerSelector),
 }
 
+/// Graveyard-activated keyword ability granted until end of turn with cost equal to the card's
+/// printed mana cost (CR 702.128 Embalm, CR 702.141 Encore).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraveyardGrantedKeyword {
+    /// Encore (CR 702.141).
+    Encore,
+    /// Embalm (CR 702.128), carrying the `Zombie` creature subtype id for the token copy.
+    Embalm { zombie_type: CreatureTypeId },
+}
+
 /// Object state-marker mutations executed by [`ObjectMutation::StateMarker`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ObjectStateMarkerOp {
@@ -277,6 +287,9 @@ pub enum ObjectStateMarkerOp {
     GrantFlashback,
     /// Grant flashback with an explicit mana cost until end of turn to each selected graveyard instant/sorcery.
     GrantFlashbackCost(crate::mana::ManaCost),
+    /// Grant encore or embalm (with cost equal to printed mana cost) until end of turn to each
+    /// selected graveyard creature card (CR 702.128, CR 702.141).
+    GrantGraveyardKeyword(GraveyardGrantedKeyword),
     /// Grant suspend to each selected exiled card that does not already have suspend (CR 702.62a).
     GrantSuspend,
     /// Mark each selected exiled card as foretold by its owner on the current turn (CR 702.143).
@@ -497,6 +510,7 @@ impl ObjectMutation {
             | Self::StateMarker(
                 ObjectStateMarkerOp::GrantFlashback
                 | ObjectStateMarkerOp::GrantFlashbackCost(_)
+                | ObjectStateMarkerOp::GrantGraveyardKeyword(_)
                 | ObjectStateMarkerOp::GrantSuspend
                 | ObjectStateMarkerOp::MarkForetold
                 | ObjectStateMarkerOp::MarkPlotted
@@ -633,6 +647,7 @@ impl ObjectMutation {
             | Self::Combat(_)
             | Self::StateMarker(
                 ObjectStateMarkerOp::GrantFlashback
+                | ObjectStateMarkerOp::GrantGraveyardKeyword(_)
                 | ObjectStateMarkerOp::GrantSuspend
                 | ObjectStateMarkerOp::MarkForetold
                 | ObjectStateMarkerOp::MarkPlotted

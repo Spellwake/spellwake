@@ -1618,6 +1618,8 @@ pub enum DieRollMode {
     Sum,
     /// Keep the highest rolled die.
     KeepHighest,
+    /// Sum all rolled dice except the lowest single roll (CR 706.6).
+    IgnoreLowest,
     /// Prompt the roller to choose one of the rolled results via `OptionIndexFrame`.
     ChooseOne,
 }
@@ -4247,6 +4249,12 @@ pub struct TriggeredModes {
     pub options: Vec<ExecutableBody>,
     pub up_to_x: bool,
     pub random: bool,
+    /// Optional dynamic maximum mode count evaluated when the trigger is placed on the stack
+    /// (e.g. "choose up to X, where X is ..." or reflexive "choose up to that many").
+    pub dynamic_max: Option<Box<ValueExpr>>,
+    /// When true, choosing 0 modes is legal in addition to `minimum..=maximum`
+    /// (e.g. "you may choose two" where 0 or 2 modes are legal, not 1).
+    pub optional: bool,
 }
 fn toolbox_merge_family(
     current: Option<OperandFamily>,
@@ -5285,7 +5293,6 @@ impl ExecutableBody {
                 || !self.instructions.is_empty()
                 || modes.options.len() < 2
                 || modes.options.len() > usize::from(u8::MAX)
-                || (modes.distinct_targets && modes.minimum > 1)
                 || modes.maximum < modes.minimum
                 || (!modes.allow_repeat && usize::from(modes.maximum) > modes.options.len())
             {

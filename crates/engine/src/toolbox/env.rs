@@ -40,6 +40,8 @@ impl BindingId {
     pub const UNCHOSEN_DIE_ROLL: Self = Self(u16::MAX - 5);
     /// Reserved slot populated inside zone-replacement followups with the moved/replaced object.
     pub const LAST_MOVED: Self = Self(u16::MAX - 6);
+    /// Reserved slot populated with each player who performed a library search during this resolution (CR 701.19).
+    pub const SEARCHED_LIBRARY_PLAYERS: Self = Self(u16::MAX - 7);
 }
 
 /// Last-known-information snapshot captured before an object changes zones (CR 400.7, 608.2h).
@@ -187,6 +189,20 @@ impl ExecEnv {
         match self.slots.get(&id) {
             Some(ExecValue::Players(seats)) => seats.as_slice(),
             _ => &[],
+        }
+    }
+
+    /// Append a unique player seat to the `ExecValue::Players` slot at `id`.
+    pub fn push_player(&mut self, id: BindingId, seat: SeatId) {
+        match self.slots.get_mut(&id) {
+            Some(ExecValue::Players(seats)) => {
+                if !seats.contains(&seat) {
+                    seats.push(seat);
+                }
+            }
+            _ => {
+                self.slots.insert(id, ExecValue::Players(vec![seat]));
+            }
         }
     }
 

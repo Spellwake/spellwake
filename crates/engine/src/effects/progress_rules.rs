@@ -1263,7 +1263,16 @@ impl EffectWindow {
                 .max(0.into())
                 .to_usize()
                 .unwrap_or(0);
-            let donor_id = self.resolve_pass_c_move_subject(entry, source)?;
+            let donor_id = self
+                .resolve_pass_c_move_subject(entry, source)?
+                .or_else(|| {
+                    matches!(source, crate::program::MoveSubjectRef::AbilitySource)
+                        .then(|| match entry.kind() {
+                            StackKind::ActivatedAbility { source, .. } => Some(source.id()),
+                            _ => None,
+                        })
+                        .flatten()
+                });
             if resolved_count > 0
                 && let Some(donor) = donor_id
                 && let Some(mut program) = self
@@ -1726,6 +1735,14 @@ impl EffectWindow {
                 }
                 self.advance_instruction()?;
                 return Ok(StepOutcome::Continue);
+            }
+            // Record that `searcher` actually performed a library search during this resolution
+            // (CR 701.19: even if they fail to find, they searched and must shuffle if instructed).
+            if let Some(cursor) = self.resolution_cursor_mut() {
+                cursor.env.push_player(
+                    crate::toolbox::BindingId::SEARCHED_LIBRARY_PLAYERS,
+                    searcher,
+                );
             }
             let frame = EffectDecision::LibraryTop(self.search_frame(&instruction)?);
             return Ok(StepOutcome::Pending(frame));

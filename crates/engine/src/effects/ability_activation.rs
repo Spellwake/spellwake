@@ -2563,6 +2563,24 @@ impl EffectWindow {
                     .ok_or(EffectError::InconsistentProgram)?,
             ));
         }
+        if matches!(
+            selected.source_cost,
+            SourceCost::Exile {
+                from_graveyard: true,
+                ..
+            }
+        ) && let Some(prog) = self
+            .copiable_program(source)
+            .or_else(|| {
+                self.window
+                    .cards()
+                    .get(source)
+                    .and_then(|physical| physical.base_program(&self.programs))
+            })
+            .cloned()
+        {
+            next.departed_copy_sources.insert(source, prog);
+        }
         next.payloads.insert(entry, payload);
         next.state_tracks.set(
             crate::toolbox::StateTrackKey::Global("last_activated_ability_life_paid".to_owned()),

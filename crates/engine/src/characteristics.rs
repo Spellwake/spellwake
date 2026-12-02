@@ -2176,7 +2176,23 @@ impl CharacteristicState {
         self.age.retain(|id, _| live.contains(id));
         self.renowned.retain(|id| live.contains(id));
         self.resolved.retain(|_, effect| {
-            effect.affected.retain(|object| live.contains(object));
+            let allows_graveyard = effect.parts.0.iter().any(|part| {
+                matches!(
+                    part,
+                    ResolvedPart::GrantActivated(ab)
+                        | ResolvedPart::GrantActivatedRestricted { ability: ab, .. }
+                        if matches!(
+                            ab.source_cost,
+                            crate::activated::SourceCost::Exile {
+                                from_graveyard: true,
+                                ..
+                            }
+                        )
+                )
+            });
+            if !allows_graveyard {
+                effect.affected.retain(|object| live.contains(object));
+            }
             !effect.affected.is_empty()
         });
         self.attachments.retain(|source, host| {

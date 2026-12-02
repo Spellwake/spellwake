@@ -4146,6 +4146,8 @@ impl Body {
                 spellwake_engine::program::TriggeredModes {
                     up_to_x: false,
                     random: false,
+                    dynamic_max: None,
+                    optional: false,
                     minimum: modes.minimum,
                     maximum: modes.maximum,
                     distinct_targets: modes.distinct_targets,

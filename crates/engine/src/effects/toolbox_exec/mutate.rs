@@ -1049,7 +1049,7 @@ impl EffectWindow {
                             ResolvedParts(vec![ResolvedPart::Control(sc)]),
                             crate::characteristics::ResolvedDuration::NoStatedDuration,
                         )?;
-                        self.emit_from(cause, &before, None, ctx.append, |old, new, _| {
+                        self.emit_from(cause.clone(), &before, None, ctx.append, |old, new, _| {
                             let app = characteristic_appearance_changes(
                                 old,
                                 new,
@@ -1163,28 +1163,34 @@ impl EffectWindow {
                                 ResolvedParts(vec![ResolvedPart::Control(ca)]),
                                 crate::characteristics::ResolvedDuration::NoStatedDuration,
                             )?;
-                            self.emit_from(cause, &before, None, ctx.append, |old, new, _| {
-                                let app_a = characteristic_appearance_changes(
-                                    old,
-                                    new,
-                                    eff_a.affected.iter().copied(),
-                                )?;
-                                let app_b = characteristic_appearance_changes(
-                                    old,
-                                    new,
-                                    eff_b.affected.iter().copied(),
-                                )?;
-                                Ok(vec![
-                                    RulesOccurrence::ContinuousEffectCreated {
-                                        effect: eff_a,
-                                        appearances: app_a,
-                                    },
-                                    RulesOccurrence::ContinuousEffectCreated {
-                                        effect: eff_b,
-                                        appearances: app_b,
-                                    },
-                                ])
-                            })?;
+                            self.emit_from(
+                                cause.clone(),
+                                &before,
+                                None,
+                                ctx.append,
+                                |old, new, _| {
+                                    let app_a = characteristic_appearance_changes(
+                                        old,
+                                        new,
+                                        eff_a.affected.iter().copied(),
+                                    )?;
+                                    let app_b = characteristic_appearance_changes(
+                                        old,
+                                        new,
+                                        eff_b.affected.iter().copied(),
+                                    )?;
+                                    Ok(vec![
+                                        RulesOccurrence::ContinuousEffectCreated {
+                                            effect: eff_a,
+                                            appearances: app_a,
+                                        },
+                                        RulesOccurrence::ContinuousEffectCreated {
+                                            effect: eff_b,
+                                            appearances: app_b,
+                                        },
+                                    ])
+                                },
+                            )?;
                             mutated = vec![a, b];
                             succeeded = true;
                         }
@@ -1322,7 +1328,7 @@ impl EffectWindow {
                     if let Some(attach_occ) =
                         self.attach_if_legal(entry.id(), licid_id, TargetRef::Object(host_id))?
                     {
-                        self.emit_from(cause, &before, None, ctx.append, |old, new, _| {
+                        self.emit_from(cause.clone(), &before, None, ctx.append, |old, new, _| {
                             let appearances = occurrence_flow::characteristic_appearance_changes(
                                 old,
                                 new,
@@ -1773,6 +1779,118 @@ impl EffectWindow {
                         mutated.push(id);
                         succeeded = true;
                     }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::GrantGraveyardKeyword(kind)) => {
+                let evaluated = self.evaluated_characteristics()?;
+                for id in selected {
+                    if !evaluated.get(id).is_some_and(|card| {
+                        card.zone == ObjectZone::Graveyard(controller) && card.is_creature()
+                    }) {
+                        continue;
+                    }
+                    let Some(base) = self
+                        .window
+                        .cards()
+                        .get(id)
+                        .and_then(|physical| physical.base_program(&self.programs))
+                    else {
+                        continue;
+                    };
+                    // CR 118.6: cards with no printed mana cost have an unpayable encore/embalm cost.
+                    let Some(mana_cost) = base.printed_mana_cost().cloned() else {
+                        continue;
+                    };
+                    let hybrid_symbols = base.hybrid_symbols.clone();
+                    let body = match *kind {
+                        crate::toolbox::GraveyardGrantedKeyword::Encore => ExecutableBody::new(
+                            BodyTarget::None,
+                            vec![Instruction::StackOp(Box::new(
+                                crate::toolbox::StackOpSpec::encore(),
+                            ))],
+                        ),
+                        crate::toolbox::GraveyardGrantedKeyword::Embalm { zombie_type } => {
+                            ExecutableBody::new(
+                                BodyTarget::None,
+                                vec![Instruction::MutateObject(Box::new(
+                                    MutateObjectSpec::create_token_copy(
+                                        crate::toolbox::ObjectQuery::Source,
+                                        Box::new(crate::toolbox::TokenCopySpec {
+                                            count: crate::program::ValueExpr::literal(1),
+                                            recipients: crate::token::TokenRecipients::Controller,
+                                            enters_tapped: false,
+                                            enters_attacking: false,
+                                            haste: false,
+                                            sacrifice_at_end_step: false,
+                                            exile_at_end_step: false,
+                                            nonlegendary: false,
+                                            extra_types: BTreeSet::new(),
+                                            extra_subtypes: BTreeSet::from([zombie_type]),
+                                            extra_keywords: BTreeSet::new(),
+                                            override_pt: None,
+                                            extra_colors: BTreeSet::new(),
+                                            override_colors: Some(BTreeSet::from([
+                                                crate::characteristics::Color::White,
+                                            ])),
+                                            strip_mana_cost: true,
+                                            defender_scope:
+                                                crate::token::AttackingDefenderScope::AnyLegal,
+                                            extra_activated: Vec::new(),
+                                            extra_triggered: Vec::new(),
+                                            extra_static: Vec::new(),
+                                            extra_mana: Vec::new(),
+                                            extra_counters: Vec::new(),
+                                            keep_name: false,
+                                            replace_subtypes: false,
+                                            replace_types: false,
+                                            extra_supertypes: BTreeSet::new(),
+                                            override_name: None,
+                                            attach_to: None,
+                                            mod_ext: crate::toolbox::TokenCopyModification::default(
+                                            ),
+                                        }),
+                                    ),
+                                ))],
+                            )
+                        }
+                    };
+                    let ability = crate::activated::ActivatedAbility {
+                        id: crate::activated::ActivatedAbilityId(0),
+                        mana_cost,
+                        source_cost: crate::activated::SourceCost::Exile {
+                            tap_source: false,
+                            from_graveyard: true,
+                        },
+                        body,
+                    };
+                    let parts = ResolvedParts(vec![ResolvedPart::GrantActivatedRestricted {
+                        ability: Box::new(ability),
+                        restriction: Some(Box::new(
+                            crate::activated::ActivationRestriction::Sorcery,
+                        )),
+                        extra_costs: Vec::new(),
+                        hybrid_symbols,
+                    }]);
+                    let before = self.rules_snapshot(None)?;
+                    let effect = self.characteristics.add_effect(
+                        entry.id(),
+                        id,
+                        parts,
+                        crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    )?;
+                    self.emit_from(cause.clone(), &before, None, ctx.append, |old, new, _| {
+                        let appearances = occurrence_flow::characteristic_appearance_changes(
+                            old,
+                            new,
+                            effect.affected.iter().copied(),
+                        )?;
+                        Ok(vec![RulesOccurrence::ContinuousEffectCreated {
+                            effect: effect.clone(),
+                            appearances,
+                        }])
+                    })?;
+                    mutated.push(id);
+                    succeeded = true;
                 }
             }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::GrantSuspend) => {

@@ -1289,17 +1289,28 @@ impl EffectWindow {
                 });
             }
         }
-        let maximum = if spec.allow_repeat {
-            if modes.is_empty() { 0 } else { spec.maximum }
+        let raw_max = if let Some(expr) = &spec.dynamic_max {
+            let val = self.resolve_value_expr_with_source(
+                controller,
+                expr,
+                None,
+                source.map(|s| s.object.id()),
+            )?;
+            u8::try_from(val.max(0.into()).to_usize().unwrap_or(0)).unwrap_or(u8::MAX)
         } else {
             spec.maximum
-                .min(u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?)
+        };
+        let maximum = if spec.allow_repeat {
+            if modes.is_empty() { 0 } else { raw_max }
+        } else {
+            raw_max.min(u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?)
         };
         Ok(crate::occurrence::TriggerModesChoice {
             minimum: spec.minimum,
             maximum,
             distinct_targets: spec.distinct_targets,
             allow_repeat: spec.allow_repeat,
+            optional: spec.optional,
             modes,
         })
     }
@@ -1849,10 +1860,15 @@ impl EffectWindow {
         {
             return Err(EffectError::IllegalTarget);
         }
+        let bounds = if modal.optional && modes.is_empty() {
+            (0, 0)
+        } else {
+            (usize::from(modal.minimum), usize::from(modal.maximum))
+        };
         let (body, selected, choices) = self.compose_modes_with_wrap(
             &bodies,
             modes,
-            (usize::from(modal.minimum), usize::from(modal.maximum)),
+            bounds,
             spec.allow_repeat,
             spec.prefix.as_deref(),
             spec.suffix.as_deref(),
@@ -2269,7 +2285,7 @@ impl EffectWindow {
                 Some(&waiting.source),
                 Some(waiting.definition),
             )?;
-            domain.maximum >= domain.minimum
+            domain.optional || domain.maximum >= domain.minimum
         } else if has_fixed {
             let bound_body = self.bound_trigger_fixed_clause_body(
                 &waiting.body,
