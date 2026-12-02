@@ -459,6 +459,7 @@ struct InlineReplacementEnv {
     last_moved_snapshots: Vec<crate::toolbox::ObjectSnapshot>,
     revealed: Vec<ObjectId>,
     last_action_count: Option<usize>,
+    entry_redirect: Option<crate::program::PublicZoneDestination>,
 }
 
 /// Event family eligible for body-based replacement lookup via `find_event_body_replacement`.
@@ -1122,6 +1123,22 @@ impl EffectWindow {
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         self.execute_inline_replacement_body_with_amount(rep, None, cause, append)
+    }
+
+    pub(super) fn execute_as_enters_replacement_body(
+        &mut self,
+        rep: &EventBodyReplacement,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<Option<crate::program::PublicZoneDestination>, EffectError> {
+        let key = (rep.source, rep.ability);
+        if !self.active_event_replacements.insert(key) {
+            return Ok(None);
+        }
+        let result =
+            self.run_inline_replacement_body_with_redirect(rep, None, None, None, cause, append);
+        self.active_event_replacements.remove(&key);
+        result
     }
 
     /// Execute an inline replacement body with an optional event amount (such as damage prevented),
@@ -2770,6 +2787,26 @@ impl EffectWindow {
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        self.run_inline_replacement_body_with_redirect(
+            rep,
+            subject,
+            target,
+            event_amount,
+            cause,
+            append,
+        )
+        .map(|_| ())
+    }
+
+    fn run_inline_replacement_body_with_redirect(
+        &mut self,
+        rep: &EventBodyReplacement,
+        subject: Option<ObjectId>,
+        target: Option<TargetRef>,
+        event_amount: Option<&RulesInteger>,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<Option<crate::program::PublicZoneDestination>, EffectError> {
         let mut inline_env = InlineReplacementEnv {
             subject,
             target,
@@ -2784,7 +2821,8 @@ impl EffectWindow {
             append,
             &mut inline_env,
             &mut steps,
-        )
+        )?;
+        Ok(inline_env.entry_redirect)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -4231,9 +4269,18 @@ impl EffectWindow {
                                 optional_end = None;
                                 continue;
                             }
-                            let take_n = if min_n > 0 { min_n.min(max_n) } else { max_n }
-                                .min(candidates.len());
-                            (candidates[..take_n].to_vec(), candidates[take_n..].to_vec())
+                            if matches!(spec.destination, crate::toolbox::ZoneDest::Exile { .. })
+                                && spec.bind_succeeded.is_some()
+                                && min_n > 0
+                                && min_n == max_n
+                                && candidates.len() < min_n
+                            {
+                                (Vec::new(), candidates)
+                            } else {
+                                let take_n = if min_n > 0 { min_n.min(max_n) } else { max_n }
+                                    .min(candidates.len());
+                                (candidates[..take_n].to_vec(), candidates[take_n..].to_vec())
+                            }
                         }
                         crate::toolbox::ZoneSelection::Random { count, .. } => {
                             let n = self
@@ -4250,6 +4297,25 @@ impl EffectWindow {
                             (candidates[..n].to_vec(), candidates[n..].to_vec())
                         }
                     };
+                    if let Some(src_id) = rep.source
+                        && targets.contains(&src_id)
+                        && self
+                            .window
+                            .cards()
+                            .get(src_id)
+                            .is_some_and(|c| c.zone() == ObjectZone::Stack)
+                        && matches!(
+                            spec.destination,
+                            crate::toolbox::ZoneDest::Graveyard { .. }
+                                | crate::toolbox::ZoneDest::Exile { .. }
+                                | crate::toolbox::ZoneDest::Hand
+                        )
+                    {
+                        inline_env.entry_redirect = Some(
+                            self.zone_dest_to_public_destination(src_id, Some(&spec.destination)),
+                        );
+                        break;
+                    }
                     let pre_move_snapshots = if !targets.is_empty() {
                         let evaluated = self.evaluated_characteristics()?;
                         targets

@@ -209,6 +209,50 @@ impl EffectWindow {
                 }
             }
         }
+        for active in &self.temporary_rules {
+            if active.consumed {
+                continue;
+            }
+            let crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. } = &active.rule
+            else {
+                continue;
+            };
+            let source_ctrl = active.controller;
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule: crate::characteristics::StaticModifierRule::HalveOpponentCounters,
+                ..
+            } = ability.as_ref()
+                && target_ctrl.is_some_and(|c| c != source_ctrl)
+            {
+                halve_count += 1;
+            }
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::ModifyCounters {
+                        selector,
+                        counter_kind,
+                        add,
+                        multiply,
+                    },
+                ..
+            } = ability.as_ref()
+                && counter_kind.is_none_or(|k| k == kind)
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    &selector_eval,
+                    active.source_object.unwrap_or(object),
+                    source_ctrl,
+                    selector,
+                    object,
+                    &self.name_rules,
+                )
+            {
+                total_add = total_add.saturating_add(i64::from(*add));
+                if *multiply > 1 {
+                    factors.push(*multiply);
+                }
+            }
+        }
         if total_add > 0 {
             amount = amount.plus(&RulesInteger::from(total_add));
         }
