@@ -82,6 +82,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Kobold".to_string(),
         "Kor".to_string(),
         "Mercenary".to_string(),
+        "Monk".to_string(),
         "Orc".to_string(),
         "Peasant".to_string(),
         "Pirate".to_string(),
@@ -53541,5 +53542,511 @@ fn wave_b24_pay_life_any_time_as_mana_ability_channel() {
     assert!(
         g.execution().window().entries().is_empty(),
         "Channel's pay-life mana ability must not use the stack (CR 605.3b)"
+    );
+}
+
+fn wave_c28_pt(
+    game: &GameState,
+    id: spellwake_engine::object_identity::ObjectId,
+) -> Option<(
+    spellwake_contracts::RulesInteger,
+    spellwake_contracts::RulesInteger,
+)> {
+    game.execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(id)
+        .and_then(|o| o.power_toughness.as_ref())
+        .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()))
+}
+
+#[test]
+fn wave_c28_exchange_stat_serene_master() {
+    // CR 701.10g / Layer 7b: Serene Master (0/2) blocks a 5/5 creature -> exchanges powers until
+    // end of combat (Serene Master becomes 5/2, blocked attacker becomes 0/5), then reverts after
+    // combat ends.
+    let vocab = test_vocab();
+    let serene_master = compile_card(
+        &vocab,
+        "Serene Master",
+        "Creature \u{2014} Human Monk",
+        Some("{1}{W}"),
+        Some(("0", "2")),
+        "Whenever this creature blocks, exchange its power and the power of target creature it's blocking until end of combat.",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant Prime",
+        "Creature \u{2014} Giant",
+        Some("{4}{R}"),
+        Some(("5", "5")),
+        "Haste",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: serene_master,
+            },
+        ],
+        &[],
+    );
+
+    let giant_id = object(&game, 1).id();
+    let master_id = object(&game, 2).id();
+
+    // Advance from PrecombatMain into DeclareAttackers.
+    while game.pending_decision().is_none() {
+        game = pass(&game);
+    }
+
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: giant_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    game = pass(&game);
+    game = pass(&game);
+
+    // Bob blocks Alice's 5/5 Giant with Serene Master (0/2).
+    game = reply(
+        &game,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: master_id,
+            attacker: giant_id,
+        }]),
+    );
+
+    // Serene Master's block trigger prompts Bob to target the blocked creature.
+    assert!(
+        game.pending_decision().is_some(),
+        "Serene Master block trigger must prompt for target creature it's blocking"
+    );
+    game = reply(
+        &game,
+        DecisionReply::TriggerTarget(TargetRef::Object(giant_id)),
+    );
+    game = resolve_top(&game);
+
+    assert_eq!(
+        wave_c28_pt(&game, master_id),
+        Some((5.into(), 2.into())),
+        "Serene Master must become 5/2 after exchanging power with the 5/5 Giant"
+    );
+    assert_eq!(
+        wave_c28_pt(&game, giant_id),
+        Some((0.into(), 5.into())),
+        "Blocked 5/5 Giant must become 0/5 after exchanging power with Serene Master"
+    );
+
+    // Proceed through combat damage: Giant deals 0 (Serene Master survives!), Serene Master deals 5
+    // (Giant dies from 5 lethal damage!).
+    game = pass(&game);
+    game = pass(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Blocked 0/5 Giant must die to Serene Master's exchanged 5 power in combat"
+    );
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Battlefield,
+        "Serene Master must survive because Giant's power was exchanged to 0"
+    );
+
+    // Advance out of combat: EndOfCombat -> PostcombatMain, Serene Master's power reverts to 0/2.
+    while game.turn().expect("turn").position().step != Step::PostcombatMain {
+        game = pass(&game);
+    }
+    assert_eq!(
+        wave_c28_pt(&game, master_id),
+        Some((0.into(), 2.into())),
+        "Serene Master must revert to 0/2 once combat ends (UntilEndOfCombat)"
+    );
+}
+
+#[test]
+fn wave_c28_counter_removed_reflexive_magma_pummeler() {
+    // CR 603.12 / 615.6: Magma Pummeler enters with X=2 +1/+1 counters. When 5 damage would be
+    // dealt to it, all 5 damage is prevented, only 2 +1/+1 counters are removed (all it has),
+    // and the reflexive trigger deals 2 damage (actual counters removed, not 5) to any target.
+    let vocab = test_vocab();
+    let pummeler = compile_card(
+        &vocab,
+        "Magma Pummeler",
+        "Creature \u{2014} Elemental",
+        Some("{X}{R}{R}"),
+        Some(("0", "0")),
+        "This creature enters with X +1/+1 counters on it.\nIf damage would be dealt to this creature while it has a +1/+1 counter on it, prevent that damage and remove that many +1/+1 counters from it. When one or more counters are removed from this creature this way, it deals that much damage to any target.",
+    );
+    let roast = compile_card(
+        &vocab,
+        "Roast",
+        "Sorcery",
+        Some("{1}{R}"),
+        None,
+        "Roast deals 5 damage to target creature without flying.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: pummeler,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roast,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 8)],
+    );
+
+    // Cast Magma Pummeler with X = 2 -> enters as 2/2 with 2 +1/+1 counters.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 4)]),
+                chosen_x: Some(2.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let pummeler_id = object(&game, 1).id();
+    assert_eq!(
+        wave_c28_pt(&game, pummeler_id),
+        Some((2.into(), 2.into())),
+        "Magma Pummeler must enter with X=2 +1/+1 counters as a 2/2"
+    );
+
+    let bob_life_before = life(&game, BOB);
+
+    // Cast Roast dealing 5 damage to Magma Pummeler -> prevented, removes 2 counters, reflexive
+    // trigger prompts for any target and deals 2 damage (not 5) to Bob!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(pummeler_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Magma Pummeler has 0 +1/+1 counters (0/0) -> dies to SBA, while reflexive trigger is on stack.
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Magma Pummeler must go to graveyard as a 0/0 after both +1/+1 counters are removed"
+    );
+    assert!(
+        game.pending_decision().is_some(),
+        "Magma Pummeler reflexive trigger must prompt for any target"
+    );
+    game = reply(&game, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    game = resolve_top(&game);
+
+    assert_eq!(bob_life_before, 20.into());
+    assert_eq!(
+        life(&game, BOB),
+        18.into(),
+        "Magma Pummeler reflexive trigger must deal 2 damage (actual counters removed, not 5 prevented)"
+    );
+}
+
+#[test]
+fn wave_c28_tagged_subset_delayed_trigger_love_on_the_battlefield() {
+    // CR 603.7: Love on the Battlefield triggers when Alice attacks with exactly two creatures,
+    // granting first strike, drawing a card, and scheduling a delayed trigger watching either of
+    // those creatures dealing combat damage to a player this combat. Only the creature that deals
+    // combat damage to a player receives a +1/+1 counter.
+    let vocab = test_vocab();
+    let love = compile_card(
+        &vocab,
+        "Love on the Battlefield",
+        "Enchantment",
+        Some("{2}{R}{W}"),
+        None,
+        "Whenever you attack with exactly two creatures, those creatures gain first strike until end of turn, then draw a card. Whenever either of those creatures deals combat damage to a player this combat, put a +1/+1 counter on it.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Hasty Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let soldier = compile_card(
+        &vocab,
+        "Squire",
+        "Creature \u{2014} Soldier",
+        Some("{1}{W}"),
+        Some(("1", "1")),
+        "",
+    );
+    let filler = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: love,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: soldier,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler,
+            },
+        ],
+        &[],
+    );
+
+    let bear_a = object(&game, 2).id();
+    let bear_b = object(&game, 3).id();
+    let soldier_id = object(&game, 4).id();
+    let alice_hand_before = hand_count(&game, ALICE);
+
+    // Advance into DeclareAttackers and attack with both Bears (exactly two creatures).
+    while game.pending_decision().is_none() {
+        game = pass(&game);
+    }
+
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: bear_a,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: bear_b,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+
+    // Resolve Love on the Battlefield's attack trigger -> draw 1, grant first strike, schedule delayed trigger.
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        alice_hand_before + 1,
+        "Alice must draw 1 card from Love on the Battlefield"
+    );
+
+    // Advance to DeclareBlockers: Bob blocks Bear B with his 1/1 Soldier, leaving Bear A unblocked.
+    game = pass(&game);
+    game = pass(&game);
+    game = reply(
+        &game,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: soldier_id,
+            attacker: bear_b,
+        }]),
+    );
+
+    // Advance into First Strike combat damage step: Bear A deals 2 to Bob, Bear B kills Soldier.
+    game = pass(&game);
+    game = pass(&game);
+
+    // Resolve the delayed combat-damage trigger for Bear A.
+    game = resolve_top(&game);
+
+    assert_eq!(
+        wave_c28_pt(&game, bear_a),
+        Some((3.into(), 3.into())),
+        "Unblocked Bear A dealt combat damage to Bob and must get a +1/+1 counter (3/3)"
+    );
+    assert_eq!(
+        wave_c28_pt(&game, bear_b),
+        Some((2.into(), 2.into())),
+        "Blocked Bear B did not deal combat damage to a player and must remain 2/2"
+    );
+}
+
+#[test]
+fn wave_c28_delayed_step_owner_noctis() {
+    // CR 603.7: Noctis, Heir Apparent's Warp-Strike exiles Noctis and schedules a delayed trigger
+    // at the beginning of its owner's next declare attackers step to return it tapped and attacking
+    // under its owner's control (and unblockable that combat).
+    let vocab = test_vocab();
+    let noctis = compile_card(
+        &vocab,
+        "Noctis, Heir Apparent",
+        "Legendary Creature \u{2014} Human Noble",
+        Some("{W}{U}{B}"),
+        Some(("2", "3")),
+        "Whenever a creature you control enters during combat, you may attach target Equipment you control to target creature you control.\nWarp-Strike \u{2014} {3}: Exile Noctis. Return it to the battlefield under its owner's control tapped and attacking at the beginning of that player's next declare attackers step. It can't be blocked that combat.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Blocking Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: noctis,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3)],
+    );
+
+    let noctis_id = object(&game, 1).id();
+    let bob_life_before = life(&game, BOB);
+
+    // Activate Warp-Strike ({3}) in PrecombatMain -> Noctis is exiled.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: noctis_id,
+            ability: first_activated_id(&game, 1),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Exile,
+        "Noctis must be exiled when Warp-Strike resolves"
+    );
+
+    // Advance into Alice's DeclareAttackers step.
+    while game.turn().expect("turn").position().step != Step::DeclareAttackers {
+        if game.pending_decision().is_some() {
+            break;
+        }
+        game = pass(&game);
+    }
+    if game.pending_decision().is_some() {
+        game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+    }
+
+    // Resolve the delayed step trigger -> Noctis returns to the battlefield tapped and attacking!
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "Noctis must return to the battlefield at the beginning of its owner's next declare attackers step"
+    );
+    assert_eq!(
+        object(&game, 1).tapped(),
+        Some(true),
+        "Noctis must return tapped"
+    );
+    assert!(
+        game.execution()
+            .combat()
+            .is_some_and(|c| c.attacker(object(&game, 1).id()).is_some()),
+        "Noctis must return attacking"
+    );
+
+    // Advance through DeclareBlockers and CombatDamage: Bob has an untapped 2/2 Bear, but Noctis
+    // has "can't be blocked that combat", so Bob has no legal block and takes 2 combat damage!
+    while game.turn().expect("turn").position().step != Step::EndCombat {
+        if let Some(dec) = game.pending_decision() {
+            let block_err = game.advance(GameInput {
+                basis: game.basis().clone(),
+                actor: BOB,
+                command: GameCommand::Reply {
+                    decision: dec.id(),
+                    choice: DecisionReply::DeclareBlockers(vec![
+                        spellwake_engine::combat::BlockDeclaration {
+                            blocker: object(&game, 2).id(),
+                            attacker: object(&game, 1).id(),
+                        },
+                    ]),
+                },
+            });
+            assert!(
+                block_err.is_err(),
+                "Noctis returned via Warp-Strike can't be blocked that combat"
+            );
+            game = reply(&game, DecisionReply::DeclareBlockers(vec![]));
+        } else {
+            game = pass(&game);
+        }
+    }
+    assert_eq!(bob_life_before, 20.into());
+    assert_eq!(
+        life(&game, BOB),
+        18.into(),
+        "Unblockable Noctis must deal 2 combat damage to Bob"
     );
 }

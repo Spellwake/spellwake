@@ -657,6 +657,9 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                 crate::toolbox::ContinuousPayload::BecomeCopy { donor, .. } => {
                     collect_object_query_bindings(donor, out);
                 }
+                crate::toolbox::ContinuousPayload::ExchangeStat { other, .. } => {
+                    collect_object_query_bindings(other, out);
+                }
                 crate::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
                     collect_player_selector_bindings(player, out);
                 }

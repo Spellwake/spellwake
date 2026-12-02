@@ -2388,6 +2388,46 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 5b0. Fold a trailing anaphoric `MutateObject` (e.g. "It can't be blocked that combat."
+        //      or "It gains haste.") into an immediately preceding step-delayed trigger that
+        //      returns an object to the battlefield (e.g. Noctis, Heir Apparent).
+        if let v2::Effect::DelayedTrigger {
+            trigger: trig @ v2::DelayedTriggerKind::Step { .. },
+            body: step_body,
+        } = &effects[i]
+            && step_body.iter().any(|e| {
+                matches!(
+                    e,
+                    v2::Effect::EntersTappedAndAttacking { .. }
+                        | v2::Effect::ZoneOp {
+                            to: Some(v2::ZoneDest {
+                                zone: v2::ZoneKind::Battlefield,
+                                ..
+                            }),
+                            ..
+                        }
+                )
+            })
+            && let Some(
+                followup @ v2::Effect::MutateObject {
+                    subject:
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatObject,
+                        ),
+                    ..
+                },
+            ) = effects.get(i + 1)
+        {
+            let mut merged_body = step_body.clone();
+            merged_body.push(followup.clone());
+            lower_delayed_trigger(trig, &merged_body, None, acc, ctx)?;
+            i += 2;
+            continue;
+        }
+
         // 5b. Nest a sibling step-delayed trigger using object anaphora inside an immediately
         //     preceding event-delayed trigger (optionally wrapped in `ScopedDuration`) that creates
         //     tokens when no outer antecedent exists (e.g. Dalkovan Encampment: "Whenever you
@@ -10791,9 +10831,13 @@ fn lower_one_effect(
         v2::Effect::Guess { guesser, condition } => {
             lower_guess_effect(*guesser, condition, acc, ctx)
         }
-        v2::Effect::ExchangeStat { .. } => {
-            Err(LoweringError::Unsupported("v2:effect-exchange-stat"))
-        }
+        v2::Effect::ExchangeStat {
+            subject1,
+            stat1,
+            subject2,
+            stat2,
+            duration,
+        } => lower_exchange_stat(subject1, *stat1, subject2, *stat2, duration, acc, ctx),
         v2::Effect::ExchangeTextBox { .. } => {
             Err(LoweringError::Unsupported("v2:effect-exchange-text-box"))
         }
@@ -21303,6 +21347,7 @@ fn subject_uses_prior_objects(s: &v2::SubjectRef) -> bool {
 fn body_uses_object_anaphora(effects: &[v2::Effect]) -> bool {
     effects.iter().any(|eff| match eff {
         v2::Effect::ZoneOp { subject, .. }
+        | v2::Effect::EntersTappedAndAttacking { subject, .. }
         | v2::Effect::MutateObject { subject, .. }
         | v2::Effect::CopyObject { subject, .. } => subject_uses_prior_objects(subject),
         v2::Effect::CreateToken {
@@ -21519,6 +21564,18 @@ fn delayed_body_moves_under_its_owner(body: &[v2::Effect]) -> bool {
                         ..
                     },
                 ),
+            ..
+        }
+        | v2::Effect::EntersTappedAndAttacking {
+            to:
+                v2::ZoneDest {
+                    under_control: Some(v2::ZoneOwner::ItsOwner),
+                    ..
+                }
+                | v2::ZoneDest {
+                    owner: v2::ZoneOwner::ItsOwner,
+                    ..
+                },
             ..
         } => true,
         v2::Effect::Optional { body: inner, .. }
@@ -21884,9 +21941,9 @@ fn lower_delayed_trigger(
         v2::DelayedTriggerKind::WhenDamagePrevented => Err(LoweringError::Unsupported(
             "v2:delayed-trigger-damage-prevented",
         )),
-        v2::DelayedTriggerKind::WhenCounterRemovedThisWay { .. } => Err(
-            LoweringError::Unsupported("v2:delayed-trigger-counter-removed-this-way"),
-        ),
+        v2::DelayedTriggerKind::WhenCounterRemovedThisWay { .. } => {
+            lower_when_counter_removed_this_way(body, acc, ctx)
+        }
         v2::DelayedTriggerKind::WhenStatBecomesThisWay { .. } => Err(LoweringError::Unsupported(
             "v2:delayed-trigger-stat-becomes-this-way",
         )),
@@ -22010,11 +22067,66 @@ fn lower_delayed_event_trigger(
             }
             _ => false,
         });
-    let tagged_antecedent = if !bind_target && body_uses_object_anaphora(body) {
-        outer_antecedent_query_for_delayed(acc, ctx)
-    } else {
-        None
-    };
+    let trig_uses_one_of_them = !trig_spec.events.is_empty()
+        && trig_spec.events.iter().any(|ev| match ev {
+            v2::TriggerEvent::DealsDamage { source, target, .. } => {
+                matches!(source.as_ref(), Some(v2::SubjectRef::OneOfThem(_)))
+                    || matches!(target.as_ref(), Some(v2::SubjectRef::OneOfThem(_)))
+            }
+            v2::TriggerEvent::ZoneChange { subject, .. }
+            | v2::TriggerEvent::Dies { subject }
+            | v2::TriggerEvent::PermanentSacrificed { subject, .. }
+            | v2::TriggerEvent::BecomesTarget { subject, .. }
+            | v2::TriggerEvent::Blocks { subject, .. }
+            | v2::TriggerEvent::BecomesBlocked { subject, .. }
+            | v2::TriggerEvent::DealtDamage { subject, .. } => {
+                matches!(subject, v2::SubjectRef::OneOfThem(_))
+            }
+            v2::TriggerEvent::Attacks {
+                subject: Some(subject),
+                ..
+            } => matches!(subject, v2::SubjectRef::OneOfThem(_)),
+            _ => false,
+        });
+    let tagged_antecedent =
+        if !bind_target && (body_uses_object_anaphora(body) || trig_uses_one_of_them) {
+            let candidate = outer_antecedent_query_for_delayed(acc, ctx);
+            if trig_uses_one_of_them
+                && !matches!(
+                    candidate,
+                    Some((_, Some(spellwake_engine::toolbox::QueryZone::Battlefield)))
+                )
+            {
+                // Skip a non-battlefield DrawCards binding (e.g., "those creatures gain first strike,
+                // then draw a card. Whenever either of those creatures deals combat damage...") and
+                // find the battlefield creature set instead.
+                acc.instructions
+                    .iter()
+                    .rev()
+                    .find_map(|ins| match ins {
+                        Instruction::ApplyContinuous(spec) => spec
+                            .selector
+                            .as_ref()
+                            .filter(|s| !matches!(s, ObjectQuery::Empty))
+                            .map(|s| {
+                                (
+                                    s.clone(),
+                                    Some(spellwake_engine::toolbox::QueryZone::Battlefield),
+                                )
+                            }),
+                        Instruction::CreateTokens { .. } => Some((
+                            ObjectQuery::CreatedTokens,
+                            Some(spellwake_engine::toolbox::QueryZone::Battlefield),
+                        )),
+                        _ => None,
+                    })
+                    .or(candidate)
+            } else {
+                candidate
+            }
+        } else {
+            None
+        };
     let prev_in_trig = ctx.in_trigger;
     let prev_has_obj_subject = ctx.trigger_has_object_subject;
     let prev_has_participant = ctx.trigger_has_participant;
@@ -22023,6 +22135,7 @@ fn lower_delayed_event_trigger(
     let prev_has_obj_target = ctx.has_object_target;
     let prev_tag = ctx.delayed_tag_key.clone();
     let prev_last_moved = ctx.last_moved_binding;
+    let mut delayed_subject_tag_guard: Option<TagKey> = None;
     if let Some((outer_query, outer_zone)) = tagged_antecedent {
         let tag_slot = ctx.alloc_binding()?;
         let tag_key = TagKey::Label(format!("v2:delayed:{}", tag_slot.0));
@@ -22041,7 +22154,14 @@ fn lower_delayed_event_trigger(
             key: tag_key.clone(),
             value: Some(TagValue::Unit),
         });
-        ctx.delayed_tag_key = Some((tag_key, outer_zone));
+        if trig_uses_one_of_them {
+            // Each member of the tagged set triggers individually; gate the trigger on
+            // `TriggerSubject` carrying `tag_key` so "it" inside `body` refers to that
+            // triggering creature rather than the entire outer group.
+            delayed_subject_tag_guard = Some(tag_key);
+        } else {
+            ctx.delayed_tag_key = Some((tag_key, outer_zone));
+        }
         ctx.has_object_target = false;
         ctx.last_moved_binding = None;
     }
@@ -22187,6 +22307,23 @@ fn lower_delayed_event_trigger(
 
     let (mut specs, _grouping, intervening) = lowered?;
     let mut sub_body = sub_body_res?;
+    if let Some(tag_key) = delayed_subject_tag_guard {
+        for b_ins in &mut sub_body.instructions {
+            b_ins.shift_jumps(1, 0);
+        }
+        let end_idx = sub_body.instructions.len() + 1;
+        sub_body.instructions.insert(
+            0,
+            Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::HasTag {
+                    query: Box::new(ObjectQuery::TriggerSubject),
+                    key: tag_key,
+                    value: Some(TagValue::Unit),
+                }),
+                destination: end_idx,
+            },
+        );
+    }
     if let Some(track_key) = delayed_damage_target_player_track {
         for b_ins in &mut sub_body.instructions {
             b_ins.shift_jumps(1, 0);
@@ -30309,6 +30446,9 @@ fn rewrite_instruction_target_refs(ins: &mut Instruction, slot: BindingId, is_pl
                 ContinuousPayload::BecomeCopy { donor, .. } => {
                     rewrite_object_query_target_refs(donor, slot, is_player_slot);
                 }
+                ContinuousPayload::ExchangeStat { other, .. } => {
+                    rewrite_object_query_target_refs(other, slot, is_player_slot);
+                }
                 ContinuousPayload::PlayPermission { player, .. } => {
                     rewrite_player_selector_target_refs(player, slot, is_player_slot);
                 }
@@ -30803,6 +30943,7 @@ fn instruction_references_binding(ins: &Instruction, target_slot: BindingId) -> 
                     | ContinuousPayload::SkipStep { player, .. }
                     | ContinuousPayload::PlayPermission { player, .. } => check_p(player),
                     ContinuousPayload::BecomeCopy { donor, .. } => check_q(donor),
+                    ContinuousPayload::ExchangeStat { other, .. } => check_q(other),
                     _ => false,
                 }
         }
@@ -33467,5 +33608,94 @@ fn lower_when_excess_damage_dealt(
     acc.push(Instruction::EmitReflexiveTrigger {
         body: Box::new(refl_body),
     });
+    Ok(())
+}
+
+#[inline(never)]
+fn lower_when_counter_removed_this_way(
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let removed_cond = EngineConditionExpr::Compare {
+        left: Box::new(EngineValueExpr::EventValue(EventValueKind::LastActionCount)),
+        op: Comparison::GreaterOrEqual,
+        right: Box::new(EngineValueExpr::literal(1)),
+    };
+    let prev_in_trig = ctx.in_trigger;
+    let prev_has_obj = ctx.has_object_target;
+    let prev_last_player = ctx.last_player_target;
+    let prev_last_moved = ctx.last_moved_binding;
+    ctx.in_trigger = true;
+    ctx.has_object_target = false;
+    ctx.last_player_target = None;
+    ctx.last_moved_binding = None;
+    let refl_body_res = lower_effect_body(body, ctx);
+    ctx.in_trigger = prev_in_trig;
+    ctx.has_object_target = prev_has_obj;
+    ctx.last_player_target = prev_last_player;
+    ctx.last_moved_binding = prev_last_moved;
+    let refl_body = refl_body_res?;
+    let skip_dest = acc.instructions.len() + 2;
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(removed_cond),
+        destination: skip_dest,
+    });
+    acc.push(Instruction::EmitReflexiveTrigger {
+        body: Box::new(refl_body),
+    });
+    Ok(())
+}
+
+#[inline(never)]
+fn lower_exchange_stat(
+    subject1: &v2::SubjectRef,
+    stat1: spellwake_oracle_compiler::ast::StatKind,
+    subject2: &v2::SubjectRef,
+    stat2: spellwake_oracle_compiler::ast::StatKind,
+    duration: &v2::Duration,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let stat_is_toughness = |s: spellwake_oracle_compiler::ast::StatKind| match s {
+        spellwake_oracle_compiler::ast::StatKind::Power => Ok(false),
+        spellwake_oracle_compiler::ast::StatKind::Toughness => Ok(true),
+        _ => Err(LoweringError::Unsupported("v2:effect-exchange-stat")),
+    };
+    let first_toughness = stat_is_toughness(stat1)?;
+    let second_toughness = stat_is_toughness(stat2)?;
+    let eng_dur = atoms::lower_duration(duration)?;
+
+    let resolve_subj = |subj: &v2::SubjectRef,
+                        acc: &mut BodyAcc,
+                        ctx: &mut LowerCtx<'_>|
+     -> LowerResult<ObjectQuery> {
+        match subj {
+            v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                if ctx.self_antecedent || (!ctx.has_object_target && !acc.target_set) =>
+            {
+                Ok(ObjectQuery::Source)
+            }
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                if acc.target_set && atoms::target_is_object_like(&acc.target) =>
+            {
+                Ok(ObjectQuery::Targets)
+            }
+            v2::SubjectRef::TargetObject { .. } => {
+                let (bt, tc) = atoms::lower_subject_to_target(subj, ctx)?;
+                acc.register_target(bt, tc)?;
+                ctx.has_object_target = true;
+                Ok(ObjectQuery::Targets)
+            }
+            _ => Err(LoweringError::Unsupported("v2:effect-exchange-stat")),
+        }
+    };
+
+    let q1 = resolve_subj(subject1, acc, ctx)?;
+    let q2 = resolve_subj(subject2, acc, ctx)?;
+    acc.push(Instruction::ApplyContinuous(Box::new(
+        ApplyContinuousSpec::exchange_stat(q1, q2, first_toughness, second_toughness, eng_dur),
+    )));
     Ok(())
 }

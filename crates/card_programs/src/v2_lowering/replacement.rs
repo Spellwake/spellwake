@@ -5785,6 +5785,19 @@ fn lower_damage_replacement_rule(
                                 count: Some(scaled_cs),
                             }];
                         }
+                        if let v2::Effect::DelayedTrigger {
+                            trigger:
+                                trigger @ v2::DelayedTriggerKind::WhenCounterRemovedThisWay { .. },
+                            body: refl_effects,
+                        } = eff
+                        {
+                            let mut rewritten = refl_effects.clone();
+                            rewrite_prevented_damage_count_to_x(&mut rewritten);
+                            return vec![v2::Effect::DelayedTrigger {
+                                trigger: trigger.clone(),
+                                body: rewritten,
+                            }];
+                        }
                         vec![eff.clone()]
                     })
                     .collect();

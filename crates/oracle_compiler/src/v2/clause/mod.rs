@@ -4085,12 +4085,12 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         const EXTRA_STEPS: &[(&[&str], crate::ast::TurnStepAst, crate::v2::ir::StepOwner)] = &[
             (
                 &["that", "player's", "next", "declare", "attackers", "step"],
-                crate::ast::TurnStepAst::BeginningOfCombat,
+                crate::ast::TurnStepAst::DeclareAttackers,
                 crate::v2::ir::StepOwner::ThatPlayer,
             ),
             (
                 &["their", "next", "declare", "attackers", "step"],
-                crate::ast::TurnStepAst::BeginningOfCombat,
+                crate::ast::TurnStepAst::DeclareAttackers,
                 crate::v2::ir::StepOwner::ThatPlayer,
             ),
             (

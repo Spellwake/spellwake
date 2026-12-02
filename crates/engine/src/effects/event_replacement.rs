@@ -4308,7 +4308,10 @@ impl EffectWindow {
                                     source: Box::new(appearance.clone()),
                                     controller: rep.controller,
                                     body: body.clone(),
-                                    chosen_x: event_amount.cloned(),
+                                    chosen_x: inline_env
+                                        .last_action_count
+                                        .map(RulesInteger::from_usize)
+                                        .or_else(|| event_amount.cloned()),
                                 }])
                             })?;
                         }

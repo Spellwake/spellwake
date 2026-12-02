@@ -758,6 +758,9 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                             body(change, &mut act.body);
                         }
                     }
+                    crate::toolbox::ContinuousPayload::ExchangeStat { other, .. } => {
+                        rewrite_object_query(change, other);
+                    }
                     _ => {}
                 }
             }
