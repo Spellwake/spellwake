@@ -2932,6 +2932,7 @@ fn try_lower_pure_mana_abilities(
     let mut sac_cost: Option<ManaSacrificeCost> = None;
     let mut tap_controlled_artifact = false;
     let mut remove_one_charge = false;
+    let mut discard_hand = false;
 
     for atom in cost {
         match atom {
@@ -2983,6 +2984,9 @@ fn try_lower_pure_mana_abilities(
                 subject: None | Some(v2::SubjectRef::SelfObject),
             } if !remove_one_charge => {
                 remove_one_charge = true;
+            }
+            v2::Cost::DiscardHand if !discard_hand => {
+                discard_hand = true;
             }
             _ => return Ok(None),
         }
@@ -3066,6 +3070,9 @@ fn try_lower_pure_mana_abilities(
                 return Ok(None);
             }
             out = out.sacrifice(sac);
+        }
+        if discard_hand {
+            out = out.discard_hand();
         }
         if let Some(rule) = mana_restriction.clone() {
             out = out.with_modifier(ManaOutputModifier::Restrict(rule));

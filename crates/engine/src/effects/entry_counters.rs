@@ -1217,10 +1217,10 @@ impl EffectWindow {
                             reveal_condition_met = true;
                             false
                         } else {
-                            let Some(crate::land::EntryChoice::Reveal(revealed)) =
-                                self.entry_choices.remove(&object)
-                            else {
-                                return Err(EffectError::SelectionRequired);
+                            let revealed = match self.entry_choices.remove(&object) {
+                                Some(crate::land::EntryChoice::Reveal(revealed)) => revealed,
+                                None if self.entry_color_choices.contains_key(&object) => None,
+                                _ => return Err(EffectError::SelectionRequired),
                             };
                             if let Some(revealed) = revealed {
                                 let card = previous

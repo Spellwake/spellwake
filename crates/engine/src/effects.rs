@@ -3526,6 +3526,7 @@ impl EffectWindow {
             || (selected.is_none()
                 && match waiting.body.target {
                     BodyTarget::None => !actual.targets().targets().is_empty(),
+                    BodyTarget::MultiTarget(_) => false,
                     _ => {
                         let (minimum, maximum) = waiting
                             .body
@@ -7563,10 +7564,13 @@ impl EffectWindow {
             } else {
                 front_program
             };
-            if let Some(spec) = land_face
-                .permanent()
-                .and_then(|permanent| permanent.as_enters_body.as_deref())
-                .cloned()
+            let skip_color_as_enters = matches!(choice, Some(crate::land::EntryChoice::Color(_)))
+                && Self::definition_chooses_entry_color(land_face);
+            if !skip_color_as_enters
+                && let Some(spec) = land_face
+                    .permanent()
+                    .and_then(|permanent| permanent.as_enters_body.as_deref())
+                    .cloned()
                 && let Some(redirect) = pre.apply_as_enters_spec_for(
                     land,
                     actor,
@@ -7604,8 +7608,9 @@ impl EffectWindow {
                 next.entry_choices.insert(record.after.id(), choice);
             }
             if let Some(crate::land::EntryChoice::Color(color)) = choice {
-                if !matches!(
-                    next.copiable_program(record.after.id())
+                let prog_opt = next.copiable_program(record.after.id());
+                let allows_color = matches!(
+                    prog_opt
                         .and_then(Program::permanent)
                         .and_then(|permanent| permanent.entry_tap),
                     Some(
@@ -7614,7 +7619,8 @@ impl EffectWindow {
                             | crate::land::EntryTap::ChooseColor
                             | crate::land::EntryTap::ChooseColorExcept(_)
                     )
-                ) {
+                ) || prog_opt.is_some_and(Self::definition_chooses_entry_color);
+                if !allows_color {
                     return Err(EffectError::IllegalEntryColor);
                 }
                 next.entry_color_choices.insert(record.after.id(), color);
@@ -7828,6 +7834,21 @@ impl EffectWindow {
         self.entry_choice_for_definition(chooser, object, definition, true)
     }
 
+    fn definition_chooses_entry_color(definition: &Program) -> bool {
+        definition.mana.iter().any(|ability| {
+            let mut cursor = &ability.output;
+            while let crate::mana::ManaOutput::Modified { output, .. } = cursor {
+                cursor = output;
+            }
+            matches!(
+                cursor,
+                crate::mana::ManaOutput::SpecialColor(
+                    crate::mana::SpecialColorYield::EntryChosenColor { .. }
+                )
+            )
+        })
+    }
+
     fn entry_choice_for_definition(
         &self,
         chooser: SeatId,
@@ -7873,16 +7894,27 @@ impl EffectWindow {
                 or_control,
             } => {
                 let evaluated = self.evaluated_characteristics()?;
-                if or_control
+                let controls_matching = or_control
                     && evaluated.objects.values().any(|p| {
                         p.zone == ObjectZone::Battlefield
                             && p.controller == Some(chooser)
                             && p.current_creature_subtypes.contains(&subtype)
-                    })
-                {
+                    });
+                if controls_matching {
+                    if Self::definition_chooses_entry_color(definition) {
+                        return Ok(Some(EntryChoiceFrame {
+                            revision: self.revision,
+                            chooser,
+                            object,
+                            rule: EntryTap::ChooseColor,
+                            eligible_reveals: Vec::new(),
+                            card_names: None,
+                        }));
+                    }
                     return Ok(None);
                 }
-                self.window
+                let reveals: Vec<ObjectId> = self
+                    .window
                     .cards()
                     .iter()
                     .filter(|card| {
@@ -7894,7 +7926,18 @@ impl EffectWindow {
                             })
                     })
                     .map(GameObject::id)
-                    .collect()
+                    .collect();
+                if reveals.is_empty() && Self::definition_chooses_entry_color(definition) {
+                    return Ok(Some(EntryChoiceFrame {
+                        revision: self.revision,
+                        chooser,
+                        object,
+                        rule: EntryTap::AlwaysChooseColor,
+                        eligible_reveals: Vec::new(),
+                        card_names: None,
+                    }));
+                }
+                reveals
             }
             EntryTap::ReadAhead { .. }
             | EntryTap::AlwaysChooseColor
@@ -8293,6 +8336,16 @@ impl EffectWindow {
             {
                 let mut next = self.clone();
                 next.revision = revision;
+                if let StackKind::ActivatedAbility { source }
+                | StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    let count = next
+                        .characteristics
+                        .ability_resolutions_by_source_this_turn
+                        .entry(source.id())
+                        .or_insert(0);
+                    *count = count.saturating_add(1);
+                }
                 let mut results = ResolutionResults::default();
                 let mut exiled_target = None;
                 let mut env = crate::toolbox::ExecEnv::new();
@@ -8477,6 +8530,16 @@ impl EffectWindow {
         }
         if self.aura_on_stack(&entry).is_some() {
             return next.resolve_permanent_entry(&entry);
+        }
+        if let StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } =
+            entry.kind()
+        {
+            let count = next
+                .characteristics
+                .ability_resolutions_by_source_this_turn
+                .entry(source.id())
+                .or_insert(0);
+            *count = count.saturating_add(1);
         }
         let mut results = ResolutionResults::default();
         let mut exiled_target = None;

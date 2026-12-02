@@ -2968,6 +2968,194 @@ mod tests {
         }
     }
 
+    fn instructions_produce_mana(instructions: &[spellwake_engine::program::Instruction]) -> bool {
+        use spellwake_engine::program::Instruction;
+        use spellwake_engine::toolbox::PlayerMutation;
+        instructions.iter().any(|ins| match ins {
+            Instruction::MutatePlayer(spec) => matches!(spec.op, PlayerMutation::AddMana(_)),
+            Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+                instructions_produce_mana(&body.instructions)
+            }
+            Instruction::RepeatLoop(spec) => instructions_produce_mana(&spec.body.instructions),
+            _ => false,
+        })
+    }
+
+    fn instructions_have_unfiltered_battlefield_foreach(
+        instructions: &[spellwake_engine::program::Instruction],
+    ) -> bool {
+        use spellwake_engine::program::{Instruction, ObjectFilter};
+        use spellwake_engine::toolbox::{ObjectQuery, QuerySlice, QueryZone};
+        instructions.iter().any(|ins| match ins {
+            Instruction::ForEach { query, body, .. } => {
+                let unfiltered = matches!(
+                    query.as_ref(),
+                    ObjectQuery::ZoneScan {
+                        zone: QueryZone::Battlefield,
+                        filter,
+                        slice: QuerySlice::All,
+                    } if **filter == ObjectFilter::any()
+                );
+                unfiltered || instructions_have_unfiltered_battlefield_foreach(&body.instructions)
+            }
+            _ => false,
+        })
+    }
+
+    fn lint_program_cr_semantics(
+        program: &spellwake_engine::program::Program,
+    ) -> Vec<&'static str> {
+        use spellwake_engine::characteristics::{ControllerSelector, StaticContinuousAbility};
+        use spellwake_engine::program::{
+            BodyTarget, Comparison, PlayerTriggerAction, SourceStateExpr, SourceZoneKind,
+            TriggerEvent, ValueExpr,
+        };
+        use spellwake_engine::toolbox::ConditionExpr;
+
+        let mut findings = Vec::new();
+
+        // 1. CR 605.1a: Activated ability with no targets that adds mana should be in `program.mana`.
+        for act in &program.activated {
+            if act.body.instructions.is_empty() && act.body.triggered_modes().is_none() {
+                findings.push("cr:empty-activated-body");
+            }
+            if !program
+                .activation_tables
+                .loyalty_costs
+                .contains_key(&act.id)
+                && act.body.target == BodyTarget::None
+                && act.body.triggered_modes().is_none()
+                && instructions_produce_mana(&act.body.instructions)
+            {
+                findings.push("cr-605.1a:mana-ability-in-activated");
+            }
+        }
+
+        // 2. CR 605.1b: Triggered ability on land/artifact tapped for mana with no targets that
+        //    produces mana should be in `program.mana` (ManaOutput::Triggered).
+        for trig in &program.triggered {
+            if trig.body.instructions.is_empty() && trig.body.triggered_modes().is_none() {
+                findings.push("cr:empty-triggered-body");
+            }
+            let is_mana_trigger = matches!(
+                &trig.condition.event,
+                TriggerEvent::PlayerAction {
+                    action: PlayerTriggerAction::PermanentTappedForMana(_)
+                        | PlayerTriggerAction::ArtifactTappedForMana,
+                    ..
+                }
+            );
+            if is_mana_trigger
+                && trig.body.target == BodyTarget::None
+                && instructions_produce_mana(&trig.body.instructions)
+            {
+                findings.push("cr-605.1b:mana-trigger-in-triggered");
+            }
+            if instructions_have_unfiltered_battlefield_foreach(&trig.body.instructions) {
+                findings.push("cr:unfiltered-battlefield-foreach-in-trigger");
+            }
+        }
+
+        // 4. CR 604.3: Non-self Battlefield static conditioned on InZone(Battlefield) == 0 is unreachable.
+        for ability in program
+            .continuous
+            .iter()
+            .chain(&program.additional_battlefield_abilities)
+        {
+            if let StaticContinuousAbility::Battlefield { id, selector, .. } = ability
+                && selector.controller != ControllerSelector::SourceItself
+                && program.static_conditions.get(id).is_some_and(|cond| {
+                    matches!(
+                        cond,
+                        ConditionExpr::Compare {
+                            left,
+                            op: Comparison::Equal,
+                            right,
+                        } if matches!(
+                            left.as_ref(),
+                            ValueExpr::SourceState(SourceStateExpr::InZone(
+                                SourceZoneKind::Battlefield
+                            ))
+                        ) && matches!(right.as_ref(), ValueExpr::Literal(n) if *n == 0.into())
+                    )
+                })
+            {
+                findings.push("cr-604.3:unreachable-off-battlefield-static");
+            }
+        }
+
+        findings
+    }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn v2_lowering_cr_semantic_audit() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+
+        let mut compiled_count = 0usize;
+        let mut finding_counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+        let mut finding_samples: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+
+        for card in inventory
+            .cards
+            .iter()
+            .filter(|c| c.required_by_base_formats)
+        {
+            let Ok(program) = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+            else {
+                continue;
+            };
+            compiled_count += 1;
+            let mut seen_on_card: BTreeMap<&'static str, ()> = BTreeMap::new();
+            for code in lint_program_cr_semantics(&program) {
+                if seen_on_card.insert(code, ()).is_none() {
+                    *finding_counts.entry(code).or_insert(0) += 1;
+                    let samples = finding_samples.entry(code).or_default();
+                    if samples.len() < 10 {
+                        samples.push(card.name.clone());
+                    }
+                }
+            }
+            if let Some(back) = program.modal_back.as_deref() {
+                for code in lint_program_cr_semantics(back) {
+                    if seen_on_card.insert(code, ()).is_none() {
+                        *finding_counts.entry(code).or_insert(0) += 1;
+                        let samples = finding_samples.entry(code).or_default();
+                        if samples.len() < 10 {
+                            samples.push(format!("{} (back)", card.name));
+                        }
+                    }
+                }
+            }
+        }
+
+        eprintln!("=== V2 LOWERING CR SEMANTIC AUDIT ===");
+        eprintln!("Compiled cards audited: {compiled_count}");
+        for (code, count) in &finding_counts {
+            eprintln!("  {count:>6}  {code}");
+            if let Some(samples) = finding_samples.get(code) {
+                eprintln!("          samples: {}", samples.join(", "));
+            }
+        }
+        assert_eq!(
+            finding_counts
+                .get("cr:empty-activated-body")
+                .copied()
+                .unwrap_or(0),
+            0,
+            "activated abilities must not lower to empty instruction bodies"
+        );
+        assert_eq!(
+            finding_counts
+                .get("cr:empty-triggered-body")
+                .copied()
+                .unwrap_or(0),
+            0,
+            "triggered abilities must not lower to empty instruction bodies"
+        );
+    }
+
     #[test]
     #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
     fn wave_c2_parameterized_and_non_static_keywords_lower_and_validate() {
@@ -7650,3 +7838,6 @@ When this creature enters, target instant or sorcery card in your graveyard gain
         );
     }
 }
+
+#[cfg(test)]
+mod corpus_fuzz_tests;

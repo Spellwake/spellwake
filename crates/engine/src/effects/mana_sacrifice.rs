@@ -14,6 +14,7 @@ impl EffectWindow {
         ability: crate::mana::ManaAbilityRef,
         parent: ManaParent,
         tap: bool,
+        discard_hand: bool,
         was_land: bool,
         output: ManaOutput,
     ) -> Result<ManaActivationProgress, EffectError> {
@@ -81,6 +82,47 @@ impl EffectWindow {
                     ))
                 },
             )?;
+        }
+        if discard_hand {
+            let hand_ids: Vec<ObjectId> = next
+                .window
+                .cards()
+                .iter()
+                .filter(|c| c.zone() == ObjectZone::Hand(actor))
+                .map(GameObject::id)
+                .collect();
+            if !hand_ids.is_empty() {
+                let moves: Vec<_> = hand_ids
+                    .iter()
+                    .map(|&id| (id, ObjectDestination::Graveyard))
+                    .collect();
+                let snap = next.rules_snapshot(None)?;
+                let (window, movements) = next.window.record_linked_return_moves(&moves)?;
+                next.window = window;
+                next.emit_from(
+                    EventCause::ManaAbilityCost {
+                        source: source.id(),
+                        ability,
+                    },
+                    &snap,
+                    None,
+                    &mut append,
+                    |old, cur, ctrls| {
+                        movements
+                            .iter()
+                            .map(|m| {
+                                occurrence_flow::zone_occurrence_at(
+                                    old,
+                                    cur,
+                                    m,
+                                    ZoneReason::Discard { player: actor },
+                                    ctrls,
+                                )
+                            })
+                            .collect()
+                    },
+                )?;
+            }
         }
         let batch = next.begin_zone_replacements(zone_replacement::AuthorizedZoneBatch {
             cause: EventCause::ManaAbilityCost {

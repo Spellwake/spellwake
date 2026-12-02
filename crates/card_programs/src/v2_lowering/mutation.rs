@@ -1004,6 +1004,52 @@ pub(crate) fn lower_object_mutation(
             };
             effect::register_value_expr_player_targets(count, acc, ctx)?;
             let amount = value::lower_value_expr(count, ctx)?;
+            if (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+                && matches!(from.as_ref(), v2::SubjectRef::TargetObject { .. })
+                && let v2::SubjectRef::TargetObject {
+                    filter: to_filter,
+                    count: to_count,
+                    another: to_another,
+                } = to.as_ref()
+            {
+                let (bt1, tc1) = atoms::lower_subject_to_target(from, ctx)?;
+                // On the second target of a two-target pair ("onto a second/another target creature"),
+                // `another` means distinct from the first target, not other than the ability's source.
+                let to_without_self_exclude = v2::SubjectRef::TargetObject {
+                    filter: to_filter.clone(),
+                    count: *to_count,
+                    another: false,
+                };
+                let (bt2, tc2) = atoms::lower_subject_to_target(&to_without_self_exclude, ctx)?;
+                if let (Some(k1), Some(k2)) = (
+                    SingleTargetKind::from_body_target(&bt1),
+                    SingleTargetKind::from_body_target(&bt2),
+                ) {
+                    let (min1, max1) = atoms::lower_target_count_bounds(tc1)?;
+                    let (min2, max2) = atoms::lower_target_count_bounds(tc2)?;
+                    let s1 = ctx.alloc_binding()?;
+                    let s2 = ctx.alloc_binding()?;
+                    let idx1 = acc.register_multi_slot(TargetSlotSpec::new(k1, min1, max1, s1))?;
+                    let mut slot2 = TargetSlotSpec::new(k2, min2, max2, s2);
+                    if *to_another {
+                        slot2 = slot2.with_relation(
+                            spellwake_engine::program::TargetSlotRelation::DistinctFromSlot(idx1),
+                        );
+                    }
+                    acc.register_multi_slot(slot2)?;
+                    ctx.has_object_target = true;
+                    return emit_object_mutation(
+                        ObjectQuery::Bound(s1),
+                        EngineObjectMutation::Counters(CounterOp::Move {
+                            to: ObjectQuery::Bound(s2),
+                            kind: engine_kind,
+                            amount: Some(amount),
+                        }),
+                        acc,
+                        ctx,
+                    );
+                }
+            }
             if !acc.target_set && try_emit_two_target_pair(from, to, acc, ctx)? {
                 return emit_object_mutation(
                     ObjectQuery::LinkedTarget { index: 0 },

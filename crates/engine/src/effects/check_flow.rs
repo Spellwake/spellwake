@@ -1532,12 +1532,17 @@ impl EffectWindow {
             return self.place_selected_trigger_modes(frame, revision, modal, &modes, turn);
         }
         if frame.target_slots().is_some() {
-            let DecisionReply::TriggerSlotTargets {
-                slot_targets,
-                target_division,
-            } = reply
-            else {
-                return Err(EffectError::WrongDecisionKind);
+            let (slot_targets, target_division) = match reply {
+                DecisionReply::TriggerSlotTargets {
+                    slot_targets,
+                    target_division,
+                } => (slot_targets, target_division),
+                DecisionReply::TriggerPermanentTargets(targets)
+                    if frame.target_slots().is_some_and(|slots| slots.len() == 1) =>
+                {
+                    (vec![targets], Vec::new())
+                }
+                _ => return Err(EffectError::WrongDecisionKind),
             };
             let (body, source) = self
                 .waiting_target_body(frame.instance())
@@ -2246,6 +2251,24 @@ impl EffectWindow {
                 &bound_body,
                 placement.controller,
                 Some(&waiting.source),
+            )?
+            .is_some()
+        } else if let BodyTarget::MultiTarget(multi_spec) = &waiting.body.target {
+            let evaluated = self.evaluated_characteristics()?;
+            let protection = self.waiting_protection_source(&waiting.source, &evaluated);
+            let source_ctx = TargetSourceContext {
+                id: Some(waiting.source.object.id()),
+                names: Some(&waiting.source.current_names),
+            };
+            self.multi_target_slot_domains(
+                multi_spec,
+                placement.controller,
+                source_ctx,
+                &protection,
+                None,
+                0,
+                &evaluated,
+                Some(placement.entry),
             )?
             .is_some()
         } else if waiting.body.target == BodyTarget::None {

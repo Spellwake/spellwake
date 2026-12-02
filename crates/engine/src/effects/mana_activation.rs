@@ -125,6 +125,7 @@ impl EffectWindow {
         let mut mana_cost: Option<ManaCost> = None;
         let mut sacrifice: Option<ManaSacrificeCost> = None;
         let mut tap_controlled_artifact = false;
+        let mut discard_hand = false;
         let mut restriction: Option<ManaOutputRestriction> = None;
         let mut side_effect: Option<ManaSideEffect> = None;
         let mut activation_conditions: Vec<crate::activated::ActivationRestriction> = Vec::new();
@@ -155,6 +156,10 @@ impl EffectWindow {
                 }
                 ManaOutputModifier::TapControlledArtifact => {
                     tap_controlled_artifact = true;
+                    cursor = *output;
+                }
+                ManaOutputModifier::DiscardHand => {
+                    discard_hand = true;
                     cursor = *output;
                 }
                 ManaOutputModifier::Restrict(rule) => {
@@ -311,6 +316,7 @@ impl EffectWindow {
                         ability,
                         parent,
                         tap,
+                        discard_hand,
                         current.has_type(CardType::Land),
                         inner,
                     )
@@ -348,6 +354,7 @@ impl EffectWindow {
                         ability,
                         parent,
                         false,
+                        discard_hand,
                         current.has_type(CardType::Land),
                         inner,
                     )

@@ -60,6 +60,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Noble".to_string(),
         "Scout".to_string(),
         "Human".to_string(),
+        "Insect".to_string(),
         "Knight".to_string(),
         "Kobold".to_string(),
         "Kor".to_string(),
@@ -28866,6 +28867,219 @@ fn lane_a_wave_a12_xathrid_demon_upkeep_cant_sacrifice_taps_and_loses_life() {
         "Alice must lose 7 life when Xathrid Demon cannot sacrifice another creature"
     );
     assert_eq!(life(&game, BOB), 20.into());
+}
+
+// ============================================================================
+// Primitive Lifecycle Matrix Tests (CR 604.3, 605.1a/b, 608, 614.12, 616)
+// ============================================================================
+
+#[test]
+fn lifecycle_matrix_cr604_3_grist_off_battlefield_vs_on_battlefield() {
+    let vocab = test_vocab();
+    let grist = try_compile_card(
+        &vocab,
+        "Grist, the Hunger Tide",
+        "Legendary Artifact",
+        Some("{1}{B}{G}"),
+        None,
+        "As long as Grist isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types.",
+    )
+    .expect("off-battlefield CDA card must compile");
+
+    let game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: grist.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: grist.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: grist,
+            },
+        ],
+        &[],
+    );
+
+    let hand_view = game
+        .execution()
+        .current_characteristics(object(&game, 1).id())
+        .expect("eval")
+        .expect("hand view");
+    let gy_view = game
+        .execution()
+        .current_characteristics(object(&game, 2).id())
+        .expect("eval")
+        .expect("gy view");
+    let bf_view = game
+        .execution()
+        .current_characteristics(object(&game, 3).id())
+        .expect("eval")
+        .expect("bf view");
+
+    assert!(
+        hand_view.is_creature(),
+        "CR 604.3: Grist is a creature in hand"
+    );
+    assert_eq!(
+        hand_view
+            .power_toughness
+            .as_ref()
+            .map(|pt| (&pt.derived.power, &pt.derived.toughness)),
+        Some((&1.into(), &1.into())),
+        "CR 604.3: Grist is 1/1 in hand"
+    );
+    assert!(
+        gy_view.is_creature(),
+        "CR 604.3: Grist is a creature in graveyard"
+    );
+    assert!(
+        !bf_view.is_creature(),
+        "CR 604.3: Grist is NOT a creature while on the battlefield"
+    );
+}
+
+#[test]
+fn lifecycle_matrix_cr605_1a_lions_eye_diamond_mana_ability_discards_hand_and_sacrifices() {
+    let vocab = test_vocab();
+    let led = try_compile_card(
+        &vocab,
+        "Lion's Eye Diamond",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "Discard your hand, Sacrifice this artifact: Add three mana of any one color. Activate only as an instant.",
+    )
+    .expect("Lion's Eye Diamond must compile");
+    assert!(
+        !led.mana.is_empty(),
+        "CR 605.1a: Lion's Eye Diamond must lower as a mana ability, not a stack activated ability"
+    );
+    assert!(
+        led.activated.is_empty(),
+        "CR 605.1a: Lion's Eye Diamond must not fall back to stack-using activated abilities"
+    );
+
+    let bear = try_compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    )
+    .expect("Grizzly Bears");
+
+    let game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: led,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[],
+    );
+
+    let led_id = object(&game, 1).id();
+    let mana_ref = game
+        .execution()
+        .current_characteristics(led_id)
+        .expect("eval")
+        .expect("view")
+        .mana_abilities()
+        .into_iter()
+        .next()
+        .expect("LED exposes an activatable mana ability");
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: led_id,
+            ability: mana_ref,
+        },
+    )
+    .into_state();
+    let decision = game
+        .pending_decision()
+        .expect("LED prompts for mana color")
+        .id();
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::Reply {
+            decision,
+            choice: DecisionReply::ManaColor(ManaType::Blue),
+        },
+    )
+    .into_state();
+
+    assert_eq!(game.execution().mana(ALICE, ManaType::Blue), 3.into());
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Graveyard(ALICE));
+}
+
+#[test]
+fn lifecycle_matrix_cr608_ability_resolution_count_increments_at_start() {
+    let vocab = test_vocab();
+    let omnath = try_compile_card(
+        &vocab,
+        "Omnath, Locus of Creation",
+        "Legendary Creature — Elemental",
+        Some("{R}{G}{W}{U}"),
+        Some(("4", "4")),
+        "When Omnath, Locus of Creation enters, draw a card.\nLandfall — Whenever a land you control enters, you gain 4 life if this is the first time this ability has resolved this turn. If it's the second time, add {R}{G}{W}{U}. If it's the third time, Omnath deals 4 damage to each opponent and each planeswalker you don't control.",
+    )
+    .expect("Omnath must compile");
+    let forest =
+        try_compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "").expect("Forest");
+
+    let game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: omnath,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forest,
+            },
+        ],
+        &[],
+    );
+
+    let land_id = object(&game, 2).id();
+    let game = advance(&game, ALICE, GameCommand::PlayLand { land: land_id }).into_state();
+    let game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        24.into(),
+        "1st landfall resolution must see AbilityResolvedCountThisTurn == 1 and gain 4 life"
+    );
 }
 
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]

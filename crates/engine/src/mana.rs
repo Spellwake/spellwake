@@ -1266,6 +1266,8 @@ pub enum ManaOutputModifier {
     Sacrifice(ManaSacrificeCost),
     /// Tap an untapped controlled artifact instead of tapping the source.
     TapControlledArtifact,
+    /// Discard the activating player's hand as part of the mana ability's cost (Lion's Eye Diamond).
+    DiscardHand,
     /// Activation requires controlling at least `minimum` battlefield permanents matching `selector`.
     RequirePermanents {
         selector: Box<PermanentSelector>,
@@ -1436,6 +1438,9 @@ impl ManaOutput {
     #[must_use]
     pub fn tap_controlled_artifact(self) -> Self {
         self.with_modifier(ManaOutputModifier::TapControlledArtifact)
+    }
+    pub fn discard_hand(self) -> Self {
+        self.with_modifier(ManaOutputModifier::DiscardHand)
     }
 
     /// Require controlling at least `minimum` battlefield permanents matching `selector`.
@@ -1634,6 +1639,7 @@ impl ManaOutput {
                     ManaOutputModifier::TapControlledArtifact => {
                         matches!(output.as_ref(), Self::Fixed(_))
                     }
+                    ManaOutputModifier::DiscardHand => true,
                     ManaOutputModifier::RequirePermanents { selector, minimum } => {
                         minimum.is_positive()
                             && selector.validate(vocabulary).is_ok()

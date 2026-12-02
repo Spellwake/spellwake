@@ -5252,7 +5252,7 @@ impl EffectWindow {
         if inputs.is_empty() {
             return Ok(());
         }
-        let (window, objects) = self.window.record_token_creations(
+        let (window, objects) = self.window.record_event_token_creations(
             self.window.revision(),
             inputs,
             &self.creature_vocabulary,
