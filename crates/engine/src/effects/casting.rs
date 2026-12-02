@@ -518,7 +518,7 @@ impl EffectWindow {
             && !via_granted_escape
             && matches!(
                 program.conditional_cost,
-                Some(crate::program::ConditionalCastCost::Bestow(_))
+                Some(crate::program::ConditionalCastCost::Bestow { .. })
             );
         let current = if from_foretell
             || cast_bestowed
@@ -2344,7 +2344,7 @@ impl EffectWindow {
                 ConditionalCastCost::Sneak(_) => sneak_defender.is_some(),
                 ConditionalCastCost::Mutate(_) => cast_mutating,
                 ConditionalCastCost::MutateHybrid(costs) => cast_mutating && !costs.is_empty(),
-                ConditionalCastCost::Bestow(_) => cast_bestowed,
+                ConditionalCastCost::Bestow { .. } => cast_bestowed,
                 ConditionalCastCost::Escape { exile, .. } => {
                     via_escape && escape_cards == usize::from(*exile)
                 }
@@ -2355,7 +2355,7 @@ impl EffectWindow {
                     .is_some_and(|types| {
                         !types.is_disjoint(&current_spell.current_creature_subtypes)
                     }),
-                ConditionalCastCost::Freerunning(_) => self
+                ConditionalCastCost::Freerunning { .. } => self
                     .cast_history
                     .as_ref()
                     .is_some_and(|h| h.freerunning.contains(&actor)),
@@ -2559,8 +2559,12 @@ impl EffectWindow {
         } else if via_granted_flashback && self.granted_flashback_costs.contains_key(&spell) {
             0
         } else if payment.use_alternative
-            && let Some(crate::program::ConditionalCastCost::EndStepExtra { x_symbols, .. }) =
-                &current_spell.printed_text.conditional_cost
+            && let Some(
+                crate::program::ConditionalCastCost::EndStepExtra { x_symbols, .. }
+                | crate::program::ConditionalCastCost::Overload { x_symbols, .. }
+                | crate::program::ConditionalCastCost::Bestow { x_symbols, .. }
+                | crate::program::ConditionalCastCost::Freerunning { x_symbols, .. },
+            ) = &current_spell.printed_text.conditional_cost
         {
             *x_symbols
         } else {
@@ -2596,6 +2600,14 @@ impl EffectWindow {
                             ..
                         }
                         | crate::program::ConditionalCastCost::EndStepExtra {
+                            extra_costs: extra,
+                            ..
+                        }
+                        | crate::program::ConditionalCastCost::Bestow {
+                            extra_costs: extra,
+                            ..
+                        }
+                        | crate::program::ConditionalCastCost::Freerunning {
                             extra_costs: extra,
                             ..
                         }
@@ -2679,7 +2691,10 @@ impl EffectWindow {
                         && !(cast.kind == ExileCastAbility::Madness
                             && (priced_x_symbols != 0 || active_madness_extra_uses_x))
                 })
-                || (payment.use_alternative && !via_granted_escape);
+                || (payment.use_alternative
+                    && !via_granted_escape
+                    && priced_x_symbols == 0
+                    && !active_alt_extra_uses_x);
             if x < 0.into()
                 || (priced_x_symbols == 0 && (cast_for_miracle || cast_for_madness)
                     || program.x_mana_symbols != 0

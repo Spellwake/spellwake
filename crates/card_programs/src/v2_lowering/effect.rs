@@ -1184,6 +1184,39 @@ pub(crate) fn lower_effects_into(
             }
         }
 
+        // 3a2b. Fuse `[PromptChoice(ChooseObject(TargetObject(Exact(1)))), ForEach(Object(ChosenThisWay), body)]`
+        //       by registering the single target and lowering `body` directly against it (e.g. March of Progress).
+        if !acc.target_set
+            && let v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind:
+                    v2::ChoiceKind::ChooseObject(
+                        target_subj @ v2::SubjectRef::TargetObject {
+                            count: v2::TargetCount::Exact(1),
+                            another: false,
+                            ..
+                        },
+                    ),
+            } = &effects[i]
+            && let Some(v2::Effect::ForEach {
+                over: v2::ForEachDomain::Object(over_flt),
+                body: loop_body,
+            }) = effects.get(i + 1)
+            && over_flt.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ChosenThisWay)
+                )
+            })
+        {
+            let (bt, tc) = atoms::lower_subject_to_target(target_subj, ctx)?;
+            acc.register_target(bt, tc)?;
+            sync_ctx_target_flags(acc, ctx);
+            lower_effects_into(loop_body, acc, ctx)?;
+            i += 2;
+            continue;
+        }
+
         // 3a3. Fuse `[DealDamage, ApplyReplacement(Dies(...) => Exile)]` (or conditional creature check) into `exile_if_dies`.
         if let Some(next_i) = try_fuse_deal_damage_exile_if_dies(effects, i, acc, ctx)? {
             i = next_i;
@@ -20256,12 +20289,19 @@ fn try_fuse_temp_cast_permission_riders(
         }
     }
 
-    // 2. `[ScopedDuration(UntilEndOfTurn, body), BranchCondition(PriorActionMatched(CastThisWay), then_body)]`
-    //    (Gwenom, Nashi, Osteomancer Adept).
-    if let v2::Effect::ScopedDuration {
-        duration: v2::Duration::UntilEndOfTurn,
-        body: scoped_body,
-    } = &effects[i]
+    // 2. `[ScopedDuration(UntilEndOfTurn, body) | Optional(..), BranchCondition(PriorActionMatched(CastThisWay), then_body)]`
+    //    (Gwenom, Nashi, Osteomancer Adept, Xander's Pact, Inside Information).
+    let scoped_body_opt: Option<&[v2::Effect]> = match &effects[i] {
+        v2::Effect::ScopedDuration {
+            duration: v2::Duration::UntilEndOfTurn,
+            body,
+        } => Some(body.as_slice()),
+        eff @ (v2::Effect::Optional { .. } | v2::Effect::MutatePlayer { .. }) => {
+            Some(std::slice::from_ref(eff))
+        }
+        _ => None,
+    };
+    if let Some(scoped_body) = scoped_body_opt
         && let Some(v2::Effect::BranchCondition {
             condition:
                 v2::ConditionExpr::PriorActionMatched {
@@ -20280,7 +20320,7 @@ fn try_fuse_temp_cast_permission_riders(
                 actor: v2::PlayerRef::You,
                 body: opt_body,
             },
-        ] = scoped_body.as_slice()
+        ] = scoped_body
             && let [
                 v2::Effect::MutatePlayer {
                     player: v2::PlayerRef::You,
@@ -20380,14 +20420,20 @@ fn try_fuse_temp_cast_permission_riders(
             && let v2::StaticAbility::AlternativeCost(costs) = alt_st.as_ref()
             && static_ability::is_pay_life_equal_to_mv_cost(costs)
         {
-            // Nashi: `Optional([GrantPlayPermission { cast_only: false, subject: OneOfThem(Const(1)), free: false }])`
-            if let [
-                v2::Effect::Optional {
-                    actor: v2::PlayerRef::You,
-                    body: opt_body,
-                },
-            ] = scoped_body.as_slice()
-                && let [
+            // Nashi / Xander's Pact / Inside Information:
+            // `[Optional([GrantPlayPermission(...)])]` or `[GrantPlayPermission(...)]`
+            let play_perm_inner: Option<&[v2::Effect]> = match scoped_body {
+                [
+                    v2::Effect::Optional {
+                        actor: v2::PlayerRef::You,
+                        body: opt_body,
+                    },
+                ] => Some(opt_body.as_slice()),
+                [v2::Effect::MutatePlayer { .. }] => Some(scoped_body),
+                _ => None,
+            };
+            if let Some(
+                [
                     v2::Effect::MutatePlayer {
                         player: v2::PlayerRef::You,
                         mutation:
@@ -20398,17 +20444,34 @@ fn try_fuse_temp_cast_permission_riders(
                             },
                         ..
                     },
-                ] = opt_body.as_slice()
-                && matches!(
+                ],
+            ) = play_perm_inner
+                && (matches!(
                     subject.as_ref(),
                     v2::SubjectRef::OneOfThem(v2::ValueExpr::Const(1))
-                )
+                        | v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::ThoseCards
+                                | v2::AnaphoraRef::Them
+                                | v2::AnaphoraRef::ThatCard
+                        )
+                ) || matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Group(flt)
+                        if matches!(
+                            flt.predicates.as_slice(),
+                            [v2::FilterPredicate::AmongPriorCards]
+                        )
+                ))
             {
+                let once_each_turn = matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::OneOfThem(v2::ValueExpr::Const(1))
+                );
                 let spec = spellwake_engine::characteristics::ZoneCastPermissionSpec {
                     zones: vec![spellwake_engine::characteristics::CastPermissionZone::Exile],
                     filter: Box::new(spellwake_engine::program::ObjectFilter::any()),
                     lands_allowed: !*cast_only,
-                    once_each_turn: true,
+                    once_each_turn,
                     own_turn_only: false,
                     without_paying_mana_cost: false,
                     pay_life_equal_to_mv: true,
@@ -20457,7 +20520,7 @@ fn try_fuse_temp_cast_permission_riders(
                     actor: v2::PlayerRef::You,
                     body: play_body,
                 },
-            ] = scoped_body.as_slice()
+            ] = scoped_body
                 && let [
                     v2::Effect::MutatePlayer {
                         player: v2::PlayerRef::You,
@@ -24468,12 +24531,11 @@ fn try_fuse_prevent_damage_shield_followup(
         saved_ctx.restore(ctx);
         return Ok(None);
     }
-    let Ok([Instruction::ApplyContinuous(mut spec)]) =
-        <[Instruction; 1]>::try_from(temp_acc.instructions)
-    else {
+    let Some(Instruction::ApplyContinuous(mut spec)) = temp_acc.instructions.pop() else {
         saved_ctx.restore(ctx);
         return Ok(None);
     };
+    let prefix_instructions = temp_acc.instructions;
     let ContinuousPayload::TemporaryRule(ref mut rule) = spec.payload else {
         saved_ctx.restore(ctx);
         return Ok(None);
@@ -24570,24 +24632,44 @@ fn try_fuse_prevent_damage_shield_followup(
             trigger: v2::DelayedTriggerKind::WhenDamagePrevented,
             body: then_body,
         } => {
-            let mut rewritten = then_body.clone();
-            rewrite_prevented_amount_in_effects(&mut rewritten);
-            let prev_in_trigger = ctx.in_trigger;
-            ctx.in_trigger = true;
-            let body_res = lower_effect_body(&rewritten, ctx);
-            ctx.in_trigger = prev_in_trigger;
-            let Ok(mut body) = body_res else {
-                saved_ctx.restore(ctx);
-                return Ok(None);
-            };
-            if body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
-                followup_target = Some(std::mem::replace(&mut body.target, BodyTarget::None));
+            if let [
+                v2::Effect::DealDamage {
+                    source: v2::SubjectRef::SelfObject,
+                    target:
+                        v2::SubjectRef::Player(
+                            v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController,
+                        ),
+                    amount:
+                        v2::ValueExpr::PriorActionCount(
+                            v2::PriorActionKind::DamagePreventedThisWay
+                            | v2::PriorActionKind::DealtDamageThisWay
+                            | v2::PriorActionKind::ThatMany,
+                        ),
+                    divided_by: None,
+                },
+            ] = then_body.as_slice()
+            {
+                DamagePreventFollowup::DealPreventedToSourceController
+            } else {
+                let mut rewritten = then_body.clone();
+                rewrite_prevented_amount_in_effects(&mut rewritten);
+                let prev_in_trigger = ctx.in_trigger;
+                ctx.in_trigger = true;
+                let body_res = lower_effect_body(&rewritten, ctx);
+                ctx.in_trigger = prev_in_trigger;
+                let Ok(mut body) = body_res else {
+                    saved_ctx.restore(ctx);
+                    return Ok(None);
+                };
+                if body.target != BodyTarget::None && !temp_acc.target_set && !acc.target_set {
+                    followup_target = Some(std::mem::replace(&mut body.target, BodyTarget::None));
+                }
+                if !is_inline_prevent_followup_body_supported(&body) {
+                    saved_ctx.restore(ctx);
+                    return Ok(None);
+                }
+                DamagePreventFollowup::InlineBody(Box::new(body))
             }
-            if !is_inline_prevent_followup_body_supported(&body) {
-                saved_ctx.restore(ctx);
-                return Ok(None);
-            }
-            DamagePreventFollowup::InlineBody(Box::new(body))
         }
         _ => {
             saved_ctx.restore(ctx);
@@ -24610,6 +24692,9 @@ fn try_fuse_prevent_damage_shield_followup(
         sync_ctx_target_flags(acc, ctx);
     }
     *shield_followup = Some(Box::new(followup));
+    for inst in prefix_instructions {
+        acc.push(inst);
+    }
     acc.push(Instruction::ApplyContinuous(spec));
     Ok(Some(i + 2))
 }

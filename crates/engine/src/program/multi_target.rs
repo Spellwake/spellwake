@@ -1242,6 +1242,13 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
             if let Some(p) = players {
                 collect_affected_players_bindings(p, out);
             }
+            if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                event: crate::characteristics::ReplaceableEvent::RollDice { player },
+                ..
+            } = ability.as_ref()
+            {
+                collect_affected_players_bindings(player, out);
+            }
             if let crate::characteristics::StaticContinuousAbility::DamageRule {
                 rule:
                     crate::characteristics::StaticDamageRule::ModifyDamage {

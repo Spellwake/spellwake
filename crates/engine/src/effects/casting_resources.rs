@@ -585,6 +585,14 @@ impl EffectWindow {
                                         extra_costs: extra,
                                         ..
                                     }
+                                    | crate::program::ConditionalCastCost::Bestow {
+                                        extra_costs: extra,
+                                        ..
+                                    }
+                                    | crate::program::ConditionalCastCost::Freerunning {
+                                        extra_costs: extra,
+                                        ..
+                                    }
                             ) if !extra.is_empty()
                         ) =>
                 {
@@ -1303,7 +1311,9 @@ impl EffectWindow {
                 }
                 Some(
                     crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }
-                    | crate::program::ConditionalCastCost::EndStepExtra { extra_costs, .. },
+                    | crate::program::ConditionalCastCost::EndStepExtra { extra_costs, .. }
+                    | crate::program::ConditionalCastCost::Bestow { extra_costs, .. }
+                    | crate::program::ConditionalCastCost::Freerunning { extra_costs, .. },
                 ) => {
                     supplementary.extend(
                         extra_costs

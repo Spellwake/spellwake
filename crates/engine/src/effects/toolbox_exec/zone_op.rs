@@ -1535,13 +1535,22 @@ impl EffectWindow {
                         }
                     }
                     self.window = window;
+                    let mut entered_bf_ids = Vec::new();
+                    for mv in &movements {
+                        if mv.after.zone() == ObjectZone::Battlefield {
+                            let new_id = mv.after.id();
+                            self.characteristics.register_battlefield_entry(new_id)?;
+                            entered_bf_ids.push(new_id);
+                        }
+                    }
+                    if !entered_bf_ids.is_empty() {
+                        self.apply_battlefield_entry_replacements(&entered_bf_ids)?;
+                    }
                     for mv in &mut movements {
                         if mv.after.zone() != ObjectZone::Battlefield {
                             continue;
                         }
                         let new_id = mv.after.id();
-                        self.characteristics.register_battlefield_entry(new_id)?;
-                        self.apply_battlefield_entry_replacements(&[new_id])?;
                         if *tapped && let Ok(updated) = self.window.enter_tapped(new_id) {
                             mv.after = updated;
                         }

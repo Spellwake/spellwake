@@ -27481,7 +27481,6 @@ Dredge 2",
     );
 }
 
-
 #[test]
 fn wave_b11_gather_specimens_and_mystic_reflection_runtime() {
     let vocab = test_vocab();
@@ -27768,6 +27767,388 @@ fn wave_b11_pyramids_replaces_land_destruction_one_shot() {
         object(&game, 2).zone(),
         ObjectZone::Graveyard(ALICE),
         "Pyramids replacement shield must be one-shot, allowing the second Stone Rain to destroy the land"
+    );
+}
+
+#[test]
+fn lane_a_wave_a11_swans_of_bryn_argoll_prevents_damage_and_source_controller_draws() {
+    let mut members: Vec<String> = test_vocab().members().to_vec();
+    for extra in ["Bird", "Spirit"] {
+        if !members.iter().any(|m| m == extra) {
+            members.push(extra.to_string());
+        }
+    }
+    members.sort();
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab"),
+    );
+    let swans = compile_card(
+        &vocab,
+        "Swans of Bryn Argoll",
+        "Creature — Bird Spirit",
+        Some("{2}{W/U}{W/U}"),
+        Some(("4", "3")),
+        "Flying\nIf a source would deal damage to this creature, prevent that damage. The source's controller draws cards equal to the damage prevented this way.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swans,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        10,
+    );
+
+    let swans_id = object(&game, 1).id();
+    let shock_id = object(&game, 2).id();
+    let alice_hand_before = hand_count(&game, ALICE);
+    let bob_hand_before = hand_count(&game, BOB);
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shock_id,
+            target: Some(TargetRef::Object(swans_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "Swans of Bryn Argoll must prevent Shock damage and stay on the battlefield"
+    );
+    assert_eq!(
+        hand_count(&game, ALICE),
+        alice_hand_before - 1 + 2,
+        "Damage source controller (Alice) must draw 2 cards for the 2 prevented damage"
+    );
+    assert_eq!(
+        hand_count(&game, BOB),
+        bob_hand_before,
+        "Swans controller (Bob) must not draw cards when Alice's source is prevented"
+    );
+}
+
+#[test]
+fn lane_a_wave_a11_street_spasm_overload_x_scales_damage_and_cost() {
+    let vocab = Arc::new(test_vocab());
+    let street_spasm = compile_card(
+        &vocab,
+        "Street Spasm",
+        "Instant",
+        Some("{X}{R}"),
+        None,
+        "Street Spasm deals X damage to target creature without flying you don't control.\nOverload {X}{X}{R}{R}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let flyer = compile_card(
+        &vocab,
+        "Cloud Angel",
+        "Creature — Angel",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: street_spasm,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: flyer,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (ALICE, ManaType::Colourless, 4)],
+        10,
+    );
+
+    let spasm_id = object(&game, 1).id();
+    // Cast Street Spasm overloaded with X=2, paying {X}{X}{R}{R} = {4}{R}{R}.
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spasm_id,
+            target: None,
+            payment: CastingPayment {
+                use_alternative: true,
+                chosen_x: Some(2.into()),
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Overloaded Street Spasm with X=2 must deal 2 damage and kill Bob's 2/2 non-flying Bear"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Battlefield,
+        "Overloaded Street Spasm must not damage Bob's flying creature"
+    );
+}
+
+#[test]
+fn lane_a_wave_a11_waterbend_x_pays_with_tapped_helpers_and_mana() {
+    let vocab = Arc::new(test_vocab());
+    let restoration = compile_card(
+        &vocab,
+        "Waterbender's Restoration",
+        "Instant — Lesson",
+        Some("{W}{U}"),
+        None,
+        "As an additional cost to cast this spell, waterbend {X}.\nExile X target creatures you control. Return those cards to the battlefield under their owner's control at the beginning of the next end step.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: restoration,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        10,
+    );
+
+    let spell_id = object(&game, 1).id();
+    let bear1_id = object(&game, 2).id();
+    let bear2_id = object(&game, 3).id();
+
+    // Waterbend {X} with X=2: pay {W}{U} for spell + tap bear1 for {1} + pay {1} generic.
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                permanent_targets: vec![TargetRef::Object(bear1_id), TargetRef::Object(bear2_id)],
+                objects: vec![CastResource::ExtraCost(bear1_id)],
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "Waterbender's Restoration with X=2 must exile the first targeted creature"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Exile,
+        "Waterbender's Restoration with X=2 must exile the second targeted creature"
+    );
+}
+
+#[test]
+fn lane_a_wave_a11_kicker_modal_inscription_of_ruin_bounds() {
+    let vocab = Arc::new(test_vocab());
+    let inscription = compile_card(
+        &vocab,
+        "Inscription of Ruin",
+        "Sorcery",
+        Some("{2}{B}"),
+        None,
+        "Kicker {2}{B}{B}\nChoose one. If this spell was kicked, choose any number instead.\n• Target opponent discards two cards.\n• Return target creature card with mana value 2 or less from your graveyard to the battlefield.\n• Destroy target creature with mana value 3 or less.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: inscription,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 3),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        10,
+    );
+
+    let spell_id = object(&game, 1).id();
+    let alice_gy_bear = object(&game, 2).id();
+    let bob_bf_bear = object(&game, 3).id();
+
+    // Unkicked must reject choosing 2 modes.
+    let unkicked_two = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 2)]),
+                modes: vec![
+                    spellwake_engine::mana::CastMode {
+                        mode: 1,
+                        target: Some(TargetRef::Object(alice_gy_bear)),
+                        targets: Vec::new(),
+                    },
+                    spellwake_engine::mana::CastMode {
+                        mode: 2,
+                        target: Some(TargetRef::Object(bob_bf_bear)),
+                        targets: Vec::new(),
+                    },
+                ],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        unkicked_two.is_err(),
+        "Unkicked Inscription of Ruin must reject choosing 2 modes"
+    );
+
+    // Kicked ({2}{B} + {2}{B}{B} = {4}{B}{B}{B}) allows choosing 2 modes and resolves both.
+    let mut kicked_additional = std::collections::BTreeMap::new();
+    kicked_additional.insert(0usize, 1.into());
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3), (ManaType::Colourless, 4)]),
+                additional: kicked_additional,
+                modes: vec![
+                    spellwake_engine::mana::CastMode {
+                        mode: 1,
+                        target: Some(TargetRef::Object(alice_gy_bear)),
+                        targets: Vec::new(),
+                    },
+                    spellwake_engine::mana::CastMode {
+                        mode: 2,
+                        target: Some(TargetRef::Object(bob_bf_bear)),
+                        targets: Vec::new(),
+                    },
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Battlefield,
+        "Kicked Inscription of Ruin mode 2 must reanimate Alice's MV 2 creature"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Kicked Inscription of Ruin mode 3 must destroy Bob's MV 2 creature"
     );
 }
 

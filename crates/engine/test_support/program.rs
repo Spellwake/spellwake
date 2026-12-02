@@ -8471,10 +8471,10 @@ pub fn decode_for_owner(
                     ConditionalCostWire::Dash{cost}=>ConditionalCastCost::EndStep{kind:spellwake_engine::program::EndStepCast::Dash,mana:cost.native()?},
                     ConditionalCostWire::Blitz{cost}=>ConditionalCastCost::EndStep{kind:spellwake_engine::program::EndStepCast::Blitz,mana:cost.native()?},
                     ConditionalCostWire::Warp{cost}=>ConditionalCastCost::EndStep{kind:spellwake_engine::program::EndStepCast::Warp,mana:cost.native()?},
-                    ConditionalCostWire::Overload{cost,each}=>ConditionalCastCost::Overload {mana:cost.native()?,each:Box::new(each.native(vocabulary)?)},
+                    ConditionalCostWire::Overload{cost,each}=>ConditionalCastCost::Overload {mana:cost.native()?,x_symbols:0,each:Box::new(each.native(vocabulary)?)},
                     ConditionalCostWire::Cleave{cost,unbracketed}=>ConditionalCastCost::Cleave{mana:cost.native()?,unbracketed:Box::new(unbracketed.native(vocabulary)?)},
                     ConditionalCostWire::Prowl{cost}=>ConditionalCastCost::Prowl(cost.native()?),
-                    ConditionalCostWire::Freerunning{cost}=>ConditionalCastCost::Freerunning(cost.native()?),
+                    ConditionalCostWire::Freerunning{cost}=>ConditionalCastCost::Freerunning{mana:cost.native()?,x_symbols:0,extra_costs:Vec::new()},
                     ConditionalCostWire::Mayhem{cost}=>ConditionalCastCost::Mayhem(cost.native()?),
                     ConditionalCostWire::ExileHandCards {cost,count,color:label} => ConditionalCastCost::ExileHandCards {mana:cost.native()?,count,color:color(&label)?},
                     ConditionalCostWire::TapPermanents {cost,count,quality}=>ConditionalCastCost::TapPermanents {mana:cost.native()?,count,quality:match quality.as_str() {"Artifact"=>spellwake_engine::program::CastTapQuality::Artifact,"FlyingCreature"=>spellwake_engine::program::CastTapQuality::FlyingCreature,_=>return Err("unknown tap quality".into())}},
@@ -8484,7 +8484,11 @@ pub fn decode_for_owner(
                     ConditionalCostWire::Evoke{cost}=>ConditionalCastCost::Evoke(cost.native()?),
                     ConditionalCostWire::Mutate {cost}=>ConditionalCastCost::Mutate(cost.native()?),
                     ConditionalCostWire::Bestow { cost } => {
-                        ConditionalCastCost::Bestow(cost.native()?)
+                        ConditionalCastCost::Bestow {
+                            mana: cost.native()?,
+                            x_symbols: 0,
+                            extra_costs: Vec::new(),
+                        }
                     }
                     ConditionalCostWire::ControlsCommander { cost } => ConditionalCastCost::ControlsCommander(cost.native()?),
                     ConditionalCostWire::Surge { cost } => {
@@ -13751,14 +13755,14 @@ pub fn printed_text(value: &PrintedText) -> Value {
             ConditionalCastCost::EndStep { kind, mana } => {
                 json!({"tag":format!("{kind:?}"),"cost":cost(mana)})
             }
-            ConditionalCastCost::Overload { mana, each } => {
+            ConditionalCastCost::Overload { mana, each, .. } => {
                 json!({"tag":"Overload","cost":cost(mana),"each":body(each)})
             }
             ConditionalCastCost::Cleave { mana, unbracketed } => {
                 json!({"tag":"Cleave","cost":cost(mana),"unbracketed":body(unbracketed)})
             }
             ConditionalCastCost::Prowl(price) => json!({"tag":"Prowl","cost":cost(price)}),
-            ConditionalCastCost::Freerunning(price) => {
+            ConditionalCastCost::Freerunning { mana: price, .. } => {
                 json!({"tag":"Freerunning","cost":cost(price)})
             }
             ConditionalCastCost::Mayhem(price) => json!({"tag":"Mayhem","cost":cost(price)}),
@@ -13793,7 +13797,9 @@ pub fn printed_text(value: &PrintedText) -> Value {
                 json!({"tag":"CastTransformed","cost":cost(price)})
             }
             ConditionalCastCost::Mutate(price) => json!({"tag":"Mutate","cost":cost(price)}),
-            ConditionalCastCost::Bestow(price) => json!({"tag":"Bestow","cost":cost(price)}),
+            ConditionalCastCost::Bestow { mana: price, .. } => {
+                json!({"tag":"Bestow","cost":cost(price)})
+            }
             ConditionalCastCost::ControlsCommander(price) => {
                 json!({"tag":"ControlsCommander","cost":cost(price)})
             }
@@ -14149,14 +14155,14 @@ pub fn view(value: &Program) -> Value {
             ConditionalCastCost::EndStep { kind, mana } => {
                 json!({"tag":format!("{kind:?}"),"cost":cost(mana)})
             }
-            ConditionalCastCost::Overload { mana, each } => {
+            ConditionalCastCost::Overload { mana, each, .. } => {
                 json!({"tag":"Overload","cost":cost(mana),"each":body(each)})
             }
             ConditionalCastCost::Cleave { mana, unbracketed } => {
                 json!({"tag":"Cleave","cost":cost(mana),"unbracketed":body(unbracketed)})
             }
             ConditionalCastCost::Prowl(price) => json!({"tag":"Prowl","cost":cost(price)}),
-            ConditionalCastCost::Freerunning(price) => {
+            ConditionalCastCost::Freerunning { mana: price, .. } => {
                 json!({"tag":"Freerunning","cost":cost(price)})
             }
             ConditionalCastCost::Mayhem(price) => json!({"tag":"Mayhem","cost":cost(price)}),
@@ -14191,7 +14197,9 @@ pub fn view(value: &Program) -> Value {
                 json!({"tag":"CastTransformed","cost":cost(price)})
             }
             ConditionalCastCost::Mutate(price) => json!({"tag":"Mutate","cost":cost(price)}),
-            ConditionalCastCost::Bestow(price) => json!({"tag":"Bestow","cost":cost(price)}),
+            ConditionalCastCost::Bestow { mana: price, .. } => {
+                json!({"tag":"Bestow","cost":cost(price)})
+            }
             ConditionalCastCost::ControlsCommander(price) => {
                 json!({"tag":"ControlsCommander","cost":cost(price)})
             }

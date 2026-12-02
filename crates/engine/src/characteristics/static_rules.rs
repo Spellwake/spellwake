@@ -2197,9 +2197,21 @@ impl StaticContinuousAbility {
                                     return Err(CharacteristicDefinitionError::EmptyParts);
                                 }
                                 if let DamagePreventFollowup::InlineBody(body) = followup {
+                                    let rep_spec = crate::program::TriggerSpec::new(
+                                        crate::program::TriggerEvent::StepBegan {
+                                            step: crate::turn::Step::Upkeep,
+                                            player: crate::program::TriggerPlayerScope::Relation(
+                                                crate::program::PlayerRelation::AnyParticipant,
+                                            ),
+                                        },
+                                    );
                                     body.validate_in(
                                         vocabulary,
-                                        crate::program::BodyContext::ACTIVATED,
+                                        crate::program::BodyContext::TriggerBound {
+                                            condition: &rep_spec,
+                                            grouping:
+                                                crate::program::TriggerGrouping::EachOccurrence,
+                                        },
                                     )
                                     .map_err(|_| {
                                         CharacteristicDefinitionError::InvalidKeywordGrant

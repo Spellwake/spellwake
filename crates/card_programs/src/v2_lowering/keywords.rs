@@ -2298,8 +2298,22 @@ pub(crate) fn apply_face_keyword(
 
         // Bestow / Surge / Spectacle / Prowl / Freerunning / Sneak / Mayhem / Mutate / WebSlinging / Harmonize
         v2::KeywordKind::Bestow => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:bestow-cost")?;
-            set_conditional_cost(program, ConditionalCastCost::Bestow(mana))
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:bestow-cost"));
+            };
+            let (mana, x_symbols, hybrids, extra_costs) =
+                extract_keyword_activation_cost_with_x(costs, ctx, "v2:kw:bestow-cost")?;
+            if !hybrids.is_empty() {
+                return Err(LoweringError::Unsupported("v2:kw:bestow-cost"));
+            }
+            set_conditional_cost(
+                program,
+                ConditionalCastCost::Bestow {
+                    mana,
+                    x_symbols,
+                    extra_costs,
+                },
+            )
         }
         v2::KeywordKind::Surge => {
             let mana = extract_single_fixed_mana(&spec.param, "v2:kw:surge-cost")?;
@@ -2314,8 +2328,22 @@ pub(crate) fn apply_face_keyword(
             set_conditional_cost(program, ConditionalCastCost::Prowl(mana))
         }
         v2::KeywordKind::Freerunning => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:freerunning-cost")?;
-            set_conditional_cost(program, ConditionalCastCost::Freerunning(mana))
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:freerunning-cost"));
+            };
+            let (mana, x_symbols, hybrids, extra_costs) =
+                extract_keyword_activation_cost_with_x(costs, ctx, "v2:kw:freerunning-cost")?;
+            if !hybrids.is_empty() {
+                return Err(LoweringError::Unsupported("v2:kw:freerunning-cost"));
+            }
+            set_conditional_cost(
+                program,
+                ConditionalCastCost::Freerunning {
+                    mana,
+                    x_symbols,
+                    extra_costs,
+                },
+            )
         }
         v2::KeywordKind::Sneak => {
             let mana = extract_single_fixed_mana(&spec.param, "v2:kw:sneak-cost")?;

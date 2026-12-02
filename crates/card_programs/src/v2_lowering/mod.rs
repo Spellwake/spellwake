@@ -7174,4 +7174,179 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a11_cards_lower_and_validate() {
+        let mut members: Vec<String> = test_vocab().members().to_vec();
+        for extra in [
+            "Ally",
+            "Beast",
+            "Beeble",
+            "Bird",
+            "Cat",
+            "Citizen",
+            "Hydra",
+            "Illusion",
+            "Phyrexian",
+            "Robot",
+            "Spirit",
+            "Warrior",
+        ] {
+            if !members.iter().any(|m| m == extra) {
+                members.push(extra.to_string());
+            }
+        }
+        members.sort();
+        let vocab =
+            CreatureTypeVocabulary::new("test".to_string(), [0u8; 32], members).expect("vocab");
+
+        let cases = [
+            (
+                "Foggy Swamp Visions",
+                "Sorcery",
+                Some("{2}{B}"),
+                None,
+                "As an additional cost to cast this spell, waterbend {X}.\nExile X target creature cards from graveyards. For each creature card exiled this way, create a token that's a copy of it. At the beginning of your next end step, sacrifice those tokens.",
+            ),
+            (
+                "Katara, Water Tribe's Hope",
+                "Legendary Creature — Human Warrior Ally",
+                Some("{2}{W}{W}{U}"),
+                Some(("3", "3")),
+                "Vigilance\nWhen Katara enters, create a 1/1 white Ally creature token.\nWaterbend {X}: Creatures you control have base power and toughness X/X until end of turn. X can't be 0. Activate only during your turn.",
+            ),
+            (
+                "Waterbender's Restoration",
+                "Instant — Lesson",
+                Some("{W}{U}"),
+                None,
+                "As an additional cost to cast this spell, waterbend {X}.\nExile X target creatures you control. Return those cards to the battlefield under their owner's control at the beginning of the next end step.",
+            ),
+            (
+                "Crashing Wave",
+                "Sorcery",
+                Some("{U}{U}"),
+                None,
+                "As an additional cost to cast this spell, waterbend {X}.\nTap up to X target creatures, then distribute three stun counters among any number of tapped creatures your opponents control.",
+            ),
+            (
+                "Bamboozling Beeble",
+                "Creature — Beeble",
+                Some("{2}{U}"),
+                Some(("2", "2")),
+                "Protection from Robots\n{1}, {T}: The next time target player would roll one or more dice this turn, instead they roll that many dice plus one and you choose one of those rolls to ignore.",
+            ),
+            (
+                "Viral Spawning",
+                "Sorcery",
+                Some("{2}{G}"),
+                None,
+                "Create a 3/3 green Phyrexian Beast creature token with toxic 1.\nCorrupted — As long as an opponent has three or more poison counters and this card is in your graveyard, it has flashback {2}{G}.",
+            ),
+            (
+                "Swans of Bryn Argoll",
+                "Creature — Bird Spirit",
+                Some("{2}{W/U}{W/U}"),
+                Some(("4", "3")),
+                "Flying\nIf a source would deal damage to this creature, prevent that damage. The source's controller draws cards equal to the damage prevented this way.",
+            ),
+            (
+                "Inscription of Insight",
+                "Sorcery",
+                Some("{3}{U}"),
+                None,
+                "Kicker {2}{U}{U}\nChoose one. If this spell was kicked, choose any number instead.\n• Return up to two target creatures to their owners' hands.\n• Scry 2, then draw two cards.\n• Target player creates an X/X blue Illusion creature token, where X is the number of cards in their hand.",
+            ),
+            (
+                "Inscription of Ruin",
+                "Sorcery",
+                Some("{2}{B}"),
+                None,
+                "Kicker {2}{B}{B}\nChoose one. If this spell was kicked, choose any number instead.\n• Target opponent discards two cards.\n• Return target creature card with mana value 2 or less from your graveyard to the battlefield.\n• Destroy target creature with mana value 3 or less.",
+            ),
+            (
+                "Inscription of Abundance",
+                "Instant",
+                Some("{1}{G}"),
+                None,
+                "Kicker {2}{G}\nChoose one. If this spell was kicked, choose any number instead.\n• Put two +1/+1 counters on target creature.\n• Target player gains X life, where X is the greatest power among creatures they control.\n• Target creature you control fights target creature you don't control.",
+            ),
+            (
+                "Inside Information",
+                "Sorcery",
+                Some("{X}{B}{B}"),
+                None,
+                "Exile the top X cards of target opponent's library. You may play those cards this turn. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost.",
+            ),
+            (
+                "Animal Attendant",
+                "Creature — Human Citizen",
+                Some("{1}{G}"),
+                Some(("1", "2")),
+                "{T}: Add one mana of any color. If that mana is spent to cast a non-Human creature spell, that creature enters with an additional +1/+1 counter on it.",
+            ),
+            (
+                "Diamond Lion",
+                "Artifact Creature — Cat",
+                Some("{2}"),
+                Some(("2", "2")),
+                "{T}, Discard your hand, Sacrifice this creature: Add three mana of any one color. Activate only as an instant.",
+            ),
+            (
+                "Lion's Eye Diamond",
+                "Artifact",
+                Some("{0}"),
+                None,
+                "Discard your hand, Sacrifice this artifact: Add three mana of any one color. Activate only as an instant.",
+            ),
+            (
+                "Street Spasm",
+                "Instant",
+                Some("{X}{R}"),
+                None,
+                "Street Spasm deals X damage to target creature without flying you don't control.\nOverload {X}{X}{R}{R}",
+            ),
+            (
+                "March of Progress",
+                "Sorcery",
+                Some("{2}{U}"),
+                None,
+                "Choose target artifact creature you control. For each creature chosen this way, create a token that's a copy of it.\nOverload {6}{U}",
+            ),
+            (
+                "Escape Detection",
+                "Instant",
+                Some("{2}{U}"),
+                None,
+                "Freerunning—Return a blue creature you control to its owner's hand.\nReturn target creature to its owner's hand.\nDraw a card.",
+            ),
+            (
+                "Nyxborn Hydra",
+                "Enchantment Creature — Hydra",
+                Some("{X}{G}"),
+                Some(("0", "1")),
+                "Bestow {X}{G}{G}\nReach, trample\nThis permanent enters with X +1/+1 counters on it.\nEnchanted creature gets +1/+1 for each +1/+1 counter on this Aura and has reach and trample.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in &cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A11 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

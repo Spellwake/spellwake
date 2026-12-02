@@ -174,6 +174,7 @@ pub(super) fn compile(
         };
         program.conditional_cost = Some(ConditionalCastCost::Overload {
             mana: fixed_cost(price.trim())?,
+            x_symbols: 0,
             each: Box::new(ExecutableBody::new(BodyTarget::None, vec![each])),
         });
         return Some(program);

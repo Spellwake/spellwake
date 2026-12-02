@@ -181,7 +181,11 @@ pub enum ConditionalCastCost {
     /// Combat damage to a player this turn by a source sharing one of this spell's creature types.
     Prowl(ManaCost),
     /// Combat damage to a player by an Assassin creature or commander controlled by the caster.
-    Freerunning(ManaCost),
+    Freerunning {
+        mana: ManaCost,
+        x_symbols: u8,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    },
     /// Pay the alternative price in the graveyard after discarding this card this turn.
     Mayhem(ManaCost),
     /// Alternative mayhem casting cost with expanded hybrid/Phyrexian options.
@@ -189,7 +193,11 @@ pub enum ConditionalCastCost {
     /// Return a tapped creature the caster controls as part of paying the alternative price.
     WebSlinging(ManaCost),
     /// CR 702.103. Cast an enchantment creature as an Aura with enchant creature.
-    Bestow(ManaCost),
+    Bestow {
+        mana: ManaCost,
+        x_symbols: u8,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    },
     /// Alternative cost to cast this creature as a mutating creature spell.
     Mutate(ManaCost),
     /// Alternative mutate casting cost with expanded hybrid/Phyrexian options.
@@ -201,6 +209,7 @@ pub enum ConditionalCastCost {
     /// Pay the alternative price to replace each occurrence of “target” with “each”.
     Overload {
         mana: ManaCost,
+        x_symbols: u8,
         each: Box<ExecutableBody>,
     },
     /// Fixed-price cleave and the executable rules remaining after bracket removal.
@@ -273,9 +282,9 @@ impl ConditionalCastCost {
             | Self::CastTransformed(price)
             | Self::Sneak(price)
             | Self::Mutate(price)
-            | Self::Bestow(price)
+            | Self::Bestow { mana: price, .. }
             | Self::Prowl(price)
-            | Self::Freerunning(price)
+            | Self::Freerunning { mana: price, .. }
             | Self::Mayhem(price)
             | Self::WebSlinging(price)
             | Self::ControlsCommander(price)
@@ -9799,6 +9808,14 @@ impl ExecutableBody {
                     return Err(DefinitionError::InvalidInstruction);
                 }
                 if let StaticContinuousAbility::EventReplacement {
+                    event: crate::characteristics::ReplaceableEvent::RollDice { player },
+                    ..
+                } = ability.as_ref()
+                {
+                    let roll_fam =
+                        player.validate(context, &self.target, facts.definitely_exiled_target)?;
+                    toolbox_merge_family(players_fam, roll_fam)?
+                } else if let StaticContinuousAbility::EventReplacement {
                     action:
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             body, ..
@@ -12547,10 +12564,21 @@ impl Program {
         {
             return Err(DefinitionError::CastingCost);
         }
-        if matches!(self.conditional_cost, Some(ConditionalCastCost::Bestow(_)))
-            && !(self.has_type(CardType::Creature)
-                && self.has_type(CardType::Enchantment)
-                && matches!(self.kind, ProgramKind::Permanent(_)))
+        if let Some(
+            ConditionalCastCost::Bestow { extra_costs, .. }
+            | ConditionalCastCost::Freerunning { extra_costs, .. },
+        ) = &self.conditional_cost
+        {
+            for cost in extra_costs {
+                cost.validate(vocabulary)?;
+            }
+        }
+        if matches!(
+            self.conditional_cost,
+            Some(ConditionalCastCost::Bestow { .. })
+        ) && !(self.has_type(CardType::Creature)
+            && self.has_type(CardType::Enchantment)
+            && matches!(self.kind, ProgramKind::Permanent(_)))
         {
             return Err(DefinitionError::CastingCost);
         }
