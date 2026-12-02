@@ -6744,9 +6744,26 @@ fn lower_condition_flag(
         v2::ConditionFlag::IsNotManaAbility => Err(LoweringError::Unsupported(
             "v2:cond:flag:is-not-mana-ability",
         )),
-        v2::ConditionFlag::LesserManaValueSpell => Err(LoweringError::Unsupported(
-            "v2:cond:flag:lesser-mana-value-spell",
-        )),
+        v2::ConditionFlag::LesserManaValueSpell => {
+            // CR 601.2 / 202.3: candidate revealed card must be a nonland card (castable spell)
+            // with mana value strictly less than the triggering spell's mana value.
+            let is_nonland = rc_ge_one(EngineValueExpr::object_matches(
+                MatchObjectRef::RevealedTop,
+                EngineObjectFilter::nonland(),
+            ));
+            let lesser_mv = ResolutionCondition {
+                left: EngineValueExpr::ObjectStat {
+                    subject: ValueObjectRef::RevealedTop,
+                    stat: ObjectStatKind::ManaValue,
+                },
+                comparison: Comparison::Less,
+                right: EngineValueExpr::ObjectStat {
+                    subject: ValueObjectRef::TriggeringSpell,
+                    stat: ObjectStatKind::ManaValue,
+                },
+            };
+            Ok(rc_and(is_nonland, lesser_mv))
+        }
         v2::ConditionFlag::NoOtherCreatureHasGreaterPower => {
             let other_creatures = EngineObjectFilter::creature().other_than_ability_source();
             Ok(rc_or(
@@ -7382,7 +7399,13 @@ fn lower_player_check_condition(
             }
         },
         v2::PlayerConditionKind::AttackedThisStep => {
-            Err(LoweringError::Unsupported("v2:cond:player:attacked-step"))
+            let role = lower_world_resolving_player(player, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::TrackedStat(
+                    role,
+                    spellwake_engine::program::TrackedPlayerStat::AttackedThisStep,
+                ),
+            )))
         }
         v2::PlayerConditionKind::PlayedFromExileThisTurn => {
             let (players, aggregate) = match player {
@@ -7915,6 +7938,128 @@ fn lower_subject_check_condition(
                 spellwake_engine::program::ObjectTurnHistory::AttackedBattleThisTurn,
             );
             lower_subject_matches_filter_rc(subject, flt, ctx)
+        }
+        v2::SubjectConditionKind::DealtExcessDamageThisTurn => {
+            if let v2::SubjectRef::Group(flt) = subject {
+                let mut mask = spellwake_engine::program::CardTypeMask::EMPTY;
+                let combined = flt.all_types.union(flt.any_types);
+                for (ast_bit, eng_ct) in [
+                    (
+                        ast::CardTypeMask::CREATURE,
+                        spellwake_engine::characteristics::CardType::Creature,
+                    ),
+                    (
+                        ast::CardTypeMask::PLANESWALKER,
+                        spellwake_engine::characteristics::CardType::Planeswalker,
+                    ),
+                    (
+                        ast::CardTypeMask::BATTLE,
+                        spellwake_engine::characteristics::CardType::Battle,
+                    ),
+                    (
+                        ast::CardTypeMask::ARTIFACT,
+                        spellwake_engine::characteristics::CardType::Artifact,
+                    ),
+                    (
+                        ast::CardTypeMask::ENCHANTMENT,
+                        spellwake_engine::characteristics::CardType::Enchantment,
+                    ),
+                    (
+                        ast::CardTypeMask::LAND,
+                        spellwake_engine::characteristics::CardType::Land,
+                    ),
+                ] {
+                    if (combined.0 & ast_bit.0) != 0 {
+                        mask = mask.with(eng_ct);
+                    }
+                }
+                match flt.controller {
+                    Some(
+                        ast::ControllerRelation::Opponent | ast::ControllerRelation::OwnerOpponent,
+                    ) => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                        PlayerStatExpr::TrackedStat(
+                            ResolvingPlayer::Controller,
+                            spellwake_engine::program::TrackedPlayerStat::PermanentDealtExcessDamageThisTurn {
+                                card_types: mask,
+                                opponents_only: true,
+                            },
+                        ),
+                    ))),
+                    Some(ast::ControllerRelation::You | ast::ControllerRelation::OwnerYou) => {
+                        Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                            PlayerStatExpr::TrackedStat(
+                                ResolvingPlayer::Controller,
+                                spellwake_engine::program::TrackedPlayerStat::PermanentDealtExcessDamageThisTurn {
+                                    card_types: mask,
+                                    opponents_only: false,
+                                },
+                            ),
+                        )))
+                    }
+                    None => Ok(rc_or(
+                        rc_ge_one(EngineValueExpr::PlayerStat(
+                            PlayerStatExpr::TrackedStat(
+                                ResolvingPlayer::Controller,
+                                spellwake_engine::program::TrackedPlayerStat::PermanentDealtExcessDamageThisTurn {
+                                    card_types: mask,
+                                    opponents_only: true,
+                                },
+                            ),
+                        )),
+                        rc_ge_one(EngineValueExpr::PlayerStat(
+                            PlayerStatExpr::TrackedStat(
+                                ResolvingPlayer::Controller,
+                                spellwake_engine::program::TrackedPlayerStat::PermanentDealtExcessDamageThisTurn {
+                                    card_types: mask,
+                                    opponents_only: false,
+                                },
+                            ),
+                        )),
+                    )),
+                    Some(ast::ControllerRelation::TargetPlayer) => {
+                        Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                            PlayerStatExpr::TrackedStat(
+                                ResolvingPlayer::TargetPlayer,
+                                spellwake_engine::program::TrackedPlayerStat::PermanentDealtExcessDamageThisTurn {
+                                    card_types: mask,
+                                    opponents_only: false,
+                                },
+                            ),
+                        )))
+                    }
+                    Some(ast::ControllerRelation::TargetOpponent) => {
+                        Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                            PlayerStatExpr::TrackedStat(
+                                ResolvingPlayer::TargetPlayer,
+                                spellwake_engine::program::TrackedPlayerStat::PermanentDealtExcessDamageThisTurn {
+                                    card_types: mask,
+                                    opponents_only: false,
+                                },
+                            ),
+                        )))
+                    }
+                    Some(ast::ControllerRelation::DefendingPlayer) => {
+                        Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                            PlayerStatExpr::TrackedStat(
+                                ResolvingPlayer::DefendingPlayer,
+                                spellwake_engine::program::TrackedPlayerStat::PermanentDealtExcessDamageThisTurn {
+                                    card_types: mask,
+                                    opponents_only: false,
+                                },
+                            ),
+                        )))
+                    }
+                    Some(_) => Err(LoweringError::Unsupported("v2:cond:dealt-excess-damage")),
+                }
+            } else {
+                let val_ref = lower_value_object_ref(subject, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::DamageReceivedThisTurn {
+                        subject: val_ref,
+                        excess_only: true,
+                    },
+                )))
+            }
         }
         // --- Stage 4B Pillar 5 ---
         v2::SubjectConditionKind::DealtDamageBySelfThisTurn { combat_only } => {

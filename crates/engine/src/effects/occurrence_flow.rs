@@ -3637,6 +3637,16 @@ impl EffectWindow {
                                     .insert(attack.attacker);
                             }
                             self.characteristics.attacked_this_turn_players.insert(ctrl);
+                            if attack.defending_planeswalker.is_none() {
+                                self.characteristics
+                                    .record_attacked_player(ctrl, attack.defender);
+                                self.characteristics
+                                    .players_attacked_this_step
+                                    .insert(attack.defender);
+                            } else {
+                                self.characteristics
+                                    .record_attacked_planeswalker_controller(ctrl, attack.defender);
+                            }
                             self.characteristics
                                 .attacking_creatures_this_turn
                                 .entry(ctrl)
@@ -4236,6 +4246,19 @@ impl EffectWindow {
                                 self.characteristics
                                     .excess_damage_received_this_turn
                                     .insert(id);
+                                if let Some(view) = before.evaluated.get(id)
+                                    && let Some(ctrl) = view.controller
+                                {
+                                    let entry = self
+                                        .characteristics
+                                        .excess_damage_received_by_controller_this_turn
+                                        .entry(ctrl)
+                                        .or_insert(crate::program::CardTypeMask::EMPTY);
+                                    *entry = entry.with(CardType::Creature);
+                                    for &ct in &view.current_types {
+                                        *entry = entry.with(ct);
+                                    }
+                                }
                                 self.record_resolution_excess_damage(id, &creature_excess);
                             }
                             if let Some(pairs) = &mut self.characteristics.creature_damage_pairs
@@ -4267,6 +4290,19 @@ impl EffectWindow {
                                 self.characteristics
                                     .excess_damage_received_this_turn
                                     .insert(id);
+                                if let Some(view) = before.evaluated.get(id)
+                                    && let Some(ctrl) = view.controller
+                                {
+                                    let entry = self
+                                        .characteristics
+                                        .excess_damage_received_by_controller_this_turn
+                                        .entry(ctrl)
+                                        .or_insert(crate::program::CardTypeMask::EMPTY);
+                                    *entry = entry.with(CardType::Planeswalker);
+                                    for &ct in &view.current_types {
+                                        *entry = entry.with(ct);
+                                    }
+                                }
                                 self.record_resolution_excess_damage(id, &pw_excess);
                             }
                         }
@@ -4293,6 +4329,19 @@ impl EffectWindow {
                                 self.characteristics
                                     .excess_damage_received_this_turn
                                     .insert(id);
+                                if let Some(view) = before.evaluated.get(id)
+                                    && let Some(ctrl) = view.controller
+                                {
+                                    let entry = self
+                                        .characteristics
+                                        .excess_damage_received_by_controller_this_turn
+                                        .entry(ctrl)
+                                        .or_insert(crate::program::CardTypeMask::EMPTY);
+                                    *entry = entry.with(CardType::Battle);
+                                    for &ct in &view.current_types {
+                                        *entry = entry.with(ct);
+                                    }
+                                }
                                 self.record_resolution_excess_damage(id, &battle_excess);
                             }
                         }

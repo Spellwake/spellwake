@@ -1703,6 +1703,7 @@ pub enum SubjectConditionKind {
     DamageDealtThisTurn {
         min_damage: u16,
     },
+    DealtExcessDamageThisTurn,
     // --- Stage 4B Pillar 5 ---
     AttackedLastTurn,
     AttackedOrBlockedSinceLastUpkeep,

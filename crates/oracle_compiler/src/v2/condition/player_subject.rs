@@ -2267,6 +2267,15 @@ fn parse_subject_copula_tail(
         ts.restore(bcp);
     }
 
+    // 1a. Subject dealt excess damage this turn (`a creature or planeswalker an opponent controlled was dealt excess damage this turn`, etc.)
+    if ts.eat_phrase(&["dealt", "excess", "damage", "this", "turn"]) {
+        let base = ConditionExpr::SubjectCheck {
+            subject: Box::new(subj.clone()),
+            kind: SubjectConditionKind::DealtExcessDamageThisTurn,
+        };
+        return Some(if negated { not_cond(base) } else { base });
+    }
+
     // 1b. Stage 4B Pillar 5 subject copula tails (declared as attacker, blocked/crewed/dealt damage/countered)
     if ts.eat_any_phrase(&[
         &["being", "declared", "as", "an", "attacker"],

@@ -8575,6 +8575,31 @@ pub(crate) fn eval_tracked_player_stat(
                 .unwrap_or(0);
             i64::from(count).into()
         }
+        TrackedPlayerStat::PermanentDealtExcessDamageThisTurn {
+            card_types,
+            opponents_only,
+        } => {
+            let matched = if opponents_only {
+                state
+                    .excess_damage_received_by_controller_this_turn
+                    .iter()
+                    .any(|(&ctrl, &mask)| {
+                        ctrl != seat
+                            && (card_types.is_empty() || (mask.bits() & card_types.bits()) != 0)
+                    })
+            } else {
+                state
+                    .excess_damage_received_by_controller_this_turn
+                    .get(&seat)
+                    .is_some_and(|&mask| {
+                        card_types.is_empty() || (mask.bits() & card_types.bits()) != 0
+                    })
+            };
+            i64::from(matched).into()
+        }
+        TrackedPlayerStat::AttackedThisStep => {
+            i64::from(state.players_attacked_this_step.contains(&seat)).into()
+        }
     }
 }
 
