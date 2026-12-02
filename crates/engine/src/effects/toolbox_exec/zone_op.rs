@@ -564,6 +564,12 @@ impl EffectWindow {
                     Vec::new()
                 } else if clamped_min == clamped_max
                     && clamped_min == candidates.len()
+                    && !(matches!(
+                        spec.destination,
+                        ZoneDest::Library {
+                            position: LibraryOrderPos::Top | LibraryOrderPos::Bottom
+                        }
+                    ) && candidates.len() > 1)
                     && match *constraint {
                         None => true,
                         Some(constraint) => {

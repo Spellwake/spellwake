@@ -479,6 +479,7 @@ pub(crate) fn parse_type_line(
         }
         if is_enchantment && tok == "Aura" {
             parsed.is_aura = true;
+            parsed.enchantment_subtypes.insert(EnchantmentSubtype::Aura);
             i += 1;
             continue;
         }

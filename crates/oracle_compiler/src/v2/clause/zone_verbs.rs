@@ -1859,6 +1859,11 @@ fn parse_zone_verb_frame_inner(
             }
         };
         let is_random_put = ts.eat_phrase(&["a", "random"]) || ts.eat_word("random");
+        let starts_indefinite_singular = !is_random_put
+            && put_count.is_none()
+            && ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("an"));
         let mut subject = if let Ok(mut s) = try_parse(ts, parse_subject_ref) {
             if is_random_put && let SubjectRef::Group(ref mut flt) = s {
                 flt.flags = flt.flags.union(crate::v2::ir::FilterFlags::AT_RANDOM);
@@ -1868,6 +1873,14 @@ fn parse_zone_verb_frame_inner(
             SubjectRef::OneOfThem(ValueExpr::Const(1))
         } else {
             return Err(ts.err("expected subject after `put`"));
+        };
+        let put_count = if put_count.is_none()
+            && starts_indefinite_singular
+            && matches!(subject, SubjectRef::Group(_))
+        {
+            Some(exact_count(ValueExpr::Const(1)))
+        } else {
+            put_count
         };
         if ts.eat_phrase(&["back", "in", "any", "order"]) {
             return Ok((

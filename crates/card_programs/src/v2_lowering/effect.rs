@@ -16281,9 +16281,12 @@ fn try_fuse_enters_tapped_and_attacking_followup(
                 to: Some(move_dest),
                 modifiers: move_mods,
                 except: None,
-                count: None,
+                count: move_count,
             },
         ] = opt_body.as_slice()
+        && move_count.as_ref().is_none_or(|c| {
+            !c.up_to && !c.any_number && value::lower_value_const(&c.count) == Some(1)
+        })
         && move_dest.zone == v2::ZoneKind::Battlefield
         && matches!(move_dest.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You)
         && move_dest.under_control.is_none()

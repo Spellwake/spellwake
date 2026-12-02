@@ -994,6 +994,7 @@ pub(super) fn parse_keyword_action_verb(
             ),
             crate::v2::ir::EntryModifiers {
                 face_down: true,
+                cloak: true,
                 ..crate::v2::ir::EntryModifiers::default()
             },
             count,

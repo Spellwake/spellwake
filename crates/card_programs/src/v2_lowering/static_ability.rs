@@ -1258,7 +1258,21 @@ pub(crate) fn lower_static_into_program(
             subject,
             keywords,
             condition,
-        } => lower_grant_keywords_into_program(subject, keywords, condition.as_ref(), program, ctx),
+        } => {
+            let prev_host_ant = ctx.attached_host_antecedent;
+            if subject_is_attached_host(subject) {
+                ctx.attached_host_antecedent = true;
+            }
+            let res = lower_grant_keywords_into_program(
+                subject,
+                keywords,
+                condition.as_ref(),
+                program,
+                ctx,
+            );
+            ctx.attached_host_antecedent = prev_host_ant;
+            res
+        }
         v2::StaticAbility::GrantAbility {
             subject,
             ability: face,
@@ -1567,7 +1581,13 @@ pub(crate) fn lower_static_into_program(
                     ctx,
                 );
             }
-            let cond = lower_static_source_condition(condition, ctx)?;
+            let prev_host_ant = ctx.attached_host_antecedent;
+            if static_ability_uses_attached_host(inner) {
+                ctx.attached_host_antecedent = true;
+            }
+            let cond_res = lower_static_source_condition(condition, ctx);
+            ctx.attached_host_antecedent = prev_host_ant;
+            let cond = cond_res?;
             let mut existing_ids = BTreeSet::new();
             if let Some(ref c) = program.continuous {
                 existing_ids.insert(c.id());
@@ -23043,4 +23063,33 @@ fn lower_cumulative_upkeep_action(
         body: ExecutableBody::new(BodyTarget::None, instructions),
     });
     Ok(())
+}
+
+fn subject_is_attached_host(subject: &v2::SubjectRef) -> bool {
+    matches!(
+        subject,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EquippedCreature
+                | v2::AnaphoraRef::EnchantedCreature
+                | v2::AnaphoraRef::EnchantedPermanent
+        )
+    )
+}
+
+fn static_ability_uses_attached_host(ability: &v2::StaticAbility) -> bool {
+    match ability {
+        v2::StaticAbility::ContinuousModifyPT { subject, .. }
+        | v2::StaticAbility::GrantKeywords { subject, .. }
+        | v2::StaticAbility::GrantAbility { subject, .. }
+        | v2::StaticAbility::SetSubtypes { subject, .. }
+        | v2::StaticAbility::SetCardTypes { subject, .. }
+        | v2::StaticAbility::RemoveAllAbilities { subject, .. } => {
+            subject_is_attached_host(subject)
+        }
+        v2::StaticAbility::RuleRestriction { subject, .. } => {
+            subject.as_ref().is_some_and(subject_is_attached_host)
+        }
+        v2::StaticAbility::Conditional { inner, .. } => static_ability_uses_attached_host(inner),
+        _ => false,
+    }
 }
