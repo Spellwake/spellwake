@@ -2597,6 +2597,10 @@ pub(crate) fn lower_resolution_condition(
                 ObjectFilterFlags::ATTACHED_TO_CREATURE
             } else if is_bare_card_type_filter(target, ast::CardTypeMask::LAND) {
                 ObjectFilterFlags::ATTACHED_TO_LAND
+            } else if is_bare_controlled_creature_filter(target) {
+                ObjectFilterFlags::ATTACHED_TO_CONTROLLED_CREATURE
+            } else if is_bare_controlled_permanent_filter(target) {
+                ObjectFilterFlags::ATTACHED_TO_CONTROLLED_PERMANENT
             } else {
                 return Err(LoweringError::Unsupported("v2:cond:subject-attached-to"));
             };
@@ -2627,28 +2631,35 @@ pub(crate) fn lower_resolution_condition(
             other,
             stat,
         } => {
-            let stat = stat.ok_or(LoweringError::Unsupported(
-                "v2:cond:greater-stat-unspecified",
-            ))?;
-            let lhs = lower_value_expr(
-                &v2::ValueExpr::ObjectStat {
-                    subject: subject.clone(),
-                    stat,
-                },
-                ctx,
-            )?;
-            let rhs = lower_value_expr(
-                &v2::ValueExpr::ObjectStat {
-                    subject: other.clone(),
-                    stat,
-                },
-                ctx,
-            )?;
-            Ok(ResolutionCondition {
-                left: lhs,
-                comparison: Comparison::Greater,
-                right: rhs,
-            })
+            let make_cmp =
+                |s: ast::StatKind, ctx: &mut LowerCtx<'_>| -> LowerResult<ResolutionCondition> {
+                    let lhs = lower_value_expr(
+                        &v2::ValueExpr::ObjectStat {
+                            subject: subject.clone(),
+                            stat: s,
+                        },
+                        ctx,
+                    )?;
+                    let rhs = lower_value_expr(
+                        &v2::ValueExpr::ObjectStat {
+                            subject: other.clone(),
+                            stat: s,
+                        },
+                        ctx,
+                    )?;
+                    Ok(ResolutionCondition {
+                        left: lhs,
+                        comparison: Comparison::Greater,
+                        right: rhs,
+                    })
+                };
+            match stat {
+                Some(s) => make_cmp(*s, ctx),
+                None => Ok(rc_or(
+                    make_cmp(ast::StatKind::Power, ctx)?,
+                    make_cmp(ast::StatKind::Toughness, ctx)?,
+                )),
+            }
         }
         v2::ConditionExpr::TargetsFilter { subject, filter } => {
             if ctx.has_object_target
@@ -2699,8 +2710,34 @@ pub(crate) fn lower_resolution_condition(
                 EngineObjectFilter::any().with_flags(ObjectFilterFlags::HAS_X_IN_COST),
             )))
         }
-        v2::ConditionExpr::SubjectCombatWith { .. } => {
-            Err(LoweringError::Unsupported("v2:cond:subject-combat-with"))
+        v2::ConditionExpr::SubjectCombatWith { subject, other } => {
+            if other.flags.contains(v2::FilterFlags::LKI_PAST_TENSE) {
+                return Err(LoweringError::Unsupported("v2:cond:subject-combat-with"));
+            }
+            let combat_filter = if is_resolved_self_subject(subject, ctx) {
+                CombatFilter::BlockingOrBlockedBySource
+            } else if matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EquippedCreature
+                        | v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent
+                )
+            ) || (ctx.attached_host_antecedent && is_loop_object_anaphora(subject))
+            {
+                CombatFilter::BlockingOrBlockedByAttachedHost
+            } else if ctx.has_object_target && is_loop_object_anaphora(subject) {
+                CombatFilter::BlockingOrBlockedByTarget
+            } else if ctx.in_trigger
+                && ctx.trigger_has_object_subject
+                && is_loop_object_anaphora(subject)
+            {
+                CombatFilter::BlockingOrBlockedByTrigger
+            } else {
+                return Err(LoweringError::Unsupported("v2:cond:subject-combat-with"));
+            };
+            let ef = lower_object_filter(other, ctx)?.combat(combat_filter);
+            Ok(rc_ge_one(EngineValueExpr::count_battlefield(ef)))
         }
         v2::ConditionExpr::InZone { subject, zone } => {
             if let Some((flt, min_count)) = extract_group_or_counted_subject(subject) {
@@ -4534,6 +4571,40 @@ pub(crate) fn lower_resolution_condition(
     }
 }
 
+fn is_bare_controlled_creature_filter(f: &v2::ObjectFilter) -> bool {
+    if f.controller != Some(ast::ControllerRelation::You) {
+        return false;
+    }
+    let mut stripped = f.clone();
+    stripped.controller = None;
+    is_bare_card_type_filter(&stripped, ast::CardTypeMask::CREATURE)
+}
+
+fn is_bare_controlled_permanent_filter(f: &v2::ObjectFilter) -> bool {
+    f.controller == Some(ast::ControllerRelation::You)
+        && f.all_types.is_empty()
+        && f.any_types.is_empty()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.owner.is_none()
+        && f.zones.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+        && !f.is_ability
+}
+
 fn is_bare_card_type_filter(f: &v2::ObjectFilter, kind: ast::CardTypeMask) -> bool {
     let matches_type = (f.all_types == kind && f.any_types.is_empty())
         || (f.any_types == kind && f.all_types.is_empty());
@@ -4746,6 +4817,10 @@ fn lower_controls_condition(
                 min_count,
             ),
         )),
+        v2::PlayerRef::EachOtherPlayer if min_count == 1 => Ok(rc_ge_u16(
+            EngineValueExpr::count_battlefield(obj_filter.not_controlled()),
+            1,
+        )),
         other => {
             let rp = lower_world_resolving_player(other, ctx)?;
             Ok(rc_ge_u16(
@@ -4787,6 +4862,7 @@ fn lower_controls_subject_condition(
     let ctrl = match player {
         v2::PlayerRef::You => ControllerFilter::You,
         v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => ControllerFilter::Opponent,
+        v2::PlayerRef::EachOtherPlayer => ControllerFilter::NotYou,
         v2::PlayerRef::TargetPlayer => ControllerFilter::TargetPlayer,
         v2::PlayerRef::TargetOpponent => ControllerFilter::TargetOpponent,
         v2::PlayerRef::DefendingPlayer => ControllerFilter::DefendingPlayer,
@@ -5138,6 +5214,14 @@ fn lower_attached_count_condition(
         } else {
             return Err(LoweringError::Unsupported("v2:cond:attached-count-subject"));
         }
+    } else if let v2::SubjectRef::Group(f) = subject
+        && is_bare_controlled_creature_filter(f)
+    {
+        ObjectFilterFlags::ATTACHED_TO_CONTROLLED_CREATURE
+    } else if let v2::SubjectRef::Group(f) = subject
+        && is_bare_controlled_permanent_filter(f)
+    {
+        ObjectFilterFlags::ATTACHED_TO_CONTROLLED_PERMANENT
     } else {
         return Err(LoweringError::Unsupported("v2:cond:attached-count-subject"));
     };
@@ -7306,7 +7390,13 @@ fn lower_subject_check_condition(
             Ok(rc_ge_one(EngineValueExpr::object_matches(subj, filter)))
         }
         v2::SubjectConditionKind::HasntDealtDamageYet { combat_only } => {
-            let vr = lower_value_object_ref(subject, ctx)?;
+            let vr = if matches!(subject, v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer))
+                && (ctx.self_antecedent || (!ctx.in_trigger && ctx.last_player_target.is_none()))
+            {
+                ValueObjectRef::AbilitySource
+            } else {
+                lower_value_object_ref(subject, ctx)?
+            };
             Ok(rc_eq_zero(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::DamageDealtThisTurn {
                     subject: vr,

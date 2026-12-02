@@ -13559,7 +13559,18 @@ impl Program {
                     sacrifice: Some(SelectedSacrificeFilter::Creature | SelectedSacrificeFilter::OtherCreature),
                     ..
                 } => BodyContext::SacrificedCreature,
-                SourceCost::SacrificeSelected { count: 1, from_graveyard: false, .. } => BodyContext::SacrificedPermanent,
+                SourceCost::PayLife {
+                    sacrifice: Some(SelectedSacrificeFilter::Matching(filter)),
+                    ..
+                } if filter.guarantees_creature() => BodyContext::SacrificedCreature,
+                SourceCost::PayLife {
+                    sacrifice: Some(_), ..
+                }
+                | SourceCost::SacrificeSelected {
+                    count: 1,
+                    from_graveyard: false,
+                    ..
+                } => BodyContext::SacrificedPermanent,
                 _ if extra_sacrifice_context.is_some() => {
                     extra_sacrifice_context.unwrap_or(BodyContext::ACTIVATED)
                 }

@@ -2258,10 +2258,15 @@ impl EffectWindow {
                             .as_ref()
                             .or_else(|| fallback_emerge.map(|(_, t)| t))
                     };
-                    Ok(value
-                        .ok_or(EffectError::InconsistentProgram)?
-                        .clone()
-                        .max(0.into()))
+                    if let Some(v) = value {
+                        Ok(v.clone().max(0.into()))
+                    } else if let Some(lki) = payload.sacrificed_lki.as_deref() {
+                        Ok(Self::read_lki_chars_stat(lki, *stat)
+                            .unwrap_or_else(|| 0.into())
+                            .max(0.into()))
+                    } else {
+                        Err(EffectError::InconsistentProgram)
+                    }
                 }
                 (
                     ValueObjectRef::SacrificedPermanent | ValueObjectRef::SacrificedCreature,

@@ -4848,6 +4848,22 @@ pub(crate) fn lower_subject_to_query(
         v2::SubjectRef::BothPairedCreatures => {
             if acc.target_set {
                 Ok(ObjectQuery::TargetsWithPairedPartner)
+            } else if ctx.in_trigger && ctx.trigger_has_object_subject {
+                if ctx.attached_host_antecedent {
+                    Ok(ObjectQuery::Union(vec![
+                        ObjectQuery::AttachedHost,
+                        ObjectQuery::TriggerSubject,
+                    ]))
+                } else if ctx.self_antecedent {
+                    Ok(ObjectQuery::Union(vec![
+                        ObjectQuery::Source,
+                        ObjectQuery::TriggerSubject,
+                    ]))
+                } else {
+                    Err(LoweringError::Unsupported(
+                        "v2:subject:both-paired-creatures",
+                    ))
+                }
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:subject:both-paired-creatures",
@@ -5057,6 +5073,20 @@ pub(crate) fn lower_anaphora_to_query(
                 {
                     return Ok(ObjectQuery::Targets);
                 }
+                if ctx.link_exiles_to_source
+                    && ctx.in_trigger
+                    && matches!(anaph, v2::AnaphoraRef::ThoseCards)
+                    && acc.instructions.iter().any(|ins| {
+                        matches!(
+                            ins,
+                            Instruction::ZoneOp(spec)
+                                if spec.bind_moved == Some(binding)
+                                    && matches!(spec.source, ObjectQuery::Source)
+                        )
+                    })
+                {
+                    return Ok(ObjectQuery::LinkedExile { group: None });
+                }
                 return Ok(ObjectQuery::Bound(binding));
             }
             if has_obj_target {
@@ -5182,6 +5212,12 @@ pub(crate) fn lower_anaphora_to_query(
                     slice: QuerySlice::All,
                 });
             }
+            if ctx.link_exiles_to_source
+                && ctx.in_trigger
+                && matches!(anaph, v2::AnaphoraRef::Them | v2::AnaphoraRef::ThoseCards)
+            {
+                return Ok(ObjectQuery::LinkedExile { group: None });
+            }
             Err(LoweringError::Unsupported("v2:subject:unbound-anaphora"))
         }
         v2::AnaphoraRef::SameTarget => {
@@ -5268,7 +5304,13 @@ pub(crate) fn lower_anaphora_to_query(
             }
         }
         v2::AnaphoraRef::FirstCreature => {
-            Err(LoweringError::Unsupported("v2:subject:first-creature"))
+            if ctx.in_trigger && ctx.attached_host_antecedent {
+                Ok(ObjectQuery::AttachedHost)
+            } else if ctx.in_trigger && ctx.self_antecedent {
+                Ok(ObjectQuery::Source)
+            } else {
+                Err(LoweringError::Unsupported("v2:subject:first-creature"))
+            }
         }
         v2::AnaphoraRef::SecondCreature => {
             Err(LoweringError::Unsupported("v2:subject:second-creature"))

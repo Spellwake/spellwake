@@ -11134,21 +11134,37 @@ fn lower_bind_variable_into_program(
     }
     let effective_expr: std::borrow::Cow<'_, v2::ValueExpr> =
         if matches!(expr, v2::ValueExpr::PriorDifference)
-            && let v2::StaticAbility::CostModifier {
-                condition: Some(v2::ConditionExpr::Compare { lhs, op, rhs }),
-                ..
-            } = inner
+            && let v2::StaticAbility::CostModifier { condition, .. } = inner
         {
-            match op {
-                spellwake_oracle_compiler::ast::CompareOp::Lt
-                | spellwake_oracle_compiler::ast::CompareOp::Le => {
-                    std::borrow::Cow::Owned(v2::ValueExpr::Sub(rhs.clone(), lhs.clone()))
+            match condition {
+                Some(v2::ConditionExpr::Compare { lhs, op, rhs }) => match op {
+                    spellwake_oracle_compiler::ast::CompareOp::Lt
+                    | spellwake_oracle_compiler::ast::CompareOp::Le => {
+                        std::borrow::Cow::Owned(v2::ValueExpr::Sub(rhs.clone(), lhs.clone()))
+                    }
+                    spellwake_oracle_compiler::ast::CompareOp::Gt
+                    | spellwake_oracle_compiler::ast::CompareOp::Ge => {
+                        std::borrow::Cow::Owned(v2::ValueExpr::Sub(lhs.clone(), rhs.clone()))
+                    }
+                    spellwake_oracle_compiler::ast::CompareOp::Eq => {
+                        std::borrow::Cow::Borrowed(expr)
+                    }
+                },
+                Some(v2::ConditionExpr::Not(inner_cond))
+                    if let v2::ConditionExpr::PlayerCheck {
+                        player,
+                        kind: v2::PlayerConditionKind::LifeAboveStarting { margin: 0 },
+                    } = inner_cond.as_ref() =>
+                {
+                    std::borrow::Cow::Owned(v2::ValueExpr::Sub(
+                        Box::new(v2::ValueExpr::StartingLifeTotal(*player)),
+                        Box::new(v2::ValueExpr::PlayerStat {
+                            player: *player,
+                            stat: spellwake_oracle_compiler::ast::PlayerStatKind::LifeTotal,
+                        }),
+                    ))
                 }
-                spellwake_oracle_compiler::ast::CompareOp::Gt
-                | spellwake_oracle_compiler::ast::CompareOp::Ge => {
-                    std::borrow::Cow::Owned(v2::ValueExpr::Sub(lhs.clone(), rhs.clone()))
-                }
-                spellwake_oracle_compiler::ast::CompareOp::Eq => std::borrow::Cow::Borrowed(expr),
+                _ => std::borrow::Cow::Borrowed(expr),
             }
         } else {
             std::borrow::Cow::Borrowed(expr)

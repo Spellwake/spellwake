@@ -2212,7 +2212,16 @@ impl ResolvedPartsSpec {
                     } if filter.guarantees_creature() => {
                         crate::program::BodyContext::SacrificedCreature
                     }
-                    crate::activated::SourceCost::SacrificeSelected {
+                    crate::activated::SourceCost::PayLife {
+                        sacrifice: Some(crate::activated::SelectedSacrificeFilter::Matching(filter)),
+                        ..
+                    } if filter.guarantees_creature() => {
+                        crate::program::BodyContext::SacrificedCreature
+                    }
+                    crate::activated::SourceCost::PayLife {
+                        sacrifice: Some(_), ..
+                    }
+                    | crate::activated::SourceCost::SacrificeSelected {
                         count: 1,
                         from_graveyard: false,
                         ..
