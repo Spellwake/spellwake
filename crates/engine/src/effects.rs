@@ -8271,14 +8271,21 @@ impl EffectWindow {
         if source.zone() == ObjectZone::Hand(actor)
             && self.temporary_rules.iter().any(|active| {
                 !active.consumed
-                    && matches!(
+                    && active.resolved_players.contains(&actor)
+                    && (matches!(
                         active.rule,
                         crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
                             kind: crate::program::TempPlayerRestrictionKind::CantPlayFromHand,
                             ..
                         }
-                    )
-                    && active.resolved_players.contains(&actor)
+                    ) || (matches!(
+                        active.rule,
+                        crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                            kind:
+                                crate::program::TempPlayerRestrictionKind::RevealedCardCantBePlayed,
+                            ..
+                        }
+                    ) && active.resolved_objects.contains(&land)))
             })
         {
             return Err(EffectError::CastingFromZoneProhibited);

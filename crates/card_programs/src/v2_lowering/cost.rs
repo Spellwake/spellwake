@@ -3926,6 +3926,15 @@ pub(crate) fn try_lower_mana_spend_rule(
 }
 
 fn lower_mana_spend_forbidden(purpose: &v2::ManaSpendPurpose) -> Option<ManaRestriction> {
+    if matches!(purpose, v2::ManaSpendPurpose::GenericManaCosts) {
+        return Some(ManaRestriction::Predicate(ManaSpendPredicate {
+            allow_any_spell: true,
+            allow_any_ability: true,
+            special_actions: ManaSpecialAction::ALL.into_iter().collect(),
+            disallow_generic: true,
+            ..Default::default()
+        }));
+    }
     if matches!(purpose, v2::ManaSpendPurpose::CastSpells(None)) {
         return Some(ManaRestriction::Predicate(ManaSpendPredicate {
             allow_any_spell: false,
@@ -4148,7 +4157,8 @@ fn lower_mana_spend_purpose(
             )))
         }
         v2::ManaSpendPurpose::CastLastExiledWithSelf
-        | v2::ManaSpendPurpose::ActivateThisAbilityWithColor => None,
+        | v2::ManaSpendPurpose::ActivateThisAbilityWithColor
+        | v2::ManaSpendPurpose::GenericManaCosts => None,
     }
 }
 
@@ -4282,7 +4292,8 @@ fn append_purpose_to_predicate(
             Some(())
         }
         v2::ManaSpendPurpose::CastLastExiledWithSelf
-        | v2::ManaSpendPurpose::ActivateThisAbilityWithColor => None,
+        | v2::ManaSpendPurpose::ActivateThisAbilityWithColor
+        | v2::ManaSpendPurpose::GenericManaCosts => None,
     }
 }
 

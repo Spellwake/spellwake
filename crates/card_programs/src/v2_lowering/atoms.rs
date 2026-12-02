@@ -2066,6 +2066,18 @@ pub(crate) fn lower_duration_with_ctx(
             }
             Err(LoweringError::Unsupported("v2:duration:for-as-long-as"))
         }
+        Err(LoweringError::Unsupported("v2:duration:until-next-turn-of")) => {
+            if matches!(
+                dur,
+                v2::Duration::UntilNextTurnOf(v2::PlayerRef::ThatPlayer)
+            ) && let Some(rp) = ctx.last_player_target
+            {
+                return Ok(ResolvedDuration::UntilPlayerSelectorNextTurn(Box::new(
+                    PlayerSelector::Resolving(rp),
+                )));
+            }
+            Err(LoweringError::Unsupported("v2:duration:until-next-turn-of"))
+        }
         Err(err) => Err(err),
     }
 }
@@ -5082,6 +5094,80 @@ pub(crate) fn lower_subject_to_query(
                 .predicates
                 .retain(|p| !matches!(p, v2::FilterPredicate::InChosenPile));
             let base = ObjectQuery::Bound(chosen);
+            if stripped.all_types.is_empty()
+                && stripped.any_types.is_empty()
+                && stripped.forbidden_types.is_empty()
+                && stripped.subtypes.is_empty()
+                && stripped.predicates.is_empty()
+                && stripped.controller.is_none()
+            {
+                Ok(base)
+            } else {
+                let ef = lower_object_filter_resolving_attached_target(&stripped, acc, ctx)?;
+                Ok(ObjectQuery::Filtered {
+                    source: Box::new(base),
+                    filter: Box::new(ef),
+                })
+            }
+        }
+        v2::SubjectRef::All(f)
+        | v2::SubjectRef::Group(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Counted { filter: f, .. }
+            if f.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::Exclude(excl)
+                        if matches!(
+                            excl.as_ref(),
+                            v2::SubjectRef::Group(inner)
+                                | v2::SubjectRef::All(inner)
+                                | v2::SubjectRef::Each(inner)
+                                if inner
+                                    .predicates
+                                    .iter()
+                                    .any(|ip| matches!(ip, v2::FilterPredicate::InChosenPile))
+                        )
+                )
+            }) =>
+        {
+            let other = if let Some((_, o)) = ctx.bindings.last_chosen_pile {
+                o
+            } else if ctx.bindings.last_partition.is_some()
+                || ctx.bindings.last_explicit_piles.is_some()
+            {
+                let chooser = if ctx.in_loop_player {
+                    PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer)
+                } else if let Some(rp) = ctx.last_player_target {
+                    PlayerSelector::Resolving(rp)
+                } else if ctx.in_trigger {
+                    PlayerSelector::Resolving(ResolvingPlayer::ActivePlayer)
+                } else {
+                    PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                };
+                let (_, o) = crate::v2_lowering::zone_op::emit_choose_pile(chooser, acc, ctx)?;
+                o
+            } else {
+                return Err(LoweringError::Unsupported("v2:filter:pred:in-chosen-pile"));
+            };
+            let mut stripped = (**f).clone();
+            stripped.predicates.retain(|p| {
+                !matches!(
+                    p,
+                    v2::FilterPredicate::Exclude(excl)
+                        if matches!(
+                            excl.as_ref(),
+                            v2::SubjectRef::Group(inner)
+                                | v2::SubjectRef::All(inner)
+                                | v2::SubjectRef::Each(inner)
+                                if inner
+                                    .predicates
+                                    .iter()
+                                    .any(|ip| matches!(ip, v2::FilterPredicate::InChosenPile))
+                        )
+                )
+            });
+            let base = ObjectQuery::Bound(other);
             if stripped.all_types.is_empty()
                 && stripped.any_types.is_empty()
                 && stripped.forbidden_types.is_empty()

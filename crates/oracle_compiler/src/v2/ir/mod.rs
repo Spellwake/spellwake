@@ -129,6 +129,8 @@ pub enum ManaSpendPurpose {
     CastLastExiledWithSelf,
     TurnManifestedFaceUp,
     ActivateThisAbilityWithColor,
+    /// Paying generic mana costs (e.g. Jegantha, the Wellspring).
+    GenericManaCosts,
 }
 
 /// Typed mana spend restriction.

@@ -443,7 +443,10 @@ pub(crate) fn lower_temporary_replacement(
                 let ability = build_damaged_by_source_dies_exile(ctx);
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(
-                        TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                        TemporaryRuleKind::TemporaryZoneReplacement {
+                            ability: Box::new(ability),
+                            extra: None,
+                        },
                         duration,
                     ),
                 )));
@@ -749,14 +752,12 @@ pub(crate) fn lower_temporary_replacement(
                 return Ok(());
             }
             if let Some((ability, extra)) = try_lower_zone_replacement(event, instead, true, ctx)? {
-                if extra.is_some() {
-                    return Err(LoweringError::Unsupported(
-                        "v2:temp-zone-replacement-with-extra",
-                    ));
-                }
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(
-                        TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                        TemporaryRuleKind::TemporaryZoneReplacement {
+                            ability: Box::new(ability),
+                            extra: extra.map(Box::new),
+                        },
                         duration,
                     ),
                 )));
@@ -807,7 +808,10 @@ pub(crate) fn lower_temporary_replacement(
                 };
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(
-                        TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                        TemporaryRuleKind::TemporaryZoneReplacement {
+                            ability: Box::new(ability),
+                            extra: None,
+                        },
                         duration,
                     ),
                 )));
@@ -925,7 +929,10 @@ pub(crate) fn lower_temporary_replacement(
                 }
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(
-                        TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                        TemporaryRuleKind::TemporaryZoneReplacement {
+                            ability: Box::new(ability),
+                            extra: None,
+                        },
                         duration,
                     ),
                 )));
@@ -1019,7 +1026,10 @@ pub(crate) fn lower_temporary_replacement(
             let ability = build_damaged_by_matching_dies_exile(source, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
-                    TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                    TemporaryRuleKind::TemporaryZoneReplacement {
+                        ability: Box::new(ability),
+                        extra: None,
+                    },
                     duration,
                 ),
             )));
@@ -1126,7 +1136,10 @@ pub(crate) fn lower_temporary_replacement(
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
-                    TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                    TemporaryRuleKind::TemporaryZoneReplacement {
+                        ability: Box::new(ability),
+                        extra: None,
+                    },
                     duration,
                 ),
             )));
@@ -1154,7 +1167,10 @@ pub(crate) fn lower_temporary_replacement(
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
-                    TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                    TemporaryRuleKind::TemporaryZoneReplacement {
+                        ability: Box::new(ability),
+                        extra: None,
+                    },
                     duration,
                 ),
             )));
@@ -8687,7 +8703,31 @@ fn try_lower_zone_replacement(
     }
 
     let followup_body = if inner_effects.len() > followup_start {
-        let body = lower_effect_body(&inner_effects[followup_start..], ctx)?;
+        let dest_v2_zone = match replace_with {
+            PublicZoneDestination::Exile => Some(v2::ZoneKind::Exile),
+            PublicZoneDestination::Hand => Some(v2::ZoneKind::Hand),
+            PublicZoneDestination::Library => Some(v2::ZoneKind::Library),
+            PublicZoneDestination::Battlefield => Some(v2::ZoneKind::Battlefield),
+            PublicZoneDestination::Graveyard => Some(v2::ZoneKind::Graveyard),
+            PublicZoneDestination::Command => None,
+        };
+        let prev_moved = ctx
+            .last_moved_binding
+            .replace(spellwake_engine::toolbox::BindingId::LAST_MOVED);
+        let prev_zone = dest_v2_zone.and_then(|zk| {
+            ctx.last_zone_put.replace((
+                zk,
+                crate::v2_lowering::ctx::ZonePutTracker::LastActionSucceeded,
+            ))
+        });
+        let prev_player = ctx.last_player_target.replace(ResolvingPlayer::SourceOwner);
+        let body_res = lower_effect_body(&inner_effects[followup_start..], ctx);
+        ctx.last_moved_binding = prev_moved;
+        if dest_v2_zone.is_some() {
+            ctx.last_zone_put = prev_zone;
+        }
+        ctx.last_player_target = prev_player;
+        let body = body_res?;
         if body.target != BodyTarget::None {
             return Err(LoweringError::Unsupported(
                 "v2:zone-replacement-targeted-followup",

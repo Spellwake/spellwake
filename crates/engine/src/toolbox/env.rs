@@ -38,6 +38,8 @@ impl BindingId {
     pub const LAST_CONTINUOUS_AFFECTED: Self = Self(u16::MAX - 4);
     /// Reserved slot populated after `DieRollMode::ChooseOne` with the unchosen ("other") die result.
     pub const UNCHOSEN_DIE_ROLL: Self = Self(u16::MAX - 5);
+    /// Reserved slot populated inside zone-replacement followups with the moved/replaced object.
+    pub const LAST_MOVED: Self = Self(u16::MAX - 6);
 }
 
 /// Last-known-information snapshot captured before an object changes zones (CR 400.7, 608.2h).

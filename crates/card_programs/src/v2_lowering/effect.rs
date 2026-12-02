@@ -786,12 +786,6 @@ pub(crate) fn lower_effects_into(
             continue;
         }
         if let Some(next_i) =
-            mutation::try_lower_choose_player_and_redirect_attackers(effects, i, acc, ctx)?
-        {
-            i = next_i;
-            continue;
-        }
-        if let Some(next_i) =
             mutation::try_lower_choose_each_permanent_type_and_sacrifice_rest(effects, i, acc, ctx)?
         {
             i = next_i;
@@ -1131,7 +1125,14 @@ pub(crate) fn lower_effects_into(
                     },
                 ),
             })));
-            lower_step_with_target_dispatch(&effects[i + 2], acc, ctx)?;
+            let tail_start = if let Some(next_i) =
+                try_fuse_enters_with_counters_followup(effects, i + 2, acc, ctx)?
+            {
+                next_i
+            } else {
+                lower_step_with_target_dispatch(&effects[i + 2], acc, ctx)?;
+                i + 3
+            };
             acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec {
                 players: PlayerSelector::Resolving(ResolvingPlayer::Controller),
                 op: EnginePlayerMutation::BindResolutionX(EngineValueExpr::BoundCount {
@@ -1141,7 +1142,7 @@ pub(crate) fn lower_effects_into(
             })));
             let prev_unchosen = ctx.use_unchosen_die_roll;
             ctx.use_unchosen_die_roll = true;
-            let tail_res = lower_effects_into(&effects[(i + 3)..], acc, ctx);
+            let tail_res = lower_effects_into(&effects[tail_start..], acc, ctx);
             ctx.use_unchosen_die_roll = prev_unchosen;
             tail_res?;
             i = effects.len();
@@ -9874,6 +9875,27 @@ fn lower_one_effect(
             }
             if let v2::StaticAbility::RuleRestriction {
                 subject: Some(subj),
+                rule: v2::RuleRestrictionKind::RevealedAndCantBePlayed,
+                condition: None,
+            } = effect.as_ref()
+            {
+                let query = atoms::lower_subject_to_query(subj, acc, ctx)?;
+                let owner_rp = ctx
+                    .last_player_target
+                    .unwrap_or(ResolvingPlayer::Controller);
+                let mut spec = ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::TemporaryPlayerRestriction {
+                        players: AffectedPlayers::One(owner_rp),
+                        kind: spellwake_engine::program::TempPlayerRestrictionKind::RevealedCardCantBePlayed,
+                    },
+                    dur,
+                );
+                spec.selector = Some(query);
+                acc.push(Instruction::ApplyContinuous(Box::new(spec)));
+                return Ok(());
+            }
+            if let v2::StaticAbility::RuleRestriction {
+                subject: Some(subj),
                 rule: v2::RuleRestrictionKind::CantAttack,
                 condition: None,
             } = effect.as_ref()
@@ -10017,6 +10039,49 @@ fn lower_one_effect(
                     )));
                     return Ok(());
                 }
+            }
+            if let v2::StaticAbility::RuleRestriction {
+                subject: Some(subj),
+                rule: v2::RuleRestrictionKind::RevealedAndCantBePlayed,
+                condition: None,
+            } = effect.as_ref()
+            {
+                let query = atoms::lower_subject_to_query(subj, acc, ctx)?;
+                let owner_rp = ctx
+                    .last_player_target
+                    .unwrap_or(ResolvingPlayer::Controller);
+                let mut spec = ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::TemporaryPlayerRestriction {
+                        players: AffectedPlayers::One(owner_rp),
+                        kind: spellwake_engine::program::TempPlayerRestrictionKind::RevealedCardCantBePlayed,
+                    },
+                    dur,
+                );
+                spec.selector = Some(query);
+                acc.push(Instruction::ApplyContinuous(Box::new(spec)));
+                return Ok(());
+            }
+            if let v2::StaticAbility::RuleRestriction {
+                subject: Some(subj),
+                rule: v2::RuleRestrictionKind::CantAttack,
+                condition: None,
+            } = effect.as_ref()
+                && !atoms::is_player_subject(subj)
+                && (ctx.bindings.last_chosen_pile.is_some()
+                    || ctx.bindings.last_partition.is_some()
+                    || ctx.bindings.last_explicit_piles.is_some())
+            {
+                let query = atoms::lower_subject_to_query(subj, acc, ctx)?;
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::resolved_parts(
+                        query,
+                        ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(
+                            BlockingRestriction::CannotAttack,
+                        )]),
+                        dur,
+                    ),
+                )));
+                return Ok(());
             }
             let prev_ac_len = acc.instructions.len();
             static_ability::lower_temporary_static(effect, dur, acc, ctx)?;
@@ -10600,6 +10665,10 @@ fn lower_one_effect(
             } else {
                 atoms::lower_duration_with_ctx(duration, ctx)?
             };
+            let has_in_chosen_pile = f
+                .predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::InChosenPile));
             let has_prior_pred = f.predicates.iter().any(|p| {
                 matches!(
                     p,
@@ -10609,7 +10678,36 @@ fn lower_one_effect(
                         )
                 )
             });
-            let allowed = if has_prior_pred {
+            let allowed = if has_in_chosen_pile {
+                let chosen = if let Some((c, _)) = ctx.bindings.last_chosen_pile {
+                    c
+                } else if ctx.bindings.last_partition.is_some()
+                    || ctx.bindings.last_explicit_piles.is_some()
+                {
+                    let chooser = if ctx.in_loop_player {
+                        PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer)
+                    } else if let Some(rp) = ctx.last_player_target {
+                        PlayerSelector::Resolving(rp)
+                    } else if ctx.in_trigger {
+                        PlayerSelector::Resolving(ResolvingPlayer::ActivePlayer)
+                    } else {
+                        PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                    };
+                    let (c, _) = crate::v2_lowering::zone_op::emit_choose_pile(chooser, acc, ctx)?;
+                    c
+                } else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:in-chosen-pile"));
+                };
+                let mut f_clean = f.clone();
+                f_clean
+                    .predicates
+                    .retain(|p| !matches!(p, v2::FilterPredicate::InChosenPile));
+                let ef = filter::lower_object_filter(&f_clean, ctx)?;
+                ObjectQuery::BoundFiltered {
+                    binding: chosen,
+                    filter: Box::new(ef),
+                }
+            } else if has_prior_pred {
                 let mut f_clean = f.clone();
                 f_clean.predicates.retain(|p| {
                     !matches!(
@@ -13695,6 +13793,10 @@ fn lower_prompt_choice(
                     } else {
                         None
                     };
+                    let is_random = f_clean.flags.contains(v2::FilterFlags::AT_RANDOM);
+                    if is_random {
+                        f_clean.flags.0 &= !v2::FilterFlags::AT_RANDOM.0;
+                    }
                     register_filter_player_targets(&f_clean, acc, ctx)?;
                     let ef = filter::lower_object_filter(&f_clean, ctx)?;
                     let q = if has_among_prior && f_clean.zones.is_empty() {
@@ -13733,6 +13835,24 @@ fn lower_prompt_choice(
                         register_value_expr_player_targets(&count.count, acc, ctx)?;
                         value::lower_value_expr(&count.count, ctx)?
                     };
+                    if is_random && constraint.is_none() && max_total_power.is_none() {
+                        let bind_to = ctx.alloc_binding()?;
+                        let bind_unchosen = ctx.alloc_binding()?;
+                        let mut spec = ZoneOpSpec::simple(
+                            q,
+                            ZoneSelection::Random {
+                                count: Box::new(max_e),
+                                chooser: chooser_sel,
+                            },
+                            EngineZoneDest::None,
+                        );
+                        spec.bind_moved = Some(bind_to);
+                        spec.bind_unchosen = Some(bind_unchosen);
+                        acc.push(Instruction::ZoneOp(Box::new(spec)));
+                        ctx.last_moved_binding = Some(bind_to);
+                        ctx.last_unchosen_binding = Some(bind_unchosen);
+                        return Ok(());
+                    }
                     let min_e = if count.up_to || count.any_number {
                         EngineValueExpr::literal(0)
                     } else {

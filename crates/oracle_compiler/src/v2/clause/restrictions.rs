@@ -197,10 +197,12 @@ pub(super) fn try_parse_extra_mana_spend_purpose(
     if ts.eat_phrase(&["activate", "this", "ability"]) {
         return Some(ManaSpendPurpose::ActivateThisAbilityWithColor);
     }
+    if ts.eat_phrase(&["pay", "generic", "mana", "costs"]) {
+        return Some(ManaSpendPurpose::GenericManaCosts);
+    }
     const ACTIVATE_PURPOSES: &[&[&str]] = &[
         &["pay", "cumulative", "upkeep", "costs"],
         &["pay", "a", "disturb", "cost"],
-        &["pay", "generic", "mana", "costs"],
         &["activate", "power-up", "abilities"],
         &["activate", "equip", "abilities"],
         &["activate", "an", "equip", "ability"],

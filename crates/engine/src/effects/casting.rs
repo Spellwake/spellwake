@@ -1117,6 +1117,17 @@ impl EffectWindow {
             {
                 return true;
             }
+            if matches!(
+                active.rule,
+                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                    kind: crate::program::TempPlayerRestrictionKind::RevealedCardCantBePlayed,
+                    ..
+                }
+            ) && active.resolved_players.contains(&actor)
+                && active.resolved_objects.contains(&spell)
+            {
+                return true;
+            }
             if let crate::program::TemporaryRuleKind::CantCastSpells { zone, filter, .. } =
                 &active.rule
             {
