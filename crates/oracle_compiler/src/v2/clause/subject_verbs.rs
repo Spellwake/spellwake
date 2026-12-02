@@ -1060,6 +1060,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             )]);
         }
         let mut gained_kws = None;
+        let mut gained_kws_is_choice = false;
         let mut gained_ability = None;
         let mut gained_all_creature_types = false;
         if ts.eat_any_phrase(&[
@@ -1073,7 +1074,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             } else if let Some(quoted) = ts.next_quoted() {
                 gained_ability = Some(compile_quoted_permanent(ts, quoted)?);
             } else {
-                let _ = ts.eat_phrase(&["your", "choice", "of"]);
+                gained_kws_is_choice = ts.eat_phrase(&["your", "choice", "of"]);
                 let (kws, _) = parse_keyword_list(ts)?;
                 gained_kws = Some(kws);
                 let qcp = ts.checkpoint();
@@ -1172,11 +1173,28 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             ));
         }
         if let Some(kws) = gained_kws {
-            out.push(mutate_obj(
-                subject.clone(),
-                ObjectMutation::GrantKeywords(kws),
-                duration.clone(),
-            ));
+            if gained_kws_is_choice && kws.len() >= 2 {
+                let branches: Vec<Vec<Effect>> = kws
+                    .into_iter()
+                    .map(|kw| {
+                        vec![mutate_obj(
+                            subject.clone(),
+                            ObjectMutation::GrantKeywords(vec![kw]),
+                            duration.clone(),
+                        )]
+                    })
+                    .collect();
+                out.push(prompt_choice(
+                    PlayerRef::You,
+                    ChoiceKind::ChooseBranch(branches),
+                ));
+            } else {
+                out.push(mutate_obj(
+                    subject.clone(),
+                    ObjectMutation::GrantKeywords(kws),
+                    duration.clone(),
+                ));
+            }
         }
         if let Some(ab) = gained_ability {
             out.push(mutate_obj(

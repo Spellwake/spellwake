@@ -2111,19 +2111,25 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             another: true,
         });
     }
-    if ts.eat_any_phrase(&[
-        &["one", "or", "two", "targets"],
-        &["up", "to", "two", "targets"],
-    ]) {
+    if ts.eat_phrase(&["one", "or", "two", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::Range(1, 2),
+            another: false,
+        });
+    }
+    if ts.eat_phrase(&["up", "to", "two", "targets"]) {
         return Ok(SubjectRef::AnyTargetCounted {
             count: TargetCount::UpTo(2),
             another: false,
         });
     }
-    if ts.eat_any_phrase(&[
-        &["one", "or", "two", "other", "targets"],
-        &["up", "to", "two", "other", "targets"],
-    ]) {
+    if ts.eat_phrase(&["one", "or", "two", "other", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::Range(1, 2),
+            another: true,
+        });
+    }
+    if ts.eat_phrase(&["up", "to", "two", "other", "targets"]) {
         return Ok(SubjectRef::AnyTargetCounted {
             count: TargetCount::UpTo(2),
             another: true,
@@ -2401,8 +2407,10 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     .map(TargetCount::UpTo)
             }
         } else if ts.eat_phrase(&["one", "or", "two"]) {
-            Some(TargetCount::UpTo(2))
-        } else if ts.eat_any_phrase(&[&["one", "or", "more"], &["any", "number", "of"]]) {
+            Some(TargetCount::Range(1, 2))
+        } else if ts.eat_phrase(&["one", "or", "more"]) {
+            Some(TargetCount::OneOrMore)
+        } else if ts.eat_phrase(&["any", "number", "of"]) {
             Some(TargetCount::AnyNumber)
         } else if ts
             .peek_word()

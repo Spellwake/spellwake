@@ -625,6 +625,12 @@ impl BodyAcc {
             TargetCount::UpTo(n) if n > 1 => {
                 self.target_bounds = Some((0, n));
             }
+            TargetCount::Range(min, max) if max >= min && max > 0 => {
+                self.target_bounds = Some((min, max));
+            }
+            TargetCount::OneOrMore => {
+                self.target_bounds = Some((1, u16::MAX));
+            }
             TargetCount::VariableX => {
                 self.x_target_count = true;
             }
@@ -647,6 +653,10 @@ impl BodyAcc {
             TargetCount::UpTo(n) if n > 0 => Ok((TargetBound::Fixed(0), TargetBound::Fixed(n))),
             TargetCount::VariableX => Ok((TargetBound::ChosenX, TargetBound::ChosenX)),
             TargetCount::UpToX => Ok((TargetBound::Fixed(0), TargetBound::ChosenX)),
+            TargetCount::Range(min, max) if max >= min && max > 0 => {
+                Ok((TargetBound::Fixed(min), TargetBound::Fixed(max)))
+            }
+            TargetCount::OneOrMore => Ok((TargetBound::Fixed(1), TargetBound::AnyNumber)),
             TargetCount::AnyNumber => Ok((TargetBound::Fixed(0), TargetBound::AnyNumber)),
             _ => Err(LoweringError::Unsupported("v2:invalid-target-count")),
         }
