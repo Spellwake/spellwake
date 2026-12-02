@@ -2811,6 +2811,46 @@ pub(super) fn match_trigger_event(
                     });
                 }
             }
+            TriggerKeywordEvent::TriggeredAbilityCausedBy {
+                cause,
+                permanent_filter,
+                self_ability_only,
+            } => {
+                if let RulesOccurrence::TriggeredAbilityPlaced {
+                    entry,
+                    ability_source,
+                    ability_controller,
+                    cause: occ_cause,
+                    causing_permanent,
+                } = value
+                    && *occ_cause == cause
+                    && (!self_ability_only || *ability_source == *causing_permanent)
+                {
+                    let perm_ok = if permanent_filter == ObjectFilter::any() {
+                        true
+                    } else if let Some(view) = after.evaluated.get(*causing_permanent) {
+                        matches_evaluated_permanent(
+                            permanent_filter,
+                            source,
+                            controller,
+                            view,
+                            after,
+                        )
+                    } else if let Some(app) = after.appearance(*causing_permanent) {
+                        permanent_filter
+                            .matches_appearance_with_names(source, controller, &app, after)
+                    } else {
+                        false
+                    };
+                    if perm_ok {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(*ability_controller),
+                            related: TriggerRelated::TargetingEntry(*entry),
+                        });
+                    }
+                }
+            }
             TriggerKeywordEvent::HauntSpellResolved => {
                 if let RulesOccurrence::ZoneChange(change) = value
                     && change.reason == ZoneReason::ResolutionExit

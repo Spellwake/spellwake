@@ -1276,6 +1276,15 @@ pub enum RulesOccurrence {
         keyword: crate::program::KeywordCostKind,
         paid: bool,
     },
+    /// A triggered ability was placed onto the stack, caused by a permanent entering,
+    /// attacking, or turning face up.
+    TriggeredAbilityPlaced {
+        entry: StackEntryId,
+        ability_source: ObjectId,
+        ability_controller: SeatId,
+        cause: crate::program::TriggeredAbilityCause,
+        causing_permanent: ObjectId,
+    },
     /// Physical loyalty counters changed while paying an activated ability cost.
     PermanentCountersDoubled {
         selected: BTreeMap<crate::targets::TargetRef, BTreeSet<crate::effects::CounterKind>>,
@@ -2270,6 +2279,8 @@ pub(crate) struct TriggerState {
     next_instance: u64,
     next_wave: u64,
     waiting: BTreeMap<TriggerInstanceId, WaitingInstance>,
+    triggering_causes:
+        BTreeMap<TriggerInstanceId, (crate::program::TriggeredAbilityCause, ObjectId)>,
     speed_waiting: BTreeMap<TriggerInstanceId, SeatId>,
     monarch_waiting: BTreeMap<TriggerInstanceId, (SeatId, Option<SeatId>)>,
     emblem_waiting: BTreeMap<TriggerInstanceId, WaitingEmblem>,
@@ -2309,6 +2320,7 @@ impl Default for TriggerState {
             next_instance: 1,
             next_wave: 1,
             waiting: BTreeMap::new(),
+            triggering_causes: BTreeMap::new(),
             speed_waiting: BTreeMap::new(),
             monarch_waiting: BTreeMap::new(),
             emblem_waiting: BTreeMap::new(),
@@ -2819,6 +2831,60 @@ impl TriggerState {
         }
         Ok((self, values))
     }
+
+    pub(crate) fn take_triggering_cause(
+        &mut self,
+        id: TriggerInstanceId,
+    ) -> Option<(crate::program::TriggeredAbilityCause, ObjectId)> {
+        self.triggering_causes.remove(&id)
+    }
+}
+
+fn classify_triggering_cause(
+    causes: &TriggerCauseSet,
+    occurrences: &[EventOccurrence],
+    source_id: ObjectId,
+) -> Option<(crate::program::TriggeredAbilityCause, ObjectId)> {
+    use crate::program::TriggeredAbilityCause;
+    for member in causes.members() {
+        let Some(recorded) = occurrences.iter().find(|row| row.id == member.occurrence) else {
+            continue;
+        };
+        match &recorded.value {
+            RulesOccurrence::ZoneChange(change)
+                if change.after.object.zone() == ObjectZone::Battlefield
+                    && change.before.object.zone() != ObjectZone::Battlefield =>
+            {
+                return Some((TriggeredAbilityCause::Entering, change.after.object.id()));
+            }
+            RulesOccurrence::AttackersDeclared { selected, .. } => {
+                let attacker = match &member.related {
+                    TriggerRelated::Combatant(id) | TriggerRelated::AttackedAlone(id) => Some(*id),
+                    TriggerRelated::AttackGroup { creatures, .. }
+                    | TriggerRelated::DeclaredSubtypeAttackers(creatures) => {
+                        creatures.first().copied()
+                    }
+                    _ => selected
+                        .iter()
+                        .find(|a| a.attacker == source_id)
+                        .or_else(|| selected.first())
+                        .map(|a| a.attacker),
+                };
+                if let Some(id) = attacker {
+                    return Some((TriggeredAbilityCause::Attacking, id));
+                }
+            }
+            RulesOccurrence::TurnedFaceUp { after, .. }
+            | RulesOccurrence::TurnedFaceUpByEffect { after, .. } => {
+                return Some((TriggeredAbilityCause::TurningFaceUp, after.object.id()));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+impl TriggerState {
     /// Consume only a tentative owning transaction. Failure returns no partial append/state.
     pub(crate) fn publish(
         mut self,
@@ -3236,6 +3302,13 @@ impl TriggerState {
                         .checked_add(1)
                         .ok_or(TriggerError::InstanceIdentityExhausted)?;
                     self.waiting.insert(instance.id, instance.clone());
+                    if let Some(cause) = classify_triggering_cause(
+                        &instance.causes,
+                        &event.occurrences,
+                        instance.source.object.id(),
+                    ) {
+                        self.triggering_causes.insert(instance.id, cause);
+                    }
                     discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                 }
             }
@@ -3384,6 +3457,13 @@ impl TriggerState {
                         .checked_add(1)
                         .ok_or(TriggerError::InstanceIdentityExhausted)?;
                     self.waiting.insert(instance.id, instance.clone());
+                    if let Some(cause) = classify_triggering_cause(
+                        &instance.causes,
+                        &event.occurrences,
+                        instance.source.object.id(),
+                    ) {
+                        self.triggering_causes.insert(instance.id, cause);
+                    }
                     discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                 }
             }
@@ -3490,6 +3570,13 @@ impl TriggerState {
                         .checked_add(1)
                         .ok_or(TriggerError::InstanceIdentityExhausted)?;
                     self.waiting.insert(instance.id, instance.clone());
+                    if let Some(cause) = classify_triggering_cause(
+                        &instance.causes,
+                        &event.occurrences,
+                        instance.source.object.id(),
+                    ) {
+                        self.triggering_causes.insert(instance.id, cause);
+                    }
                     discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                 }
             }
@@ -3533,6 +3620,13 @@ impl TriggerState {
                         .checked_add(1)
                         .ok_or(TriggerError::InstanceIdentityExhausted)?;
                     self.waiting.insert(instance.id, instance.clone());
+                    if let Some(cause) = classify_triggering_cause(
+                        &instance.causes,
+                        &event.occurrences,
+                        instance.source.object.id(),
+                    ) {
+                        self.triggering_causes.insert(instance.id, cause);
+                    }
                     discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                 }
             }
@@ -3916,6 +4010,13 @@ impl TriggerState {
                         .checked_add(1)
                         .ok_or(TriggerError::InstanceIdentityExhausted)?;
                     self.waiting.insert(instance.id, instance.clone());
+                    if let Some(cause) = classify_triggering_cause(
+                        &instance.causes,
+                        &event.occurrences,
+                        instance.source.object.id(),
+                    ) {
+                        self.triggering_causes.insert(instance.id, cause);
+                    }
                     discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
                 }
             }

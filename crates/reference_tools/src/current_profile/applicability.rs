@@ -1902,7 +1902,8 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::PermanentFought { .. }
         | RulesOccurrence::UpkeepKeywordOutcome { .. }
         | RulesOccurrence::ChoiceMade { .. }
-        | RulesOccurrence::KeywordCostResolved { .. } => Ok(()),
+        | RulesOccurrence::KeywordCostResolved { .. }
+        | RulesOccurrence::TriggeredAbilityPlaced { .. } => Ok(()),
     }
 });
 

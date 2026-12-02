@@ -247,6 +247,7 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
             recipient_object,
             combat_only,
             min_count,
+            min_damage,
         } => {
             let allowed_players: Option<BTreeSet<SeatId>> =
                 recipient_player.as_deref().map(|sel| match sel {
@@ -318,6 +319,7 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
                 allowed_players.as_ref(),
                 allowed_objects.as_ref(),
                 *combat_only,
+                *min_damage,
             ) >= usize::from(*min_count)
         }
         ConditionExpr::BoundBool(_)
@@ -4650,6 +4652,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .is_some_and(|o| matches_world_object_filter(ctx, **filter, o)),
             )
             .into(),
+            MatchObjectRef::GraveyardTop(role) => i64::from(
+                resolve_world_player(ctx, *role)
+                    .and_then(|seat| ctx.cards.graveyard(seat).first().copied())
+                    .and_then(|id| ctx.objects.get(&id))
+                    .is_some_and(|o| matches_world_object_filter(ctx, **filter, o)),
+            )
+            .into(),
             _ => 0.into(),
         },
         ValueExpr::EventValue(kind) => match kind {
@@ -4852,6 +4861,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         }
                         MatchObjectRef::LibraryTop(role) => resolve_world_player(ctx, *role)
                             .and_then(|seat| ctx.cards.library(seat).first().copied())
+                            .and_then(|id| ctx.objects.get(&id)),
+                        MatchObjectRef::GraveyardTop(role) => resolve_world_player(ctx, *role)
+                            .and_then(|seat| ctx.cards.graveyard(seat).first().copied())
                             .and_then(|id| ctx.objects.get(&id)),
                         _ => None,
                     };
@@ -8354,8 +8366,9 @@ pub(crate) fn count_matching_turn_damage_sources(
     allowed_players: Option<&BTreeSet<SeatId>>,
     allowed_objects: Option<&BTreeSet<ObjectId>>,
     combat_only: bool,
+    min_damage: u16,
 ) -> usize {
-    let mut distinct_sources: BTreeSet<ObjectId> = BTreeSet::new();
+    let mut totals_by_source: BTreeMap<ObjectId, u32> = BTreeMap::new();
     for rec in &state.turn_damage_records {
         if combat_only && !rec.combat {
             continue;
@@ -8377,10 +8390,15 @@ pub(crate) fn count_matching_turn_damage_sources(
             }
         }
         if turn_damage_record_matches_filter(rec, objects, controller, source_obj, source_filter) {
-            distinct_sources.insert(rec.source);
+            let entry = totals_by_source.entry(rec.source).or_insert(0);
+            *entry = entry.saturating_add(rec.amount);
         }
     }
-    distinct_sources.len()
+    let threshold = u32::from(min_damage.max(1));
+    totals_by_source
+        .values()
+        .filter(|&&total| total >= threshold)
+        .count()
 }
 
 fn turn_damage_record_matches_filter(

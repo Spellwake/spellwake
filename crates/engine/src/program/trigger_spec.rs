@@ -370,7 +370,17 @@ pub enum KeywordCostKind {
     Craft,
 }
 
+/// Event kind that caused a triggered ability to trigger (CR 603.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TriggeredAbilityCause {
+    Entering,
+    Attacking,
+    TurningFaceUp,
+}
+
 /// Keyword-owned trigger event with specialized rules semantics.
+// TriggerKeywordEvent is Copy and embedded inside TriggerEvent, which already holds ObjectFilter inline.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TriggerKeywordEvent {
     Upkeep(UpkeepKeyword),
@@ -378,6 +388,13 @@ pub enum TriggerKeywordEvent {
     UpkeepOutcome {
         keyword: UpkeepKeyword,
         paid: bool,
+    },
+    /// A permanent entering, attacking, or turning face up causes a triggered ability to trigger
+    /// (e.g. Strict Proctor, Aboleth Spawn, Firebender Ascension).
+    TriggeredAbilityCausedBy {
+        cause: TriggeredAbilityCause,
+        permanent_filter: ObjectFilter,
+        self_ability_only: bool,
     },
     Counter(CounterKeyword),
     Soulbond {
@@ -833,6 +850,12 @@ impl TriggerEvent {
                     event.rewrite_creature_type(from, to);
                 }
             }
+            Self::Keyword(TriggerKeywordEvent::TriggeredAbilityCausedBy {
+                permanent_filter,
+                ..
+            }) => {
+                permanent_filter.rewrite_creature_type(from, to);
+            }
             Self::StepBegan { .. }
             | Self::StateThreshold(StateThresholdKind::SourceCounters { .. })
             | Self::PlayerAction { .. }
@@ -991,6 +1014,10 @@ impl TriggerEvent {
                 }
                 Ok(())
             }
+            Self::Keyword(TriggerKeywordEvent::TriggeredAbilityCausedBy {
+                permanent_filter,
+                ..
+            }) => permanent_filter.validate_vocabulary(vocabulary),
             Self::StepBegan { .. }
             | Self::StateThreshold(StateThresholdKind::SourceCounters { .. })
             | Self::PlayerAction { .. }

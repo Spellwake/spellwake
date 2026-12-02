@@ -3676,9 +3676,34 @@ fn lower_single_trigger_event(
         v2::TriggerEvent::AbilityActivatedMatching { .. } => Err(LoweringError::Unsupported(
             "v2:trigger-ability-activated-matching",
         )),
-        v2::TriggerEvent::TriggeredAbilityCausedBy { .. } => Err(LoweringError::Unsupported(
-            "v2:trigger-triggered-ability-caused-by",
-        )),
+        v2::TriggerEvent::TriggeredAbilityCausedBy {
+            cause,
+            permanent_filter,
+            self_ability_only,
+        } => {
+            let engine_cause = match cause {
+                v2::TriggerCauseKind::Entering => {
+                    spellwake_engine::program::TriggeredAbilityCause::Entering
+                }
+                v2::TriggerCauseKind::Attacking => {
+                    spellwake_engine::program::TriggeredAbilityCause::Attacking
+                }
+                v2::TriggerCauseKind::TurningFaceUp => {
+                    spellwake_engine::program::TriggeredAbilityCause::TurningFaceUp
+                }
+            };
+            let engine_filter = lower_object_filter(permanent_filter, ctx)?;
+            Ok((
+                vec![EngineTriggerSpec::keyword(
+                    spellwake_engine::program::TriggerKeywordEvent::TriggeredAbilityCausedBy {
+                        cause: engine_cause,
+                        permanent_filter: engine_filter,
+                        self_ability_only: *self_ability_only,
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
         v2::TriggerEvent::DamagePrevented { .. } => {
             Err(LoweringError::Unsupported("v2:trigger-damage-prevented"))
         }
@@ -6606,7 +6631,8 @@ pub(crate) fn trigger_event_is_stack_entry(ev: &v2::TriggerEvent) -> bool {
         | v2::TriggerEvent::AbilityActivatedMatching { .. }
         | v2::TriggerEvent::ActivateKeywordAbility { .. }
         | v2::TriggerEvent::ActivateLoyaltyAbilityOf { .. }
-        | v2::TriggerEvent::ActivateAbilityWithoutTap { .. } => true,
+        | v2::TriggerEvent::ActivateAbilityWithoutTap { .. }
+        | v2::TriggerEvent::TriggeredAbilityCausedBy { .. } => true,
         v2::TriggerEvent::TargetsOnlySelf { source } => source.any_spell || source.is_ability,
         v2::TriggerEvent::PlayerAction { action, .. } => {
             matches!(

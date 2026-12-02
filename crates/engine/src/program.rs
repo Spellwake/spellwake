@@ -503,7 +503,7 @@ pub use trigger_spec::{
     CounterTriggerKind, DamageTriggerRecipient, DiesTriggerMode, KeywordCostKind,
     PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind, StatusTriggerKind,
     TargetSourceKind, TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
-    TriggerSpec, TriggerZone,
+    TriggerSpec, TriggerZone, TriggeredAbilityCause,
 };
 pub use value_expr::{
     AttachedCountKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind, ManaSourceTrait,

@@ -416,6 +416,28 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                     | TokenRecipients::Player(_)
             )
         }),
+        Instruction::SearchLibrary { filter } => {
+            matches!(
+                filter.searcher,
+                ResolvingPlayer::Controller | ResolvingPlayer::UniqueRelatedPlayer
+            ) && matches!(filter.source, crate::program::SearchSource::OwnLibrary)
+                && filter.mana_value.is_none()
+                && filter.pair_constraint.is_none()
+                && filter.conjunctive_slots.is_empty()
+                && matches!(
+                    filter.matcher,
+                    crate::program::SearchCardMatcher::Any
+                        | crate::program::SearchCardMatcher::Filtered(_)
+                )
+                && matches!(
+                    filter.destination,
+                    crate::program::SearchDestination::Hand
+                )
+                && matches!(
+                    filter.count,
+                    crate::program::SearchCount::UpTo(_) | crate::program::SearchCount::Exact(_)
+                )
+        }
 
         _ => false,
     })
@@ -4347,6 +4369,56 @@ impl EffectWindow {
                     }
                     if let Some(end_pc) = optional_end
                         && result_ids.is_empty()
+                    {
+                        pc = end_pc;
+                        optional_end = None;
+                        continue;
+                    }
+                }
+                Instruction::SearchLibrary { filter } => {
+                    let seat = match filter.searcher {
+                        ResolvingPlayer::Controller => rep.controller,
+                        ResolvingPlayer::UniqueRelatedPlayer => rep.affected_player,
+                        _ => return Err(EffectError::InconsistentProgram),
+                    };
+                    let obj_filter = match &filter.matcher {
+                        crate::program::SearchCardMatcher::Any => {
+                            Box::new(crate::program::ObjectFilter::any())
+                        }
+                        crate::program::SearchCardMatcher::Filtered(f) => f.clone(),
+                        _ => return Err(EffectError::InconsistentProgram),
+                    };
+                    let query = crate::toolbox::ObjectQuery::ZoneScan {
+                        zone: crate::toolbox::QueryZone::Library(Box::new(
+                            crate::toolbox::PlayerSelector::Fixed(seat),
+                        )),
+                        filter: obj_filter,
+                        slice: crate::toolbox::QuerySlice::All,
+                    };
+                    let candidates =
+                        self.eval_inline_object_query(&query, rep, event_amount, inline_env)?;
+                    let max_n = match filter.count {
+                        crate::program::SearchCount::UpTo(n) => usize::from(n),
+                        crate::program::SearchCount::Exact(n) => usize::from(n.get()),
+                        _ => return Err(EffectError::InconsistentProgram),
+                    };
+                    let take_n = max_n.min(candidates.len());
+                    let mut moved_ids = Vec::with_capacity(take_n);
+                    for id in candidates.into_iter().take(take_n) {
+                        if let Some(moved) = self.inline_move_object(
+                            id,
+                            ObjectDestination::Hand,
+                            ZoneReason::SearchToHand,
+                            cause.clone(),
+                            append,
+                        )? {
+                            moved_ids.push(moved);
+                        }
+                    }
+                    inline_env.last_moved = moved_ids.clone();
+                    inline_env.last_action_count = Some(moved_ids.len());
+                    if let Some(end_pc) = optional_end
+                        && moved_ids.is_empty()
                     {
                         pc = end_pc;
                         optional_end = None;

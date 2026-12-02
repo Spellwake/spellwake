@@ -4459,13 +4459,18 @@ impl EffectWindow {
                             })
                         })
                     }
-                    MatchObjectRef::LibraryTop(role) => {
+                    MatchObjectRef::LibraryTop(role) | MatchObjectRef::GraveyardTop(role) => {
                         let seat = if *role == crate::program::ResolvingPlayer::Controller {
                             controller
                         } else {
                             self.resolving_player_at(*role, cursor)?
                         };
-                        let Some(&top_id) = self.window.cards().library(seat).first() else {
+                        let top_id = if matches!(subject, MatchObjectRef::GraveyardTop(_)) {
+                            self.window.cards().graveyard(seat).first().copied()
+                        } else {
+                            self.window.cards().library(seat).first().copied()
+                        };
+                        let Some(top_id) = top_id else {
                             return Ok(0.into());
                         };
                         let evaluated = self.evaluated_characteristics()?;
@@ -5218,13 +5223,18 @@ impl EffectWindow {
                                 subject_types.extend(c.results.moved_library_types.iter().copied());
                             }
                         }
-                        MatchObjectRef::LibraryTop(role) => {
+                        MatchObjectRef::LibraryTop(role) | MatchObjectRef::GraveyardTop(role) => {
                             let seat = if *role == crate::program::ResolvingPlayer::Controller {
                                 controller
                             } else {
                                 self.resolving_player_at(*role, cursor)?
                             };
-                            if let Some(&top_id) = self.window.cards().library(seat).first()
+                            let top_id = if matches!(subject, MatchObjectRef::GraveyardTop(_)) {
+                                self.window.cards().graveyard(seat).first().copied()
+                            } else {
+                                self.window.cards().library(seat).first().copied()
+                            };
+                            if let Some(top_id) = top_id
                                 && let Some(card) = evaluated.get(top_id)
                             {
                                 subject_types.extend(card.current_types.iter().copied());
