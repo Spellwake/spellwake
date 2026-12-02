@@ -1504,8 +1504,10 @@ impl EffectWindow {
         if !flash && let Some(self_flash) = &program.conditional_flash {
             match self_flash {
                 crate::program::SelfFlashPermission::Condition(cond) => {
-                    let lhs = self.resolve_value_expr_at(actor, &cond.left, None)?;
-                    let rhs = self.resolve_value_expr_at(actor, &cond.right, None)?;
+                    let lhs =
+                        self.resolve_value_expr_with_source(actor, &cond.left, None, Some(spell))?;
+                    let rhs =
+                        self.resolve_value_expr_with_source(actor, &cond.right, None, Some(spell))?;
                     if cond.comparison.evaluate(&lhs, &rhs) {
                         flash = true;
                     }
@@ -2116,7 +2118,7 @@ impl EffectWindow {
                     self.aura_target_legal(enchant, target, actor, &current)
                 } else {
                     self.legal_body_target_in(
-                        payload.body().ok_or(EffectError::InconsistentProgram)?,
+                        payload.body().ok_or(EffectError::IllegalTarget)?,
                         target,
                         actor,
                         &current,
@@ -3017,7 +3019,7 @@ impl EffectWindow {
                                 RulesInteger::from(i64::from(n.get()))
                             }
                             crate::characteristics::SpellDiscount::Dynamic(expr) => {
-                                self.resolve_value_expr_at(actor, expr, None)?.max(0.into())
+                                self.resolve_value_expr_with_source(actor, expr, None, Some(spell))?.max(0.into())
                             }
                             crate::characteristics::SpellDiscount::SourcePlusOneCounters => {
                                 self.counters_of_kind(permanent.object, CounterKind::PlusOne)
@@ -3132,8 +3134,18 @@ impl EffectWindow {
                 let cond_ok = match condition {
                     None => true,
                     Some(cond) => {
-                        let lhs = self.resolve_value_expr_at(actor, &cond.left, None)?;
-                        let rhs = self.resolve_value_expr_at(actor, &cond.right, None)?;
+                        let lhs = self.resolve_value_expr_with_source(
+                            actor,
+                            &cond.left,
+                            None,
+                            Some(spell),
+                        )?;
+                        let rhs = self.resolve_value_expr_with_source(
+                            actor,
+                            &cond.right,
+                            None,
+                            Some(spell),
+                        )?;
                         cond.comparison.evaluate(&lhs, &rhs)
                     }
                 };
@@ -3149,7 +3161,7 @@ impl EffectWindow {
                 };
                 if cond_ok && target_ok {
                     let delta = self
-                        .resolve_value_expr_at(actor, amount, None)?
+                        .resolve_value_expr_with_source(actor, amount, None, Some(spell))?
                         .max(0.into());
                     cost.generic = cost.generic.plus(&delta);
                 }
@@ -3327,8 +3339,18 @@ impl EffectWindow {
                     condition,
                     discount,
                 } => {
-                    let lhs = self.resolve_value_expr_at(actor, &condition.left, None)?;
-                    let rhs = self.resolve_value_expr_at(actor, &condition.right, None)?;
+                    let lhs = self.resolve_value_expr_with_source(
+                        actor,
+                        &condition.left,
+                        None,
+                        Some(spell),
+                    )?;
+                    let rhs = self.resolve_value_expr_with_source(
+                        actor,
+                        &condition.right,
+                        None,
+                        Some(spell),
+                    )?;
                     if condition.comparison.evaluate(&lhs, &rhs) {
                         i64::from(*discount).into()
                     } else {
@@ -3356,7 +3378,7 @@ impl EffectWindow {
                         .count(),
                 ),
                 crate::program::CastReduction::Dynamic(expr) => {
-                    self.resolve_value_expr_at(actor, expr, None)?
+                    self.resolve_value_expr_with_source(actor, expr, None, Some(spell))?
                 }
                 crate::program::CastReduction::Increase { .. } => 0.into(),
                 crate::program::CastReduction::ManaDiscount {
@@ -3400,8 +3422,18 @@ impl EffectWindow {
                     let cond_ok = match condition {
                         None => true,
                         Some(cond) => {
-                            let lhs = self.resolve_value_expr_at(actor, &cond.left, None)?;
-                            let rhs = self.resolve_value_expr_at(actor, &cond.right, None)?;
+                            let lhs = self.resolve_value_expr_with_source(
+                                actor,
+                                &cond.left,
+                                None,
+                                Some(spell),
+                            )?;
+                            let rhs = self.resolve_value_expr_with_source(
+                                actor,
+                                &cond.right,
+                                None,
+                                Some(spell),
+                            )?;
                             cond.comparison.evaluate(&lhs, &rhs)
                         }
                     };
@@ -3418,9 +3450,9 @@ impl EffectWindow {
                     if zone_ok && cond_ok && target_ok {
                         let factor = match scale {
                             None => RulesInteger::from(1),
-                            Some(expr) => {
-                                self.resolve_value_expr_at(actor, expr, None)?.max(0.into())
-                            }
+                            Some(expr) => self
+                                .resolve_value_expr_with_source(actor, expr, None, Some(spell))?
+                                .max(0.into()),
                         };
                         if factor.is_positive() {
                             let scaled = scale_mana_cost(mana, &factor);

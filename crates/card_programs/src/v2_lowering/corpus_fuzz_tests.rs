@@ -17,8 +17,11 @@ use spellwake_engine::{
     effects::{EffectError, SeedCard},
     game::{GameCommand, GameContext, GameError, GameId, GameInput, GameState},
     land::BasicLandType,
-    mana::{CastingPayment, FloatingMana, ManaCost, ManaPayment, ManaSpend, ManaType},
-    object_identity::{CardId, ObjectDestination},
+    mana::{
+        CastingPayment, FloatingMana, ManaAbilityRef, ManaCost, ManaOutput, ManaOutputModifier,
+        ManaPayment, ManaSideEffect, ManaSpend, ManaType,
+    },
+    object_identity::{CardId, ObjectDestination, ObjectZone},
     priority::SeatId,
     program::{Program, ProgramKind},
     setup::GameSeed,
@@ -71,6 +74,94 @@ fn try_cmd(game: &GameState, actor: SeatId, command: GameCommand) -> Result<Game
 
 fn is_inconsistent(err: &GameError) -> bool {
     matches!(err, GameError::Effect(EffectError::InconsistentProgram))
+}
+
+fn total_mana(game: &GameState, seat: SeatId) -> spellwake_contracts::RulesInteger {
+    [
+        ManaType::White,
+        ManaType::Blue,
+        ManaType::Black,
+        ManaType::Red,
+        ManaType::Green,
+        ManaType::Colourless,
+    ]
+    .into_iter()
+    .fold(spellwake_contracts::RulesInteger::from(0), |acc, mt| {
+        acc.plus(&game.execution().mana(seat, mt))
+    })
+}
+
+fn check_mana_semantic_effects(
+    before: &GameState,
+    after: &GameState,
+    output: &ManaOutput,
+    issues: &mut Vec<(&'static str, String)>,
+) {
+    let mut cursor = output;
+    let mut expected_damage = false;
+    let mut expected_life_gain = false;
+    let mut expected_pay_life = false;
+    while let ManaOutput::Modified { modifier, output } = cursor {
+        match modifier {
+            ManaOutputModifier::SideEffect(ManaSideEffect::DamageController(_)) => {
+                expected_damage = true;
+            }
+            ManaOutputModifier::SideEffect(ManaSideEffect::GainLife(_)) => {
+                expected_life_gain = true;
+            }
+            ManaOutputModifier::PayLife(_) => {
+                expected_pay_life = true;
+            }
+            _ => {}
+        }
+        cursor = output;
+    }
+    let before_life = before
+        .execution()
+        .life_total(ALICE)
+        .cloned()
+        .unwrap_or_else(|| 20.into());
+    let after_life = after
+        .execution()
+        .life_total(ALICE)
+        .cloned()
+        .unwrap_or_else(|| 20.into());
+
+    // PayLife is a cost paid immediately even when a ManaColor prompt is pending.
+    if expected_pay_life && !expected_life_gain && after_life >= before_life {
+        issues.push((
+            "semantic:mana-pay-life-not-deducted",
+            format!("before={before_life:?} after={after_life:?}"),
+        ));
+    }
+    if after.pending_decision().is_none() {
+        if expected_damage && !expected_life_gain && after_life >= before_life {
+            issues.push((
+                "semantic:mana-damage-not-applied",
+                format!("before={before_life:?} after={after_life:?}"),
+            ));
+        }
+        if expected_life_gain && !expected_damage && !expected_pay_life && after_life <= before_life
+        {
+            issues.push((
+                "semantic:mana-life-gain-not-applied",
+                format!("before={before_life:?} after={after_life:?}"),
+            ));
+        }
+        if let ManaOutput::Fixed(bundle) = cursor
+            && !bundle.is_empty()
+            && total_mana(after, ALICE) <= total_mana(before, ALICE)
+        {
+            issues.push((
+                "semantic:fixed-mana-not-added",
+                format!(
+                    "before={:?} after={:?}",
+                    total_mana(before, ALICE),
+                    total_mana(after, ALICE)
+                ),
+            ));
+        }
+    }
 }
 
 struct FuzzFixtures {
@@ -232,16 +323,25 @@ fn fuzz_single_card(program: &Program, fx: &FuzzFixtures) -> Vec<(&'static str, 
     {
         if let Ok(Some(view)) = game.execution().current_characteristics(bf_id) {
             for mana_ref in view.mana_abilities().into_iter().take(2) {
-                if let Err(err) = try_cmd(
+                match try_cmd(
                     &game,
                     ALICE,
                     GameCommand::ActivateMana {
                         source: bf_id,
                         ability: mana_ref,
                     },
-                ) && is_inconsistent(&err)
-                {
-                    issues.push(("activate-mana:inconsistent", format!("{err:?}")));
+                ) {
+                    Ok(after) => {
+                        if let ManaAbilityRef::Printed(mid) = mana_ref
+                            && let Some(ma) = program.mana.iter().find(|m| m.id == mid)
+                        {
+                            check_mana_semantic_effects(&game, &after, &ma.output, &mut issues);
+                        }
+                    }
+                    Err(err) if is_inconsistent(&err) => {
+                        issues.push(("activate-mana:inconsistent", format!("{err:?}")));
+                    }
+                    Err(_) => {}
                 }
             }
         }
@@ -312,6 +412,21 @@ fn fuzz_single_card(program: &Program, fx: &FuzzFixtures) -> Vec<(&'static str, 
         };
         match step_res {
             Ok(mut next) => {
+                if program.has_type(CardType::Land)
+                    && next.pending_decision().is_none()
+                    && next
+                        .execution()
+                        .window()
+                        .cards()
+                        .current_identity(CardId(1))
+                        .and_then(|id| next.execution().window().cards().get(id))
+                        .is_some_and(|obj| obj.zone() == ObjectZone::Hand(ALICE))
+                {
+                    issues.push((
+                        "semantic:play-land-stayed-in-hand",
+                        "land remained in hand after PlayLand".to_string(),
+                    ));
+                }
                 // Pass priority for Alice and Bob so the cast spell resolves.
                 for actor in [ALICE, BOB] {
                     if next.pending_decision().is_some() {
@@ -370,6 +485,15 @@ fn v2_lowering_corpus_runtime_fuzz() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(usize::MAX);
+    let filter_names: Vec<String> = std::env::var("FUZZ_FILTER")
+        .map(|v| {
+            v.split('|')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
 
     let mut tested = 0usize;
     let mut panic_buckets: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -382,6 +506,9 @@ fn v2_lowering_corpus_runtime_fuzz() {
         .iter()
         .filter(|c| c.required_by_base_formats)
     {
+        if !filter_names.is_empty() && !filter_names.iter().any(|n| n == &card.name) {
+            continue;
+        }
         if tested >= limit {
             break;
         }

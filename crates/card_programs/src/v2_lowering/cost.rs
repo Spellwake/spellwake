@@ -2945,6 +2945,7 @@ fn try_lower_pure_mana_abilities(
     let mut tap_controlled_artifact = false;
     let mut remove_one_charge = false;
     let mut discard_hand = false;
+    let mut pay_life: Option<RulesInteger> = None;
 
     for atom in cost {
         match atom {
@@ -2999,6 +3000,9 @@ fn try_lower_pure_mana_abilities(
             }
             v2::Cost::DiscardHand if !discard_hand => {
                 discard_hand = true;
+            }
+            v2::Cost::PayLife(v2::ValueExpr::Const(n)) if *n > 0 && pay_life.is_none() => {
+                pay_life = Some(RulesInteger::from(i64::from(*n)));
             }
             _ => return Ok(None),
         }
@@ -3085,6 +3089,9 @@ fn try_lower_pure_mana_abilities(
         }
         if discard_hand {
             out = out.discard_hand();
+        }
+        if let Some(ref life_cost) = pay_life {
+            out = out.pay_life(life_cost.clone());
         }
         if let Some(rule) = mana_restriction.clone() {
             out = out.with_modifier(ManaOutputModifier::Restrict(rule));

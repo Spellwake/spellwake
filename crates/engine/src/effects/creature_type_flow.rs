@@ -4463,11 +4463,16 @@ impl EffectWindow {
             }
             ValueExpr::EventValue(kind) => match kind {
                 EventValueKind::ChosenX => {
-                    let entry = self
+                    let Some(entry) = self
                         .window
                         .resolving()
                         .filter(|entry| cursor.is_none_or(|c| c.entry == entry.id()))
-                        .ok_or(EffectError::InconsistentProgram)?;
+                    else {
+                        return Ok(explicit_source
+                            .and_then(|id| self.characteristics.cast_summaries.get(&id))
+                            .and_then(|s| s.chosen_x.clone())
+                            .unwrap_or_else(|| 0.into()));
+                    };
                     if let Some(x) = entry.chosen_x() {
                         return Ok(x.clone());
                     }
@@ -4549,35 +4554,56 @@ impl EffectWindow {
                         .cloned()
                         .unwrap_or_else(|| 0.into()))
                 }
-                EventValueKind::KickerCount(index) => Ok(self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::InconsistentProgram)?
-                    .kicker_choices()
-                    .get(index)
-                    .cloned()
-                    .unwrap_or_else(|| 0.into())),
-                EventValueKind::PaidAlternative => Ok(i64::from(
-                    self.window
+                EventValueKind::KickerCount(index) => {
+                    if let Some(entry) = self.window.resolving() {
+                        Ok(entry
+                            .kicker_choices()
+                            .get(index)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into()))
+                    } else if let Some(src_id) = explicit_source {
+                        Ok(self
+                            .characteristics
+                            .kicker_counts
+                            .get(&src_id)
+                            .and_then(|m| m.get(index))
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                if *index == 0 && self.characteristics.kicked.contains(&src_id) {
+                                    1.into()
+                                } else {
+                                    0.into()
+                                }
+                            }))
+                    } else {
+                        Ok(0.into())
+                    }
+                }
+                EventValueKind::PaidAlternative => {
+                    let paid = if let Some(entry) = self.window.resolving() {
+                        entry.paid_conditional_cost()
+                    } else if let Some(src_id) = explicit_source {
+                        self.characteristics
+                            .paid_alternative_objects
+                            .contains(&src_id)
+                    } else {
+                        false
+                    };
+                    Ok(i64::from(paid).into())
+                }
+                EventValueKind::Bargained => {
+                    let bargained = self
+                        .window
                         .resolving()
-                        .ok_or(EffectError::InconsistentProgram)?
-                        .paid_conditional_cost(),
-                )
-                .into()),
-                EventValueKind::Bargained => Ok(i64::from(
-                    self.window
-                        .resolving()
-                        .ok_or(EffectError::InconsistentProgram)?
-                        .bargained(),
-                )
-                .into()),
-                EventValueKind::CastDuringOwnMain => Ok(i64::from(
-                    self.window
-                        .resolving()
-                        .ok_or(EffectError::InconsistentProgram)?
-                        .controller_cast_during_own_main(),
-                )
-                .into()),
+                        .is_some_and(crate::stack_window::StackEntry::bargained);
+                    Ok(i64::from(bargained).into())
+                }
+                EventValueKind::CastDuringOwnMain => {
+                    let during_main = self.window.resolving().is_some_and(
+                        crate::stack_window::StackEntry::controller_cast_during_own_main,
+                    );
+                    Ok(i64::from(during_main).into())
+                }
                 EventValueKind::CastFromGraveyard => {
                     let entry = self
                         .window
