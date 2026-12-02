@@ -778,10 +778,22 @@ pub(crate) fn lower_effects_into(
         }
 
         // 2. Fuse `[Destroy { can_regenerate: true }, (mid)?, MutateObject(Anaphora|DestroyedThisWay, CantBeRegenerated)]`.
-        if let Some((fused_list, next_i)) = try_fuse_destroy_no_regen(effects, i) {
+        if let Some((fused_list, next_i)) = mutation::try_fuse_destroy_no_regen(effects, i) {
             for fused in &fused_list {
                 lower_step_with_target_dispatch(fused, acc, ctx)?;
             }
+            i = next_i;
+            continue;
+        }
+        if let Some(next_i) =
+            mutation::try_lower_choose_player_and_redirect_attackers(effects, i, acc, ctx)?
+        {
+            i = next_i;
+            continue;
+        }
+        if let Some(next_i) =
+            mutation::try_lower_choose_each_permanent_type_and_sacrifice_rest(effects, i, acc, ctx)?
+        {
             i = next_i;
             continue;
         }
@@ -4520,7 +4532,7 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
 
     // Handle `[Destroy, CantBeRegenerated]` or `[GrantFlashback, FlashbackCostEqualsManaCost]`
     // followed by a `ReplacePrevious` branch (e.g. Kirtar's Wrath, Archmage's Newt).
-    if let Some((fused_destroy, after_destroy)) = try_fuse_destroy_no_regen(effects, i)
+    if let Some((fused_destroy, after_destroy)) = mutation::try_fuse_destroy_no_regen(effects, i)
         && let Some((condition, bind_wrap, alt_effects, then_tail)) = effects
             .get(after_destroy)
             .and_then(extract_replace_previous_branch)
@@ -4970,105 +4982,6 @@ fn try_fuse_counter_spell_destination(
         });
     }
     Some((out, i + 2))
-}
-
-fn is_cant_be_regenerated_for_prior_destroy(eff: &v2::Effect, allow_destroyed_group: bool) -> bool {
-    let v2::Effect::MutateObject {
-        subject: mut_subj,
-        mutation: v2::ObjectMutation::CantBeRegenerated,
-        duration,
-    } = eff
-    else {
-        return false;
-    };
-    if !matches!(
-        duration,
-        v2::Duration::Instant | v2::Duration::UntilEndOfTurn
-    ) {
-        return false;
-    }
-    let matches_anaphora = matches!(
-        mut_subj,
-        v2::SubjectRef::Anaphora(
-            v2::AnaphoraRef::It
-                | v2::AnaphoraRef::Them
-                | v2::AnaphoraRef::ThatCreature
-                | v2::AnaphoraRef::ThatPermanent
-                | v2::AnaphoraRef::ThoseCreatures
-                | v2::AnaphoraRef::ThosePermanents
-                | v2::AnaphoraRef::SameTarget
-        ) | v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
-    );
-    if matches_anaphora {
-        return true;
-    }
-    allow_destroyed_group
-        && matches!(
-            mut_subj,
-            v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)
-                if f.predicates.iter().any(|p| {
-                    matches!(
-                        p,
-                        v2::FilterPredicate::AffectedByPriorAction(
-                            v2::PriorActionKind::DestroyedThisWay
-                        )
-                    )
-                })
-        )
-}
-
-fn try_fuse_destroy_no_regen(effects: &[v2::Effect], i: usize) -> Option<(Vec<v2::Effect>, usize)> {
-    let v2::Effect::ZoneOp {
-        actor,
-        op: v2::ZoneOpKind::Destroy {
-            can_regenerate: true,
-        },
-        subject,
-        from,
-        to,
-        modifiers,
-        except,
-        count,
-    } = &effects[i]
-    else {
-        return None;
-    };
-    let fused_destroy = v2::Effect::ZoneOp {
-        actor: *actor,
-        op: v2::ZoneOpKind::Destroy {
-            can_regenerate: false,
-        },
-        subject: subject.clone(),
-        from: from.clone(),
-        to: to.clone(),
-        modifiers: modifiers.clone(),
-        except: except.clone(),
-        count: count.clone(),
-    };
-    if effects
-        .get(i + 1)
-        .is_some_and(|e| is_cant_be_regenerated_for_prior_destroy(e, true))
-    {
-        return Some((vec![fused_destroy], i + 2));
-    }
-    // Also handle one intervening effect (e.g. Kirtar's Wrath Threshold arm:
-    // "destroy all creatures, then create two 1/1 white Spirit creature tokens with flying.
-    // Creatures destroyed this way can't be regenerated.").
-    if let Some(mid) = effects.get(i + 1)
-        && !matches!(
-            mid,
-            v2::Effect::ZoneOp {
-                op: v2::ZoneOpKind::Destroy { .. },
-                ..
-            }
-        )
-        && effects
-            .get(i + 2)
-            .is_some_and(|e| is_cant_be_regenerated_for_prior_destroy(e, true))
-    {
-        return Some((vec![fused_destroy, mid.clone()], i + 3));
-    }
-    None
 }
 
 fn instructions_emit_retargetable_stack_copy(instructions: &[Instruction]) -> bool {
@@ -16910,6 +16823,9 @@ fn lower_branch_condition(
     if then_body.is_empty() && else_body.is_empty() {
         return Err(LoweringError::Unsupported("v2:branch-both-empty"));
     }
+    if mutation::try_lower_die_roll_extreme_branch(cond, then_body, else_body, acc, ctx)? {
+        return Ok(());
+    }
 
     // `"each [other] creature you control gets +1/+1 if it has <keyword>"` (e.g. Akroma, Vision
     // of Ixidor): the parser emits `BranchCondition(HasKeyword(It, kw), [MutateObject(Each(flt), ..)])`
@@ -17868,6 +17784,9 @@ fn lower_unless(
     }
     match (cost, cond) {
         (None, Some(cond_expr)) => {
+            if condition::try_lower_unless_controller_chosen_color(body, cond_expr, acc, ctx)? {
+                return Ok(());
+            }
             if let Some((pay_player, pay_cost)) = extract_player_pays_cost_condition(cond_expr) {
                 return lower_unless(body, Some(pay_player), Some(&pay_cost), None, acc, ctx);
             }
@@ -30654,7 +30573,7 @@ fn lower_for_each_color_among(
                 )
             })
         {
-            let mut unrolled = Vec::with_capacity(5);
+            let mut slots = Vec::with_capacity(5);
             for color in ALL_FIVE_COLORS {
                 let mut cf = obj_filter.clone();
                 substitute_of_that_color_in_filter(&mut cf, color);
@@ -30669,13 +30588,30 @@ fn lower_for_each_color_among(
                     } => v2::SubjectRef::Each(cf),
                     _ => v2::SubjectRef::Group(cf),
                 };
-                unrolled.push(v2::Effect::MutateObject {
+                let step = v2::Effect::MutateObject {
                     subject: new_subj,
                     mutation: mutation.clone(),
                     duration: duration.clone(),
-                });
+                };
+                let before_len = acc.instructions.len();
+                lower_step_with_target_dispatch(&step, acc, ctx)?;
+                if let Some(Instruction::MutateObject(spec)) =
+                    acc.instructions[before_len..].last_mut()
+                {
+                    let slot = ctx.alloc_binding()?;
+                    spec.bind_mutated = Some(slot);
+                    slots.push(ObjectQuery::Bound(slot));
+                }
             }
-            return lower_effects_into(&unrolled, acc, ctx);
+            if !slots.is_empty() {
+                let union_slot = ctx.alloc_binding()?;
+                let mut bind_spec =
+                    ZoneOpSpec::move_all(ObjectQuery::Union(slots), EngineZoneDest::None);
+                bind_spec.bind_moved = Some(union_slot);
+                acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
+                ctx.last_moved_binding = Some(union_slot);
+            }
+            return Ok(());
         }
     }
     if let [

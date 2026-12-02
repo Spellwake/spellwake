@@ -9299,6 +9299,20 @@ impl EffectWindow {
         if let Some(opt) = self.characteristics.entry_option_choices.remove(&old) {
             self.characteristics.entry_option_choices.insert(new, opt);
         }
+        let moved_player_opts: Vec<(SeatId, u8)> = self
+            .characteristics
+            .entry_player_option_choices
+            .range((old, SeatId(0))..=(old, SeatId(u32::MAX)))
+            .map(|(&(_, seat), &opt)| (seat, opt))
+            .collect();
+        for (seat, opt) in moved_player_opts {
+            self.characteristics
+                .entry_player_option_choices
+                .remove(&(old, seat));
+            self.characteristics
+                .entry_player_option_choices
+                .insert((new, seat), opt);
+        }
         if let Some(perm) = self.characteristics.entry_chosen_permanents.remove(&old) {
             self.characteristics
                 .entry_chosen_permanents
@@ -10685,9 +10699,12 @@ impl EffectWindow {
                 })
                 .is_some_and(|trig| {
                     self.combat.as_ref().is_some_and(|combat| {
-                        combat
-                            .blocker(id)
-                            .is_some_and(|b| b.attackers().contains(&trig))
+                        combat.blocker(id).is_some_and(|b| {
+                            b.attackers().contains(&trig)
+                                || combat.blocker(trig).is_some_and(|tb| {
+                                    b.attackers().iter().any(|a| tb.attackers().contains(a))
+                                })
+                        })
                     })
                 }),
             CombatFilter::BlockedByTrigger => self
@@ -14451,14 +14468,25 @@ impl EffectWindow {
                     }
                 }
                 RelationReference::Target => {
-                    if let Some(o) = self
-                        .window
-                        .resolving()
-                        .and_then(|e| self.instruction_target(e).ok())
-                        .and_then(|t| match t.choice().target {
-                            TargetRef::Object(tid) => evaluated.get(tid),
-                            _ => None,
-                        })
+                    if let Some(assessment) = self.window.target_assessment() {
+                        for row in assessment.results() {
+                            if row.legality == crate::targets::TargetLegality::Legal
+                                && let TargetRef::Object(tid) = row.choice.target
+                                && let Some(o) = evaluated.get(tid)
+                            {
+                                refs.push(o);
+                            }
+                        }
+                    }
+                    if refs.is_empty()
+                        && let Some(o) = self
+                            .window
+                            .resolving()
+                            .and_then(|e| self.instruction_target(e).ok())
+                            .and_then(|t| match t.choice().target {
+                                TargetRef::Object(tid) => evaluated.get(tid),
+                                _ => None,
+                            })
                     {
                         refs.push(o);
                     }
@@ -14566,6 +14594,24 @@ impl EffectWindow {
                         }
                     }
                 }
+                RelationReference::ConvokedSource => {
+                    for o in evaluated.objects.values() {
+                        let convoked = self.object_tags.has(
+                            o.object,
+                            &crate::toolbox::TagKey::Label("convoked_self".to_owned()),
+                            None,
+                        ) || ability_source.is_some_and(|src| {
+                            self.object_tags.has(
+                                o.object,
+                                &crate::toolbox::TagKey::LinkedSource(src),
+                                Some(&crate::toolbox::TagValue::Text("convoke".to_owned())),
+                            )
+                        });
+                        if convoked {
+                            refs.push(o);
+                        }
+                    }
+                }
                 RelationReference::SpellCastThisTurn => {
                     use crate::program::SharedObjectProperty;
                     let records: Vec<_> = self
@@ -14621,6 +14667,44 @@ impl EffectWindow {
         }
         // Exact-name matching already ran above with NameRules (interchangeable names).
         let mut static_clause = clause;
+        if let crate::program::ObjectColorFilter::ControllerChosenColor {
+            only_that_color,
+            exclude_colorless,
+            negated,
+        } = static_clause.color
+        {
+            let matches_color = if exclude_colorless && p.current_colors.is_empty() {
+                false
+            } else {
+                let chosen_bits = p.controller.and_then(|seat| {
+                    let bits = self
+                        .state_tracks
+                        .int_or_zero(&crate::toolbox::StateTrackKey::Player(
+                            seat,
+                            "last_chosen_color_mask".to_owned(),
+                        ))
+                        .to_usize()
+                        .and_then(|v| u8::try_from(v).ok())?;
+                    (bits != 0).then_some(bits)
+                });
+                let is_match = chosen_bits.is_some_and(|bits| {
+                    let has_color = |c: crate::characteristics::Color| {
+                        (bits & crate::program::ColorMask::from_color(c).bits()) != 0
+                    };
+                    if only_that_color {
+                        p.current_colors.len() == 1
+                            && p.current_colors.iter().copied().all(has_color)
+                    } else {
+                        p.current_colors.iter().copied().any(has_color)
+                    }
+                });
+                if negated { !is_match } else { is_match }
+            };
+            if !matches_color {
+                return false;
+            }
+            static_clause.color = crate::program::ObjectColorFilter::Any;
+        }
         static_clause.exact_name = None;
         static_clause.matches_static_characteristics(p, excluded_subtypes, || {
             if p.zone == ObjectZone::Battlefield {

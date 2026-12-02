@@ -760,6 +760,10 @@ impl EffectWindow {
                         } if spec
                             .zones
                             .contains(&crate::characteristics::CastPermissionZone::Graveyard)
+                            && (!matches!(
+                                spec.alt_cost,
+                                crate::characteristics::CastPermissionAltCost::Sneak(_)
+                            ) || payment.use_alternative)
                             && (!spec.own_turn_only || self.window.active_player() == actor)
                             && (!spec.once_each_turn
                                 || !self.source_cast_uses.contains(&(permanent.object, *id)))
@@ -1483,12 +1487,19 @@ impl EffectWindow {
                 None
             }
         });
+        let granted_graveyard_sneak =
+            if from_graveyard && payment.use_alternative && !via_granted_escape {
+                self.granted_graveyard_sneak_cost(&current, current_spell, actor)
+            } else {
+                None
+            };
         let sneak_defender = if payment.use_alternative
             && !via_granted_escape
-            && matches!(
+            && (matches!(
                 current_spell.printed_text.conditional_cost,
                 Some(crate::program::ConditionalCastCost::Sneak(_))
-            ) {
+            ) || granted_graveyard_sneak.is_some())
+        {
             if self.window.active_player() != actor
                 || turn.is_none_or(|t| t.position().step != crate::turn::Step::DeclareBlockers)
             {
@@ -2628,6 +2639,8 @@ impl EffectWindow {
             } else {
                 alternative.mana().clone()
             }
+        } else if let Some(sneak_mana) = &granted_graveyard_sneak {
+            sneak_mana.clone()
         } else if let Some(gy_mana) = via_gy_alt_cost {
             gy_mana.clone()
         } else if via_granted_flashback
@@ -4843,6 +4856,57 @@ impl EffectWindow {
             }
         }
         next.finish_cast_payment(prepared, turn, append)
+    }
+
+    /// Find a static `ZoneCastExt` graveyard permission granting Sneak to `spell` for `actor`.
+    fn granted_graveyard_sneak_cost(
+        &self,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+        spell: &crate::characteristics::ObjectCharacteristics,
+        actor: SeatId,
+    ) -> Option<ManaCost> {
+        for permanent in evaluated.objects.values() {
+            if permanent.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            for ability in permanent
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&permanent.printed_text.additional_battlefield_abilities)
+            {
+                let active = permanent.abilities.continuous == Some(ability.id())
+                    || permanent
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ability.id());
+                if !active {
+                    continue;
+                }
+                if let crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                    ..
+                } = ability
+                    && (spec.any_player || permanent.controller == Some(actor))
+                    && spec
+                        .zones
+                        .contains(&crate::characteristics::CastPermissionZone::Graveyard)
+                    && let crate::characteristics::CastPermissionAltCost::Sneak(ref mana) =
+                        spec.alt_cost
+                    && self.matches_object_filter(
+                        *spec.filter,
+                        spell,
+                        actor,
+                        Some(permanent.object),
+                        &BTreeSet::new(),
+                        evaluated,
+                    )
+                {
+                    return Some(mana.clone());
+                }
+            }
+        }
+        None
     }
 
     /// CR 115.9: Enforce Flagbearer-style `MustTargetFilter` static rules when choosing targets.

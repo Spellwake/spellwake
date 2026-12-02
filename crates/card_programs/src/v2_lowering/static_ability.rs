@@ -5266,6 +5266,7 @@ fn apply_ext_selector_predicates(
     chosen_name: bool,
     enchanted_by_controller_aura: bool,
     attacking_chosen_player: bool,
+    controller_chose_entry_option: Option<u8>,
 ) -> LowerResult<()> {
     if chosen_name {
         if sel.name != NameFilter::Any && sel.name != NameFilter::MatchesSourceChosenName {
@@ -5285,6 +5286,9 @@ fn apply_ext_selector_predicates(
     }
     if attacking_chosen_player {
         sel.combat_role = Some(CombatSelector::AttackingChosenPlayer);
+    }
+    if let Some(opt_idx) = controller_chose_entry_option {
+        sel.controller_chose_entry_option = Some(opt_idx);
     }
     Ok(())
 }
@@ -5308,6 +5312,7 @@ fn lower_filter_subject_to_permanent_selector_ext(
     let mut chosen_name = false;
     let mut enchanted_by_controller_aura = false;
     let mut attacking_chosen_player = false;
+    let mut controller_chose_entry_option: Option<u8> = None;
     let mut remaining_preds = Vec::with_capacity(cleaned.predicates.len());
     let has_enchanted_flag = cleaned.flags.contains(v2::FilterFlags::ENCHANTED);
     let is_attacking = cleaned.combat == Some(CombatState::Attacking);
@@ -5336,6 +5341,25 @@ fn lower_filter_subject_to_permanent_selector_ext(
             {
                 attacking_chosen_player = true;
             }
+            v2::FilterPredicate::ControlledByPlayerMatching(ref cond)
+                if let v2::ConditionExpr::SubjectMatches {
+                    subject: s,
+                    filter: f,
+                } = cond.as_ref()
+                    && matches!(
+                        s.as_ref(),
+                        v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+                    )
+                    && let [v2::FilterPredicate::PlayerChoseOption(label)] =
+                        f.predicates.as_slice()
+                    && let Some(pos) = ctx
+                        .entry_choice_labels
+                        .iter()
+                        .position(|l| l.eq_ignore_ascii_case(label))
+                    && let Ok(idx) = u8::try_from(pos) =>
+            {
+                controller_chose_entry_option = Some(idx);
+            }
             other => remaining_preds.push(other),
         }
     }
@@ -5354,6 +5378,7 @@ fn lower_filter_subject_to_permanent_selector_ext(
                 chosen_name,
                 enchanted_by_controller_aura,
                 attacking_chosen_player,
+                controller_chose_entry_option,
             )?;
             Ok(sel)
         }
@@ -5388,6 +5413,7 @@ fn lower_filter_subject_to_permanent_selector_ext(
                 chosen_name,
                 enchanted_by_controller_aura,
                 attacking_chosen_player,
+                controller_chose_entry_option,
             )?;
             sel.any_of = branch_sels;
             Ok(sel)
@@ -5560,7 +5586,7 @@ fn is_foretell_formula_cost_modifier(st: &v2::StaticAbility) -> Option<&v2::Mana
     }
 }
 
-fn try_lower_keyword_cost_formula_slice(
+pub(super) fn try_lower_keyword_cost_formula_slice(
     slice: &[v2::StaticAbility],
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
@@ -5579,6 +5605,54 @@ fn try_lower_keyword_cost_formula_slice(
     let [kw] = keywords.as_slice() else {
         return Ok(None);
     };
+    if kw.kind == v2::KeywordKind::Sneak
+        && let Some(v2::KeywordParam::Cost(costs)) = &kw.param
+        && let [v2::Cost::Mana(mc)] = costs.as_slice()
+        && let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) = subject
+        && matches!(
+            f.zones.as_slice(),
+            [v2::ZoneRef {
+                zone: v2::ZoneKind::Graveyard,
+                owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+            }]
+        )
+    {
+        let mut cleaned = (**f).clone();
+        cleaned.zones.clear();
+        cleaned.any_card = false;
+        let ef = lower_object_filter(&cleaned, ctx)?;
+        let mana = super::cost::lower_v2_fixed_mana_cost(mc)?;
+        let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
+        push_static_ability(
+            program,
+            StaticContinuousAbility::CastPermission {
+                id: ctx.alloc_static_id(),
+                permission: CastPermissionRule::ZoneCastExt(Box::new(ZoneCastPermissionSpec {
+                    zones: vec![spellwake_engine::characteristics::CastPermissionZone::Graveyard],
+                    filter: Box::new(ef),
+                    alt_cost: spellwake_engine::characteristics::CastPermissionAltCost::Sneak(mana),
+                    ..ZoneCastPermissionSpec::default()
+                })),
+            },
+            cond,
+        )?;
+        let consumed = if matches!(
+            rest.first(),
+            Some(v2::StaticAbility::ZoneCastPermission {
+                player: v2::PlayerRef::You,
+                zone: Some(v2::ZoneRef {
+                    zone: v2::ZoneKind::Graveyard,
+                    owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+                }),
+                ..
+            })
+        ) {
+            2
+        } else {
+            1
+        };
+        return Ok(Some(consumed));
+    }
     if kw.param.is_some() {
         return Ok(None);
     }
@@ -9669,6 +9743,35 @@ fn lower_rule_restriction_into_program(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     match rule {
+        v2::RuleRestrictionKind::CantBeBlocked
+            if matches!(
+                condition,
+                Some(v2::ConditionExpr::Not(inner))
+                    if matches!(
+                        inner.as_ref(),
+                        v2::ConditionExpr::Flag(v2::ConditionFlag::AllDefendingCreaturesBlockSelf)
+                    )
+            ) =>
+        {
+            let sel = match subject {
+                None | Some(v2::SubjectRef::SelfObject) => PermanentSelector {
+                    controller: ControllerSelector::SourceItself,
+                    ..PermanentSelector::default()
+                },
+                Some(subj) => lower_subject_to_permanent_selector(subj, ctx)?,
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    parts: StaticParts(vec![StaticPart::BlockingRestriction(
+                        BlockingRestriction::AllDefendingCreaturesMustBlock,
+                    )]),
+                },
+                None,
+            )
+        }
         v2::RuleRestrictionKind::CantCauseDiscardOrSacrifice(v2::PlayerRef::You)
             if subject.is_some_and(|s| {
                 matches!(

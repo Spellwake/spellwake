@@ -2211,6 +2211,23 @@ fn lower_as_enters(
 
         match &effects[i] {
             v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::EachPlayer,
+                kind: v2::ChoiceKind::ChooseNamedOptions(labels),
+            } if labels.len() >= 2
+                && labels.len() <= usize::from(u8::MAX)
+                && program.entry_choice_labels.is_empty() =>
+            {
+                program.entry_choice_labels = labels.clone();
+                ctx.entry_choice_labels = labels.clone();
+                if try_lower_as_enters_body(&effects[i..=i], program, ctx)? {
+                    i += 1;
+                    continue;
+                }
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-as-enters-choice",
+                ));
+            }
+            v2::Effect::PromptChoice {
                 chooser: v2::PlayerRef::You,
                 kind,
             } => {
@@ -2726,6 +2743,10 @@ fn lower_as_enters(
                 ));
             }
             _ => {
+                if try_lower_as_enters_mimeoplasm(effects, i, program, ctx)? {
+                    i += 2;
+                    continue;
+                }
                 if try_lower_as_enters_body(&effects[i..], program, ctx)? {
                     return Ok(());
                 }
@@ -2737,6 +2758,204 @@ fn lower_as_enters(
         i += 1;
     }
     Ok(())
+}
+
+fn try_lower_as_enters_mimeoplasm(
+    effects: &[v2::Effect],
+    i: usize,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let Some(v2::Effect::Optional {
+        actor: v2::PlayerRef::You,
+        body: opt_body,
+    }) = effects.get(i)
+    else {
+        return Ok(false);
+    };
+    let [
+        v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::You,
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down: false,
+                    counters: None,
+                },
+            subject:
+                v2::SubjectRef::Counted {
+                    filter: exile_flt,
+                    count:
+                        v2::CountSpec {
+                            count: v2::ValueExpr::Const(2),
+                            up_to: false,
+                            any_number: false,
+                        },
+                },
+            ..
+        },
+    ] = opt_body.as_slice()
+    else {
+        return Ok(false);
+    };
+    let Some(v2::Effect::IfPrevious {
+        succeeded: true,
+        body: follow_body,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(false);
+    };
+    let [
+        v2::Effect::MutateObject {
+            subject: v2::SubjectRef::SelfObject,
+            mutation: v2::ObjectMutation::BecomeCopy { source, exceptions },
+            duration: v2::Duration::Permanent,
+        },
+    ] = follow_body.as_slice()
+    else {
+        return Ok(false);
+    };
+    if !matches!(
+        source.as_ref(),
+        v2::SubjectRef::OneOfThem(one_expr) if matches!(one_expr, v2::ValueExpr::Const(1))
+    ) || exceptions.as_slice() != [v2::CopyException::EntersWithAdditionalCountersOfOtherPower]
+    {
+        return Ok(false);
+    }
+    let ProgramKind::Permanent(perm) = &mut program.kind else {
+        return Ok(false);
+    };
+    if perm.as_enters_body.is_some() {
+        return Ok(false);
+    }
+    let mut cleaned = (**exile_flt).clone();
+    cleaned.zones.clear();
+    cleaned.any_card = false;
+    let ef = super::filter::lower_object_filter(&cleaned, ctx)?;
+    let gy_query = spellwake_engine::toolbox::ObjectQuery::zone(
+        spellwake_engine::toolbox::QueryZone::Graveyard(Box::new(
+            spellwake_engine::toolbox::PlayerSelector::Group(
+                spellwake_engine::program::AffectedPlayers::EachPlayer,
+            ),
+        )),
+        ef,
+    );
+    let exiled_slot = ctx.alloc_binding()?;
+    let copy_slot = ctx.alloc_binding()?;
+    let other_slot = ctx.alloc_binding()?;
+    let yes_opt_slot = ctx.alloc_binding()?;
+    let you = spellwake_engine::toolbox::PlayerSelector::Resolving(
+        spellwake_engine::program::ResolvingPlayer::Controller,
+    );
+    let mut exile_spec = spellwake_engine::toolbox::ZoneOpSpec::simple(
+        gy_query.clone(),
+        spellwake_engine::toolbox::ZoneSelection::Prompt {
+            chooser: you.clone(),
+            min: Box::new(EngineValueExpr::literal(2)),
+            max: Box::new(EngineValueExpr::literal(2)),
+            constraint: None,
+            category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+            hidden: false,
+        },
+        spellwake_engine::toolbox::ZoneDest::Exile {
+            face_down: false,
+            viewer: None,
+            link_to_source: true,
+            delayed_return: None,
+            link_group: None,
+        },
+    );
+    exile_spec.bind_moved = Some(exiled_slot);
+    let yes_branch = spellwake_engine::program::ExecutableBody::new(
+        spellwake_engine::program::BodyTarget::None,
+        vec![
+            spellwake_engine::program::Instruction::ZoneOp(Box::new(exile_spec)),
+            spellwake_engine::program::Instruction::PromptChoice(Box::new(
+                spellwake_engine::toolbox::PromptChoiceSpec {
+                    chooser: you.clone(),
+                    domain: spellwake_engine::toolbox::PromptDomain::Objects {
+                        query: spellwake_engine::toolbox::ObjectQuery::Bound(exiled_slot),
+                        min: Box::new(EngineValueExpr::literal(1)),
+                        max: Box::new(EngineValueExpr::literal(1)),
+                        constraint: None,
+                        max_total_power: None,
+                        min_total_power: None,
+                        hidden: false,
+                        append_bindings: false,
+                    },
+                    category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                    bind_to: copy_slot,
+                    bind_unchosen: Some(other_slot),
+                    tag_partition: None,
+                    auto_resolve_trivial: false,
+                    option_branches: Vec::new(),
+                },
+            )),
+            spellwake_engine::program::Instruction::ApplyContinuous(Box::new(
+                spellwake_engine::toolbox::ApplyContinuousSpec::become_copy(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                    spellwake_engine::toolbox::ObjectQuery::Bound(copy_slot),
+                    spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration,
+                    spellwake_engine::program::CopyExceptions::default(),
+                ),
+            )),
+            spellwake_engine::program::Instruction::MutateObject(Box::new(
+                spellwake_engine::toolbox::MutateObjectSpec::all(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                    spellwake_engine::toolbox::ObjectMutation::Counters(
+                        spellwake_engine::toolbox::CounterOp::Add {
+                            kind: EngineCounterKind::PlusOne,
+                            amount: EngineValueExpr::BoundStat {
+                                binding: other_slot,
+                                stat: spellwake_engine::program::ObjectStatKind::Power,
+                                op: spellwake_engine::program::StatAggregate::Sum,
+                            },
+                        },
+                    ),
+                ),
+            )),
+        ],
+    );
+    let no_branch = spellwake_engine::program::ExecutableBody::new(
+        spellwake_engine::program::BodyTarget::None,
+        Vec::new(),
+    );
+    let prompt = spellwake_engine::program::Instruction::PromptChoice(Box::new(
+        spellwake_engine::toolbox::PromptChoiceSpec {
+            chooser: you,
+            domain: spellwake_engine::toolbox::PromptDomain::Options {
+                labels: vec!["Exile two creature cards".to_owned(), "Decline".to_owned()],
+                min: 1,
+                max: 1,
+                allow_repeat: false,
+                secret: false,
+                exclude_used_on_source: false,
+                dynamic_count: None,
+            },
+            category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+            bind_to: yes_opt_slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: vec![yes_branch, no_branch],
+        },
+    ));
+    let skip_if_lt_two = spellwake_engine::program::Instruction::BranchCondition {
+        condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::QueryCount(Box::new(gy_query))),
+            op: spellwake_engine::program::Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(2)),
+        }),
+        destination: 2,
+    };
+    perm.as_enters_body = Some(Box::new(AsEntersSpec {
+        body: Box::new(spellwake_engine::program::ExecutableBody::new(
+            spellwake_engine::program::BodyTarget::None,
+            vec![skip_if_lt_two, prompt],
+        )),
+        require_condition: None,
+        fallback_dest: None,
+    }));
+    Ok(true)
 }
 
 fn try_lower_as_enters_choose_permanent(

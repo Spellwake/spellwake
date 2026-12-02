@@ -294,8 +294,50 @@ fn damage_source_owner(
     }
 }
 
+fn value_expr_needs_trigger_subject(expr: &crate::program::ValueExpr) -> bool {
+    use crate::program::{CombatFilter, SourceRelation, ValueExpr};
+    match expr {
+        ValueExpr::Count { filter, .. } => filter.any_clause(|c| {
+            matches!(
+                c.combat,
+                CombatFilter::BlockingTrigger
+                    | CombatFilter::BlockedByTrigger
+                    | CombatFilter::BlockingOrBlockedByTrigger
+            ) || matches!(c.source_relation, SourceRelation::OtherThanTriggerSubject)
+        }),
+        ValueExpr::Conditional {
+            left,
+            right,
+            then_value,
+            else_value,
+            ..
+        } => {
+            value_expr_needs_trigger_subject(left)
+                || value_expr_needs_trigger_subject(right)
+                || value_expr_needs_trigger_subject(then_value)
+                || value_expr_needs_trigger_subject(else_value)
+        }
+        ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
+            value_expr_needs_trigger_subject(a) || value_expr_needs_trigger_subject(b)
+        }
+        _ => false,
+    }
+}
+
 fn trigger_condition_needs_event_context(cond: &crate::toolbox::ConditionExpr) -> bool {
-    !cond.is_world_evaluable()
+    if !cond.is_world_evaluable() {
+        return true;
+    }
+    match cond {
+        crate::toolbox::ConditionExpr::Compare { left, right, .. } => {
+            value_expr_needs_trigger_subject(left) || value_expr_needs_trigger_subject(right)
+        }
+        crate::toolbox::ConditionExpr::Not(inner) => trigger_condition_needs_event_context(inner),
+        crate::toolbox::ConditionExpr::And(parts) | crate::toolbox::ConditionExpr::Or(parts) => {
+            parts.iter().any(trigger_condition_needs_event_context)
+        }
+        _ => false,
+    }
 }
 
 fn check_intervening_if(

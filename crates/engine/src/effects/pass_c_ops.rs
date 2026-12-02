@@ -2576,6 +2576,13 @@ impl EffectWindow {
                             None => 0,
                         };
                         let final_result = final_result.saturating_add(bonus_val);
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Player(
+                                roller,
+                                "last_roll_result".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(i64::from(final_result).into()),
+                        );
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.die_roll_ready = false;
                             cur.results.last_die_rolls.clear();

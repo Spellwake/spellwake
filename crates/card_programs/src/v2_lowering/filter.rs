@@ -7383,6 +7383,52 @@ fn apply_excluded_group_filter(
                 clause.flags = clause.flags.union(ObjectFilterFlags::HAS_NO_NAME);
                 return Ok(());
             }
+            [
+                v2::FilterPredicate::SharesPropertyWith {
+                    property,
+                    reference,
+                    negated,
+                },
+            ] => {
+                if let v2::SubjectRef::Group(ref_flt) = reference.as_ref()
+                    && ref_flt.predicates.as_slice() == [v2::FilterPredicate::ConvokedSelf]
+                    && let Some(prop) = match property {
+                        v2::SharedProperty::Color => {
+                            Some(spellwake_engine::program::SharedObjectProperty::Color)
+                        }
+                        v2::SharedProperty::CardType => {
+                            Some(spellwake_engine::program::SharedObjectProperty::CardType)
+                        }
+                        v2::SharedProperty::PermanentType => {
+                            Some(spellwake_engine::program::SharedObjectProperty::PermanentType)
+                        }
+                        v2::SharedProperty::CreatureType => {
+                            Some(spellwake_engine::program::SharedObjectProperty::CreatureType)
+                        }
+                        v2::SharedProperty::LandType => {
+                            Some(spellwake_engine::program::SharedObjectProperty::LandType)
+                        }
+                        v2::SharedProperty::Name => {
+                            Some(spellwake_engine::program::SharedObjectProperty::Name)
+                        }
+                        v2::SharedProperty::ManaValue => {
+                            Some(spellwake_engine::program::SharedObjectProperty::ManaValue)
+                        }
+                        _ => None,
+                    }
+                    && clause.relation_predicate.is_none()
+                {
+                    clause.relation_predicate =
+                        Some(spellwake_engine::program::ObjectRelationPredicate {
+                            property: prop,
+                            reference: spellwake_engine::program::RelationReference::ConvokedSource,
+                            negated: !*negated,
+                            match_all: false,
+                        });
+                    return Ok(());
+                }
+                return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+            }
             [v2::FilterPredicate::HasManaAbility] => {
                 clause.flags = clause.flags.union(ObjectFilterFlags::WITHOUT_MANA_ABILITY);
                 return Ok(());

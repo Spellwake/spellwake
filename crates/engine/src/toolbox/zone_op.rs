@@ -36,6 +36,8 @@ pub enum SelectionConstraint {
     SharedCardType,
     /// Selected objects must each be assignable to a distinct card type.
     DistinctCardTypes,
+    /// Selected objects must collectively have at least this many distinct card types among them.
+    MinDistinctCardTypes(u8),
 }
 
 /// How objects are selected from a [`ZoneOpSpec::source`] query.

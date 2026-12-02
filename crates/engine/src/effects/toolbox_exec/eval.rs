@@ -753,6 +753,12 @@ impl EffectWindow {
                 for seat in candidates {
                     let val = match stat {
                         PlayerExtremumStat::LifeTotal => self.life_total(seat).cloned(),
+                        PlayerExtremumStat::LastDieRoll => Some(self.state_tracks.int_or_zero(
+                            &crate::toolbox::StateTrackKey::Player(
+                                seat,
+                                "last_roll_result".to_owned(),
+                            ),
+                        )),
                         PlayerExtremumStat::CardsInHand => Some(RulesInteger::from_usize(
                             self.window
                                 .cards()

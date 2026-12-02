@@ -2335,7 +2335,7 @@ fn project_protection_clause(
             any_of: project_color_mask(any_of),
             none_of: project_color_mask(none_of),
         },
-        ObjectColorFilter::ColorCount { .. } => {
+        ObjectColorFilter::ColorCount { .. } | ObjectColorFilter::ControllerChosenColor { .. } => {
             return Err(NativeProjectionError::InvalidSnapshot);
         }
     };

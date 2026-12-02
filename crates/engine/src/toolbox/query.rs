@@ -62,6 +62,8 @@ pub enum PlayerExtremumStat {
     CardsInHand,
     /// Number of battlefield permanents controlled by the player matching `filter`.
     ControlledObjects(Box<ObjectFilter>),
+    /// Most recent die-roll result recorded for the player (e.g. Chaos Dragon).
+    LastDieRoll,
 }
 
 impl PlayerSelector {

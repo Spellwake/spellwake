@@ -3126,7 +3126,18 @@ fn lower_face_v2_inner(
     if has_leveler_structure {
         lower_leveler_statics(compiled, &mut program, &mut ctx)?;
     } else {
-        for st in &compiled.statics {
+        let mut st_idx = 0usize;
+        while st_idx < compiled.statics.len() {
+            if let Some(consumed) = super::static_ability::try_lower_keyword_cost_formula_slice(
+                &compiled.statics[st_idx..],
+                &mut program,
+                &mut ctx,
+            )? {
+                st_idx += consumed;
+                continue;
+            }
+            let st = &compiled.statics[st_idx];
+            st_idx += 1;
             if is_spell && matches!(st, v2::StaticAbility::NextSpellModifier { .. }) {
                 continue;
             }
@@ -3381,7 +3392,14 @@ fn lower_face_v2_inner(
                     || body_grants_self_graveyard_cast(body)
                 {
                     for tr in &mut lowered {
-                        if tr.condition.zone == TriggerZone::Battlefield {
+                        let watches_attached = matches!(
+                            &tr.condition.event,
+                            TriggerEvent::Dies {
+                                subject: ObjectFilter::Clause(c),
+                                ..
+                            } if c.source_relation == SourceRelation::AttachedToSelf
+                        );
+                        if !watches_attached && tr.condition.zone == TriggerZone::Battlefield {
                             tr.condition.zone = TriggerZone::Graveyard;
                         }
                     }

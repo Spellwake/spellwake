@@ -1159,6 +1159,23 @@ impl EffectWindow {
             } else {
                 None
             };
+            if let CastResource::Convoke { creature, .. } = resource
+                && let Some(spell_obj) = self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry)
+                    .and_then(|e| match e.kind() {
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    })
+            {
+                self.object_tags.set(
+                    creature,
+                    crate::toolbox::TagKey::LinkedSource(spell_obj),
+                    crate::toolbox::TagValue::Text("convoke".to_owned()),
+                );
+            }
             if let CastResource::SacrificeForSpell(object) | CastResource::Emerge(object) = resource
             {
                 let mana_value = self.permanent_mana_value(object);
