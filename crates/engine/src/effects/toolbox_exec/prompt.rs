@@ -369,32 +369,57 @@ impl EffectWindow {
             snow_required,
             paid_destination,
             declined_destination,
-            from_object: Some(query),
+            from_object,
+            scaled_mana,
         } = &spec.domain
         else {
             return Ok(Some(spec.clone()));
         };
-        let ids = self.eval_object_query_at(
-            entry.controller(),
-            Some(entry),
-            query,
-            self.resolution_cursor(),
-        )?;
-        let Some(obj_cost) = ids
-            .first()
-            .and_then(|&id| self.copiable_program(id))
-            .and_then(|prog| prog.printed_mana_cost().cloned())
-        else {
-            return Ok(None);
-        };
+        if from_object.is_none() && scaled_mana.is_none() {
+            return Ok(Some(spec.clone()));
+        }
         let mut combined = fixed.clone();
-        combined.generic = combined.generic.plus(&obj_cost.generic);
-        for (mana_type, amount) in obj_cost.required {
-            let cur = combined
-                .required
-                .entry(mana_type)
-                .or_insert_with(|| RulesInteger::from(0));
-            *cur = cur.plus(&amount);
+        if let Some(query) = from_object {
+            let ids = self.eval_object_query_at(
+                entry.controller(),
+                Some(entry),
+                query,
+                self.resolution_cursor(),
+            )?;
+            let Some(obj_cost) = ids
+                .first()
+                .and_then(|&id| self.copiable_program(id))
+                .and_then(|prog| prog.printed_mana_cost().cloned())
+            else {
+                return Ok(None);
+            };
+            combined.generic = combined.generic.plus(&obj_cost.generic);
+            for (mana_type, amount) in obj_cost.required {
+                let cur = combined
+                    .required
+                    .entry(mana_type)
+                    .or_insert_with(|| RulesInteger::from(0));
+                *cur = cur.plus(&amount);
+            }
+        }
+        if let Some((unit, count_expr)) = scaled_mana {
+            let n = self
+                .resolve_value_expr(entry.controller(), count_expr)?
+                .max(RulesInteger::from(0));
+            if n.is_positive() {
+                if unit.generic.is_positive() {
+                    combined.generic = combined.generic.plus(&unit.generic.times(&n));
+                }
+                for (mana_type, amount) in &unit.required {
+                    if amount.is_positive() {
+                        let cur = combined
+                            .required
+                            .entry(*mana_type)
+                            .or_insert_with(|| RulesInteger::from(0));
+                        *cur = cur.plus(&amount.times(&n));
+                    }
+                }
+            }
         }
         let resolved_extra = if let crate::program::ValueExpr::Literal(delta) =
             extra_generic.as_ref()
@@ -413,6 +438,7 @@ impl EffectWindow {
             paid_destination: *paid_destination,
             declined_destination: *declined_destination,
             from_object: None,
+            scaled_mana: None,
         };
         Ok(Some(resolved))
     }

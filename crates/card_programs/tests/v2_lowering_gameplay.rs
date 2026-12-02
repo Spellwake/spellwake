@@ -47074,3 +47074,1225 @@ fn wave_b21_costs_and_alt_cast_gameplay() {
     assert_eq!(object(&g_ts, 3).zone(), ObjectZone::Graveyard(ALICE));
     assert_eq!(object(&g_ts, 4).zone(), ObjectZone::Battlefield);
 }
+
+#[test]
+fn wave_c25_call_of_the_ring_chosen_as_ring_bearer_trigger() {
+    let vocab = test_vocab();
+    let call_of_the_ring = compile_card(
+        &vocab,
+        "Call of the Ring",
+        "Enchantment",
+        Some("{1}{B}"),
+        None,
+        "At the beginning of your upkeep, the Ring tempts you.\nWhenever you choose a creature as your Ring-bearer, you may pay 2 life. If you do, draw a card.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // 1. With a creature on battlefield: Ring tempts -> choose Bear as Ring-bearer ->
+    //    Call of the Ring's second ability triggers; paying 2 life loses 2 life and draws 1 card!
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: call_of_the_ring.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[],
+        6,
+    );
+
+    // Advance to Alice's next upkeep.
+    while !(game.execution().window().active_player() == ALICE
+        && game.turn().unwrap().position().step == Step::Upkeep)
+    {
+        if game.pending_decision().is_some() {
+            game = reply(&game, DecisionReply::DeclareAttackers(Vec::new()));
+        } else {
+            game = pass(&game);
+        }
+    }
+    let life_before = life(&game, ALICE);
+    let hand_before = hand_count(&game, ALICE);
+    // Resolve Call of the Ring's upkeep trigger (Ring tempts you -> chooses Bear).
+    game = resolve_top(&game);
+    if game.pending_decision().is_some() {
+        game = reply(&game, DecisionReply::OptionIndex(0));
+    }
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Choosing Bear as Ring-bearer must trigger Call of the Ring's second ability"
+    );
+    game = resolve_top(&game);
+    if game.pending_decision().is_some() {
+        game = reply(
+            &game,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    assert_eq!(
+        life(&game, ALICE),
+        life_before.minus(&2.into()),
+        "Paying 2 life for Call of the Ring must reduce Alice's life by 2"
+    );
+    assert_eq!(
+        hand_count(&game, ALICE),
+        hand_before + 1,
+        "Paying 2 life for Call of the Ring must draw 1 card"
+    );
+
+    // 2. Without any creature on battlefield: Ring tempts you, no Ring-bearer is chosen ->
+    //    Call of the Ring's second ability must NOT trigger (CR 701.52a).
+    let mut empty_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: call_of_the_ring,
+        }],
+        &[],
+        6,
+    );
+    while !(empty_game.execution().window().active_player() == ALICE
+        && empty_game.turn().unwrap().position().step == Step::Upkeep)
+    {
+        if empty_game.pending_decision().is_some() {
+            empty_game = reply(&empty_game, DecisionReply::DeclareAttackers(Vec::new()));
+        } else {
+            empty_game = pass(&empty_game);
+        }
+    }
+    empty_game = resolve_top(&empty_game);
+    assert!(
+        empty_game.execution().window().entries().is_empty(),
+        "Call of the Ring must NOT trigger when Alice controls no creatures to choose as Ring-bearer"
+    );
+}
+
+#[test]
+fn wave_c25_kalamax_lairwatch_giant_and_selfless_squire_triggers() {
+    let vocab = test_vocab();
+    let kalamax = compile_card(
+        &vocab,
+        "Kalamax, the Stormsire",
+        "Legendary Creature \u{2014} Elemental",
+        Some("{1}{G}{U}{R}"),
+        Some(("4", "4")),
+        "Whenever you cast your first instant spell each turn, if Kalamax is tapped, copy that spell. You may choose new targets for the copy.\nWhenever you copy an instant spell, put a +1/+1 counter on Kalamax.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let selfless_squire = compile_card(
+        &vocab,
+        "Selfless Squire",
+        "Creature \u{2014} Human Soldier",
+        Some("{3}{W}"),
+        Some(("1", "1")),
+        "Flash\nWhen this creature enters, prevent all damage that would be dealt to you this turn.\nWhenever damage that would be dealt to you is prevented, put that many +1/+1 counters on this creature.",
+    );
+    let lairwatch_giant = compile_card(
+        &vocab,
+        "Lairwatch Giant",
+        "Creature \u{2014} Giant Warrior",
+        Some("{5}{W}"),
+        Some(("5", "3")),
+        "This creature can block an additional creature each combat.\nWhenever this creature blocks two or more creatures, it gains first strike until end of turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let tap_self = compile_card(
+        &vocab,
+        "Tap Probe",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Tap target creature.",
+    );
+
+    // A. Kalamax + Selfless Squire:
+    //    1) Alice casts Selfless Squire (prevents all damage to Alice this turn).
+    //    2) Alice casts Lightning Bolt targeting Alice -> 3 damage prevented -> Selfless Squire gets 3 +1/+1 counters (4/4)!
+    //    3) Alice taps Kalamax and casts Lightning Bolt targeting Bob -> Kalamax copies it ->
+    //       Kalamax's "Whenever you copy an instant spell" trigger puts a +1/+1 counter on Kalamax (5/5)!
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kalamax,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: selfless_squire,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tap_self,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+        6,
+    );
+
+    // Cast Selfless Squire (#2) and resolve it + its ETB prevention trigger.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Squire enters
+    game = resolve_top(&game); // ETB prevent all damage to Alice this turn
+
+    // Cast Lightning Bolt (#3) targeting ALICE -> 3 damage prevented -> Squire gets 3 +1/+1 counters!
+    let alice_life_before = life(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Bolt resolves, 3 damage prevented
+    assert_eq!(
+        life(&game, ALICE),
+        alice_life_before,
+        "Selfless Squire must prevent all 3 damage from Lightning Bolt"
+    );
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Preventing 3 damage to Alice must trigger Selfless Squire's DamagePrevented ability"
+    );
+    game = resolve_top(&game); // Squire's counter trigger resolves
+    let squire_id = object(&game, 2).id();
+    assert_eq!(
+        game.execution()
+            .current_characteristics(squire_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        4.into(),
+        "Selfless Squire must receive 3 +1/+1 counters (1/1 -> 4/4) when 3 damage is prevented"
+    );
+
+    // B. Kalamax + Fork (copying an instant spell triggers Kalamax's filtered SpellCopied trigger):
+    let mut k_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Kalamax, the Stormsire",
+                    "Legendary Creature \u{2014} Elemental",
+                    Some("{1}{G}{U}{R}"),
+                    Some(("4", "4")),
+                    "Whenever you cast your first instant spell each turn, if Kalamax is tapped, copy that spell. You may choose new targets for the copy.\nWhenever you copy an instant spell, put a +1/+1 counter on Kalamax.",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Fork",
+                    "Instant",
+                    Some("{R}{R}"),
+                    None,
+                    "Copy target instant or sorcery spell, except that the copy is red. You may choose new targets for the copy.",
+                ),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Lightning Bolt",
+                    "Instant",
+                    Some("{R}"),
+                    None,
+                    "Lightning Bolt deals 3 damage to any target.",
+                ),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3)],
+        6,
+    );
+    // Cast Lightning Bolt (#3) targeting Bob, then Fork (#2) targeting Bolt -> copies an instant ->
+    // Kalamax's "Whenever you copy an instant spell, put a +1/+1 counter on Kalamax" triggers!
+    let bob_life_before = life(&k_game, BOB);
+    k_game = advance(
+        &k_game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&k_game, 3).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bolt_entry = k_game.execution().window().entries()[0].id();
+    k_game = advance(
+        &k_game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&k_game, 2).id(),
+            target: Some(TargetRef::Stack(bolt_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Fork (keep target = Bob).
+    k_game = resolve_top(&k_game);
+    if k_game.pending_decision().is_some() {
+        k_game = reply(
+            &k_game,
+            DecisionReply::CopyTargets(CopyTargetChoice::Retain),
+        );
+    }
+    // Drain stack (Kalamax counter trigger + Bolt copy + original Bolt).
+    while !k_game.execution().window().entries().is_empty() {
+        k_game = resolve_top(&k_game);
+    }
+    let kalamax_id = object(&k_game, 1).id();
+    assert_eq!(
+        k_game
+            .execution()
+            .current_characteristics(kalamax_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        5.into(),
+        "Copying an instant spell with Fork must trigger Kalamax's filtered SpellCopied trigger (+1/+1 counter: 4/4 -> 5/5)"
+    );
+    assert_eq!(
+        life(&k_game, BOB),
+        bob_life_before.minus(&6.into()),
+        "Fork copy + original Lightning Bolt must deal 6 total damage to Bob"
+    );
+
+    // B. Lairwatch Giant: blocking TWO attackers grants first strike until end of turn!
+    let mut b_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: lairwatch_giant,
+            },
+        ],
+        &[],
+        6,
+    );
+    // Advance to Alice's DeclareAttackers step (skipping Bob's Turn 2 combat).
+    while !(b_game.execution().window().active_player() == ALICE
+        && b_game.pending_decision().is_some())
+    {
+        if b_game.pending_decision().is_some() {
+            b_game = reply(&b_game, DecisionReply::DeclareAttackers(Vec::new()));
+        } else {
+            b_game = pass(&b_game);
+        }
+    }
+    let bear1 = object(&b_game, 1).id();
+    let bear2 = object(&b_game, 2).id();
+    let giant = object(&b_game, 3).id();
+    b_game = reply(
+        &b_game,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: bear1,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: bear2,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    while b_game.pending_decision().is_none() {
+        b_game = pass(&b_game);
+    }
+    b_game = reply(
+        &b_game,
+        DecisionReply::DeclareBlockers(vec![
+            spellwake_engine::combat::BlockDeclaration {
+                blocker: giant,
+                attacker: bear1,
+            },
+            spellwake_engine::combat::BlockDeclaration {
+                blocker: giant,
+                attacker: bear2,
+            },
+        ]),
+    );
+    assert_eq!(
+        b_game.execution().window().entries().len(),
+        1,
+        "Lairwatch Giant blocking two creatures must trigger its BlocksAtLeast(2) ability"
+    );
+    b_game = resolve_top(&b_game);
+    assert!(
+        b_game
+            .execution()
+            .current_characteristics(giant)
+            .unwrap()
+            .unwrap()
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::FirstStrike),
+        "Lairwatch Giant must gain first strike after blocking two creatures"
+    );
+}
+
+#[test]
+fn wave_c25_draco_cyclone_clash_of_elements_and_inferno_of_the_star_mounts() {
+    let vocab = test_vocab();
+    let draco = compile_card(
+        &vocab,
+        "Draco",
+        "Artifact Creature \u{2014} Dragon",
+        Some("{16}"),
+        Some(("9", "9")),
+        "Domain \u{2014} This spell costs {2} less to cast for each basic land type among lands you control.\nFlying\nDomain \u{2014} At the beginning of your upkeep, sacrifice this creature unless you pay {10}. This cost is reduced by {2} for each basic land type among lands you control.",
+    );
+    let cyclone = compile_card(
+        &vocab,
+        "Cyclone",
+        "Enchantment",
+        Some("{2}{G}{G}"),
+        None,
+        "At the beginning of your upkeep, put a wind counter on this enchantment, then sacrifice this enchantment unless you pay {G} for each wind counter on it. If you pay, this enchantment deals damage equal to the number of wind counters on it to each creature and each player.",
+    );
+    let clash = compile_card(
+        &vocab,
+        "Clash of Elements",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Choose target nonland permanent. Its owner may put it on top of their library. If they do, Clash of Elements deals 2 damage to them. If they didn't put the card on top of their library, they put it on the bottom.",
+    );
+    let inferno = compile_card(
+        &vocab,
+        "Inferno of the Star Mounts",
+        "Legendary Creature \u{2014} Dragon",
+        Some("{4}{R}{R}"),
+        Some(("6", "6")),
+        "This spell can't be countered.\nFlying, haste\n{R}: Inferno of the Star Mounts gets +1/+0 until end of turn. When its power becomes 20 this way, it deals 20 damage to any target.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // 1. Inferno of the Star Mounts: starts at 6/6. Pump {R} 14 times -> power hits 20 ->
+    //    reflexive trigger fires and deals 20 damage to Bob! Pump a 15th time (20 -> 21) -> no trigger!
+    let mut inf_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: inferno,
+        }],
+        &[(ALICE, ManaType::Red, 15)],
+        6,
+    );
+    let inf_id = object(&inf_game, 1).id();
+    let pump_id = first_activated_id(&inf_game, 1);
+    for _ in 0..13 {
+        inf_game = advance(
+            &inf_game,
+            ALICE,
+            GameCommand::ActivateUntargetedAbility {
+                source: inf_id,
+                ability: pump_id,
+                payment: pay_mana(&[(ManaType::Red, 1)]),
+            },
+        )
+        .into_state();
+        inf_game = resolve_top(&inf_game);
+        assert!(
+            inf_game.execution().window().entries().is_empty(),
+            "Inferno must not trigger before power reaches 20"
+        );
+    }
+    // 14th activation: 19 -> 20 triggers reflexive 20 damage!
+    inf_game = advance(
+        &inf_game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: inf_id,
+            ability: pump_id,
+            payment: pay_mana(&[(ManaType::Red, 1)]),
+        },
+    )
+    .into_state();
+    inf_game = resolve_top(&inf_game);
+    assert!(
+        inf_game.pending_decision().is_some(),
+        "Inferno reaching power 20 must prompt for reflexive trigger target"
+    );
+    inf_game = reply(
+        &inf_game,
+        DecisionReply::TriggerTarget(TargetRef::Player(BOB)),
+    );
+    let bob_life_before_20 = life(&inf_game, BOB);
+    inf_game = resolve_top(&inf_game);
+    assert_eq!(
+        life(&inf_game, BOB),
+        bob_life_before_20.minus(&20.into()),
+        "Inferno reflexive trigger must deal 20 damage to Bob"
+    );
+
+    // 2. Clash of Elements: Bob declines putting his Grizzly Bears on top ->
+    //    IfDidntPay puts Bear on the bottom of Bob's library and deals 0 damage!
+    let mut clash_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: clash,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 1)],
+        6,
+    );
+    let bob_bear_id = object(&clash_game, 2).id();
+    let bob_life_clash = life(&clash_game, BOB);
+    clash_game = advance(
+        &clash_game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&clash_game, 1).id(),
+            target: Some(TargetRef::Object(bob_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    clash_game = resolve_top(&clash_game);
+    assert!(
+        clash_game.pending_decision().is_some(),
+        "Clash of Elements must offer Bob the optional top-of-library choice"
+    );
+    clash_game = reply(
+        &clash_game,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+    assert_eq!(
+        object(&clash_game, 2).zone(),
+        ObjectZone::Library(BOB),
+        "Declining Clash of Elements must put Bear on the bottom of Bob's library via IfDidntPay"
+    );
+    assert_eq!(
+        life(&clash_game, BOB),
+        bob_life_clash,
+        "Declining Clash of Elements must deal 0 damage to Bob"
+    );
+
+    // 3. Draco (with Island + Mountain = Domain 2 -> upkeep {10} - {4} = {6}) + Cyclone (puts 1 wind counter, offers {G}):
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let forest_mana = forest.mana[0].id;
+    let mut up_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: draco,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: cyclone,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[],
+        6,
+    );
+    // Advance to Alice's upkeep.
+    while !(up_game.execution().window().active_player() == ALICE
+        && up_game.turn().unwrap().position().step == Step::Upkeep)
+    {
+        if up_game.pending_decision().is_some() {
+            up_game = reply(&up_game, DecisionReply::DeclareAttackers(Vec::new()));
+        } else {
+            up_game = pass(&up_game);
+        }
+    }
+    if let Some(pending) = up_game.pending_decision()
+        && let RuleFrame::Triggers(order) = pending.frame().clone()
+    {
+        up_game = reply(
+            &up_game,
+            DecisionReply::OrderTriggers(order.instances().to_vec()),
+        );
+    }
+    // Tap Forest (#5) for {G} so Alice can pay Cyclone's {G} (and decline Draco's {4} Domain-3 reduced cost).
+    up_game = advance(
+        &up_game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&up_game, 5).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(forest_mana),
+        },
+    )
+    .into_state();
+    let bob_life_before_cyc = life(&up_game, BOB);
+    let mut saw_draco_cost = None;
+    let mut saw_cyclone_cost = None;
+    while !up_game.execution().window().entries().is_empty() {
+        up_game = resolve_top(&up_game);
+        if let Some(pending) = up_game.pending_decision()
+            && let RuleFrame::ResolutionPayment(frame) = pending.frame()
+        {
+            let req = frame.cost().clone();
+            if req.required.contains_key(&ManaType::Green) {
+                saw_cyclone_cost = Some(req.clone());
+                let green_amt = req
+                    .required
+                    .get(&ManaType::Green)
+                    .and_then(|v| v.to_usize())
+                    .unwrap_or(0) as i64;
+                up_game = reply(
+                    &up_game,
+                    DecisionReply::ResolutionPayment(ResolutionPaymentReply::Pay(
+                        pay_mana(&[(ManaType::Green, green_amt)]).unwrap(),
+                    )),
+                );
+            } else {
+                saw_draco_cost = Some(req);
+                up_game = reply(
+                    &up_game,
+                    DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline),
+                );
+            }
+        }
+    }
+    // Island + Mountain + Forest = Domain 3 -> Draco's {10} - 3*{2} = {4} generic!
+    assert_eq!(
+        saw_draco_cost.as_ref().map(|c| &c.generic),
+        Some(&4.into()),
+        "Draco with Domain 3 (Island + Mountain + Forest) must ask for {{4}} generic mana ({{10}} - {{6}})"
+    );
+    assert_eq!(
+        object(&up_game, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Declining Draco's upkeep payment must sacrifice Draco"
+    );
+    assert_eq!(
+        saw_cyclone_cost
+            .as_ref()
+            .and_then(|c| c.required.get(&ManaType::Green)),
+        Some(&1.into()),
+        "Cyclone must place 1 wind counter BEFORE asking for {{G}} per wind counter (1 * {{G}})"
+    );
+    assert_eq!(
+        object(&up_game, 4).zone(),
+        ObjectZone::Battlefield,
+        "Paying Cyclone's scaled {{G}} cost for 1 wind counter must keep Cyclone on the battlefield"
+    );
+    assert_eq!(
+        life(&up_game, BOB),
+        bob_life_before_cyc.minus(&1.into()),
+        "Paying Cyclone's upkeep cost with 1 wind counter must deal 1 damage to Bob"
+    );
+}
+
+#[test]
+fn wave_c25_enlist_training_mentor_and_cephalid_facetaker() {
+    let vocab = test_vocab();
+    let guardian = compile_card(
+        &vocab,
+        "Guardian of New Benalia",
+        "Creature \u{2014} Human Soldier",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "Enlist\nWhenever this creature enlists a creature, scry 2.\nDiscard a card: This creature gains indestructible until end of turn. Tap it.",
+    );
+    let savior = compile_card(
+        &vocab,
+        "Savior of Ollenbock",
+        "Creature \u{2014} Human Soldier",
+        Some("{1}{W}{W}"),
+        Some(("1", "2")),
+        "Training\nWhenever this creature trains, exile up to one other target creature from the battlefield or creature card from a graveyard.\nWhen this creature leaves the battlefield, put the exiled cards onto the battlefield under their owners' control.",
+    );
+    let aegis = compile_card(
+        &vocab,
+        "Aegis of the Legion",
+        "Artifact \u{2014} Equipment",
+        Some("{1}{R}{W}"),
+        None,
+        "Equipped creature gets +1/+1 and has mentor.\nWhenever equipped creature mentors a creature, put a shield counter on that creature.\nEquip {3}",
+    );
+    let facetaker = compile_card(
+        &vocab,
+        "Cephalid Facetaker",
+        "Creature \u{2014} Octopus Rogue",
+        Some("{2}{U}"),
+        Some(("1", "4")),
+        "This creature can't be blocked.\nAt the beginning of combat on your turn, you may have this creature become a copy of another target creature until end of turn, except it's 1/4 and has \"This creature can't be blocked.\"",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    // 1. Guardian of New Benalia (Enlist): attacks and enlists untapped Bear -> Bear taps,
+    //    Guardian gets +2/+0 (4/2) AND triggers scry 2!
+    let mut e_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: guardian,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ],
+        &[],
+        6,
+    );
+    while e_game.pending_decision().is_none() {
+        e_game = pass(&e_game);
+    }
+    let guardian_id = object(&e_game, 1).id();
+    e_game = reply(
+        &e_game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: guardian_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Resolve Enlist trigger: choose option 1 ("Enlist Grizzly Bears").
+    e_game = resolve_top(&e_game);
+    assert!(
+        e_game.pending_decision().is_some(),
+        "Guardian of New Benalia Enlist trigger must prompt to enlist a creature"
+    );
+    e_game = reply(&e_game, DecisionReply::OptionIndex(1));
+    assert_eq!(
+        e_game.execution().window().entries().len(),
+        1,
+        "Enlisting Bear must trigger Guardian of New Benalia's scry 2 ability"
+    );
+    assert_eq!(
+        e_game
+            .execution()
+            .current_characteristics(guardian_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        4.into(),
+        "Guardian of New Benalia must gain +2/+0 from enlisting 2/2 Bear"
+    );
+
+    // 2. Savior of Ollenbock (Training) + Aegis of the Legion (Mentor):
+    //    Equip Aegis onto Hill Giant (3/3 -> 4/4 with Mentor). Attack with Hill Giant (4/4),
+    //    Savior of Ollenbock (1/2, Training), and Bear (2/2).
+    //    - Training puts +1/+1 counter on Savior -> triggers Savior's exile ability!
+    //    - Mentor puts +1/+1 counter on Bear -> triggers Aegis's shield counter ability on Bear!
+    let mtn_prog = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let mtn_mana = mtn_prog.mana[0].id;
+    let mut tm_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: savior,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: aegis,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hill_giant.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Lightning Bolt",
+                    "Instant",
+                    Some("{R}"),
+                    None,
+                    "Lightning Bolt deals 3 damage to any target.",
+                ),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mtn_prog,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3)],
+        6,
+    );
+    let giant_id = object(&tm_game, 3).id();
+    let savior_id = object(&tm_game, 1).id();
+    let bear_id = object(&tm_game, 4).id();
+    let bob_bear_id = object(&tm_game, 5).id();
+    // Equip Aegis (#2) onto Hill Giant (#3).
+    tm_game = advance(
+        &tm_game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&tm_game, 2).id(),
+            ability: first_activated_id(&tm_game, 2),
+            target: TargetRef::Object(giant_id),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    tm_game = resolve_top(&tm_game);
+    // Advance to Alice's DeclareAttackers (Turn 3, skipping Bob's Turn 2 combat) and attack with Giant (4/4 Mentor), Savior (1/2 Training), Bear (2/2).
+    while !(tm_game.execution().window().active_player() == ALICE
+        && tm_game.pending_decision().is_some())
+    {
+        if tm_game.pending_decision().is_some() {
+            tm_game = reply(&tm_game, DecisionReply::DeclareAttackers(Vec::new()));
+        } else {
+            tm_game = pass(&tm_game);
+        }
+    }
+    tm_game = reply(
+        &tm_game,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: giant_id,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: savior_id,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: bear_id,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    // Order triggers and pick target for Mentor (Bear) and Savior's "trains" trigger (Bob's Bear).
+    let mut safety = 0;
+    while (!tm_game.execution().window().entries().is_empty()
+        || tm_game.pending_decision().is_some())
+        && safety < 20
+    {
+        safety += 1;
+        if let Some(pending) = tm_game.pending_decision() {
+            let chooser = pending.chooser();
+            let decision_id = pending.id();
+            match pending.frame().clone() {
+                RuleFrame::Triggers(order) => {
+                    tm_game = reply(
+                        &tm_game,
+                        DecisionReply::OrderTriggers(order.instances().to_vec()),
+                    );
+                }
+                RuleFrame::TriggerTarget(_) => {
+                    // Mentor targets Alice's Bear (#4); Savior's trains trigger ("up to one other target")
+                    // uses TriggerPermanentTargets or TriggerTarget.
+                    let candidates = [
+                        DecisionReply::TriggerTarget(TargetRef::Object(bob_bear_id)),
+                        DecisionReply::TriggerPermanentTargets(vec![TargetRef::Object(
+                            bob_bear_id,
+                        )]),
+                        DecisionReply::TriggerTarget(TargetRef::Object(bear_id)),
+                    ];
+                    let mut applied = false;
+                    for choice in candidates {
+                        if let Ok(out) = tm_game.advance(GameInput {
+                            basis: tm_game.basis().clone(),
+                            actor: chooser,
+                            command: GameCommand::Reply {
+                                decision: decision_id,
+                                choice,
+                            },
+                        }) {
+                            tm_game = out.into_state();
+                            applied = true;
+                            break;
+                        }
+                    }
+                    assert!(applied, "failed to supply trigger target");
+                }
+                _ => break,
+            }
+        } else {
+            tm_game = resolve_top(&tm_game);
+        }
+    }
+    assert_eq!(
+        object(&tm_game, 5).zone(),
+        ObjectZone::Exile,
+        "Savior of Ollenbock training must trigger and exile Bob's Grizzly Bears"
+    );
+    // Bear (#4) is now 3/3 (from Mentor +1/+1 counter) WITH a shield counter from Aegis of the Legion!
+    // Tap Mountain (#7) for {R} and cast Lightning Bolt (#6, 3 lethal damage) on Bear -> shield counter prevents it so Bear survives!
+    tm_game = advance(
+        &tm_game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&tm_game, 7).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mtn_mana),
+        },
+    )
+    .into_state();
+    tm_game = advance(
+        &tm_game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&tm_game, 6).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    tm_game = resolve_top(&tm_game);
+    assert_eq!(
+        object(&tm_game, 4).zone(),
+        ObjectZone::Battlefield,
+        "Aegis of the Legion must put a shield counter on Bear when equipped Hill Giant mentors it, saving 3/3 Bear from 3-damage Lightning Bolt"
+    );
+
+    // 3. Cephalid Facetaker: becomes a 1/4 copy of Hill Giant with "This creature can't be blocked."
+    let mut f_game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: facetaker,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hill_giant,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[],
+        6,
+    );
+    // Advance to Beginning of Combat where Facetaker triggers.
+    let f_giant_id = object(&f_game, 2).id();
+    let f_id = object(&f_game, 1).id();
+    let f_bob_bear = object(&f_game, 3).id();
+    while f_game.pending_decision().is_none() && f_game.execution().window().entries().is_empty() {
+        f_game = pass(&f_game);
+    }
+    if let Some(pending) = f_game.pending_decision()
+        && matches!(pending.frame(), RuleFrame::TriggerTarget(_))
+    {
+        f_game = reply(
+            &f_game,
+            DecisionReply::TriggerTarget(TargetRef::Object(f_giant_id)),
+        );
+    }
+    f_game = resolve_top(&f_game);
+    if f_game.pending_decision().is_some() {
+        f_game = reply(
+            &f_game,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    let f_chars = f_game
+        .execution()
+        .current_characteristics(f_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        f_chars.power_toughness.as_ref().unwrap().derived.power,
+        1.into(),
+        "Cephalid Facetaker copy must override power to 1"
+    );
+    assert_eq!(
+        f_chars.power_toughness.as_ref().unwrap().derived.toughness,
+        4.into(),
+        "Cephalid Facetaker copy must override toughness to 4"
+    );
+    // Attack with Facetaker on Alice's Turn 3 (skipping Bob's Turn 2 combat) and verify Bob's Bear CANNOT block it!
+    // First re-trigger Facetaker on Alice's Turn 3 Beginning of Combat so it has no summoning sickness.
+    while !(f_game.execution().window().active_player() == ALICE
+        && f_game.turn().unwrap().position().step == Step::BeginningCombat
+        && f_game.pending_decision().is_some())
+    {
+        if let Some(pending) = f_game.pending_decision() {
+            if matches!(pending.frame(), RuleFrame::TriggerTarget(_)) {
+                f_game = reply(
+                    &f_game,
+                    DecisionReply::TriggerTarget(TargetRef::Object(f_giant_id)),
+                );
+            } else {
+                f_game = reply(&f_game, DecisionReply::DeclareAttackers(Vec::new()));
+            }
+        } else {
+            f_game = pass(&f_game);
+        }
+    }
+    f_game = reply(
+        &f_game,
+        DecisionReply::TriggerTarget(TargetRef::Object(f_giant_id)),
+    );
+    f_game = resolve_top(&f_game);
+    if f_game.pending_decision().is_some() {
+        f_game = reply(
+            &f_game,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    while f_game.pending_decision().is_none() {
+        f_game = pass(&f_game);
+    }
+    f_game = reply(
+        &f_game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: f_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while f_game.pending_decision().is_none() {
+        f_game = pass(&f_game);
+    }
+    let pending_block = f_game.pending_decision().unwrap();
+    let bad_block = f_game.advance(GameInput {
+        basis: f_game.basis().clone(),
+        actor: BOB,
+        command: GameCommand::Reply {
+            decision: pending_block.id(),
+            choice: DecisionReply::DeclareBlockers(vec![
+                spellwake_engine::combat::BlockDeclaration {
+                    blocker: f_bob_bear,
+                    attacker: f_id,
+                },
+            ]),
+        },
+    });
+    assert!(
+        bad_block.is_err(),
+        "Cephalid Facetaker copy must retain 'This creature can't be blocked' via CopyExceptions::extra_statics"
+    );
+}

@@ -118,6 +118,8 @@ pub enum PromptDomain {
         paid_destination: usize,
         declined_destination: usize,
         from_object: Option<ObjectQuery>,
+        /// Optional scaled colored/generic mana cost (`unit * max(0, count)`), e.g. Cyclone.
+        scaled_mana: Option<(crate::mana::ManaCost, Box<ValueExpr>)>,
     },
     /// Attempt to pay `amount` snow mana (`{S}`) from the chooser's mana pool,
     /// jumping to `paid_destination` if paid or `declined_destination` if unable to pay.
@@ -240,10 +242,14 @@ impl PromptDomain {
             Self::ManaPayment {
                 extra_generic,
                 snow_required,
+                scaled_mana,
                 ..
             } => {
                 extra_generic.uses_target()
                     || snow_required.as_deref().is_some_and(ValueExpr::uses_target)
+                    || scaled_mana
+                        .as_ref()
+                        .is_some_and(|(_, count)| count.uses_target())
             }
             Self::SnowManaPayment { amount, .. } => amount.uses_target(),
             Self::Options { .. }
@@ -315,6 +321,7 @@ impl PromptDomain {
             Self::ManaPayment {
                 extra_generic,
                 snow_required,
+                scaled_mana,
                 ..
             } => {
                 extra_generic
@@ -322,6 +329,11 @@ impl PromptDomain {
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 if let Some(snow) = snow_required {
                     snow.validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                if let Some((_, count)) = scaled_mana {
+                    count
+                        .validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
             }
@@ -454,6 +466,7 @@ impl PromptChoiceSpec {
                 paid_destination,
                 declined_destination,
                 from_object: None,
+                scaled_mana: None,
             },
             category: ChoiceCategory::Generic,
             bind_to: BindingId(0),
@@ -494,6 +507,15 @@ impl PromptChoiceSpec {
     pub fn with_snow_required(mut self, snow: ValueExpr) -> Self {
         if let PromptDomain::ManaPayment { snow_required, .. } = &mut self.domain {
             *snow_required = Some(Box::new(snow));
+        }
+        self
+    }
+
+    /// Add `unit * max(0, count)` (including colored mana symbols) to this mana payment prompt.
+    #[must_use]
+    pub fn with_scaled_mana(mut self, unit: crate::mana::ManaCost, count: ValueExpr) -> Self {
+        if let PromptDomain::ManaPayment { scaled_mana, .. } = &mut self.domain {
+            *scaled_mana = Some((unit, Box::new(count)));
         }
         self
     }

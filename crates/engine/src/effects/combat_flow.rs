@@ -133,6 +133,11 @@ impl EffectWindow {
                         amount.clone(),
                         super::resolution_choices::CounterPlacement::Renown,
                     )
+                } else if matches!(keyword, CombatTriggerKeyword::Training) {
+                    (
+                        1.into(),
+                        super::resolution_choices::CounterPlacement::Training,
+                    )
                 } else {
                     (
                         1.into(),

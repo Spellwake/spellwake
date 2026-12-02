@@ -1397,6 +1397,18 @@ pub enum RulesOccurrence {
     CreatureEvolved {
         object: ObjectId,
     },
+    CreatureEnlisted {
+        object: ObjectId,
+        controller: SeatId,
+    },
+    CreatureTrained {
+        object: ObjectId,
+        controller: SeatId,
+    },
+    RingBearerChosen {
+        player: SeatId,
+        bearer: ObjectId,
+    },
     CreatureMentored {
         source: ObjectId,
         target: ObjectId,

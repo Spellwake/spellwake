@@ -11,6 +11,7 @@ pub(super) enum CounterPlacement {
     Ordinary,
     Renown,
     Evolve,
+    Training,
     Mentor(ObjectId),
 }
 #[cfg(test)]
@@ -2140,6 +2141,23 @@ impl EffectWindow {
                     }
                     CounterPlacement::Evolve if added.plus_one.is_positive() => {
                         changes.push(RulesOccurrence::CreatureEvolved { object: source })
+                    }
+                    CounterPlacement::Training if added.plus_one.is_positive() => {
+                        let ctrl = new
+                            .evaluated
+                            .get(source)
+                            .and_then(|v| v.controller)
+                            .or_else(|| new.window.cards().get(source).map(|c| c.owner()));
+                        if let Some(controller) = ctrl {
+                            changes.push(RulesOccurrence::CreatureTrained {
+                                object: source,
+                                controller,
+                            });
+                            changes.push(RulesOccurrence::KeywordActionPerformed {
+                                player: controller,
+                                action: crate::program::PlayerTriggerAction::Trained,
+                            });
+                        }
                     }
                     CounterPlacement::Mentor(mentor) => {
                         changes.push(RulesOccurrence::CreatureMentored {

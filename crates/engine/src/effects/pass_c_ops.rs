@@ -373,6 +373,14 @@ impl EffectWindow {
                                             effect,
                                             appearances,
                                         });
+                                        tap_occs.push(RulesOccurrence::CreatureEnlisted {
+                                            object: src_id,
+                                            controller,
+                                        });
+                                        tap_occs.push(RulesOccurrence::KeywordActionPerformed {
+                                            player: controller,
+                                            action: PlayerTriggerAction::Enlisted,
+                                        });
                                         Ok(tap_occs)
                                     },
                                 )?;
@@ -1973,12 +1981,28 @@ impl EffectWindow {
                         if let Some(bearer) = chosen_bearer {
                             self.characteristics.ring_bearer.insert(controller, bearer);
                         }
-                        self.emit_keyword_action_event(
-                            entry.id(),
-                            index,
-                            controller,
-                            PlayerTriggerAction::RingTemptsYou,
+                        let before_ring = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before_ring,
+                            None,
                             ctx.append,
+                            |_, _, _| {
+                                let mut occs = vec![RulesOccurrence::KeywordActionPerformed {
+                                    player: controller,
+                                    action: PlayerTriggerAction::RingTemptsYou,
+                                }];
+                                if let Some(bearer) = chosen_bearer {
+                                    occs.push(RulesOccurrence::RingBearerChosen {
+                                        player: controller,
+                                        bearer,
+                                    });
+                                }
+                                Ok(occs)
+                            },
                         )?;
                         self.advance_instruction()?;
                         Ok(StepOutcome::Continue)
