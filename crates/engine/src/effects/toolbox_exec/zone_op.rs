@@ -1974,12 +1974,33 @@ impl EffectWindow {
             }
             cur.results.last_action_lki = before_lki;
             cur.results.last_action_snapshots = snapshots;
+            let first_bf_moved = if matches!(spec.destination, ZoneDest::Battlefield { .. }) {
+                moved_ids.first().copied()
+            } else {
+                None
+            };
             cur.results.last_moved_controllers = before_controllers;
             cur.results.last_moved_objects = moved_ids;
             cur.results.last_action_succeeded = succeeded;
             cur.results.last_action_count = Some(RulesInteger::from_usize(
                 cur.results.last_moved_objects.len() + moved_copies,
             ));
+            let _ = first_bf_moved;
+        }
+        if matches!(spec.destination, ZoneDest::Battlefield { .. })
+            && let Some(src) = match entry.kind() {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    Some(source.id())
+                }
+                _ => None,
+            }
+            && let Some(first_moved) = self
+                .resolution_cursor()
+                .and_then(|c| c.results.last_moved_objects.first().copied())
+        {
+            self.characteristics
+                .source_returned_permanent
+                .insert(src, first_moved);
         }
 
         if let Some(shuf_sel) = &spec.shuffle_library {

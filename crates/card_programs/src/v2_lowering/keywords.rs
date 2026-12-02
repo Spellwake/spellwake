@@ -5232,8 +5232,46 @@ fn lower_enchant_filter(
     flt: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EnchantRestriction> {
+    if flt.zones.len() == 1
+        && flt.zones[0].zone == v2::ZoneKind::Graveyard
+        && !flt.any_spell
+        && !flt.is_ability
+    {
+        let mut gy_flt = flt.clone();
+        let owner_rel = match gy_flt.zones.remove(0).owner {
+            v2::ZoneOwner::You | v2::ZoneOwner::Default => {
+                Some(spellwake_oracle_compiler::ast::ControllerRelation::You)
+            }
+            v2::ZoneOwner::Opponent => {
+                Some(spellwake_oracle_compiler::ast::ControllerRelation::Opponent)
+            }
+            v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => None,
+            _ => return Err(LoweringError::Unsupported("v2:kw:enchant-non-permanent")),
+        };
+        if let Some(rel) = owner_rel
+            && gy_flt.owner.is_none()
+        {
+            gy_flt.owner = Some(rel);
+        }
+        gy_flt.any_card = false;
+        let obj = lower_object_filter(&gy_flt, ctx)?;
+        return Ok(EnchantRestriction::GraveyardCard(obj));
+    }
     if !flt.zones.is_empty() || flt.any_spell || flt.any_card || flt.is_ability {
         return Err(LoweringError::Unsupported("v2:kw:enchant-non-permanent"));
+    }
+    if flt.predicates == [v2::FilterPredicate::PutOntoBattlefieldWithSelf]
+        && flt.any_types == spellwake_oracle_compiler::ast::CardTypeMask::CREATURE
+        && flt.all_types.is_empty()
+        && flt.forbidden_types.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.controller.is_none()
+        && flt.owner.is_none()
+    {
+        return Ok(EnchantRestriction::CreaturePutOntoBattlefieldBySource);
     }
     let obj = lower_object_filter(flt, ctx)?;
     if obj == ObjectFilter::any() {

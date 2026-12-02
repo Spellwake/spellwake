@@ -431,7 +431,21 @@ impl EffectWindow {
             Some(parent) => parent,
             None => self.mana_activation_parent(actor)?,
         };
-        Self::validate_current_source(actor, card)?;
+        let mut external_tap_mana = false;
+        let mut external_tap_mana_restriction: Option<crate::mana::ManaRestriction> = None;
+        if card.zone() == ObjectZone::Battlefield
+            && card.controller() != Some(actor)
+            && !skip_source_tap
+        {
+            if let Some(res) = self.tap_filter_for_mana_permission(actor, source, &evaluated) {
+                external_tap_mana = true;
+                external_tap_mana_restriction = res;
+            } else {
+                Self::validate_current_source(actor, card)?;
+            }
+        } else {
+            Self::validate_current_source(actor, card)?;
+        }
         if let ManaOutput::CounterBased(CounterManaYield::RemoveCounter { kind, mana_type }) =
             selected
         {
@@ -934,11 +948,23 @@ impl EffectWindow {
             }
         } else {
             match &parent {
-                ManaParent::Priority => self.window.record_tap_action(
-                    self.window.revision(),
-                    actor,
-                    paid_object.id(),
-                )?,
+                ManaParent::Priority => {
+                    if external_tap_mana {
+                        let source_ctrl = paid_object.controller().unwrap_or(actor);
+                        self.window.record_external_tap_action(
+                            self.window.revision(),
+                            actor,
+                            source_ctrl,
+                            paid_object.id(),
+                        )?
+                    } else {
+                        self.window.record_tap_action(
+                            self.window.revision(),
+                            actor,
+                            paid_object.id(),
+                        )?
+                    }
+                }
                 ManaParent::CombatPayment(_) => {
                     self.window
                         .record_declaration_taps(
@@ -1111,57 +1137,59 @@ impl EffectWindow {
                 }])
             },
         )?;
-        let resolved_restriction = restriction.map(|rule| match rule {
-            ManaOutputRestriction::Fixed(r) => r,
-            ManaOutputRestriction::ChosenCreatureType(scope) => {
-                let kind = next.entry_creature_type_choices.get(&source).copied();
-                match scope {
-                    ChosenTypeManaScope::CreatureSpellOrAbility => {
-                        crate::mana::ManaRestriction::CreatureSpellOrAbilityOfType(kind)
-                    }
-                    ChosenTypeManaScope::CreatureSpellUncounterable => {
-                        crate::mana::ManaRestriction::CreatureSpellOfTypeUncounterable(kind)
-                    }
-                    ChosenTypeManaScope::CreatureSpell => {
-                        crate::mana::ManaRestriction::CreatureSpellOfType(kind)
+        let resolved_restriction = restriction
+            .map(|rule| match rule {
+                ManaOutputRestriction::Fixed(r) => r,
+                ManaOutputRestriction::ChosenCreatureType(scope) => {
+                    let kind = next.entry_creature_type_choices.get(&source).copied();
+                    match scope {
+                        ChosenTypeManaScope::CreatureSpellOrAbility => {
+                            crate::mana::ManaRestriction::CreatureSpellOrAbilityOfType(kind)
+                        }
+                        ChosenTypeManaScope::CreatureSpellUncounterable => {
+                            crate::mana::ManaRestriction::CreatureSpellOfTypeUncounterable(kind)
+                        }
+                        ChosenTypeManaScope::CreatureSpell => {
+                            crate::mana::ManaRestriction::CreatureSpellOfType(kind)
+                        }
                     }
                 }
-            }
-            ManaOutputRestriction::ChosenCreatureTypeOr(mut pred) => {
-                if let Some(kind) = next.entry_creature_type_choices.get(&source).copied() {
-                    pred.spell_clauses.push(crate::mana::SpellManaClause {
-                        card_type: Some(CardType::Creature),
-                        creature_type: Some(kind),
-                        ..Default::default()
-                    });
-                    pred.canonicalize();
+                ManaOutputRestriction::ChosenCreatureTypeOr(mut pred) => {
+                    if let Some(kind) = next.entry_creature_type_choices.get(&source).copied() {
+                        pred.spell_clauses.push(crate::mana::SpellManaClause {
+                            card_type: Some(CardType::Creature),
+                            creature_type: Some(kind),
+                            ..Default::default()
+                        });
+                        pred.canonicalize();
+                    }
+                    crate::mana::ManaRestriction::Predicate(pred)
                 }
-                crate::mana::ManaRestriction::Predicate(pred)
-            }
-            ManaOutputRestriction::MonocoloredOfChosenColor => {
-                let mut pred = crate::mana::ManaSpendPredicate::default();
-                if let Some(color) = next
-                    .entry_color_choices
-                    .get(&source)
-                    .copied()
-                    .and_then(|mt| match mt {
-                        ManaType::White => Some(crate::characteristics::Color::White),
-                        ManaType::Blue => Some(crate::characteristics::Color::Blue),
-                        ManaType::Black => Some(crate::characteristics::Color::Black),
-                        ManaType::Red => Some(crate::characteristics::Color::Red),
-                        ManaType::Green => Some(crate::characteristics::Color::Green),
-                        ManaType::Colourless => None,
-                    })
-                {
-                    pred.spell_clauses.push(crate::mana::SpellManaClause {
-                        color_rule: Some(crate::mana::SpellColorRule::MonocoloredOf(color)),
-                        ..Default::default()
-                    });
-                    pred.canonicalize();
+                ManaOutputRestriction::MonocoloredOfChosenColor => {
+                    let mut pred = crate::mana::ManaSpendPredicate::default();
+                    if let Some(color) =
+                        next.entry_color_choices
+                            .get(&source)
+                            .copied()
+                            .and_then(|mt| match mt {
+                                ManaType::White => Some(crate::characteristics::Color::White),
+                                ManaType::Blue => Some(crate::characteristics::Color::Blue),
+                                ManaType::Black => Some(crate::characteristics::Color::Black),
+                                ManaType::Red => Some(crate::characteristics::Color::Red),
+                                ManaType::Green => Some(crate::characteristics::Color::Green),
+                                ManaType::Colourless => None,
+                            })
+                    {
+                        pred.spell_clauses.push(crate::mana::SpellManaClause {
+                            color_rule: Some(crate::mana::SpellColorRule::MonocoloredOf(color)),
+                            ..Default::default()
+                        });
+                        pred.canonicalize();
+                    }
+                    crate::mana::ManaRestriction::Predicate(pred)
                 }
-                crate::mana::ManaRestriction::Predicate(pred)
-            }
-        });
+            })
+            .or(external_tap_mana_restriction);
         for (kind, count) in remove_self_counters {
             let needed = RulesInteger::from(i64::from(count));
             let removed = next
@@ -1906,6 +1934,74 @@ impl EffectWindow {
 }
 
 impl EffectWindow {
+    /// Check whether `actor` has an active `CastPermissionRule::TapFilterForMana` rule
+    /// permitting them to tap `source` (controlled by another player) for mana (e.g. Piracy).
+    /// Returns `Some(optional_restriction)` if permitted, `None` otherwise.
+    fn tap_filter_for_mana_permission(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Option<Option<crate::mana::ManaRestriction>> {
+        for active in &self.temporary_rules {
+            if active.consumed {
+                continue;
+            }
+            if let Some(crate::characteristics::StaticContinuousAbility::CastPermission {
+                permission:
+                    crate::characteristics::CastPermissionRule::TapFilterForMana {
+                        filter,
+                        restriction,
+                    },
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+            {
+                let applies = if active.resolved_players.is_empty() {
+                    active.controller == actor
+                } else {
+                    active.resolved_players.contains(&actor)
+                };
+                if applies
+                    && self.object_passes_filter(
+                        source,
+                        **filter,
+                        actor,
+                        active.source_object,
+                        evaluated,
+                    )
+                {
+                    return Some(restriction.as_deref().cloned());
+                }
+            }
+        }
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield || perm.controller != Some(actor) {
+                continue;
+            }
+            for rule in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission:
+                        crate::characteristics::CastPermissionRule::TapFilterForMana {
+                            filter,
+                            restriction,
+                        },
+                    ..
+                } = rule
+                    && self.object_passes_filter(
+                        source,
+                        **filter,
+                        actor,
+                        Some(perm.object),
+                        evaluated,
+                    )
+                {
+                    return Some(restriction.as_deref().cloned());
+                }
+            }
+        }
+        None
+    }
+
     /// Active CR 605 pay-life mana rules currently usable by `player` (`(source_object, static_id, life, add)`).
     pub fn active_pay_life_mana_rules(
         &self,

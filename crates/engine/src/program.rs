@@ -2319,6 +2319,9 @@ pub enum CastTimingRestriction {
     /// Cannot be cast during the caster's first `N` turns of the game (e.g. Serra Avenger, Jace Reawakened).
     NotDuringControllersFirstNTurns(u8),
     Condition(Box<ResolutionCondition>),
+    /// Enforce `inner` only when the spell is cast via flashback or an alternative cost
+    /// (for example, Light Up the Night: "If you cast this spell this way, X can't be 0.").
+    WhenAlternativeCast(Box<CastTimingRestriction>),
     All(Vec<CastTimingRestriction>),
 }
 
@@ -2329,6 +2332,7 @@ impl CastTimingRestriction {
     ) -> Result<(), DefinitionError> {
         match self {
             Self::Condition(cond) => cond.validate_world(vocabulary),
+            Self::WhenAlternativeCast(inner) => inner.validate(vocabulary),
             Self::XAtMost(bound) => bound.validate_world_condition(vocabulary),
             Self::All(items) => {
                 if items.is_empty() {

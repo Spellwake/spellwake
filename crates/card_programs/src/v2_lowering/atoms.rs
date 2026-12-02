@@ -6284,6 +6284,9 @@ fn lower_group_filter_to_query(
         if filter.any_spell {
             return Ok(ObjectQuery::zone(QueryZone::Stack, obj_filter));
         }
+        if filter.any_card && filter.flags.contains(v2::FilterFlags::ENCHANTED) {
+            return Ok(ObjectQuery::AttachedHost);
+        }
         if filter.any_card && filter.all_types.is_empty() && filter.any_types.is_empty() {
             if filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
                 || filter.flags.contains(v2::FilterFlags::SUSPENDED)

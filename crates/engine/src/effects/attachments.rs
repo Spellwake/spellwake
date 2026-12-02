@@ -396,8 +396,24 @@ impl EffectWindow {
         {
             return false;
         }
-        match self.attachment_kind(attachment.object) {
+        match attachment
+            .attachment_kind
+            .or_else(|| self.attachment_kind(attachment.object))
+        {
             Some(AttachmentKind::Aura(enchant)) if attachment.has_type(CardType::Enchantment) => {
+                if enchant == EnchantRestriction::CreaturePutOntoBattlefieldBySource {
+                    let TargetRef::Object(host_id) = host else {
+                        return false;
+                    };
+                    if self
+                        .characteristics
+                        .source_returned_permanent
+                        .get(&attachment.object)
+                        != Some(&host_id)
+                    {
+                        return false;
+                    }
+                }
                 attachment
                     .controller
                     .is_some_and(|actor| self.enchant_permits(enchant, host, actor, evaluated))

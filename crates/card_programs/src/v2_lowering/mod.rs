@@ -10858,4 +10858,61 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_b25_corpus_unlocks() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = [
+            "Animate Dead",
+            "Dance of the Dead",
+            "Spellweaver Volute",
+            "Call to Arms",
+            "Light Up the Night",
+            "Piracy",
+        ];
+        for name in names {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            if matches!(
+                name,
+                "Animate Dead" | "Dance of the Dead" | "Spellweaver Volute"
+            ) {
+                assert!(
+                    matches!(
+                        prog.kind,
+                        spellwake_engine::program::ProgramKind::Permanent(ref perm)
+                            if matches!(
+                                perm.attachment,
+                                Some(spellwake_engine::attachment::AttachmentKind::Aura(
+                                    spellwake_engine::attachment::EnchantRestriction::GraveyardCard(_)
+                                ))
+                            )
+                    ),
+                    "{name}: expected Aura(GraveyardCard(_))"
+                );
+            }
+            if name == "Light Up the Night" {
+                assert!(
+                    matches!(
+                        prog.cast_timing,
+                        Some(
+                            spellwake_engine::program::CastTimingRestriction::WhenAlternativeCast(
+                                _
+                            )
+                        )
+                    ),
+                    "Light Up the Night: expected WhenAlternativeCast(XNonZero)"
+                );
+            }
+        }
+    }
 }

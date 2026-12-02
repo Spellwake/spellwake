@@ -1224,7 +1224,31 @@ pub(crate) fn lower_static_into_program(
                     None
                 };
             let cond_res = if pair_res.is_ok() {
-                lower_opt_static_cond(desugared_common_color.as_ref().or(condition.as_ref()), ctx)
+                let target_cond = desugared_common_color.as_ref().or(condition.as_ref());
+                match lower_opt_static_cond(target_cond, ctx) {
+                    Ok(c) => Ok(c),
+                    Err(LoweringError::Unsupported("v2:static-cond:not-world-evaluable"))
+                        if has_chosen_player =>
+                    {
+                        if let Some(c) = target_cond {
+                            let mut rc = lower_resolution_condition(c, ctx)?;
+                            bind_chosen_player_in_world_expr(&mut rc.left);
+                            bind_chosen_player_in_world_expr(&mut rc.right);
+                            if rc.is_world_evaluable() {
+                                Ok(Some(
+                                    spellwake_engine::toolbox::ConditionExpr::from_resolution(rc),
+                                ))
+                            } else {
+                                Err(LoweringError::Unsupported(
+                                    "v2:static-cond:not-world-evaluable",
+                                ))
+                            }
+                        } else {
+                            Ok(None)
+                        }
+                    }
+                    Err(err) => Err(err),
+                }
             } else {
                 Ok(None)
             };
@@ -1345,6 +1369,29 @@ pub(crate) fn lower_static_into_program(
             keep_existing,
         } => lower_set_card_types_into_program(subject, *card_types, *keep_existing, program, ctx),
         v2::StaticAbility::Conditional { condition, inner } => {
+            // "If you cast this spell this way, X can't be 0." (Light Up the Night flashback)
+            if matches!(
+                condition,
+                v2::ConditionExpr::EventCheck(v2::EventCheckKind::PriorObjectEvent(
+                    v2::PriorActionKind::CastThisWay
+                ))
+            ) && matches!(
+                inner.as_ref(),
+                v2::StaticAbility::GlobalFlag(v2::StaticFlagKind::XCantBeZero)
+            ) {
+                let restriction = CastTimingRestriction::WhenAlternativeCast(Box::new(
+                    CastTimingRestriction::XNonZero,
+                ));
+                program.cast_timing = Some(match program.cast_timing.take() {
+                    None => restriction,
+                    Some(CastTimingRestriction::All(mut items)) => {
+                        items.push(restriction);
+                        CastTimingRestriction::All(items)
+                    }
+                    Some(prev) => CastTimingRestriction::All(vec![prev, restriction]),
+                });
+                return Ok(());
+            }
             // "Prevent all damage that would be dealt to a creature by another creature if they
             // share a color." (Well-Laid Plans)
             if let v2::ConditionExpr::SharesTypeWith {
@@ -6392,7 +6439,18 @@ fn program_has_entry_chosen_player(program: &Program) -> bool {
             if matches!(
                 perm.entry_tap,
                 Some(EntryTap::ChooseOpponent | EntryTap::ChoosePlayer)
-            )
+            ) || perm.as_enters_body.as_ref().is_some_and(|body| {
+                body.body.instructions.iter().any(|ins| {
+                    matches!(
+                        ins,
+                        spellwake_engine::program::Instruction::PromptChoice(spec)
+                            if matches!(
+                                spec.domain,
+                                spellwake_engine::toolbox::PromptDomain::Players { .. }
+                            )
+                    )
+                })
+            })
     )
 }
 
@@ -6430,7 +6488,7 @@ fn rewrite_chosen_player_controller_in_v2_expr(expr: &v2::ValueExpr) -> v2::Valu
     }
 }
 
-fn bind_chosen_player_in_world_expr(expr: &mut EngineValueExpr) {
+pub(super) fn bind_chosen_player_in_world_expr(expr: &mut EngineValueExpr) {
     match expr {
         EngineValueExpr::Count {
             zone: ValueZone::Battlefield,

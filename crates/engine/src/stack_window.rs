@@ -1341,6 +1341,26 @@ impl StackWindow {
             ..self.clone()
         })
     }
+    /// Reserve a priority mana tap action on a permanent controlled by `source_controller`
+    /// when `actor` has permission to tap it for mana (e.g. Piracy).
+    pub(crate) fn record_external_tap_action(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        source_controller: SeatId,
+        source: ObjectId,
+    ) -> Result<Self, StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        let round = self.priority()?;
+        let round = round.record_action(round.revision(), actor)?;
+        let changed = self.source_cost_change(source_controller, source, SourceCost::Tap, false)?;
+        Ok(Self {
+            revision,
+            cards: changed.next,
+            status: Status::Priority(round),
+            ..self.clone()
+        })
+    }
     /// Reserve a priority mana action whose source will be sacrificed without tapping.
     pub(crate) fn record_mana_action(
         &self,
