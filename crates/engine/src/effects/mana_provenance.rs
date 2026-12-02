@@ -559,14 +559,15 @@ impl EffectWindow {
                 | ManaSpendEffect::CastGainLife { filter, .. }
                 | ManaSpendEffect::CastScry { filter, .. }
                 | ManaSpendEffect::CastCopySpell(filter)
-                | ManaSpendEffect::ExileOnResolveLinked(filter) => self.matches_object_filter(
-                    filter,
-                    spell,
-                    payer,
-                    Some(source.object.id()),
-                    &excluded,
-                    view,
-                ),
+                | ManaSpendEffect::ExileOnResolveLinked { filter, .. } => self
+                    .matches_object_filter(
+                        filter,
+                        spell,
+                        payer,
+                        Some(source.object.id()),
+                        &excluded,
+                        view,
+                    ),
                 _ => false,
             };
             match effect {
@@ -742,10 +743,14 @@ impl EffectWindow {
                         units: 1.into(),
                     });
                 }
-                ManaSpendEffect::ExileOnResolveLinked(_) if filter_matches => {
+                ManaSpendEffect::ExileOnResolveLinked { optional, .. } if filter_matches => {
                     if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
                     {
-                        payload.exile_on_resolve = true;
+                        if optional {
+                            payload.exile_on_resolve_optional = Some(false);
+                        } else {
+                            payload.exile_on_resolve = true;
+                        }
                         payload.exile_on_resolve_link = Some(source.object.id());
                     }
                 }

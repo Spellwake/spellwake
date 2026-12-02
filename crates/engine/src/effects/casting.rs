@@ -3058,6 +3058,10 @@ impl EffectWindow {
                 .plus(&record.command_zone_casts().times(&2.into()));
         }
         let mut bought_back = false;
+        let mut collected_evidence = program
+            .extra_cast_costs
+            .iter()
+            .any(|c| matches!(c, crate::activated::ExtraActivationCost::CollectEvidence(_)));
         let mut kicked = BTreeMap::new();
         let mut replicated = BTreeMap::new();
         let mut granted_replicate = BTreeMap::new();
@@ -3111,6 +3115,19 @@ impl EffectWindow {
                 AdditionalCastCost::Entwine(_) | AdditionalCastCost::EntwineExtra { .. }
             ) {
                 kicked.insert(index, times.clone());
+            }
+            if matches!(
+                ability,
+                AdditionalCastCost::KickerExtra { extra, .. }
+                    | AdditionalCastCost::BuybackExtra { extra, .. }
+                    | AdditionalCastCost::EntwineExtra { extra, .. }
+                    | AdditionalCastCost::MultikickerExtra { extra, .. }
+                    | AdditionalCastCost::ReplicateExtra { extra, .. }
+                    if extra.iter().any(|c| {
+                        matches!(c, crate::activated::ExtraActivationCost::CollectEvidence(_))
+                    })
+            ) {
+                collected_evidence = true;
             }
             if matches!(ability, AdditionalCastCost::KickerX(_)) {
                 cost.generic = cost
@@ -4731,6 +4748,9 @@ impl EffectWindow {
             .any(|r| matches!(r, CastResource::Bargain(_)));
         if bought_back || bargained || !kicked.is_empty() {
             window.set_additional_costs(entry, bought_back, bargained, kicked)?;
+        }
+        if collected_evidence {
+            window.mark_evidence_collected(entry)?;
         }
         if !payment.additional.is_empty()
             || !replicated.is_empty()

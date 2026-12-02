@@ -11313,8 +11313,40 @@ fn lower_one_effect(
         v2::Effect::RollPriorDie { .. } => {
             Err(LoweringError::Unsupported("v2:effect-roll-prior-die"))
         }
-        v2::Effect::EntersBlocking { .. } => {
-            Err(LoweringError::Unsupported("v2:effect-enters-blocking"))
+        v2::Effect::EntersBlocking {
+            actor,
+            subject,
+            blocked,
+            from,
+            to,
+        } => {
+            let blocked_query = if matches!(
+                blocked,
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::It | v2::AnaphoraRef::Them
+                )
+            ) && ctx.in_trigger
+                && ctx.trigger_has_object_subject
+            {
+                ObjectQuery::TriggerSubject
+            } else {
+                atoms::lower_subject_to_query(blocked, acc, ctx)?
+            };
+            let start = acc.instructions.len();
+            zone_op::lower_zone_op(
+                *actor,
+                &v2::ZoneOpKind::Move,
+                subject,
+                from,
+                Some(to),
+                &v2::EntryModifiers::default(),
+                None,
+                None,
+                acc,
+                ctx,
+            )?;
+            patch_emitted_blocking_attacker(&mut acc.instructions[start..], &blocked_query);
+            Ok(())
         }
         v2::Effect::EntersFlipped {
             actor,
@@ -17261,6 +17293,25 @@ fn patch_emitted_attacking_defender(
             }
             Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
                 patch_emitted_attacking_defender(&mut body.instructions, def_sel, def_scope);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn patch_emitted_blocking_attacker(instructions: &mut [Instruction], attacker: &ObjectQuery) {
+    for ins in instructions {
+        match ins {
+            Instruction::ZoneOp(spec) => {
+                if matches!(spec.destination, EngineZoneDest::Battlefield { .. }) {
+                    spec.blocking_attacker = Some(attacker.clone());
+                }
+            }
+            Instruction::RepeatLoop(spec) => {
+                patch_emitted_blocking_attacker(&mut spec.body.instructions, attacker);
+            }
+            Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+                patch_emitted_blocking_attacker(&mut body.instructions, attacker);
             }
             _ => {}
         }

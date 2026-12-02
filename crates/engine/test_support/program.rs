@@ -14698,7 +14698,9 @@ mod tests {
                 | ResolvingPlayer::LoopPlayer
                 | ResolvingPlayer::RandomOpponent
                 | ResolvingPlayer::SourceOwner
-                | ResolvingPlayer::SourceController => {
+                | ResolvingPlayer::SourceController
+                | ResolvingPlayer::BoundObjectOwner(_)
+                | ResolvingPlayer::BoundObjectController(_) => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -14743,7 +14745,9 @@ mod tests {
                 | ResolvingPlayer::LoopPlayer
                 | ResolvingPlayer::RandomOpponent
                 | ResolvingPlayer::SourceOwner
-                | ResolvingPlayer::SourceController => {
+                | ResolvingPlayer::SourceController
+                | ResolvingPlayer::BoundObjectOwner(_)
+                | ResolvingPlayer::BoundObjectController(_) => {
                     unreachable!("role is not in this fixed fixture")
                 }
             };
@@ -15049,7 +15053,9 @@ mod tests {
                         | ResolvingPlayer::LoopPlayer
                         | ResolvingPlayer::RandomOpponent
                         | ResolvingPlayer::SourceOwner
-                        | ResolvingPlayer::SourceController,
+                        | ResolvingPlayer::SourceController
+                        | ResolvingPlayer::BoundObjectOwner(_)
+                        | ResolvingPlayer::BoundObjectController(_),
                     )
                     | AffectedPlayers::BoundSlot(_)
                     | AffectedPlayers::OpponentsOf(_)

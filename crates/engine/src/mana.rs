@@ -703,7 +703,9 @@ pub enum ManaSpendRiderKind {
         amount: u8,
     },
     CastCopySpell,
-    ExileOnResolveLinked,
+    ExileOnResolveLinked {
+        optional: bool,
+    },
 }
 
 /// Ordered, `BTreeMap`-safe mana spending rider carried inside [`ManaSpendPredicate`]
@@ -793,8 +795,8 @@ impl ManaSpendRider {
                 Some(ManaSpendEffect::CastScry { filter, amount })
             }
             ManaSpendRiderKind::CastCopySpell => Some(ManaSpendEffect::CastCopySpell(filter)),
-            ManaSpendRiderKind::ExileOnResolveLinked => {
-                Some(ManaSpendEffect::ExileOnResolveLinked(filter))
+            ManaSpendRiderKind::ExileOnResolveLinked { optional } => {
+                Some(ManaSpendEffect::ExileOnResolveLinked { filter, optional })
             }
             ManaSpendRiderKind::CommanderEntryCounters
             | ManaSpendRiderKind::SharedCommanderTypeScry
@@ -1122,7 +1124,10 @@ pub enum ManaSpendEffect {
     /// When spent to cast a spell matching `filter`, copy that spell and allow choosing new targets (e.g. Pyromancer's Goggles, Primal Wellspring).
     CastCopySpell(crate::program::ObjectFilter),
     /// When spent to cast a spell matching `filter`, the caster may exile it linked to the mana source instead of putting it into its owner's graveyard as it resolves (e.g. Forger's Foundry).
-    ExileOnResolveLinked(crate::program::ObjectFilter),
+    ExileOnResolveLinked {
+        filter: crate::program::ObjectFilter,
+        optional: bool,
+    },
 }
 
 impl ManaSpendEffect {
@@ -1139,7 +1144,9 @@ impl ManaSpendEffect {
             | Self::GrantRiot(filter)
             | Self::EntryPlusOneAndHexproofUntilNextTurn(filter)
             | Self::CastCopySpell(filter)
-            | Self::ExileOnResolveLinked(filter) => filter.validate_vocabulary(vocabulary).is_ok(),
+            | Self::ExileOnResolveLinked { filter, .. } => {
+                filter.validate_vocabulary(vocabulary).is_ok()
+            }
             Self::EntryPlusOneCounters { filter, amount }
             | Self::CastDraw { filter, amount }
             | Self::CastGainLife { filter, amount }
@@ -2045,22 +2052,25 @@ mod predicate_tests {
                     ..Default::default()
                 },
             ],
-            kind: ManaSpendRiderKind::ExileOnResolveLinked,
+            kind: ManaSpendRiderKind::ExileOnResolveLinked { optional: false },
         };
         assert_eq!(
             foundry_rider.to_spend_effect(),
-            Some(ManaSpendEffect::ExileOnResolveLinked(ObjectFilter::Either(
-                ObjectClause {
-                    any_types: CardTypeMask::INSTANT,
-                    mana_value: ManaValueFilter::AtMost(3),
-                    ..ObjectClause::any()
-                },
-                ObjectClause {
-                    any_types: CardTypeMask::SORCERY,
-                    mana_value: ManaValueFilter::AtMost(3),
-                    ..ObjectClause::any()
-                },
-            )))
+            Some(ManaSpendEffect::ExileOnResolveLinked {
+                filter: ObjectFilter::Either(
+                    ObjectClause {
+                        any_types: CardTypeMask::INSTANT,
+                        mana_value: ManaValueFilter::AtMost(3),
+                        ..ObjectClause::any()
+                    },
+                    ObjectClause {
+                        any_types: CardTypeMask::SORCERY,
+                        mana_value: ManaValueFilter::AtMost(3),
+                        ..ObjectClause::any()
+                    },
+                ),
+                optional: false,
+            })
         );
 
         let haste_rider = ManaSpendRider {

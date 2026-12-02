@@ -355,6 +355,8 @@ pub struct ZoneOpSpec {
     pub shuffle_library: Option<PlayerSelector>,
     /// Optional defending player when entering the battlefield attacking (Kaalia, Zara, Owlbear Cub).
     pub attacking_defender: Option<PlayerSelector>,
+    /// Optional attacking creature that an entering creature enters blocking (CR 509.5g, e.g. Aetherplasm).
+    pub blocking_attacker: Option<ObjectQuery>,
 }
 
 impl ZoneOpSpec {
@@ -372,6 +374,7 @@ impl ZoneOpSpec {
             tag_moved: None,
             shuffle_library: None,
             attacking_defender: None,
+            blocking_attacker: None,
         }
     }
 
@@ -446,6 +449,7 @@ impl ZoneOpSpec {
             tag_moved: None,
             shuffle_library: None,
             attacking_defender: None,
+            blocking_attacker: None,
         }
     }
 
@@ -476,6 +480,7 @@ impl ZoneOpSpec {
             tag_moved: None,
             shuffle_library: None,
             attacking_defender: None,
+            blocking_attacker: None,
         }
     }
 
@@ -611,6 +616,7 @@ impl ZoneOpSpec {
             tag_moved: None,
             shuffle_library: None,
             attacking_defender: None,
+            blocking_attacker: None,
         }
     }
 
@@ -628,6 +634,7 @@ impl ZoneOpSpec {
             tag_moved: None,
             shuffle_library: Some(player),
             attacking_defender: None,
+            blocking_attacker: None,
         }
     }
 
@@ -827,6 +834,14 @@ impl ZoneOpSpec {
                 .shuffle_library
                 .as_ref()
                 .is_some_and(PlayerSelector::uses_target)
+            || self
+                .attacking_defender
+                .as_ref()
+                .is_some_and(PlayerSelector::uses_target)
+            || self
+                .blocking_attacker
+                .as_ref()
+                .is_some_and(ObjectQuery::uses_target)
     }
 
     /// Validate nested queries, filters, and value expressions against `vocabulary`.
@@ -920,6 +935,12 @@ impl ZoneOpSpec {
         }
         if let Some(shuf) = &self.shuffle_library {
             shuf.validate_vocabulary(vocabulary)?;
+        }
+        if let Some(def) = &self.attacking_defender {
+            def.validate_vocabulary(vocabulary)?;
+        }
+        if let Some(blk) = &self.blocking_attacker {
+            blk.validate_vocabulary(vocabulary)?;
         }
         Ok(())
     }

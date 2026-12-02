@@ -46,6 +46,8 @@ impl BindingId {
     pub const EXCESS_DAMAGE_RECIPIENTS: Self = Self(u16::MAX - 8);
     /// Reserved slot populated after a die roll with the number of distinct rolled values.
     pub const DISTINCT_DIE_RESULTS: Self = Self(u16::MAX - 9);
+    /// Reserved slot populated after a search move with the count of cards moved from a hand (CR 701.19).
+    pub const LAST_SEARCH_MOVED_FROM_HAND: Self = Self(u16::MAX - 10);
 }
 
 /// Last-known-information snapshot captured before an object changes zones (CR 400.7, 608.2h).

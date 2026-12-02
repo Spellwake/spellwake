@@ -818,7 +818,15 @@ impl EffectWindow {
                     let Some(card) = self.window.cards().get(id).cloned() else {
                         continue;
                     };
-                    if card.zone() != ObjectZone::Battlefield || card.face_down().is_none() {
+                    if card.face_down().is_none() {
+                        continue;
+                    }
+                    if card.zone() == ObjectZone::Exile {
+                        self.window.set_orientation(id, None)?;
+                        mutated.push(id);
+                        continue;
+                    }
+                    if card.zone() != ObjectZone::Battlefield {
                         continue;
                     }
                     let underlying = self

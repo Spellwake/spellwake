@@ -5915,6 +5915,13 @@ pub(crate) fn lower_anaphora_to_query(
         v2::AnaphoraRef::TheRest | v2::AnaphoraRef::OtherPile => {
             if let Some(binding) = ctx.last_unchosen_binding {
                 Ok(ObjectQuery::Bound(binding))
+            } else if let Some((_, other)) = ctx.bindings.last_chosen_pile {
+                Ok(ObjectQuery::Bound(other))
+            } else if let Some((pile_a, pile_b)) = ctx.bindings.last_explicit_piles {
+                Ok(ObjectQuery::Union(vec![
+                    ObjectQuery::Bound(pile_a),
+                    ObjectQuery::Bound(pile_b),
+                ]))
             } else if ctx.in_trigger && ctx.link_exiles_to_source && ctx.trigger_is_spell_cast {
                 let other_filter = spellwake_engine::program::ObjectFilter::from_clause(
                     spellwake_engine::program::ObjectClause {

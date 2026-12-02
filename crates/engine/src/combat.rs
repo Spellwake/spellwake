@@ -881,6 +881,27 @@ impl CombatState {
             entry.block_status = BlockStatus::Unblocked;
         }
     }
+    /// Put a creature onto the battlefield blocking `attacker` (CR 509.5g).
+    /// Only succeeds when `attacker` is currently attacking the blocker's controller (CR 506.3c).
+    /// Does not declare a blocker, so "whenever a creature blocks" triggers do not fire.
+    pub(crate) fn enter_blocking(&mut self, combatant: Combatant, attacker: ObjectId) -> bool {
+        let Some(target) = self.attackers.get_mut(&attacker) else {
+            return false;
+        };
+        if target.defender != combatant.controller() {
+            return false;
+        }
+        target.block_status = BlockStatus::Blocked;
+        self.blockers
+            .entry(combatant.object())
+            .or_insert_with(|| BlockingCreature {
+                combatant,
+                attackers: BTreeSet::new(),
+            })
+            .attackers
+            .insert(attacker);
+        true
+    }
     pub fn attackers(&self) -> impl Iterator<Item = &AttackingCreature> {
         self.attackers.values()
     }

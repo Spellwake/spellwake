@@ -956,6 +956,44 @@ impl EffectWindow {
                 }
                 _ => entry.controller(),
             },
+            ResolvingPlayer::BoundObjectOwner(binding) => {
+                let env = selection_cursor
+                    .or_else(|| self.resolution_cursor())
+                    .map(|cursor| &cursor.env)
+                    .ok_or(EffectError::InvalidResolvingPlayer)?;
+                match env.get(binding) {
+                    Some(crate::toolbox::ExecValue::Objects(ids)) => ids
+                        .first()
+                        .and_then(|id| self.window.cards().get(*id).map(GameObject::owner))
+                        .ok_or(EffectError::InvalidResolvingPlayer)?,
+                    Some(crate::toolbox::ExecValue::ObjectSnapshots(snaps)) => snaps
+                        .first()
+                        .map(|s| s.owner)
+                        .ok_or(EffectError::InvalidResolvingPlayer)?,
+                    _ => return Err(EffectError::InvalidResolvingPlayer),
+                }
+            }
+            ResolvingPlayer::BoundObjectController(binding) => {
+                let env = selection_cursor
+                    .or_else(|| self.resolution_cursor())
+                    .map(|cursor| &cursor.env)
+                    .ok_or(EffectError::InvalidResolvingPlayer)?;
+                match env.get(binding) {
+                    Some(crate::toolbox::ExecValue::Objects(ids)) => {
+                        let id = *ids.first().ok_or(EffectError::InvalidResolvingPlayer)?;
+                        let eval = self.evaluated_characteristics()?;
+                        eval.get(id)
+                            .and_then(|c| c.controller)
+                            .or_else(|| self.window.cards().get(id).map(GameObject::owner))
+                            .ok_or(EffectError::InvalidResolvingPlayer)?
+                    }
+                    Some(crate::toolbox::ExecValue::ObjectSnapshots(snaps)) => snaps
+                        .first()
+                        .map(|s| s.controller)
+                        .ok_or(EffectError::InvalidResolvingPlayer)?,
+                    _ => return Err(EffectError::InvalidResolvingPlayer),
+                }
+            }
         };
         if !self.window.original_participants().contains(&player) {
             return Err(EffectError::InvalidResolvingPlayer);
@@ -1764,6 +1802,10 @@ impl EffectWindow {
             Instruction::SearchLibrary { filter } => {
                 if let Some(host) = filter.curse_host() {
                     Ok(self.searched_curse_host(host)?.is_some())
+                } else if let crate::program::SearchSource::MultiZone { owner, .. } = filter.source
+                {
+                    Ok(self.resolving_player(filter.searcher).is_ok()
+                        && self.resolving_player(owner).is_ok())
                 } else {
                     Ok(self.resolving_player(filter.searcher).is_ok())
                 }
@@ -1786,6 +1828,27 @@ impl EffectWindow {
         let StackKind::CardSpell(object) = entry.kind() else {
             return Ok(None);
         };
+        if matches!(
+            self.payloads.get(&entry.id()),
+            Some(StackPayload::Instructions(payload))
+                if payload.exile_on_resolve_optional == Some(false)
+        ) {
+            let cursor = self
+                .resolution_cursor()
+                .ok_or(EffectError::WrongResolutionFrame)?
+                .clone();
+            self.pending_work = Some(PendingWork::OptionalEffect(Box::new(OptionalEffectWork {
+                rebound_or_buyback: false,
+                cast: None,
+                cursor,
+                chooser: entry.controller(),
+                options: BTreeSet::from([
+                    OptionalEffectChoice::Take,
+                    OptionalEffectChoice::Decline,
+                ]),
+            })));
+            return Ok(self.pending_resolution_decision());
+        }
         if !entry.bought_back()
             || (!entry.exiles_if_put_into_graveyard() && !entry.cast_from_controllers_hand())
             || !matches!(self.payloads.get(&entry.id()),Some(StackPayload::Instructions(payload)) if payload.rebound_over_buyback.is_none() && !payload.exile_on_resolve)
@@ -2282,6 +2345,20 @@ impl EffectWindow {
                 return Err(EffectError::InconsistentProgram);
             };
             payload.rebound_over_buyback = Some(choice == OptionalEffectChoice::Take);
+            frame.instruction
+        } else if matches!(
+            next.payloads.get(&frame.entry),
+            Some(StackPayload::Instructions(payload))
+                if payload.exile_on_resolve_optional == Some(false)
+                    && frame.instruction == payload.body.instructions.len()
+        ) {
+            let Some(StackPayload::Instructions(payload)) = next.payloads.get_mut(&frame.entry)
+            else {
+                return Err(EffectError::InconsistentProgram);
+            };
+            payload.exile_on_resolve_optional = Some(true);
+            payload.exile_on_resolve = choice == OptionalEffectChoice::Take;
+            continue_current_instruction = true;
             frame.instruction
         } else {
             let instruction = next

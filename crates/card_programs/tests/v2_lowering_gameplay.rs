@@ -62242,3 +62242,696 @@ fn qa_manual_w2_cellar_door_mills_only_bottom_card_and_makes_zombie() {
         "The bottom card of Bob's library must move to Bob's graveyard"
     );
 }
+
+#[test]
+fn lane_c_w32_feature1_aetherplasm_enters_blocking_cr_509_5g() {
+    let vocab = test_vocab();
+    let aetherplasm = compile_card(
+        &vocab,
+        "Aetherplasm",
+        "Creature — Illusion",
+        Some("{2}{U}{U}"),
+        Some(("1", "1")),
+        "Whenever this creature blocks a creature, you may return this creature to its owner's hand. If you do, you may put a creature card from your hand onto the battlefield blocking that creature.",
+    );
+    let attacker = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature — Centaur Warrior",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "Haste",
+    );
+    let big_blocker = compile_card(
+        &vocab,
+        "Colossal Dreadmaw",
+        "Creature — Beast",
+        Some("{4}{G}{G}"),
+        Some(("5", "5")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attacker,
+            },
+            SeedCard {
+                card: CardId(20),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: aetherplasm,
+            },
+            SeedCard {
+                card: CardId(30),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: big_blocker,
+            },
+        ],
+        &[],
+    );
+
+    // Advance to Alice's Declare Attackers and attack Bob with Centaur Courser.
+    for _ in 0..20 {
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            break;
+        }
+        g = pass(&g);
+    }
+    let atk_id = object(&g, 10).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: atk_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Advance to Declare Blockers and block with Aetherplasm.
+    for _ in 0..10 {
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Blockers(_)
+            ))
+        ) {
+            break;
+        }
+        g = pass(&g);
+    }
+    let aether_id = object(&g, 20).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: aether_id,
+            attacker: atk_id,
+        }]),
+    );
+
+    // Aetherplasm's block trigger should be on the stack.
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Aetherplasm block trigger must go on the stack"
+    );
+    g = resolve_top(&g);
+
+    // Resolve optional bounce -> accept, optional put creature -> accept, select Colossal Dreadmaw.
+    for _ in 0..10 {
+        let Some(dec) = g.pending_decision() else {
+            break;
+        };
+        match dec.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::PromptChoice(p) => {
+                let dreadmaw_id = object(&g, 30).id();
+                if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                    candidates, ..
+                } = &p.domain
+                {
+                    assert!(
+                        candidates.contains(&dreadmaw_id),
+                        "Colossal Dreadmaw in Bob's hand must be a legal candidate"
+                    );
+                }
+                g = reply(
+                    &g,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![dreadmaw_id])),
+                );
+            }
+            other => panic!("unexpected decision during Aetherplasm trigger: {other:?}"),
+        }
+    }
+
+    assert_eq!(
+        object(&g, 20).zone(),
+        ObjectZone::Hand(BOB),
+        "Aetherplasm must be returned to Bob's hand"
+    );
+    assert_eq!(
+        object(&g, 30).zone(),
+        ObjectZone::Battlefield,
+        "Colossal Dreadmaw must enter the battlefield"
+    );
+    let dreadmaw_bf_id = object(&g, 30).id();
+    let combat = g
+        .execution()
+        .combat()
+        .expect("combat must still be active after Aetherplasm trigger");
+    let blocker_entry = combat
+        .blocker(dreadmaw_bf_id)
+        .expect("Colossal Dreadmaw must be registered as a blocking creature (CR 509.5g)");
+    assert!(
+        blocker_entry.attackers().contains(&atk_id),
+        "Colossal Dreadmaw must be blocking Centaur Courser"
+    );
+
+    // Advance through Combat Damage and verify 5/5 kills 3/3 and Bob takes 0 damage.
+    for _ in 0..20 {
+        if g.turn()
+            .is_some_and(|t| t.position().step == Step::PostcombatMain)
+        {
+            break;
+        }
+        g = pass(&g);
+    }
+    assert_eq!(
+        g.execution().life_total(BOB),
+        Some(&20.into()),
+        "Bob must take 0 combat damage because Colossal Dreadmaw entered blocking"
+    );
+    assert_eq!(
+        object(&g, 10).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Centaur Courser (3/3) must die to Colossal Dreadmaw's 5 combat damage"
+    );
+    assert_eq!(
+        object(&g, 30).zone(),
+        ObjectZone::Battlefield,
+        "Colossal Dreadmaw (5/5) must survive 3 combat damage"
+    );
+}
+
+#[test]
+fn lane_c_w32_feature2_deadly_cover_up_multi_zone_search_and_hand_draw_count() {
+    let vocab = test_vocab();
+    let deadly_cover_up = compile_card(
+        &vocab,
+        "Deadly Cover-Up",
+        "Sorcery",
+        Some("{3}{B}{B}"),
+        None,
+        "As an additional cost to cast this spell, you may collect evidence 6.\nDestroy all creatures. If evidence was collected, exile a card from an opponent's graveyard. Then search its owner's graveyard, hand, and library for any number of cards with that name and exile them. That player shuffles, then draws a card for each card exiled from their hand this way.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let fodder_big = compile_card(
+        &vocab,
+        "Colossal Dreadmaw",
+        "Creature — Beast",
+        Some("{4}{G}{G}"),
+        Some(("6", "6")),
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let plains = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: deadly_cover_up.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: fodder_big,
+            },
+            SeedCard {
+                card: CardId(20),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(21),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(22),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(23),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(24),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(25),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+        vec![0; 64],
+    );
+
+    let evidence_id = object(&g, 11).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 10).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 3)]),
+                additional: [(0, 1.into())].into_iter().collect(),
+                objects: vec![CastResource::ExtraCost(evidence_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    for _ in 0..10 {
+        let Some(dec) = g.pending_decision() else {
+            break;
+        };
+        match dec.frame() {
+            RuleFrame::PromptChoice(p) => {
+                // Exile Lightning Bolt (CardId 21) from Bob's graveyard.
+                let gy_bolt = object(&g, 21).id();
+                if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                    candidates, ..
+                } = &p.domain
+                {
+                    assert!(
+                        candidates.contains(&gy_bolt),
+                        "Bob's graveyard Lightning Bolt must be selectable to exile"
+                    );
+                }
+                g = reply(
+                    &g,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![gy_bolt])),
+                );
+            }
+            RuleFrame::LibraryTop(_) => {
+                // Multi-zone search finds Lightning Bolt in Bob's hand (22) and library (23).
+                let hand_bolt = object(&g, 22).id();
+                let lib_bolt = object(&g, 23).id();
+                g = reply(
+                    &g,
+                    DecisionReply::LibraryTop(LibraryTopReply::SearchWithEntryColors {
+                        selected: vec![hand_bolt, lib_bolt],
+                        colors: vec![],
+                    }),
+                );
+            }
+            other => panic!("unexpected decision during Deadly Cover-Up: {other:?}"),
+        }
+    }
+
+    assert_eq!(
+        object(&g, 20).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Deadly Cover-Up must destroy all creatures"
+    );
+    assert_eq!(object(&g, 21).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 22).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 23).zone(), ObjectZone::Exile);
+    let bob_hand_count = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(BOB))
+        .count();
+    assert_eq!(
+        bob_hand_count, 1,
+        "Bob must draw exactly 1 card (for the 1 Lightning Bolt exiled from hand, not the 2 others)"
+    );
+}
+
+#[test]
+fn lane_c_w32_feature3_forgers_foundry_mana_spend_exile_rider() {
+    let vocab = test_vocab();
+    let foundry = compile_card(
+        &vocab,
+        "Forger's Foundry",
+        "Artifact",
+        Some("{2}{U}"),
+        None,
+        "{T}: Add {U}. When you spend this mana to cast an instant or sorcery spell with mana value 3 or less, you may exile that spell instead of putting it into its owner's graveyard as it resolves.\n{3}{U}{U}, {T}: You may cast any number of spells from among cards exiled with this artifact without paying their mana costs. Activate only as a sorcery.",
+    );
+    assert_eq!(
+        foundry.mana.len(),
+        1,
+        "Forger's Foundry {{T}}: Add {{U}} must be a CR 605 mana ability"
+    );
+    assert_eq!(
+        foundry.activated.len(),
+        1,
+        "Forger's Foundry must have its {{3}}{{U}}{{U}}, {{T}} activated ability"
+    );
+    let cantrip = compile_card(
+        &vocab,
+        "Reach Through Mists",
+        "Instant — Arcane",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+    let island = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: foundry,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cantrip,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island,
+            },
+        ],
+        &[],
+    );
+
+    // Activate Forger's Foundry's mana ability (CR 605: does not use stack).
+    let foundry_id = object(&g, 10).id();
+    let foundry_mana = g
+        .execution()
+        .current_characteristics(foundry_id)
+        .expect("eval")
+        .expect("view")
+        .mana_abilities()
+        .into_iter()
+        .next()
+        .expect("Forger's Foundry exposes a CR 605 mana ability");
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: foundry_id,
+            ability: foundry_mana,
+        },
+    )
+    .into_state();
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 605 mana ability must not use the stack"
+    );
+
+    // Cast Reach Through Mists spending the {U} produced by Forger's Foundry.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 11).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    // Forger's Foundry offers optional exile-on-resolve ("you may exile that spell...").
+    let pending = g
+        .pending_decision()
+        .expect("Forger's Foundry must offer optional exile-on-resolve choice");
+    assert!(
+        matches!(pending.frame(), RuleFrame::OptionalEffect(_)),
+        "expected OptionalEffect prompt for Forger's Foundry exile rider"
+    );
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+
+    assert_eq!(
+        object(&g, 11).zone(),
+        ObjectZone::Exile,
+        "Reach Through Mists (MV 1 instant cast with Forger's Foundry mana) must be exiled when accepted"
+    );
+    assert_eq!(
+        object(&g, 12).zone(),
+        ObjectZone::Hand(ALICE),
+        "Reach Through Mists must still resolve its Draw a card effect"
+    );
+}
+
+#[test]
+fn lane_c_w32_feature4_hostile_negotiations_and_phyrexian_portal_two_piles() {
+    let vocab = test_vocab();
+    let hostile = compile_card(
+        &vocab,
+        "Hostile Negotiations",
+        "Instant",
+        Some("{3}{B}"),
+        None,
+        "Exile the top three cards of your library in a face-down pile, then exile the top three cards of your library in another face-down pile. Look at the cards in each pile, then turn a pile of your choice face up. An opponent chooses one of those piles. Put that pile into your hand and the other into your graveyard. You lose 3 life.",
+    );
+    let swamp = compile_card(&vocab, "Swamp", "Basic Land — Swamp", None, None, "");
+
+    let mut seeds = vec![SeedCard {
+        card: CardId(10),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: hostile,
+    }];
+    for cid in 11..=16 {
+        seeds.push(SeedCard {
+            card: CardId(cid),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: swamp.clone(),
+        });
+    }
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        seeds,
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 10).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // 1. Alice turns Pile 1 (option 0) face up.
+    // 2. Bob chooses Pile 1 (option 0) to go to Alice's hand; Pile 2 goes to Alice's graveyard.
+    for _ in 0..8 {
+        let Some(dec) = g.pending_decision() else {
+            break;
+        };
+        match dec.frame() {
+            RuleFrame::PromptChoice(p) => match &p.domain {
+                spellwake_engine::toolbox::ResolvedPromptDomain::Options { .. } => {
+                    g = reply(
+                        &g,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                    );
+                }
+                spellwake_engine::toolbox::ResolvedPromptDomain::Players { .. } => {
+                    g = reply(
+                        &g,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Players(vec![BOB])),
+                    );
+                }
+                other => panic!("unexpected PromptChoice during Hostile Negotiations: {other:?}"),
+            },
+            other => panic!("unexpected decision during Hostile Negotiations: {other:?}"),
+        }
+    }
+
+    let alice_hand = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    let alice_gy_swamps = (11..=16)
+        .filter(|&cid| object(&g, cid).zone() == ObjectZone::Graveyard(ALICE))
+        .count();
+    assert_eq!(
+        alice_hand, 3,
+        "chosen pile (3 cards) must go to Alice's hand"
+    );
+    assert_eq!(
+        alice_gy_swamps, 3,
+        "other pile (3 cards) must go to Alice's graveyard"
+    );
+    assert_eq!(
+        g.execution().life_total(ALICE),
+        Some(&17.into()),
+        "Alice must lose 3 life from Hostile Negotiations"
+    );
+
+    // Part B: Phyrexian Portal
+    let portal = compile_card(
+        &vocab,
+        "Phyrexian Portal",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "{3}: If your library has ten or more cards in it, target opponent looks at the top ten cards of your library and separates them into two face-down piles. Exile one of those piles. Search the other pile for a card, put it into your hand, then shuffle the rest of that pile into your library.",
+    );
+    let mut portal_seeds = vec![SeedCard {
+        card: CardId(10),
+        owner: ALICE,
+        destination: ObjectDestination::Battlefield { controller: ALICE },
+        program: portal,
+    }];
+    for cid in 11..=22 {
+        portal_seeds.push(SeedCard {
+            card: CardId(cid),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: swamp.clone(),
+        });
+    }
+    let mut gp = start_game_with_entropy(
+        Arc::clone(&vocab),
+        portal_seeds,
+        &[(ALICE, ManaType::Colourless, 3)],
+        vec![0; 64],
+    );
+    gp = advance(
+        &gp,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&gp, 10).id(),
+            ability: first_activated_id(&gp, 10),
+            target: TargetRef::Player(BOB),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    gp = resolve_top(&gp);
+
+    for _ in 0..10 {
+        let Some(dec) = gp.pending_decision() else {
+            break;
+        };
+        match dec.frame() {
+            RuleFrame::PromptChoice(p) => match &p.domain {
+                spellwake_engine::toolbox::ResolvedPromptDomain::Partition {
+                    candidates,
+                    pile_count,
+                    ..
+                } => {
+                    assert_eq!(*pile_count, 2);
+                    assert_eq!(
+                        candidates.len(),
+                        10,
+                        "Phyrexian Portal must partition top 10 cards"
+                    );
+                    let cands = candidates.clone();
+                    gp = reply(
+                        &gp,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Partition(vec![
+                            cands[..4].to_vec(),
+                            cands[4..].to_vec(),
+                        ])),
+                    );
+                }
+                spellwake_engine::toolbox::ResolvedPromptDomain::Options { .. } => {
+                    // Alice exiles Pile 1 (4 cards), leaving Pile 2 (6 cards) to search.
+                    gp = reply(
+                        &gp,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                    );
+                }
+                spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } => {
+                    // Alice searches Pile 2 (6 cards) and picks 1 card for her hand.
+                    assert_eq!(
+                        candidates.len(),
+                        6,
+                        "Phyrexian Portal must search the other (unexiled) 6-card pile"
+                    );
+                    let pick = candidates[0];
+                    gp = reply(
+                        &gp,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pick])),
+                    );
+                }
+                other => panic!("unexpected PromptChoice during Phyrexian Portal: {other:?}"),
+            },
+            other => panic!("unexpected decision during Phyrexian Portal: {other:?}"),
+        }
+    }
+
+    let exiled = (11..=22)
+        .filter(|&cid| object(&gp, cid).zone() == ObjectZone::Exile)
+        .count();
+    let in_hand = (11..=22)
+        .filter(|&cid| object(&gp, cid).zone() == ObjectZone::Hand(ALICE))
+        .count();
+    let in_lib = (11..=22)
+        .filter(|&cid| object(&gp, cid).zone() == ObjectZone::Library(ALICE))
+        .count();
+    assert_eq!(exiled, 4, "exiled pile must have 4 cards in Exile");
+    assert_eq!(
+        in_hand, 1,
+        "searched card from other pile must be in Alice's hand"
+    );
+    assert_eq!(
+        in_lib, 7,
+        "remaining 5 cards of other pile + 2 untouched library cards = 7 in library"
+    );
+}

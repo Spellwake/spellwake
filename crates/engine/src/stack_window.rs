@@ -2549,6 +2549,18 @@ impl StackWindow {
         entry.cast_summary.additional_cost_paid = true;
         Ok(())
     }
+    pub(crate) fn mark_evidence_collected(
+        &mut self,
+        id: StackEntryId,
+    ) -> Result<(), StackWindowError> {
+        let entry = self
+            .stack
+            .last_mut()
+            .filter(|s| s.id == id)
+            .ok_or(StackWindowError::InconsistentStack)?;
+        entry.cast_summary.evidence_collected = true;
+        Ok(())
+    }
     /// Mark the freshly announced physical spell. Copies allocate their own entry.
     pub(crate) fn mark_exile_cast(
         &mut self,
