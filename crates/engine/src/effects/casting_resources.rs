@@ -580,6 +580,9 @@ impl EffectWindow {
                                     if !extra.is_empty()
                             )
                         })
+                        || !self
+                            .collect_static_spell_extra_costs(evaluated, spell, actor, 1)
+                            .is_empty()
                         || matches!(
                             &spell.printed_text.conditional_cost,
                             Some(
@@ -1449,6 +1452,20 @@ impl EffectWindow {
         {
             supplementary.extend(extra.iter().cloned());
         }
+        let evaluated_for_static = self.evaluated_characteristics()?;
+        if let Some(spell_view) = self
+            .window
+            .spell_object(&stack_entry)
+            .and_then(|obj| evaluated_for_static.get(obj))
+        {
+            let target_count = i64::try_from(stack_entry.targets().targets().len()).unwrap_or(0);
+            supplementary.extend(self.collect_static_spell_extra_costs(
+                &evaluated_for_static,
+                spell_view,
+                stack_entry.controller(),
+                target_count,
+            ));
+        }
         let extra_objects: Vec<ObjectId> = resources
             .iter()
             .filter_map(|r| match r {
@@ -1478,5 +1495,99 @@ impl EffectWindow {
             turn,
             append,
         )
+    }
+
+    /// Collect non-life static [`SpellCostModifier::AdditionalExtraCost`] surcharges
+    /// (such as Drought's "Sacrifice a Swamp for each {B} in the spell's mana cost")
+    /// that apply to `spell` cast by `actor`.
+    pub(super) fn collect_static_spell_extra_costs(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        spell: &ObjectCharacteristics,
+        actor: SeatId,
+        target_count: i64,
+    ) -> Vec<crate::activated::ExtraActivationCost> {
+        let mut out = Vec::new();
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(perm_ctrl) = perm.controller else {
+                continue;
+            };
+            for rule in perm.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::CostModifier {
+                    modifier:
+                        crate::characteristics::SpellCostModifier::AdditionalExtraCost {
+                            filter,
+                            cost: extra_cost,
+                            is_activation: false,
+                            self_only: false,
+                            scale,
+                            ..
+                        },
+                    ..
+                } = rule
+                else {
+                    continue;
+                };
+                // PayLife surcharges are already accumulated into `life_payment` in `casting.rs`.
+                if matches!(
+                    extra_cost.as_ref(),
+                    crate::activated::ExtraActivationCost::PayLife(_)
+                ) {
+                    continue;
+                }
+                let (c0, c1) = filter.clauses();
+                let spell_matches = std::iter::once(&c0).chain(c1.as_ref()).any(|clause| {
+                    let ctrl_ok = match clause.controller {
+                        crate::program::ControllerFilter::Any => true,
+                        crate::program::ControllerFilter::You => perm_ctrl == actor,
+                        crate::program::ControllerFilter::Opponent => perm_ctrl != actor,
+                        _ => false,
+                    };
+                    if !ctrl_ok {
+                        return false;
+                    }
+                    if !clause.any_types.is_empty()
+                        && !spell
+                            .current_types
+                            .iter()
+                            .any(|ct| clause.any_types.contains(*ct))
+                    {
+                        return false;
+                    }
+                    if !clause.forbidden_types.is_empty()
+                        && spell
+                            .current_types
+                            .iter()
+                            .any(|ct| clause.forbidden_types.contains(*ct))
+                    {
+                        return false;
+                    }
+                    true
+                });
+                if !spell_matches {
+                    continue;
+                }
+                let mult = match scale {
+                    crate::characteristics::AdditionalCostScale::Fixed => 1usize,
+                    crate::characteristics::AdditionalCostScale::PerTarget => {
+                        usize::try_from(target_count.max(0)).unwrap_or(0)
+                    }
+                    crate::characteristics::AdditionalCostScale::PerManaSymbol(mt) => self
+                        .copiable_program(spell.object)
+                        .and_then(|p| p.printed_mana_cost())
+                        .and_then(|c| c.required.get(mt))
+                        .and_then(RulesInteger::to_usize)
+                        .unwrap_or(0),
+                };
+                for _ in 0..mult {
+                    out.push((**extra_cost).clone());
+                }
+            }
+        }
+        out
     }
 }

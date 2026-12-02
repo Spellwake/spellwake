@@ -2441,6 +2441,113 @@ pub(crate) fn lower_static_into_program(
                 }
                 return Ok(());
             }
+            // Top-of-library static Plot grant with plot cost equal to mana cost
+            // (e.g. "The top card of your library has plot. The plot cost is equal to its mana cost.").
+            if flat_parts.len() >= 2
+                && let v2::StaticAbility::GrantKeywords {
+                    subject: v2::SubjectRef::TopCardOf(zr),
+                    keywords,
+                    condition,
+                } = flat_parts[0]
+                && zr.zone == v2::ZoneKind::Library
+                && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+                && keywords.len() == 1
+                && keywords[0].kind == v2::KeywordKind::Plot
+                && keywords[0].param.is_none()
+                && matches!(
+                    flat_parts[1],
+                    v2::StaticAbility::KeywordCostFormula {
+                        keyword: v2::KeywordKind::Plot,
+                        extra_cost: None,
+                    }
+                )
+            {
+                let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::CastPermission {
+                        id: ctx.alloc_static_id(),
+                        permission: CastPermissionRule::ZoneCastExt(Box::new(
+                            ZoneCastPermissionSpec {
+                                zones: vec![CastPermissionZone::LibraryTop],
+                                filter: Box::new(ObjectFilter::any()),
+                                grant_plot_equal_to_mana_cost: true,
+                                ..ZoneCastPermissionSpec::default()
+                            },
+                        )),
+                    },
+                    cond,
+                )?;
+                for rest in &flat_parts[2..] {
+                    lower_static_into_program(rest, program, ctx)?;
+                }
+                return Ok(());
+            }
+            // Combined per-permanent-type graveyard land play + permanent spell cast permission
+            // (e.g. Muldrotha: "During each of your turns, you may play a land and cast a permanent
+            // spell of each permanent type from your graveyard.").
+            if let [
+                v2::StaticAbility::ZoneCastPermission {
+                    player: v2::PlayerRef::You,
+                    filter: None,
+                    subject: None,
+                    zone: Some(land_zr),
+                    mode:
+                        v2::CastPermissionMode::PlayFromZone {
+                            top_only: false,
+                            lands: true,
+                            spells: false,
+                        },
+                    condition: land_cond,
+                },
+                v2::StaticAbility::ZoneCastPermission {
+                    player: v2::PlayerRef::You,
+                    filter: Some(spell_flt),
+                    subject: None,
+                    zone: Some(spell_zr),
+                    mode:
+                        v2::CastPermissionMode::CastFromZone
+                        | v2::CastPermissionMode::PlayFromZone {
+                            top_only: false,
+                            spells: true,
+                            ..
+                        },
+                    condition: spell_cond,
+                },
+            ] = flat_parts.as_slice()
+                && land_zr.zone == v2::ZoneKind::Graveyard
+                && matches!(land_zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+                && spell_zr.zone == v2::ZoneKind::Graveyard
+                && matches!(spell_zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+                && land_cond == spell_cond
+                && let Some(mut stripped_flt) = strip_per_permanent_type_predicate(spell_flt)
+            {
+                stripped_flt.any_spell = false;
+                stripped_flt.zones.clear();
+                let (own_turn_only, rem_cond) = match land_cond {
+                    Some(v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn)) => (true, None),
+                    other => (false, other.as_ref()),
+                };
+                let cond = lower_opt_static_cond(rem_cond, ctx)?;
+                let ef = lower_object_filter(&stripped_flt, ctx)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::CastPermission {
+                        id: ctx.alloc_static_id(),
+                        permission: CastPermissionRule::ZoneCastExt(Box::new(
+                            ZoneCastPermissionSpec {
+                                zones: vec![CastPermissionZone::Graveyard],
+                                filter: Box::new(ef),
+                                lands_allowed: true,
+                                own_turn_only,
+                                per_permanent_type_each_turn: true,
+                                ..ZoneCastPermissionSpec::default()
+                            },
+                        )),
+                    },
+                    cond,
+                );
+            }
             if let Some(combined_rule) = try_combine_win_lose_compound(parts, ctx)? {
                 return push_static_ability(program, combined_rule.0, combined_rule.1);
             }
@@ -3018,6 +3125,36 @@ pub(crate) fn lower_static_into_program(
                 Some(spellwake_engine::program::GraveyardSelfCast::MutateOnly);
             Ok(())
         }
+        v2::StaticAbility::CastFromZoneUsingKeyword {
+            filter,
+            zones,
+            keyword: v2::KeywordKind::Plot,
+        } if zones.len() == 1
+            && zones[0].0.zone == v2::ZoneKind::Library
+            && matches!(
+                zones[0].0.owner,
+                v2::ZoneOwner::You | v2::ZoneOwner::Default
+            )
+            && zones[0].1 =>
+        {
+            let ef = match filter {
+                Some(f) => lower_object_filter(f, ctx)?,
+                None => ObjectFilter::any(),
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CastPermission {
+                    id: ctx.alloc_static_id(),
+                    permission: CastPermissionRule::ZoneCastExt(Box::new(ZoneCastPermissionSpec {
+                        zones: vec![CastPermissionZone::LibraryTop],
+                        filter: Box::new(ef),
+                        plot_from_zone: true,
+                        ..ZoneCastPermissionSpec::default()
+                    })),
+                },
+                None,
+            )
+        }
         v2::StaticAbility::CastFromZoneUsingKeyword { .. } => Err(LoweringError::Unsupported(
             "v2:static-cast-from-zone-using-keyword",
         )),
@@ -3279,7 +3416,13 @@ pub(crate) fn lower_static_into_program(
                     ));
                 }
             };
-            let filter = lower_object_filter(subject, ctx)?;
+            let filter = if *is_activation && subject.is_ability {
+                let mut ability_source = subject.clone();
+                ability_source.is_ability = false;
+                lower_object_filter(&ability_source, ctx)?
+            } else {
+                lower_object_filter(subject, ctx)?
+            };
             push_static_ability(
                 program,
                 StaticContinuousAbility::CostModifier {
@@ -5840,6 +5983,22 @@ fn lower_subject_to_permanent_selector_with_zone(
         }
         _ => Err(LoweringError::Unsupported("v2:static-subject-selector")),
     }
+}
+
+fn strip_per_permanent_type_predicate(filter: &v2::ObjectFilter) -> Option<v2::ObjectFilter> {
+    let idx = filter.predicates.iter().position(|pred| {
+        matches!(
+            pred,
+            v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::PermanentType,
+                reference,
+                negated: true,
+            } if matches!(reference.as_ref(), v2::SubjectRef::Each(_))
+        )
+    })?;
+    let mut cleaned = filter.clone();
+    cleaned.predicates.remove(idx);
+    Some(cleaned)
 }
 
 fn static_contains_keyword_cost_formula(st: &v2::StaticAbility) -> bool {
@@ -15675,6 +15834,36 @@ fn lower_play_from_zone_permission(
             "v2:static-play-from-zone-player",
         ));
     }
+    if let Some(zr) = zone
+        && zr.zone == v2::ZoneKind::Graveyard
+        && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+        && !top_only
+        && subject.is_none()
+        && let Some(flt) = filter
+        && let Some(stripped_flt) = strip_per_permanent_type_predicate(flt)
+    {
+        let (own_turn_only, rem_cond) = match raw_cond {
+            Some(v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn)) => (true, None),
+            other => (false, other),
+        };
+        let static_cond = lower_opt_static_cond(rem_cond, ctx)?;
+        let ef = lower_object_filter(&stripped_flt, ctx)?;
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::CastPermission {
+                id: ctx.alloc_static_id(),
+                permission: CastPermissionRule::ZoneCastExt(Box::new(ZoneCastPermissionSpec {
+                    zones: vec![CastPermissionZone::Graveyard],
+                    filter: Box::new(ef),
+                    lands_allowed: lands,
+                    own_turn_only,
+                    per_permanent_type_each_turn: true,
+                    ..ZoneCastPermissionSpec::default()
+                })),
+            },
+            static_cond,
+        );
+    }
     let Some(zr) = zone else {
         return Err(LoweringError::Unsupported(
             "v2:static-play-from-zone-missing",
@@ -22404,6 +22593,9 @@ fn build_zone_cast_ext_spec(
             exile_on_gy: rider_flags.exile_on_gy,
             any_type: rider_flags.any_type,
             bound_zone_owner: false,
+            plot_from_zone: false,
+            grant_plot_equal_to_mana_cost: false,
+            per_permanent_type_each_turn: false,
         },
         own_turn_only,
     ))

@@ -28,6 +28,7 @@ pub enum StackTargetSelector {
         include_spells: bool,
         include_abilities: bool,
         opponents_only: bool,
+        controlled_only: bool,
     },
     /// Legacy/general copy selector (`TargetSpell`, `TriggeringSpell`, `ResolvingSpell`, etc.).
     CopyTarget(StackCopyTarget),
@@ -296,10 +297,41 @@ impl StackOpSpec {
                 include_spells,
                 include_abilities,
                 opponents_only,
+                controlled_only: false,
             },
             op: StackOpKind::Counter {
                 destination: CounterDestination::Graveyard,
                 ward_source: false,
+            },
+        }
+    }
+
+    /// Copy every stack object matching the given selector criteria (CR 707.10).
+    #[must_use]
+    pub fn copy_matching(
+        target: StackTargetSelector,
+        count: ValueExpr,
+        may_choose_new_targets: bool,
+        copy_controller: Option<PlayerSelector>,
+    ) -> Self {
+        let ability_mode = matches!(
+            &target,
+            StackTargetSelector::Matching {
+                include_spells: false,
+                include_abilities: true,
+                ..
+            }
+        );
+        Self {
+            target,
+            op: StackOpKind::Copy {
+                count,
+                may_choose_new_targets,
+                interactive_retarget: false,
+                ability_mode,
+                copy_controller,
+                exceptions: None,
+                forced_target: None,
             },
         }
     }

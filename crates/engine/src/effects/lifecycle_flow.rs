@@ -721,6 +721,7 @@ impl EffectWindow {
             next.ability_resolutions_this_turn.clear();
             next.chosen_modal_modes_turn.clear();
             next.source_cast_uses.clear();
+            next.source_cast_type_uses.clear();
             next.characteristics
                 .expire_at_turn_start(active, position.number);
             next.temporary_rules

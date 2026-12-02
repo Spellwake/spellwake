@@ -110,7 +110,37 @@ impl EffectWindow {
         self.ensure_resolution_or_idle()?;
         let current = self.evaluated_characteristics()?;
         let card = current.get(source).ok_or(EffectError::UnknownObject)?;
-        if card.zone != ObjectZone::Hand(actor) {
+        let is_library_top = card.zone == ObjectZone::Library(actor)
+            && self.window.cards().library(actor).first() == Some(&source);
+        let plot_from_library_top = matches!(action, ExileHandAction::Plot)
+            && is_library_top
+            && current.objects.values().any(|perm| {
+                perm.zone == ObjectZone::Battlefield
+                    && perm.controller == Some(actor)
+                    && perm.active_battlefield_rules().any(|rule| {
+                        let crate::characteristics::StaticContinuousAbility::CastPermission {
+                            permission:
+                                crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                            ..
+                        } = rule
+                        else {
+                            return false;
+                        };
+                        spec.plot_from_zone
+                            && spec
+                                .zones
+                                .contains(&crate::characteristics::CastPermissionZone::LibraryTop)
+                            && self.matches_object_filter(
+                                *spec.filter,
+                                card,
+                                actor,
+                                Some(perm.object),
+                                &std::collections::BTreeSet::new(),
+                                &current,
+                            )
+                    })
+            });
+        if card.zone != ObjectZone::Hand(actor) && !plot_from_library_top {
             return Err(EffectError::NotOwnHand);
         }
         let mut time = 0;
@@ -121,11 +151,50 @@ impl EffectWindow {
         let price = match action {
             ExileHandAction::Plot => {
                 validate_main_phase(&self.window, Some(turn), actor)?;
-                let base = card
-                    .printed_text
-                    .plot
-                    .as_ref()
-                    .ok_or(EffectError::InvalidCastResource)?;
+                let granted_plot = !card.has_type(CardType::Land)
+                    && current.objects.values().any(|perm| {
+                        perm.zone == ObjectZone::Battlefield
+                            && perm.controller == Some(actor)
+                            && perm.active_battlefield_rules().any(|rule| {
+                                let crate::characteristics::StaticContinuousAbility::CastPermission {
+                                    permission:
+                                        crate::characteristics::CastPermissionRule::ZoneCastExt(
+                                            spec,
+                                        ),
+                                    ..
+                                } = rule
+                                else {
+                                    return false;
+                                };
+                                let zone_ok = (plot_from_library_top
+                                    && spec.zones.contains(
+                                        &crate::characteristics::CastPermissionZone::LibraryTop,
+                                    ))
+                                    || (card.zone == ObjectZone::Hand(actor)
+                                        && spec.zones.contains(
+                                            &crate::characteristics::CastPermissionZone::Hand,
+                                        ));
+                                spec.grant_plot_equal_to_mana_cost
+                                    && zone_ok
+                                    && self.matches_object_filter(
+                                        *spec.filter,
+                                        card,
+                                        actor,
+                                        Some(perm.object),
+                                        &std::collections::BTreeSet::new(),
+                                        &current,
+                                    )
+                            })
+                    });
+                let base = if let Some(printed) = card.printed_text.plot.as_ref() {
+                    printed
+                } else if granted_plot {
+                    self.copiable_program(card.object)
+                        .and_then(|p| p.printed_mana_cost())
+                        .ok_or(EffectError::InvalidCastResource)?
+                } else {
+                    return Err(EffectError::InvalidCastResource);
+                };
                 let (delta, _) = self.keyword_special_action_cost_modifier(
                     &current,
                     actor,
@@ -254,7 +323,12 @@ impl EffectWindow {
             )
         };
         let previous = self.rules_snapshot(Some(turn))?;
-        let (window, moved) = self.window.exile_hand_special_action(actor, source)?;
+        let (window, moved) = if plot_from_library_top {
+            self.window
+                .exile_library_top_special_action(actor, source)?
+        } else {
+            self.window.exile_hand_special_action(actor, source)?
+        };
         let mut next = Self {
             revision,
             window,

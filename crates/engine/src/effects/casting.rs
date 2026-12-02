@@ -741,7 +741,7 @@ impl EffectWindow {
                             && self.window.active_player() == actor
                             && !self.source_cast_uses.contains(&(permanent.object, *id)) =>
                         {
-                            cands.push((permanent.object, *id, true, false));
+                            cands.push((permanent.object, *id, true, false, None));
                         }
                         crate::characteristics::StaticContinuousAbility::CastPermission {
                             id,
@@ -764,7 +764,7 @@ impl EffectWindow {
                                 )
                             }) =>
                         {
-                            cands.push((permanent.object, *id, *once_each_turn, false));
+                            cands.push((permanent.object, *id, *once_each_turn, false, None));
                         }
                         crate::characteristics::StaticContinuousAbility::CastPermission {
                             id,
@@ -788,15 +788,17 @@ impl EffectWindow {
                                 )
                             }) =>
                         {
-                            cands.push((permanent.object, *id, *once_each_turn, false));
+                            cands.push((permanent.object, *id, *once_each_turn, false, None));
                         }
                         crate::characteristics::StaticContinuousAbility::CastPermission {
                             id,
                             permission:
                                 crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
-                        } if spec
-                            .zones
-                            .contains(&crate::characteristics::CastPermissionZone::Graveyard)
+                        } if !spec.plot_from_zone
+                            && !spec.grant_plot_equal_to_mana_cost
+                            && spec.zones.contains(
+                                &crate::characteristics::CastPermissionZone::Graveyard,
+                            )
                             && (!matches!(
                                 spec.alt_cost,
                                 crate::characteristics::CastPermissionAltCost::Sneak(_)
@@ -815,12 +817,40 @@ impl EffectWindow {
                                 )
                             }) =>
                         {
-                            cands.push((
-                                permanent.object,
-                                *id,
-                                spec.once_each_turn,
-                                spec.exile_on_gy,
-                            ));
+                            if spec.per_permanent_type_each_turn {
+                                let used = self.source_cast_type_uses.get(&(permanent.object, *id));
+                                let chosen_type = spell_view.and_then(|sv| {
+                                    [
+                                        CardType::Artifact,
+                                        CardType::Battle,
+                                        CardType::Creature,
+                                        CardType::Enchantment,
+                                        CardType::Planeswalker,
+                                    ]
+                                    .into_iter()
+                                    .find(|ct| {
+                                        sv.has_type(*ct)
+                                            && !used.is_some_and(|set| set.contains(ct))
+                                    })
+                                });
+                                if let Some(ct) = chosen_type {
+                                    cands.push((
+                                        permanent.object,
+                                        *id,
+                                        false,
+                                        spec.exile_on_gy,
+                                        Some(ct),
+                                    ));
+                                }
+                            } else {
+                                cands.push((
+                                    permanent.object,
+                                    *id,
+                                    spec.once_each_turn,
+                                    spec.exile_on_gy,
+                                    None,
+                                ));
+                            }
                         }
                         _ => {}
                     }
@@ -848,7 +878,7 @@ impl EffectWindow {
                         )
                     }) =>
                     {
-                        cands.push((ObjectId::SENTINEL, *id, false, false));
+                        cands.push((ObjectId::SENTINEL, *id, false, false, None));
                     }
                     crate::characteristics::StaticContinuousAbility::CastPermission {
                         id,
@@ -869,14 +899,16 @@ impl EffectWindow {
                             )
                         }) =>
                     {
-                        cands.push((ObjectId::SENTINEL, *id, false, false));
+                        cands.push((ObjectId::SENTINEL, *id, false, false, None));
                     }
                     crate::characteristics::StaticContinuousAbility::CastPermission {
                         id,
                         permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
-                    } if spec
-                        .zones
-                        .contains(&crate::characteristics::CastPermissionZone::Graveyard)
+                    } if !spec.plot_from_zone
+                        && !spec.grant_plot_equal_to_mana_cost
+                        && spec
+                            .zones
+                            .contains(&crate::characteristics::CastPermissionZone::Graveyard)
                         && (!spec.own_turn_only || self.window.active_player() == actor)
                         && !spec.once_each_turn
                         && spell_view.is_some_and(|sv| {
@@ -890,7 +922,7 @@ impl EffectWindow {
                             )
                         }) =>
                     {
-                        cands.push((ObjectId::SENTINEL, *id, false, spec.exile_on_gy));
+                        cands.push((ObjectId::SENTINEL, *id, false, spec.exile_on_gy, None));
                     }
                     _ => {}
                 }
@@ -906,7 +938,7 @@ impl EffectWindow {
             (Some(selected), candidates) => Some(
                 *candidates
                     .iter()
-                    .find(|(source, _, _, _)| *source == selected)
+                    .find(|(source, _, _, _, _)| *source == selected)
                     .ok_or(EffectError::InvalidCastResource)?,
             ),
             (None, []) => None,
@@ -4642,7 +4674,7 @@ impl EffectWindow {
         if (resolving_cast
             .and_then(|cast| cast.immediate_override)
             .is_some_and(|ov| ov.exile_if_would_go_to_graveyard)
-            || graveyard_permission.is_some_and(|(_, _, _, exile_on_gy)| exile_on_gy)
+            || graveyard_permission.is_some_and(|(_, _, _, exile_on_gy, _)| exile_on_gy)
             || (via_gy_alt_cost.is_some()
                 && matches!(
                     current_spell.printed_text.graveyard_self_cast,
@@ -4772,7 +4804,7 @@ impl EffectWindow {
             next.typed_exile_pending.insert(entry, (grant, kind));
         }
         let permissions = graveyard_permission
-            .and_then(|(source, ability, once, _)| once.then_some((source, ability)))
+            .and_then(|(source, ability, once, _, _)| once.then_some((source, ability)))
             .into_iter()
             .chain(static_exile_once_permission)
             .chain(library_top_once_permission)
@@ -4783,6 +4815,12 @@ impl EffectWindow {
             .collect::<Vec<_>>();
         if !permissions.is_empty() {
             next.source_cast_pending.insert(entry, permissions);
+        }
+        if let Some((source, ability, _, _, Some(used_type))) = graveyard_permission {
+            next.source_cast_type_uses
+                .entry((source, ability))
+                .or_default()
+                .insert(used_type);
         }
         next.characteristics.foretold.remove(&spell);
         next.characteristics

@@ -1502,6 +1502,42 @@ impl StackWindow {
             },
         ))
     }
+
+    pub(crate) fn exile_library_top_special_action(
+        &self,
+        actor: SeatId,
+        source: ObjectId,
+    ) -> Result<(Self, ObjectMovement), StackWindowError> {
+        let current = self.priority()?;
+        let round = current.record_action(current.revision(), actor)?;
+        let revision = self.next_revision(self.revision)?;
+        if self.cards.library(actor).first() != Some(&source) {
+            return Err(StackWindowError::NotOwnHand);
+        }
+        let before = self
+            .cards
+            .get(source)
+            .filter(|c| c.zone() == ObjectZone::Library(actor) && c.card_id().is_some())
+            .ok_or(StackWindowError::NotOwnHand)?
+            .clone();
+        let moved = self
+            .cards
+            .apply_zone_move(self.cards.revision(), source, ObjectDestination::Exile)?
+            .require_moved()?;
+        let next = Self {
+            cards: moved.next,
+            revision,
+            status: Status::Priority(round),
+            ..self.clone()
+        };
+        Ok((
+            next,
+            ObjectMovement {
+                before,
+                after: moved.after,
+            },
+        ))
+    }
     /// Trusted ordinary land special action after program, timing and allowance
     /// validation by the enclosing owners. No stack identity is allocated.
     #[cfg(test)]
@@ -1537,6 +1573,7 @@ impl StackWindow {
         if before.zone() != ObjectZone::Hand(actor)
             && !(permitted_outside_hand
                 && (before.zone() == ObjectZone::Exile
+                    || matches!(before.zone(), ObjectZone::Graveyard(_))
                     || before.zone() == ObjectZone::Library(actor)
                         && self.cards.library(actor).first() == Some(&land)))
         {

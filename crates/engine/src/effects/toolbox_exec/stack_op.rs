@@ -132,6 +132,7 @@ impl EffectWindow {
                     include_spells,
                     include_abilities,
                     opponents_only,
+                    controlled_only,
                 },
                 StackOpKind::Counter { .. },
             ) => {
@@ -144,6 +145,7 @@ impl EffectWindow {
                     .rev()
                     .filter(|s| s.id() != entry.id())
                     .filter(|s| !*opponents_only || s.controller() != resolver)
+                    .filter(|s| !*controlled_only || s.controller() == resolver)
                     .filter(|s| match s.kind() {
                         StackKind::CardSpell(obj_id) => {
                             if !*include_spells {
@@ -461,6 +463,169 @@ impl EffectWindow {
                                     )?
                                 } else {
                                     break 'copy_seats;
+                                };
+                                self.emit_from(
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    &before,
+                                    None,
+                                    ctx.append,
+                                    |_, _, _| Ok(vec![occ]),
+                                )?;
+                                created_count += 1;
+                            }
+                        }
+                    }
+                }
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = created_count > 0;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(created_count));
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            (
+                StackTargetSelector::Matching {
+                    filter,
+                    include_spells,
+                    include_abilities,
+                    opponents_only,
+                    controlled_only,
+                },
+                StackOpKind::Copy {
+                    count,
+                    copy_controller,
+                    exceptions,
+                    forced_target,
+                    ..
+                },
+            ) => {
+                let copies = self
+                    .resolve_value_expr(entry.controller(), count)?
+                    .max(0.into())
+                    .to_usize()
+                    .unwrap_or(0)
+                    .min(64);
+                let evaluated = self.evaluated_characteristics()?;
+                let resolver = entry.controller();
+                let matching_entries: Vec<StackEntry> = self
+                    .window
+                    .entries()
+                    .iter()
+                    .filter(|s| s.id() != entry.id())
+                    .filter(|s| !*opponents_only || s.controller() != resolver)
+                    .filter(|s| !*controlled_only || s.controller() == resolver)
+                    .filter(|s| match s.kind() {
+                        StackKind::CardSpell(obj_id) => {
+                            if !*include_spells {
+                                return false;
+                            }
+                            match filter.as_deref() {
+                                None => true,
+                                Some(sf) => evaluated.get(*obj_id).is_some_and(|view| {
+                                    self.matches_object_filter(
+                                        sf.object,
+                                        view,
+                                        resolver,
+                                        None,
+                                        &BTreeSet::new(),
+                                        &evaluated,
+                                    )
+                                }),
+                            }
+                        }
+                        StackKind::SpellCopy { .. } => *include_spells && filter.is_none(),
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => {
+                            if !*include_abilities {
+                                return false;
+                            }
+                            match filter.as_deref() {
+                                None => true,
+                                Some(sf) => evaluated.get(source.id()).is_some_and(|view| {
+                                    self.matches_object_filter(
+                                        sf.object,
+                                        view,
+                                        resolver,
+                                        None,
+                                        &BTreeSet::new(),
+                                        &evaluated,
+                                    )
+                                }),
+                            }
+                        }
+                        StackKind::Speed
+                        | StackKind::Monarch
+                        | StackKind::DelayedCopy { .. }
+                        | StackKind::Emblem { .. } => *include_abilities && filter.is_none(),
+                    })
+                    .cloned()
+                    .collect();
+                let copy_controllers: Vec<SeatId> = match copy_controller {
+                    Some(selector) => {
+                        let resolved: BTreeSet<SeatId> = self
+                            .eval_player_selector_at(
+                                resolver,
+                                Some(entry),
+                                selector,
+                                self.resolution_cursor(),
+                            )?
+                            .into_iter()
+                            .collect();
+                        self.window
+                            .apnap_players()?
+                            .filter(|seat| resolved.contains(seat))
+                            .collect()
+                    }
+                    None => vec![resolver],
+                };
+                let mut created_count = 0usize;
+                if copies > 0 {
+                    for target_entry in &matching_entries {
+                        let target_id = target_entry.id();
+                        let is_spell = matches!(
+                            target_entry.kind(),
+                            StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
+                        );
+                        let copy_prohibited = is_spell
+                            && self
+                                .window
+                                .spell_object(target_entry)
+                                .and_then(|obj| self.copiable_program(obj))
+                                .is_some_and(|program| program.cannot_be_copied);
+                        if copy_prohibited {
+                            continue;
+                        }
+                        'seat_loop: for &copy_seat in &copy_controllers {
+                            for _ in 0..copies {
+                                let changes = if let Some(query) = forced_target.as_deref() {
+                                    self.resolve_fixed_retarget(entry, target_id, false, query)?
+                                        .unwrap_or_default()
+                                } else {
+                                    vec![]
+                                };
+                                let before = self.rules_snapshot(None)?;
+                                let occ = if is_spell {
+                                    let Ok(mut copy_src) =
+                                        self.capture_copy_source(target_id, 0.into())
+                                    else {
+                                        break 'seat_loop;
+                                    };
+                                    copy_src.copy_exceptions = exceptions.clone();
+                                    self.create_copy(&copy_src, copy_seat, changes)?
+                                } else if let Some(payload) = self.payloads.get(&target_id).cloned()
+                                {
+                                    self.create_ability_copy(
+                                        target_entry,
+                                        payload,
+                                        copy_seat,
+                                        changes,
+                                    )?
+                                } else {
+                                    break 'seat_loop;
                                 };
                                 self.emit_from(
                                     EventCause::Instruction {

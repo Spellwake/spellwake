@@ -1429,6 +1429,8 @@ pub struct EffectWindow {
     uncounterable_by_colors: BTreeMap<StackEntryId, crate::program::ColorMask>,
     pending_reflexive_context: BTreeMap<TriggerInstanceId, ReflexiveTriggerContext>,
     source_cast_uses: BTreeSet<(ObjectId, crate::characteristics::StaticAbilityId)>,
+    source_cast_type_uses:
+        BTreeMap<(ObjectId, crate::characteristics::StaticAbilityId), BTreeSet<CardType>>,
     source_cast_pending:
         BTreeMap<StackEntryId, Vec<(ObjectId, crate::characteristics::StaticAbilityId)>>,
     track_combat_prices: bool,
@@ -2628,6 +2630,7 @@ impl EffectWindow {
             uncounterable_by_colors: BTreeMap::new(),
             pending_reflexive_context: BTreeMap::new(),
             source_cast_uses: BTreeSet::new(),
+            source_cast_type_uses: BTreeMap::new(),
             source_cast_pending: BTreeMap::new(),
             cast_history: programs
                 .values()
@@ -7727,8 +7730,11 @@ impl EffectWindow {
     ) -> Result<RulesTransition<Self, LandPlayRecord>, EffectError> {
         let revision = self.next_revision(expected)?;
         self.ensure_resolution_or_idle()?;
+        let (ext_land_allowed, consumed_land_ext) =
+            self.zone_cast_ext_land_play_grant(land, actor)?;
         let permitted_outside_hand = self.may_play_from_exile(land, actor)
             || self.library_play_permitted(land, actor)?
+            || ext_land_allowed
             || self.graveyard_land_play_permitted(land, actor)?;
         let flash = self
             .window
@@ -7819,6 +7825,16 @@ impl EffectWindow {
             window,
             ..pre
         };
+        if let Some((src_obj, ability_id, per_type)) = consumed_land_ext {
+            if per_type {
+                next.source_cast_type_uses
+                    .entry((src_obj, ability_id))
+                    .or_default()
+                    .insert(CardType::Land);
+            } else {
+                next.source_cast_uses.insert((src_obj, ability_id));
+            }
+        }
         if destination == crate::program::PublicZoneDestination::Battlefield {
             if use_modal_back_land {
                 next.window.enter_transformed(record.after.id())?;
