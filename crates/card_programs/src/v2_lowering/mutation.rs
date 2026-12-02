@@ -6670,9 +6670,16 @@ fn lower_player_action(
             ))));
             Ok(())
         }
-        v2::PlayerActionKind::EndCombatPhase => Err(LoweringError::Unsupported(
-            "v2:player-action-end-combat-phase",
-        )),
+        v2::PlayerActionKind::EndCombatPhase => {
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::TurnFlow(
+                    spellwake_engine::toolbox::TurnFlowOp::EndCombatPhase,
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::ChooseHowPlayersVote => Err(LoweringError::Unsupported(
             "v2:player-action-choose-how-players-vote",
         )),

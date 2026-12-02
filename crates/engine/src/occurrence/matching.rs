@@ -3681,6 +3681,31 @@ pub(super) fn match_trigger_event(
                         );
                     (ok, None)
                 }
+                DiesTriggerMode::DestroyedByOpponentSpellOrAbility => {
+                    let destroying_controller = match event_cause {
+                        EventCause::Instruction { entry, .. }
+                        | EventCause::ActivatedAbilityCost { entry, .. } => after
+                            .window
+                            .entries()
+                            .iter()
+                            .chain(after.window.resolving())
+                            .chain(before.window.entries().iter())
+                            .chain(before.window.resolving())
+                            .find(|item| item.id() == *entry)
+                            .map(|item| item.controller()),
+                        _ => None,
+                    };
+                    let ok = change.reason == ZoneReason::Destroyed
+                        && destroying_controller.is_some_and(|actor| actor != controller)
+                        && subject.matches_appearance_with_views(
+                            source,
+                            controller,
+                            &change.before,
+                            after,
+                            before,
+                        );
+                    (ok, ok.then_some(destroying_controller).flatten())
+                }
                 DiesTriggerMode::Creature => {
                     let ok = (change.before.is_creature()
                         || (*subject
@@ -5034,6 +5059,23 @@ pub(super) fn match_trigger_event(
                     }
                 }
             }
+            StatusTriggerKind::Saddled => {
+                if let RulesOccurrence::PowerAbilityResolved {
+                    source: mount,
+                    kind: crate::activated::PowerAbility::Saddle,
+                    ..
+                } = value
+                    && after.evaluated.get(*mount).is_some_and(|v| {
+                        matches_evaluated_permanent(*subject, source, controller, v, after)
+                    })
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: after.evaluated.get(*mount).and_then(|v| v.controller),
+                        related: TriggerRelated::ManaSource(*mount),
+                    });
+                }
+            }
             StatusTriggerKind::Explored => {
                 if let RulesOccurrence::Explored {
                     source: exp_src,
@@ -5159,6 +5201,48 @@ pub(super) fn match_trigger_event(
                             occurrence: occurrence.id,
                             related_player: Some(prev_ctrl),
                             related: TriggerRelated::StateTriggerSource(before_obj.object),
+                        });
+                    }
+                }
+            }
+            StatusTriggerKind::GainedControl(gainer_relation) => {
+                for after_obj in after.evaluated.objects.values() {
+                    if after_obj.zone != ObjectZone::Battlefield {
+                        continue;
+                    }
+                    let Some(new_ctrl) = after_obj.controller else {
+                        continue;
+                    };
+                    if !player_matches(gainer_relation, controller, new_ctrl, after) {
+                        continue;
+                    }
+                    let Some(before_obj) = before.evaluated.get(after_obj.object) else {
+                        continue;
+                    };
+                    if before_obj.zone != ObjectZone::Battlefield {
+                        continue;
+                    }
+                    let Some(prev_ctrl) = before_obj.controller else {
+                        continue;
+                    };
+                    if prev_ctrl == new_ctrl {
+                        continue;
+                    }
+                    if members
+                        .iter()
+                        .any(|m| m.subject_object_id() == Some(after_obj.object))
+                    {
+                        continue;
+                    }
+                    let Some(after_app) = after.appearance(after_obj.object) else {
+                        continue;
+                    };
+                    if subject.matches_appearance_with_names(source, controller, &after_app, after)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(prev_ctrl),
+                            related: TriggerRelated::StateTriggerSource(after_obj.object),
                         });
                     }
                 }
@@ -5705,25 +5789,50 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
-                PlayerTriggerAction::RolledDie { exact } => {
+                PlayerTriggerAction::RolledDie { filter } => {
                     if let RulesOccurrence::DieRolled {
                         player: actor,
+                        sides,
                         result,
-                        ..
                     } = value
-                        && exact.is_none_or(|n| n == *result)
                         && player_matches(*relation, controller, *actor, after)
                     {
-                        members.push(TriggerCauseMember {
-                            occurrence: occurrence.id,
-                            related_player: Some(*actor),
-                            related: TriggerRelated::StateTriggerSource(source.object.id()),
-                        });
+                        let matched = match filter {
+                            None => true,
+                            Some(crate::program::DieRollTriggerFilter::Exact(n)) => *n == *result,
+                            Some(crate::program::DieRollTriggerFilter::HighestNatural) => {
+                                *sides > 0 && *result == *sides
+                            }
+                            Some(crate::program::DieRollTriggerFilter::NthThisTurn(n)) => {
+                                let before_cnt = before
+                                    .characteristics
+                                    .dice_rolled_this_turn
+                                    .get(actor)
+                                    .copied()
+                                    .unwrap_or(0);
+                                let after_cnt = after
+                                    .characteristics
+                                    .dice_rolled_this_turn
+                                    .get(actor)
+                                    .copied()
+                                    .unwrap_or(0);
+                                (before_cnt < *n && after_cnt >= *n)
+                                    || (before_cnt == after_cnt
+                                        && before_cnt.saturating_add(1) == *n)
+                            }
+                        };
+                        if matched {
+                            members.push(TriggerCauseMember {
+                                occurrence: occurrence.id,
+                                related_player: Some(*actor),
+                                related: TriggerRelated::StateTriggerSource(source.object.id()),
+                            });
+                        }
                     } else if let RulesOccurrence::KeywordActionPerformed {
                         player: actor,
-                        action: PlayerTriggerAction::RolledDie { exact: seen },
+                        action: PlayerTriggerAction::RolledDie { filter: seen },
                     } = value
-                        && (exact.is_none() || *exact == *seen)
+                        && (filter.is_none() || *filter == *seen)
                         && player_matches(*relation, controller, *actor, after)
                     {
                         members.push(TriggerCauseMember {
@@ -6118,14 +6227,22 @@ pub(super) fn match_trigger_event(
     if deferred_if && members.len() > start_len {
         let mut kept = Vec::with_capacity(members.len() - start_len);
         for m in members.drain(start_len..) {
-            let ctx = member_event_context(&m, after);
+            let (eval_view, ctx) = if let TriggerRelated::ZoneChange { before: b, .. } = &m.related
+                && b.object.zone() == ObjectZone::Battlefield
+            {
+                let mut c = member_event_context(&m, before);
+                c.0 = Some(b.object.id());
+                (before, c)
+            } else {
+                (after, member_event_context(&m, after))
+            };
             if check_intervening_if_with_ctx(
                 intervening_if,
                 ability,
                 source,
                 controller,
                 value,
-                after,
+                eval_view,
                 ctx,
             ) {
                 kept.push(m);

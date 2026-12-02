@@ -1325,12 +1325,16 @@ impl CharacteristicState {
         let Some(keyword) = kind.keyword_counter_ability() else {
             return Ok(());
         };
+        let mut change = AbilityChange::grant_keywords([keyword]);
+        if kind == crate::effects::CounterKind::Decayed {
+            change
+                .granted_combat_keywords
+                .push(crate::program::CombatTriggerKeyword::Decayed);
+        }
         let effect = self.add_effect(
             entry,
             object,
-            ResolvedParts(vec![ResolvedPart::Abilities(
-                AbilityChange::grant_keywords([keyword]),
-            )]),
+            ResolvedParts(vec![ResolvedPart::Abilities(change)]),
             ResolvedDuration::NoStatedDuration,
         )?;
         self.clear_keyword_counter_grant(object, kind);

@@ -1320,6 +1320,7 @@ struct ReflexiveTriggerContext {
 pub struct EffectWindow {
     revision: u64,
     ending_turn: bool,
+    ending_combat_phase: bool,
     current_step: Option<crate::turn::Step>,
     current_turn_number: u64,
     counter_order: counter_order::CounterOrderCursor,
@@ -2532,6 +2533,7 @@ impl EffectWindow {
             turn_start_incarnation: window.cards().next_incarnation(),
             revision: 0,
             ending_turn: false,
+            ending_combat_phase: false,
             current_step: None,
             current_turn_number:1,
             counter_order: counter_order::CounterOrderCursor::default(),
@@ -3744,6 +3746,9 @@ impl EffectWindow {
     }
     pub(crate) fn take_end_turn_jump(&mut self) -> bool {
         std::mem::take(&mut self.ending_turn)
+    }
+    pub(crate) fn take_end_combat_phase_jump(&mut self) -> bool {
+        std::mem::take(&mut self.ending_combat_phase)
     }
     pub fn life_total(&self, player: SeatId) -> Option<&RulesInteger> {
         self.life.get(player)
@@ -14748,6 +14753,9 @@ impl EffectWindow {
                         .get(&ManaType::Colourless)
                         .is_some_and(RulesInteger::is_positive)
             }
+            ManaOutput::CounterBased(CounterManaYield::RemoveCounter { mana_type, .. }) => {
+                *mana_type == ManaType::Colourless
+            }
             ManaOutput::Triggered(_)
             | ManaOutput::TwoColors { .. }
             | ManaOutput::CounterBased(CounterManaYield::RemoveChargeForColor)
@@ -14763,7 +14771,8 @@ impl EffectWindow {
                 DynamicManaYield::GreatestCreaturePower
                 | DynamicManaYield::ControlledCreaturePowerColor { .. }
                 | DynamicManaYield::ScaledExpr { .. }
-                | DynamicManaYield::ConditionalBundle { .. },
+                | DynamicManaYield::ConditionalBundle { .. }
+                | DynamicManaYield::DoubleUnspentMana,
             ) => false,
         }
     }

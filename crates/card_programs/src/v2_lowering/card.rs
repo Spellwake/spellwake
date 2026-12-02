@@ -2827,6 +2827,38 @@ fn lower_face_v2_inner(
                     body.push(folded);
                 }
             }
+            // Hoist a trailing `When <event>, return this card from your graveyard to <zone>`
+            // off an instant/sorcery spell body into a true `TriggerZone::Graveyard` triggered
+            // ability (e.g. Critical Hit), rather than an UntilEndOfTurn delayed trigger.
+            if let Some(v2::Effect::DelayedTrigger {
+                trigger: v2::DelayedTriggerKind::Event(_),
+                body: trig_body,
+            }) = spell_exec_effects.last()
+                && trig_body.iter().any(|eff| {
+                    matches!(
+                        eff,
+                        v2::Effect::ZoneOp {
+                            op: v2::ZoneOpKind::Move,
+                            subject: v2::SubjectRef::SelfObject,
+                            from,
+                            ..
+                        } if from.iter().any(|z| z.zone == v2::ZoneKind::Graveyard)
+                    )
+                })
+            {
+                let Some(v2::Effect::DelayedTrigger {
+                    trigger: v2::DelayedTriggerKind::Event(trig_spec),
+                    body: trig_body,
+                }) = spell_exec_effects.pop()
+                else {
+                    unreachable!()
+                };
+                let mut hoisted = lower_triggered_ability(&trig_spec, &trig_body, false, &mut ctx)?;
+                for tr in &mut hoisted {
+                    tr.condition.zone = TriggerZone::Graveyard;
+                }
+                program.triggered.extend(hoisted);
+            }
             let spell_res = lower_spell_effects_v2(&spell_exec_effects, &mut ctx);
             ctx.is_spell_body = prev_is_spell;
             ctx.has_exiled_cost_card = prev_exiled_cost;

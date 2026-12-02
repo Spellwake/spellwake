@@ -428,6 +428,84 @@ impl EffectWindow {
             None => self.mana_activation_parent(actor)?,
         };
         Self::validate_current_source(actor, card)?;
+        if let ManaOutput::CounterBased(CounterManaYield::RemoveCounter { kind, mana_type }) =
+            selected
+        {
+            if payment.is_some()
+                || bundle.is_some()
+                || !restricted.is_empty()
+                || cost_objects.is_some_and(|objects| !objects.is_empty())
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
+            let count = self.characteristics.permanent_counter_count(source, kind);
+            if !count.is_positive() {
+                return Err(EffectError::InvalidCastResource);
+            }
+            let remaining = count.minus(&1.into());
+            let mut next = self.clone();
+            next.revision = revision;
+            let map = next
+                .characteristics
+                .named_permanent_counters_mut(kind)
+                .ok_or(EffectError::InconsistentProgram)?;
+            if remaining.is_positive() {
+                map.insert(source, remaining.clone());
+            } else {
+                map.remove(&source);
+            }
+            if !remaining.is_positive() && kind.keyword_counter_ability().is_some() {
+                next.characteristics
+                    .clear_keyword_counter_grant(source, kind);
+            }
+            let mut append = RulesJournal::default();
+            let before = self.rules_snapshot(None)?;
+            next.emit_from(
+                crate::occurrence::EventCause::ManaAbilityCost { source, ability },
+                &before,
+                None,
+                &mut append,
+                |_, _, _| {
+                    Ok(vec![
+                        crate::occurrence::RulesOccurrence::PermanentCounterChanged {
+                            object: source,
+                            kind,
+                            before: count,
+                            after: remaining,
+                        },
+                    ])
+                },
+            )?;
+            let before = next.rules_snapshot(None)?;
+            next.emit_from(
+                crate::occurrence::EventCause::ManaAbilityActivated { source, ability },
+                &before,
+                None,
+                &mut append,
+                |_, _, _| {
+                    Ok(vec![crate::occurrence::RulesOccurrence::ManaAbility {
+                        source: card.clone(),
+                        ability,
+                        controller: actor,
+                    }])
+                },
+            )?;
+            let production = next.credit_mana_at_cut(
+                source,
+                ability,
+                (actor, actor),
+                BTreeMap::from([(mana_type, 1.into())]),
+                None,
+                false,
+                None,
+                &mut append,
+            )?;
+            return Ok(ManaActivationProgress::new(
+                next,
+                ManaActivationResult::Complete { production },
+                append,
+            ));
+        }
         if selected == ManaOutput::CounterBased(CounterManaYield::RemoveChargeForColor) {
             if payment.is_some()
                 || bundle.is_some()
@@ -1275,7 +1353,9 @@ impl EffectWindow {
                         append,
                     ))
                 }
-                CounterManaYield::RemoveChargeForColor => Err(EffectError::InconsistentProgram),
+                CounterManaYield::RemoveChargeForColor | CounterManaYield::RemoveCounter { .. } => {
+                    Err(EffectError::InconsistentProgram)
+                }
             },
             ManaOutput::TwoColors { .. } => {
                 let production = next.credit_mana_at_cut(
@@ -1774,6 +1854,29 @@ impl EffectWindow {
                     let qualifies =
                         crate::characteristics::eval_world_condition_expr(&ctx, &condition);
                     let produced = if qualifies { fulfilled } else { normal };
+                    let production = next.credit_mana_at_cut(
+                        source,
+                        ability,
+                        (actor, actor),
+                        produced,
+                        resolved_restriction,
+                        false,
+                        None,
+                        &mut append,
+                    )?;
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Complete { production },
+                        append,
+                    ))
+                }
+                DynamicManaYield::DoubleUnspentMana => {
+                    let mut produced = BTreeMap::new();
+                    for (&(player, kind), amount) in &next.mana {
+                        if player == actor && amount.is_positive() {
+                            produced.insert(kind, amount.clone());
+                        }
+                    }
                     let production = next.credit_mana_at_cut(
                         source,
                         ability,

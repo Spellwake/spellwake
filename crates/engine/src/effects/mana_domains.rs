@@ -244,6 +244,7 @@ impl EffectWindow {
             ManaOutput::TwoColors { .. } => colored_mana(),
             ManaOutput::CounterBased(kind) => match kind {
                 CounterManaYield::RemoveChargeForColor => colored_mana(),
+                CounterManaYield::RemoveCounter { mana_type, .. } => BTreeSet::from([*mana_type]),
                 CounterManaYield::RemoveStorageCounters => BTreeSet::from([ManaType::Colourless]),
                 CounterManaYield::SourceChargeCounters => self
                     .characteristics
@@ -346,6 +347,12 @@ impl EffectWindow {
                 DynamicManaYield::ConditionalBundle {
                     normal, fulfilled, ..
                 } => normal.keys().chain(fulfilled.keys()).copied().collect(),
+                DynamicManaYield::DoubleUnspentMana => self
+                    .mana
+                    .iter()
+                    .filter(|&(&(player, _), amount)| player == controller && amount.is_positive())
+                    .map(|(&(_, kind), _)| kind)
+                    .collect(),
                 DynamicManaYield::ConditionalControlledLandTypes {
                     requirements,
                     normal,

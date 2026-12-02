@@ -527,6 +527,8 @@ pub enum TurnControlScope {
 pub enum TurnFlowOp {
     TakeExtraTurn,
     EndTurn,
+    /// CR 721.2: End the combat phase (remove all attackers/blockers, exile stack, advance to postcombat main).
+    EndCombatPhase,
     /// Schedule an additional combat phase after this phase (`untap` specifies which creatures untap;
     /// `followed_by_main` distinguishes combat+main from combat-only).
     AdditionalCombat {

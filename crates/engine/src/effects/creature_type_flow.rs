@@ -2498,11 +2498,16 @@ impl EffectWindow {
                             .battlefield_counters
                             .as_ref()
                             .map_or_else(|| 0.into(), |c| c.plus_one.clone()),
+                        Some(other) => appearance
+                            .battlefield_all_counters
+                            .as_ref()
+                            .and_then(|map| map.get(other))
+                            .cloned()
+                            .unwrap_or_else(|| 0.into()),
                         None => appearance
                             .battlefield_total_counters
                             .clone()
                             .unwrap_or_else(|| 0.into()),
-                        _ => 0.into(),
                     })
                 }
                 CounterSubjectRef::DyingSource => {
@@ -2524,7 +2529,12 @@ impl EffectWindow {
                                         .battlefield_counters
                                         .as_ref()
                                         .map_or_else(|| 0.into(), |c| c.plus_one.clone()),
-                                    _ => 0.into(),
+                                    Some(other) => before
+                                        .battlefield_all_counters
+                                        .as_ref()
+                                        .and_then(|map| map.get(other))
+                                        .cloned()
+                                        .unwrap_or_else(|| 0.into()),
                                 })
                             }
                             _ => Err(EffectError::InconsistentProgram),
@@ -2548,14 +2558,38 @@ impl EffectWindow {
                         .and_then(|c| self.execution_bindings(c.entry))
                         .and_then(|b| b.trigger.as_ref())
                         .ok_or(EffectError::InconsistentProgram)?;
-                    let Some(id) = binding
-                        .causes
-                        .members()
-                        .first()
-                        .and_then(|m| m.subject_object_id())
-                    else {
+                    let Some(member) = binding.causes.members().first() else {
                         return Ok(0.into());
                     };
+                    let Some(id) = member.subject_object_id() else {
+                        return Ok(0.into());
+                    };
+                    let on_battlefield = self
+                        .evaluated_characteristics()?
+                        .get(id)
+                        .is_some_and(|object| object.zone == ObjectZone::Battlefield);
+                    if !on_battlefield
+                        && let crate::occurrence::TriggerRelated::ZoneChange { before, .. } =
+                            &member.related
+                        && before.object.zone() == ObjectZone::Battlefield
+                    {
+                        return Ok(match kind {
+                            Some(CounterKind::PlusOne) => before
+                                .battlefield_counters
+                                .as_ref()
+                                .map_or_else(|| 0.into(), |c| c.plus_one.clone()),
+                            Some(other) => before
+                                .battlefield_all_counters
+                                .as_ref()
+                                .and_then(|map| map.get(other))
+                                .cloned()
+                                .unwrap_or_else(|| 0.into()),
+                            None => before
+                                .battlefield_total_counters
+                                .clone()
+                                .unwrap_or_else(|| 0.into()),
+                        });
+                    }
                     Ok(match kind {
                         Some(k) => self.counters_of_kind(id, *k),
                         None => self.characteristics.total_permanent_counters(id),

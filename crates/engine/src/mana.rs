@@ -1308,6 +1308,11 @@ pub enum CounterManaYield {
     RemoveStorageCounters,
     /// Remove a charge counter without tapping to add one mana of any chosen color.
     RemoveChargeForColor,
+    /// Remove one counter of `kind` from the source without tapping to add one mana of `mana_type` (CR 605.1a, e.g. Rasputin Dreamweaver).
+    RemoveCounter {
+        kind: crate::effects::CounterKind,
+        mana_type: ManaType,
+    },
 }
 
 /// Color-domain mana production modes derived from game state or recipient choice.
@@ -1364,6 +1369,8 @@ pub enum DynamicManaYield {
         normal: BTreeMap<ManaType, RulesInteger>,
         fulfilled: BTreeMap<ManaType, RulesInteger>,
     },
+    /// Double the amount of each type of unspent mana in the activator's mana pool (Doubling Cube, CR 605.1a).
+    DoubleUnspentMana,
 }
 
 // Keep PermanentSelector inline in ManaOutput::Counted to avoid extra indirection in mana builders.
@@ -1507,7 +1514,9 @@ impl ManaOutput {
     #[must_use]
     pub fn skips_source_tap(&self) -> bool {
         match self {
-            Self::CounterBased(CounterManaYield::RemoveChargeForColor) => true,
+            Self::CounterBased(
+                CounterManaYield::RemoveChargeForColor | CounterManaYield::RemoveCounter { .. },
+            ) => true,
             Self::Modified { modifier, output } => {
                 matches!(
                     modifier,
@@ -1605,7 +1614,9 @@ impl ManaOutput {
                 }
             },
             Self::Dynamic(yield_kind) => match yield_kind {
-                DynamicManaYield::GreatestCreaturePower => true,
+                DynamicManaYield::GreatestCreaturePower | DynamicManaYield::DoubleUnspentMana => {
+                    true
+                }
                 DynamicManaYield::ControlledCreaturePowerColor {
                     otherwise,
                     matching,

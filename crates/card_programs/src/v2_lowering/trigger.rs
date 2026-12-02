@@ -532,6 +532,14 @@ fn lower_triggered_ability_with_engine_guards(
     {
         ctx.self_antecedent = true;
     }
+    if matches!(
+        effective_spec.intervening_if,
+        Some(v2::ConditionExpr::Flag(
+            v2::ConditionFlag::StartedTurnUntapped
+        ))
+    ) {
+        ctx.self_antecedent = true;
+    }
     if !effective_spec.events.is_empty()
         && effective_spec
             .events
@@ -3358,11 +3366,13 @@ fn lower_single_trigger_event(
         }
         v2::TriggerEvent::RolledDie { player, value } => {
             let scope = lower_trigger_player_scope(*player, is_attachment)?;
-            let exact = (*value > 0).then_some(u16::from(*value));
+            let filter = (*value > 0).then_some(
+                spellwake_engine::program::DieRollTriggerFilter::Exact(u16::from(*value)),
+            );
             Ok((
                 vec![player_action_spec(
                     scope,
-                    PlayerTriggerAction::RolledDie { exact },
+                    PlayerTriggerAction::RolledDie { filter },
                 )],
                 TriggerGrouping::EachOccurrence,
             ))
@@ -3794,12 +3804,49 @@ fn lower_single_trigger_event(
         v2::TriggerEvent::DamagePrevented { .. } => {
             Err(LoweringError::Unsupported("v2:trigger-damage-prevented"))
         }
-        v2::TriggerEvent::Destroys { .. } => Err(LoweringError::Unsupported("v2:trigger-destroys")),
+        v2::TriggerEvent::Destroys {
+            source,
+            target,
+            batch,
+        } => {
+            if !*batch
+                && source.any_spell
+                && source.is_ability
+                && matches!(
+                    source.controller,
+                    Some(ControllerRelation::Opponent | ControllerRelation::Opponents)
+                )
+            {
+                let target_filter = lower_object_filter(target, ctx)?;
+                ctx.trigger_has_object_subject = true;
+                ctx.trigger_has_participant = true;
+                Ok((
+                    vec![EngineTriggerSpec::new(EngineTriggerEvent::Dies {
+                        subject: target_filter,
+                        mode: DiesTriggerMode::DestroyedByOpponentSpellOrAbility,
+                    })],
+                    TriggerGrouping::EachOccurrence,
+                ))
+            } else {
+                Err(LoweringError::Unsupported("v2:trigger-destroys"))
+            }
+        }
         v2::TriggerEvent::WouldBeDestroyed(_) => {
             Err(LoweringError::Unsupported("v2:trigger-would-be-destroyed"))
         }
-        v2::TriggerEvent::RolledNaturalDie { .. } => {
-            Err(LoweringError::Unsupported("v2:trigger-rolled-natural-die"))
+        v2::TriggerEvent::RolledNaturalDie { player, value } => {
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
+            Ok((
+                vec![player_action_spec(
+                    scope,
+                    PlayerTriggerAction::RolledDie {
+                        filter: Some(spellwake_engine::program::DieRollTriggerFilter::Exact(
+                            u16::from(*value),
+                        )),
+                    },
+                )],
+                TriggerGrouping::EachOccurrence,
+            ))
         }
         v2::TriggerEvent::MultiAttackTargetRelation { .. } => Err(LoweringError::Unsupported(
             "v2:trigger-multi-attack-target-relation",
@@ -5178,22 +5225,42 @@ fn lower_counter_event_trigger(
             Ok((specs, grouping))
         }
         v2::CounterTriggerKind::Threshold { min_count } => {
-            if !matches!(subject, v2::SubjectRef::SelfObject) {
-                return Err(LoweringError::Unsupported(
+            if matches!(subject, v2::SubjectRef::SelfObject) {
+                let amount = min_count;
+                Ok((
+                    vec![EngineTriggerSpec::state_threshold(
+                        StateThresholdKind::SourceCounters {
+                            kind: ek,
+                            comparison: Comparison::GreaterOrEqual,
+                            amount,
+                        },
+                    )],
+                    TriggerGrouping::EachOccurrence,
+                ))
+            } else if let Some(threshold) = u8::try_from(min_count).ok().filter(|&n| n > 0)
+                && let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) =
+                    subject
+            {
+                let engine_filter = lower_object_filter(f, ctx)?;
+                ctx.trigger_has_object_subject = true;
+                ctx.trigger_has_participant = true;
+                Ok((
+                    vec![EngineTriggerSpec::new(
+                        EngineTriggerEvent::CountersChanged {
+                            subject: engine_filter,
+                            kind: EngineCounterTriggerKind::NthCounterPlaced {
+                                kind: ek,
+                                threshold,
+                            },
+                        },
+                    )],
+                    TriggerGrouping::EachOccurrence,
+                ))
+            } else {
+                Err(LoweringError::Unsupported(
                     "v2:trigger-counter-threshold-non-self",
-                ));
+                ))
             }
-            let amount = min_count;
-            Ok((
-                vec![EngineTriggerSpec::state_threshold(
-                    StateThresholdKind::SourceCounters {
-                        kind: ek,
-                        comparison: Comparison::GreaterOrEqual,
-                        amount,
-                    },
-                )],
-                TriggerGrouping::EachOccurrence,
-            ))
         }
         v2::CounterTriggerKind::HasNone => {
             if !matches!(subject, v2::SubjectRef::SelfObject) {
@@ -5692,9 +5759,15 @@ fn lower_player_action_trigger(
             })
         }
         v2::PlayerTriggerKind::GainsControlOfSelf => {
-            return Err(LoweringError::Unsupported(
-                "v2:trigger-gains-control-of-self",
-            ));
+            let TriggerPlayerScope::Relation(rel) = scope else {
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger-gains-control-of-self",
+                ));
+            };
+            EngineTriggerSpec::new(EngineTriggerEvent::StatusChanged {
+                subject: ObjectFilter::self_object(),
+                kind: StatusTriggerKind::GainedControl(rel),
+            })
         }
         v2::PlayerTriggerKind::FinishesVoting => {
             player_action_spec(scope, PlayerTriggerAction::FinishedVoting)
@@ -5731,12 +5804,20 @@ fn lower_player_action_trigger(
         v2::PlayerTriggerKind::ChooseRingBearer => {
             return Err(LoweringError::Unsupported("v2:trigger-choose-ring-bearer"));
         }
-        v2::PlayerTriggerKind::RollHighestDieResult => {
-            return Err(LoweringError::Unsupported("v2:trigger-roll-highest-die"));
-        }
-        v2::PlayerTriggerKind::RollNthDie(_) => {
-            return Err(LoweringError::Unsupported("v2:trigger-roll-nth-die"));
-        }
+        v2::PlayerTriggerKind::RollHighestDieResult => player_action_spec(
+            scope,
+            PlayerTriggerAction::RolledDie {
+                filter: Some(spellwake_engine::program::DieRollTriggerFilter::HighestNatural),
+            },
+        ),
+        v2::PlayerTriggerKind::RollNthDie(n) => player_action_spec(
+            scope,
+            PlayerTriggerAction::RolledDie {
+                filter: Some(
+                    spellwake_engine::program::DieRollTriggerFilter::NthThisTurn(u16::from(n)),
+                ),
+            },
+        ),
         v2::PlayerTriggerKind::ChooseTargets => {
             return Err(LoweringError::Unsupported("v2:trigger-choose-targets"));
         }
@@ -6130,8 +6211,12 @@ fn lower_subject_state_trigger(
                 }
             }
             v2::SubjectTriggerKind::BecomesSaddledFirstTime => {
-                return Err(LoweringError::Unsupported(
-                    "v2:trigger-subject-saddled-first-time",
+                return Ok((
+                    vec![EngineTriggerSpec::status_changed(
+                        f,
+                        StatusTriggerKind::Saddled,
+                    )],
+                    TriggerGrouping::OneOrMoreOnceEachTurn,
                 ));
             }
             v2::SubjectTriggerKind::Evolves => {

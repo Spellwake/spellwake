@@ -3111,6 +3111,79 @@ fn try_lower_pure_mana_abilities(
         )]));
     }
 
+    // CR 605.1a: "{3}, {T}: Double the amount of each type of unspent mana you have." (Doubling Cube)
+    if body.len() == 1
+        && matches!(
+            &body[0],
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::DoubleAllUnspentMana),
+                duration: v2::Duration::Instant,
+            }
+        )
+        && restrictions.is_empty()
+    {
+        let mut output = ManaOutput::Dynamic(DynamicManaYield::DoubleUnspentMana);
+        let mut saw_tap = false;
+        let mut ok = true;
+        for c in cost {
+            match c {
+                v2::Cost::TapSelf if !saw_tap => saw_tap = true,
+                v2::Cost::Mana(mc) => {
+                    if let Ok((mana_cost, x_count, hybrids)) =
+                        crate::v2_lowering::atoms::lower_mana_cost(mc)
+                        && x_count == 0
+                        && hybrids.is_empty()
+                    {
+                        output = output.with_modifier(ManaOutputModifier::PayMana(mana_cost));
+                    } else {
+                        ok = false;
+                    }
+                }
+                _ => ok = false,
+            }
+        }
+        if ok && saw_tap {
+            return Ok(Some(vec![output]));
+        }
+    }
+
+    // CR 605.1a: "Remove a <named> counter from ~: Add {<mana>}." (e.g. Rasputin Dreamweaver)
+    if body.len() == 1
+        && restrictions.is_empty()
+        && let [
+            v2::Cost::RemoveCounters {
+                kind: counter_kind,
+                count: v2::ValueExpr::Const(1),
+                subject: None | Some(v2::SubjectRef::SelfObject),
+            },
+        ] = cost
+        && let v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::AddMana(v2::ManaSpec::Exact(mc)),
+            duration: v2::Duration::Instant,
+        } = &body[0]
+        && let Ok(bundle) = lower_v2_mana_bundle(mc)
+        && bundle.len() == 1
+        && let Some((&mana_type, qty)) = bundle.iter().next()
+        && *qty == 1.into()
+        && let Ok(ek) = crate::v2_lowering::atoms::lower_counter_kind(counter_kind)
+        && ek.is_permanent()
+        && !matches!(
+            ek,
+            spellwake_engine::effects::CounterKind::PlusOne
+                | spellwake_engine::effects::CounterKind::MinusOne
+                | spellwake_engine::effects::CounterKind::PtDelta { .. }
+        )
+    {
+        return Ok(Some(vec![ManaOutput::CounterBased(
+            CounterManaYield::RemoveCounter {
+                kind: ek,
+                mana_type,
+            },
+        )]));
+    }
+
     // Extract AddMana + optional spend rule + optional life-gain/damage-self side effect.
     let mut mana_spec: Option<&v2::ManaSpec> = None;
     let mut chosen_color_filter: Option<&v2::ObjectFilter> = None;
