@@ -2163,6 +2163,78 @@ pub(crate) fn lower_condition_expr(
             })
         }
         v2::ConditionExpr::SubjectMatches { subject, filter }
+            if let v2::SubjectRef::Player(player) = subject.as_ref()
+                && filter.flags.is_empty()
+                && filter.any_types.is_empty()
+                && filter.all_types.is_empty()
+                && filter.forbidden_types.is_empty()
+                && filter.subtypes.is_empty()
+                && filter.controller.is_none()
+                && filter.zones.is_empty()
+                && matches!(
+                    filter.predicates.as_slice(),
+                    [v2::FilterPredicate::PlayerChoseNumber { .. }
+                        | v2::FilterPredicate::PlayerChoseOption(_)]
+                ) =>
+        {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:stage4c:filter:pred"))?;
+            match filter.predicates.as_slice() {
+                [
+                    v2::FilterPredicate::PlayerChoseNumber {
+                        highest,
+                        lowest,
+                        negated,
+                        exact_that_number,
+                    },
+                ] => {
+                    let track_name = if *highest || *exact_that_number {
+                        "secret_chose_max"
+                    } else if *lowest {
+                        "secret_chose_min"
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                    };
+                    let (cmp, rhs) = if *negated {
+                        (Comparison::Equal, 0)
+                    } else {
+                        (Comparison::GreaterOrEqual, 1)
+                    };
+                    Ok(EngineConditionExpr::from_resolution(ResolutionCondition {
+                        left: EngineValueExpr::StateTrackInt(Box::new(
+                            spellwake_engine::toolbox::StateTrackKeySpec {
+                                scope: spellwake_engine::toolbox::StateTrackScope::Player(
+                                    Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                        rp,
+                                    )),
+                                ),
+                                name: track_name.to_owned(),
+                            },
+                        )),
+                        comparison: cmp,
+                        right: EngineValueExpr::literal(rhs),
+                    }))
+                }
+                [v2::FilterPredicate::PlayerChoseOption(opt)] => {
+                    Ok(EngineConditionExpr::from_resolution(ResolutionCondition {
+                        left: EngineValueExpr::StateTrackInt(Box::new(
+                            spellwake_engine::toolbox::StateTrackKeySpec {
+                                scope: spellwake_engine::toolbox::StateTrackScope::Player(
+                                    Box::new(spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                        rp,
+                                    )),
+                                ),
+                                name: format!("secret_chose_{opt}"),
+                            },
+                        )),
+                        comparison: Comparison::GreaterOrEqual,
+                        right: EngineValueExpr::literal(1),
+                    }))
+                }
+                _ => unreachable!(),
+            }
+        }
+        v2::ConditionExpr::SubjectMatches { subject, filter }
             if let Some((property, reference, negated, remaining)) =
                 split_shares_stat_predicate(filter) =>
         {
@@ -4464,6 +4536,14 @@ pub(crate) fn lower_resolution_condition(
                 (false, false) => Err(LoweringError::Unsupported("v2:stage4c:cond")),
             }
         }
+        v2::ConditionExpr::EachOpponentChoseOption(opt) => {
+            Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                    name: format!("secret_all_opponents_chose_{opt}"),
+                },
+            ))))
+        }
         v2::ConditionExpr::LibraryContainsExactChosenCount { player, filter } => {
             let rp = lower_world_resolving_player(*player, ctx)
                 .map_err(|_| LoweringError::Unsupported("v2:stage4c:cond"))?;
@@ -4501,7 +4581,6 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn { .. }
         | v2::ConditionExpr::BlockingComposition { .. }
         | v2::ConditionExpr::EachCouldExchangeBlockers { .. }
-        | v2::ConditionExpr::EachOpponentChoseOption(_)
         | v2::ConditionExpr::EntersAsFilter(_)
         | v2::ConditionExpr::SubjectExploited(_, _)
         | v2::ConditionExpr::PlayerPaidOnlyCost { .. }
@@ -6638,19 +6717,40 @@ fn lower_condition_flag(
                 filter: None,
             }))
         }
-        v2::ConditionFlag::WonBidding
-        | v2::ConditionFlag::ChoicesMatch
-        | v2::ConditionFlag::IsFirstEndStepOfTurn
+        v2::ConditionFlag::WonBidding => Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: "controller_won_bid".to_owned(),
+            },
+        )))),
+        v2::ConditionFlag::ChoicesMatch => Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: "secret_choices_match".to_owned(),
+            },
+        )))),
+        v2::ConditionFlag::IsFirstEndStepOfTurn
         | v2::ConditionFlag::BothTargetsStillLegal
         | v2::ConditionFlag::PlayerDoesEither
         | v2::ConditionFlag::FaceUpDuringDraft
         | v2::ConditionFlag::WasEmbalmed
-        | v2::ConditionFlag::YouAreOneOfThosePlayers
         | v2::ConditionFlag::PlayersTiedForFewest
         | v2::ConditionFlag::CardsTiedForGreatest
         | v2::ConditionFlag::SpellOrAbilityHasXInCost
         | v2::ConditionFlag::TwoOrMorePlayersTiedForGreatest => {
             Err(LoweringError::Unsupported("v2:stage4c:cond-flag"))
+        }
+        v2::ConditionFlag::YouAreOneOfThosePlayers => {
+            Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(
+                            ResolvingPlayer::Controller,
+                        ),
+                    )),
+                    name: "secret_chose_max".to_owned(),
+                },
+            ))))
         }
     }
 }
@@ -7181,11 +7281,22 @@ fn lower_player_check_condition(
         | v2::PlayerConditionKind::GuessedCorrectly
         | v2::PlayerConditionKind::AttackingPlayer(_)
         | v2::PlayerConditionKind::HasInitiativeOrAttackingHasInitiative
-        | v2::PlayerConditionKind::ChoseLowestNumber
         | v2::PlayerConditionKind::ExiledTwoCardsWithSameName
         | v2::PlayerConditionKind::PlayedOrCastThisWay { .. } => Err(LoweringError::Unsupported(
             "v2:cond:player:unsupported-pillar5",
         )),
+        v2::PlayerConditionKind::ChoseLowestNumber => {
+            let rp = lower_world_resolving_player(player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:cond:player:unsupported-pillar5"))?;
+            Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                        spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                    )),
+                    name: "secret_chose_min".to_owned(),
+                },
+            ))))
+        }
         v2::PlayerConditionKind::HadNoCardsInHandAtTurnStart => {
             let rp = lower_world_resolving_player(player, ctx)
                 .map_err(|_| LoweringError::Unsupported("v2:cond:player:unsupported-pillar5"))?;

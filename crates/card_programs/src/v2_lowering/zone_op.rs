@@ -1393,6 +1393,14 @@ fn lower_draw(
         return Err(LoweringError::Unsupported("v2:draw-with-zone-clauses"));
     }
     let cs = extract_generic_library_count(actor, subject, count, "v2:draw-unsupported-subject")?;
+    if let v2::ValueExpr::NotedTypesCount {
+        subject: Some(subj),
+        ..
+    } = &cs.count
+        && matches!(subj.as_ref(), v2::SubjectRef::TargetObject { .. })
+    {
+        let _ = atoms::lower_subject_to_query(subj, acc, ctx)?;
+    }
     let players = atoms::lower_player_ref(actor, acc, ctx)?;
     let (amount, is_up_to_one) = if cs.any_number {
         return Err(LoweringError::Unsupported("v2:draw-any-number"));

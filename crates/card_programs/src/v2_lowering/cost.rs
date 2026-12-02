@@ -159,6 +159,7 @@ pub(crate) fn lower_activated_ability(
     let mut all_restrictions: Vec<v2::ActivationRestriction> = restrictions.to_vec();
     let mut exec_effects: Vec<v2::Effect> = Vec::with_capacity(body.len());
     let mut inline_cost_reduction: Option<EngineValueExpr> = None;
+    let mut inline_mana_cost_reduction: Option<(ManaCost, Option<ResolutionCondition>)> = None;
     let mut inline_cost_increase: Option<EngineValueExpr> = None;
     let mut inline_target_cost_reduction: Option<(ObjectFilter, u8)> = None;
     let mut spend_only_color_on_x: Option<ManaType> = None;
@@ -236,6 +237,41 @@ pub(crate) fn lower_activated_ability(
                 {
                     return Err(LoweringError::Unsupported(
                         "v2:activated:duplicate-target-cost-reduction",
+                    ));
+                }
+            } else if scale.is_none()
+                && let Some(delta_cost) = delta
+                && delta_cost
+                    .symbols
+                    .iter()
+                    .any(|s| !matches!(s, v2::ManaSymbol::Generic(_)))
+            {
+                let (parsed, x_count, hybrids) = super::atoms::lower_mana_cost(delta_cost)?;
+                if x_count != 0 || !hybrids.is_empty() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:activated:cost-reduction-non-generic",
+                    ));
+                }
+                if parsed.total() == 0.into() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:activated:cost-reduction-zero",
+                    ));
+                }
+                let rc = match condition {
+                    None => None,
+                    Some(cond) => {
+                        let c = lower_resolution_condition(cond, ctx)?;
+                        if !c.is_world_evaluable() {
+                            return Err(LoweringError::Unsupported(
+                                "v2:activated:cost-reduction-cond-nonworld",
+                            ));
+                        }
+                        Some(c)
+                    }
+                };
+                if inline_mana_cost_reduction.replace((parsed, rc)).is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:activated:duplicate-cost-reduction",
                     ));
                 }
             } else {
@@ -375,6 +411,7 @@ pub(crate) fn lower_activated_ability(
 
     // 1. Detect pure mana abilities per CR 605.1a (non-targeted, non-loyalty, produces mana).
     if inline_cost_reduction.is_none()
+        && inline_mana_cost_reduction.is_none()
         && inline_cost_increase.is_none()
         && inline_target_cost_reduction.is_none()
         && spend_only_color_on_x.is_none()
@@ -500,6 +537,12 @@ pub(crate) fn lower_activated_ability(
             if let Some(red) = inline_cost_reduction {
                 program.activation_tables.cost_reductions.insert(id, red);
             }
+            if let Some(mred) = inline_mana_cost_reduction {
+                program
+                    .activation_tables
+                    .mana_cost_reductions
+                    .insert(id, mred);
+            }
             let with_sorcery =
                 combine_restrictions(restriction, EngineActivationRestriction::Sorcery);
             let full_res = combine_restrictions(
@@ -601,6 +644,12 @@ pub(crate) fn lower_activated_ability(
                 if let Some(red) = inline_cost_reduction {
                     program.activation_tables.cost_reductions.insert(id, red);
                 }
+                if let Some(mred) = inline_mana_cost_reduction {
+                    program
+                        .activation_tables
+                        .mana_cost_reductions
+                        .insert(id, mred);
+                }
                 if let Some(tred) = inline_target_cost_reduction {
                     program
                         .activation_tables
@@ -664,6 +713,12 @@ pub(crate) fn lower_activated_ability(
         }
         if let Some(red) = inline_cost_reduction {
             program.activation_tables.cost_reductions.insert(id, red);
+        }
+        if let Some(mred) = inline_mana_cost_reduction {
+            program
+                .activation_tables
+                .mana_cost_reductions
+                .insert(id, mred);
         }
         if let Some(inc) = inline_cost_increase {
             program.activation_tables.cost_increases.insert(id, inc);

@@ -609,9 +609,10 @@ pub(crate) fn lower_mana_spec(
                 restriction: None,
             })
         }
-        v2::ManaSpec::CircledColors | v2::ManaSpec::LastNotedMana { .. } => {
-            Err(LoweringError::Unsupported("v2:stage4c:mana-spec"))
-        }
+        v2::ManaSpec::LastNotedMana { include_amount } => Ok(EffectManaYield::LastNotedMana {
+            include_amount: *include_amount,
+        }),
+        v2::ManaSpec::CircledColors => Err(LoweringError::Unsupported("v2:stage4c:mana-spec")),
     }
 }
 
@@ -2444,7 +2445,7 @@ pub(crate) fn lower_resolving_player(
         | v2::PlayerRef::OpponentToYourLeft => {
             Err(LoweringError::Unsupported("v2:player:seating-order"))
         }
-        v2::PlayerRef::HighBidder => Err(LoweringError::Unsupported("v2:player:high-bidder")),
+        v2::PlayerRef::HighBidder => Ok(ResolvingPlayer::ChosenPlayer),
         v2::PlayerRef::OpponentWithMostCardsInHand => {
             Err(LoweringError::Unsupported("v2:player:opponent-most-cards"))
         }
@@ -3016,7 +3017,7 @@ pub(crate) fn lower_world_resolving_player(
         | v2::PlayerRef::OpponentToYourLeft => {
             Err(LoweringError::Unsupported("v2:player:seating-order"))
         }
-        v2::PlayerRef::HighBidder => Err(LoweringError::Unsupported("v2:player:high-bidder")),
+        v2::PlayerRef::HighBidder => Ok(ResolvingPlayer::ChosenPlayer),
         v2::PlayerRef::OpponentWithMostCardsInHand => {
             Err(LoweringError::Unsupported("v2:player:opponent-most-cards"))
         }
@@ -3995,6 +3996,84 @@ pub(crate) fn lower_subject_to_player_selector(
                     })));
                     ctx.last_player_target = Some(ResolvingPlayer::ChosenPlayer);
                     return Ok(PlayerSelector::Bound(slot));
+                }
+                if cond_flt.flags.is_empty()
+                    && cond_flt.any_types.is_empty()
+                    && cond_flt.all_types.is_empty()
+                    && cond_flt.forbidden_types.is_empty()
+                    && cond_flt.subtypes.is_empty()
+                    && cond_flt.controller.is_none()
+                    && cond_flt.zones.is_empty()
+                {
+                    match cond_flt.predicates.as_slice() {
+                        [
+                            v2::FilterPredicate::PlayerChoseNumber {
+                                highest,
+                                lowest,
+                                negated,
+                                exact_that_number,
+                            },
+                        ] => {
+                            let track_name = if *highest || *exact_that_number {
+                                "secret_chose_max"
+                            } else if *lowest {
+                                "secret_chose_min"
+                            } else {
+                                return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                            };
+                            let cmp = if *negated {
+                                Comparison::Equal
+                            } else {
+                                Comparison::GreaterOrEqual
+                            };
+                            let rhs = if *negated { 0 } else { 1 };
+                            let cond = EngineConditionExpr::from_resolution(
+                                spellwake_engine::program::ResolutionCondition {
+                                    left: EngineValueExpr::StateTrackInt(Box::new(
+                                        spellwake_engine::toolbox::StateTrackKeySpec {
+                                            scope:
+                                                spellwake_engine::toolbox::StateTrackScope::Player(
+                                                    Box::new(PlayerSelector::Resolving(
+                                                        ResolvingPlayer::LoopPlayer,
+                                                    )),
+                                                ),
+                                            name: track_name.to_owned(),
+                                        },
+                                    )),
+                                    comparison: cmp,
+                                    right: EngineValueExpr::literal(rhs),
+                                },
+                            );
+                            return Ok(PlayerSelector::Filtered {
+                                base: Box::new(base),
+                                condition: Box::new(cond),
+                            });
+                        }
+                        [v2::FilterPredicate::PlayerChoseOption(opt)] => {
+                            let cond = EngineConditionExpr::from_resolution(
+                                spellwake_engine::program::ResolutionCondition {
+                                    left: EngineValueExpr::StateTrackInt(Box::new(
+                                        spellwake_engine::toolbox::StateTrackKeySpec {
+                                            scope:
+                                                spellwake_engine::toolbox::StateTrackScope::Player(
+                                                    Box::new(PlayerSelector::Resolving(
+                                                        ResolvingPlayer::LoopPlayer,
+                                                    )),
+                                                ),
+                                            name: format!("secret_chose_{opt}"),
+                                        },
+                                    )),
+                                    comparison: Comparison::GreaterOrEqual,
+                                    right: EngineValueExpr::literal(1),
+                                },
+                            );
+                            return Ok(PlayerSelector::Filtered {
+                                base: Box::new(base),
+                                condition: Box::new(cond),
+                            });
+                        }
+                        _ => {}
+                    }
                 }
                 if ctx.has_prior_damage
                     && cond_flt.flags.is_empty()

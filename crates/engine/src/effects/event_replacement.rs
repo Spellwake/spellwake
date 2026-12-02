@@ -386,6 +386,9 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                                 crate::characteristics::ResolvedPartSpec::Abilities(_)
                                     | crate::characteristics::ResolvedPartSpec::Type(_)
                                     | crate::characteristics::ResolvedPartSpec::SetPT(_)
+                                    | crate::characteristics::ResolvedPartSpec::SetPTExpr { .. }
+                                    | crate::characteristics::ResolvedPartSpec::SetPower(_)
+                                    | crate::characteristics::ResolvedPartSpec::SetToughness(_)
                                     | crate::characteristics::ResolvedPartSpec::ModifyPT(_)
                                     | crate::characteristics::ResolvedPartSpec::Color(_)
                                     | crate::characteristics::ResolvedPartSpec::BlockingRestriction(
@@ -3763,6 +3766,53 @@ impl EffectWindow {
                                         }
                                         crate::characteristics::ResolvedPartSpec::SetPT(pt) => {
                                             parts_vec.push(crate::characteristics::ResolvedPart::SetPT(pt.clone()));
+                                        }
+                                        crate::characteristics::ResolvedPartSpec::SetPTExpr {
+                                            power,
+                                            toughness,
+                                        } => {
+                                            let p = self.resolve_inline_value_expr(
+                                                rep,
+                                                power,
+                                                event_amount,
+                                            )?;
+                                            let t = self.resolve_inline_value_expr(
+                                                rep,
+                                                toughness,
+                                                event_amount,
+                                            )?;
+                                            parts_vec.push(
+                                                crate::characteristics::ResolvedPart::SetPT(
+                                                    crate::characteristics::PowerToughness {
+                                                        power: p,
+                                                        toughness: t,
+                                                    },
+                                                ),
+                                            );
+                                        }
+                                        crate::characteristics::ResolvedPartSpec::SetPower(expr) => {
+                                            let p = self.resolve_inline_value_expr(
+                                                rep,
+                                                expr,
+                                                event_amount,
+                                            )?;
+                                            parts_vec.push(
+                                                crate::characteristics::ResolvedPart::SetPower(p),
+                                            );
+                                        }
+                                        crate::characteristics::ResolvedPartSpec::SetToughness(
+                                            expr,
+                                        ) => {
+                                            let t = self.resolve_inline_value_expr(
+                                                rep,
+                                                expr,
+                                                event_amount,
+                                            )?;
+                                            parts_vec.push(
+                                                crate::characteristics::ResolvedPart::SetToughness(
+                                                    t,
+                                                ),
+                                            );
                                         }
                                         crate::characteristics::ResolvedPartSpec::ModifyPT(pt) => {
                                             parts_vec.push(crate::characteristics::ResolvedPart::ModifyPT(pt.clone()));

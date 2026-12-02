@@ -1984,6 +1984,24 @@ pub(super) struct TargetLki {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct SecretChoiceState {
+    choosers: std::collections::VecDeque<SeatId>,
+    object_candidates: Vec<ObjectId>,
+    recorded_indices: Vec<(SeatId, u8)>,
+    recorded_objects: Vec<ObjectId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LifeBidState {
+    bidders: Vec<SeatId>,
+    high_bidder: SeatId,
+    high_bid: u32,
+    needs_initial_choice: bool,
+    turn_idx: usize,
+    consecutive_passes: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ClashState {
     chooser: SeatId,
     opponent: SeatId,
@@ -2056,6 +2074,8 @@ struct ResolutionResults {
     option_players_initialized: bool,
     last_nonland_discarded: u16,
     clash_state: Option<ClashState>,
+    life_bid_state: Option<LifeBidState>,
+    secret_choice_state: Option<SecretChoiceState>,
     discover_state: Option<DiscoverState>,
     manifest_dread_candidates: Vec<ObjectId>,
     /// Current loop participant bound by `Instruction::ForEachPlayerQuery` / `OfferAnyPlayer`.
@@ -2126,6 +2146,8 @@ impl Default for ResolutionResults {
             option_players_initialized: false,
             last_nonland_discarded: 0,
             clash_state: None,
+            life_bid_state: None,
+            secret_choice_state: None,
             discover_state: None,
             manifest_dread_candidates: Vec::new(),
             loop_player: None,

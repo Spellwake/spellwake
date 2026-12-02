@@ -375,6 +375,32 @@ fn lower_triggered_ability_with_engine_guards(
         effective_spec
     };
 
+    let stripped_craft_spec;
+    let effective_spec = if matches!(
+        effective_spec.events.as_slice(),
+        [v2::TriggerEvent::ZoneChange {
+            from: Some(v2::ZoneKind::Battlefield),
+            exclude_from: None,
+            to: Some(v2::ZoneKind::Exile),
+            subject: v2::SubjectRef::SelfObject,
+        }]
+    ) && matches!(
+        effective_spec.intervening_if.as_ref(),
+        Some(v2::ConditionExpr::EventCheck(
+            v2::EventCheckKind::KeywordCostPaid(v2::KeywordKind::Craft)
+        ))
+    ) {
+        stripped_craft_spec = v2::TriggerSpec {
+            events: vec![v2::TriggerEvent::KeywordCostPaid {
+                keyword: v2::KeywordKind::Craft,
+            }],
+            intervening_if: None,
+        };
+        &stripped_craft_spec
+    } else {
+        effective_spec
+    };
+
     let (specs, mut grouping, _world_cond) =
         match lower_trigger_events_inner(effective_spec, true, is_attachment, ctx) {
             Ok(ok) => ok,
@@ -3477,6 +3503,15 @@ fn lower_single_trigger_event(
                 vec![EngineTriggerSpec::new(EngineTriggerEvent::Keyword(
                     TriggerKeywordEvent::UpkeepOutcome {
                         keyword: UpkeepKeyword::CumulativeUpkeep,
+                        paid: true,
+                    },
+                ))],
+                TriggerGrouping::EachOccurrence,
+            )),
+            v2::KeywordKind::Craft => Ok((
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::Keyword(
+                    spellwake_engine::program::TriggerKeywordEvent::KeywordCostOutcome {
+                        keyword: spellwake_engine::program::KeywordCostKind::Craft,
                         paid: true,
                     },
                 ))],

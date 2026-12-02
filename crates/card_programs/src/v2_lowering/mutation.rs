@@ -3196,9 +3196,37 @@ fn lower_player_mutation_inner(
             });
             Ok(())
         }
-        v2::PlayerMutation::NoteCharacteristic(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-note-characteristic",
-        )),
+        v2::PlayerMutation::NoteCharacteristic(kind) => match kind {
+            v2::NoteKind::ManaTypeSpent | v2::NoteKind::ManaTypeAndAmountSpent => {
+                require_instant_duration(duration, "v2:note-characteristic-duration")?;
+                let actor = atoms::lower_player_ref(player, acc, ctx)?;
+                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    actor,
+                    EnginePlayerMutation::KeywordAction(
+                        spellwake_engine::toolbox::PlayerKeywordAction::NoteCharacteristic(
+                            spellwake_engine::toolbox::NoteCharacteristicAction::ActivationMana,
+                        ),
+                    ),
+                ))));
+                Ok(())
+            }
+            v2::NoteKind::UnnotedCreatureType => {
+                require_instant_duration(duration, "v2:note-characteristic-duration")?;
+                let actor = atoms::lower_player_ref(player, acc, ctx)?;
+                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    actor,
+                    EnginePlayerMutation::KeywordAction(
+                        spellwake_engine::toolbox::PlayerKeywordAction::NoteCharacteristic(
+                            spellwake_engine::toolbox::NoteCharacteristicAction::UnnotedCreatureTypeFromTrigger,
+                        ),
+                    ),
+                ))));
+                Ok(())
+            }
+            _ => Err(LoweringError::Unsupported(
+                "v2:stage4c:player-mutation-note-characteristic",
+            )),
+        },
         v2::PlayerMutation::RollDieAndIgnore { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-roll-die-and-ignore",
         )),
@@ -3215,6 +3243,21 @@ fn lower_player_mutation_inner(
                 return Err(LoweringError::Unsupported(
                     "v2:stage4c:player-mutation-choose-from-named-options",
                 ));
+            }
+            if *secret && !*unique_not_chosen {
+                let chooser = atoms::lower_player_ref(player, acc, ctx)?;
+                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    chooser,
+                    EnginePlayerMutation::KeywordAction(
+                        spellwake_engine::toolbox::PlayerKeywordAction::SecretChoice {
+                            domain: spellwake_engine::toolbox::SecretChoiceDomain::NamedOptions(
+                                options.clone(),
+                            ),
+                            include_target_player: false,
+                        },
+                    ),
+                ))));
+                return Ok(());
             }
             let chooser = atoms::lower_player_ref(player, acc, ctx)?;
             let bind_to = ctx.alloc_binding()?;
@@ -3373,10 +3416,296 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::DoTheSameWith(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-do-the-same-with",
         )),
-        v2::PlayerMutation::LifePayMaxBound(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-life-pay-max-bound",
-        )),
+        v2::PlayerMutation::LifePayMaxBound(bound_expr) => {
+            let bound = value::lower_value_expr(bound_expr, ctx)?;
+            let mut patched = false;
+            for ins in acc.instructions.iter_mut().rev().take(3) {
+                if let Instruction::PromptChoice(spec) = ins
+                    && let PromptDomain::Number { max, .. } = &mut spec.domain
+                {
+                    let prev_max = max.as_ref().clone();
+                    **max = EngineValueExpr::conditional(
+                        prev_max.clone(),
+                        Comparison::LessOrEqual,
+                        bound.clone(),
+                        prev_max,
+                        bound.clone(),
+                    );
+                    patched = true;
+                    break;
+                }
+            }
+            if patched {
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-life-pay-max-bound",
+                ))
+            }
+        }
     }
+}
+
+pub(crate) fn merge_scoped_duration<'a>(
+    outer: &'a v2::Duration,
+    inner: &'a v2::Duration,
+) -> LowerResult<&'a v2::Duration> {
+    if matches!(inner, v2::Duration::Instant | v2::Duration::Permanent)
+        || inner == outer
+        || (matches!(
+            inner,
+            v2::Duration::UntilEndOfTurn
+                | v2::Duration::UntilEndOfCombat
+                | v2::Duration::DuringThatCombat
+                | v2::Duration::DuringNextCombatOf(_)
+                | v2::Duration::UntilEndOfThatTurn
+        ) && matches!(
+            outer,
+            v2::Duration::UntilEndOfCombat
+                | v2::Duration::UntilYourNextTurn
+                | v2::Duration::UntilYourNextEndStep
+                | v2::Duration::UntilYourNextUpkeep
+                | v2::Duration::UntilEndOfNextTurn
+                | v2::Duration::UntilEndOfPlayersNextTurn(_)
+                | v2::Duration::UntilNextTurnOf(_)
+                | v2::Duration::UntilPlayersNextEndStep(_)
+                | v2::Duration::DuringNextTurnOf(_)
+                | v2::Duration::ForAsLongAs(_)
+                | v2::Duration::ForAsLongAsExiled
+                | v2::Duration::DuringAnyTurnWhenCondition(_)
+        ))
+        || (matches!(outer, v2::Duration::UntilEndOfTurn)
+            && matches!(inner, v2::Duration::WhileRemainsOnTopOfLibrary(_)))
+        || (matches!(outer, v2::Duration::ForAsLongAs(_))
+            && matches!(
+                inner,
+                v2::Duration::UntilYourNextTurn
+                    | v2::Duration::UntilYourNextEndStep
+                    | v2::Duration::UntilYourNextUpkeep
+                    | v2::Duration::UntilEndOfNextTurn
+                    | v2::Duration::UntilSourceLeaves
+            ))
+        || (matches!(outer, v2::Duration::UntilEndOfNextTurn)
+            && matches!(inner, v2::Duration::UntilYourNextTurn))
+    {
+        Ok(outer)
+    } else {
+        Err(LoweringError::Unsupported("v2:scoped-duration-conflict"))
+    }
+}
+
+/// Lower multi-player `Effect::SecretlyChoose` (e.g. Menacing Ogre, Wheel of Misfortune) into
+/// [`PlayerKeywordAction::SecretChoice`].
+pub(crate) fn try_lower_multiplayer_secret_choice(
+    chooser: v2::PlayerRef,
+    kind: &v2::ChoiceKind,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    if !matches!(
+        chooser,
+        v2::PlayerRef::EachPlayer | v2::PlayerRef::EachOpponent | v2::PlayerRef::EachOtherPlayer
+    ) {
+        return Ok(false);
+    }
+    let min = match kind {
+        v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::Number) => 0u16,
+        v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::NumberAtLeast(n)) => {
+            u16::from(*n)
+        }
+        _ => return Ok(false),
+    };
+    let players = atoms::lower_player_ref(chooser, acc, ctx)?;
+    acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+        players,
+        EnginePlayerMutation::KeywordAction(
+            spellwake_engine::toolbox::PlayerKeywordAction::SecretChoice {
+                domain: spellwake_engine::toolbox::SecretChoiceDomain::Number { min },
+                include_target_player: false,
+            },
+        ),
+    ))));
+    Ok(true)
+}
+
+/// Lower a life-bidding auction prefix (Pain's Reward, Mages' Contest, Illicit Auction) ending
+/// in `Effect::BiddingAction(BiddingActionKind::EndIfHighBidStands)`.
+pub(crate) fn try_lower_bidding_sequence(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    // Prisoner's Dilemma: `ChooseFromNamedOptions(secret) + RevealChoicesSimultaneously +
+    // if each opponent chose A { deal X to them } if each opponent chose B { deal Y to them }
+    // otherwise { deal Z to each opponent who chose A }`.
+    if let [
+        first @ v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::ChooseFromNamedOptions { secret: true, .. },
+            ..
+        },
+        second @ v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::RevealChoicesSimultaneously),
+            ..
+        },
+        v2::Effect::BranchCondition {
+            condition: c1 @ v2::ConditionExpr::EachOpponentChoseOption(_),
+            then_body: b1,
+            else_body: e1,
+        },
+        v2::Effect::BranchCondition {
+            condition: c2 @ v2::ConditionExpr::EachOpponentChoseOption(_),
+            then_body: b2,
+            else_body: e2,
+        },
+        v2::Effect::IfPrevious {
+            succeeded: false,
+            body: b3,
+        },
+        ..,
+    ] = effects
+        && e1.is_empty()
+        && e2.is_empty()
+    {
+        let rewrite_them = |body: &[v2::Effect]| -> Vec<v2::Effect> {
+            body.iter()
+                .map(|eff| match eff {
+                    v2::Effect::DealDamage {
+                        source,
+                        target: v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them),
+                        amount,
+                        divided_by,
+                    } => v2::Effect::DealDamage {
+                        source: source.clone(),
+                        target: v2::SubjectRef::Player(v2::PlayerRef::EachOpponent),
+                        amount: amount.clone(),
+                        divided_by: *divided_by,
+                    },
+                    other => other.clone(),
+                })
+                .collect()
+        };
+        let nested = v2::Effect::BranchCondition {
+            condition: c1.clone(),
+            then_body: rewrite_them(b1),
+            else_body: vec![v2::Effect::BranchCondition {
+                condition: c2.clone(),
+                then_body: rewrite_them(b2),
+                else_body: b3.clone(),
+            }],
+        };
+        effect::lower_effects_into(&[first.clone(), second.clone(), nested], acc, ctx)?;
+        return Ok(Some(5));
+    }
+    let Some(end_idx) = effects.iter().take(5).position(|e| {
+        matches!(
+            e,
+            v2::Effect::BiddingAction(v2::BiddingActionKind::EndIfHighBidStands)
+        )
+    }) else {
+        return Ok(None);
+    };
+    let mut each_player = false;
+    let mut any_initial = false;
+    let mut initial_bid: u16 = 0;
+    let mut target_subj: Option<&v2::SubjectRef> = None;
+    let mut include_target_controller = false;
+    let mut saw_bid = false;
+    for eff in &effects[..end_idx] {
+        match eff {
+            v2::Effect::Optional { actor, body }
+                if matches!(
+                    body.as_slice(),
+                    [v2::Effect::MutatePlayer {
+                        mutation: v2::PlayerMutation::BidLife { .. },
+                        ..
+                    }]
+                ) =>
+            {
+                saw_bid = true;
+                if matches!(actor, v2::PlayerRef::EachPlayer) {
+                    each_player = true;
+                }
+                if let [
+                    v2::Effect::MutatePlayer {
+                        mutation:
+                            v2::PlayerMutation::BidLife {
+                                target,
+                                initial_any_number,
+                            },
+                        ..
+                    },
+                ] = body.as_slice()
+                {
+                    if *initial_any_number {
+                        any_initial = true;
+                    }
+                    if let Some(t) = target.as_deref() {
+                        target_subj = Some(t);
+                    }
+                }
+            }
+            v2::Effect::MutatePlayer {
+                player,
+                mutation:
+                    v2::PlayerMutation::BidLife {
+                        target,
+                        initial_any_number,
+                    },
+                ..
+            } => {
+                saw_bid = true;
+                if matches!(player, v2::PlayerRef::EachPlayer) {
+                    each_player = true;
+                }
+                if *initial_any_number {
+                    any_initial = true;
+                }
+                if let Some(t) = target.as_deref() {
+                    target_subj = Some(t);
+                    if !each_player {
+                        include_target_controller = true;
+                    }
+                }
+            }
+            v2::Effect::BiddingAction(v2::BiddingActionKind::Start {
+                initial_bid: start, ..
+            }) => {
+                initial_bid = *start;
+            }
+            v2::Effect::StartingWith { body, .. }
+                if matches!(
+                    body.as_slice(),
+                    [v2::Effect::Optional { body: inner, .. }]
+                        if matches!(
+                            inner.as_slice(),
+                            [v2::Effect::BiddingAction(v2::BiddingActionKind::TopHighBid { .. })]
+                        )
+                ) => {}
+            _ => return Ok(None),
+        }
+    }
+    if !saw_bid {
+        return Ok(None);
+    }
+    if let Some(subj) = target_subj {
+        let _ = atoms::lower_subject_to_query(subj, acc, ctx)?;
+    }
+    let bidders = if each_player {
+        PlayerSelector::Group(AffectedPlayers::EachPlayer)
+    } else {
+        PlayerSelector::Resolving(ResolvingPlayer::Controller)
+    };
+    acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+        bidders,
+        EnginePlayerMutation::KeywordAction(
+            spellwake_engine::toolbox::PlayerKeywordAction::BidLife {
+                initial_bid,
+                any_initial,
+                include_target_controller,
+            },
+        ),
+    ))));
+    Ok(Some(end_idx + 1))
 }
 
 /// Lower `PlayerMutation::GrantPlayPermission` with explicit `any_color` mana spending flag.
@@ -5994,12 +6323,8 @@ fn lower_player_action(
         v2::PlayerActionKind::HideAtLeastOneItem => Err(LoweringError::Unsupported(
             "v2:stage4c:player-action-hide-at-least-one-item",
         )),
-        v2::PlayerActionKind::RevealChoicesSimultaneously => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-action-reveal-choices-simultaneously",
-        )),
-        v2::PlayerActionKind::DetermineHighestAndLowest => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-action-determine-highest-and-lowest",
-        )),
+        v2::PlayerActionKind::RevealChoicesSimultaneously
+        | v2::PlayerActionKind::DetermineHighestAndLowest => Ok(()),
         v2::PlayerActionKind::DraftAdditionalCard => Err(LoweringError::Unsupported(
             "v2:stage4c:player-action-draft-additional-card",
         )),
@@ -6407,6 +6732,19 @@ fn lower_inline_pay_cost(
             let mut pay_spec = AdjustLifeSpec::pay(ps, EngineValueExpr::BoundInt(slot));
             pay_spec.bind_amount = Some(slot);
             acc.push(Instruction::AdjustLife(Box::new(pay_spec)));
+            if ctx.self_antecedent {
+                acc.push(Instruction::UpdateStateTrack {
+                    key: Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                            ObjectQuery::Source,
+                        )),
+                        name: "life_paid_as_entered".to_owned(),
+                    }),
+                    op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                        EngineValueExpr::BoundInt(slot),
+                    )),
+                });
+            }
             ctx.last_succeeded_binding = None;
             Ok(())
         }

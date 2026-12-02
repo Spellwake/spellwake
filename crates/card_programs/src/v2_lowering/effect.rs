@@ -267,11 +267,13 @@ pub(crate) fn lower_effects_into(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if let Some(consumed) = mutation::try_lower_bidding_sequence(effects, acc, ctx)? {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
     if let Some(normalized) = normalize_that_turn_and_eoc_fusions(effects) {
         return lower_effects_into(&normalized, acc, ctx);
     }
-    // Triggered ordered any-target damage (e.g. Drakuseth, Maw of Flames: "4 damage to any
-    // target and 3 damage to each of up to two other targets").
+    // Triggered ordered any-target damage (Drakuseth, Maw of Flames).
     if ctx.in_trigger
         && !acc.target_set
         && acc.instructions.is_empty()
@@ -10188,6 +10190,9 @@ fn lower_one_effect(
             Ok(())
         }
         v2::Effect::SecretlyChoose { chooser, kind, .. } => {
+            if mutation::try_lower_multiplayer_secret_choice(*chooser, kind, acc, ctx)? {
+                return Ok(());
+            }
             let prev_len = acc.instructions.len();
             lower_prompt_choice(*chooser, kind, acc, ctx)?;
             mark_prompts_secret(&mut acc.instructions[prev_len..]);
@@ -22724,46 +22729,7 @@ fn merge_scoped_duration<'a>(
     outer: &'a v2::Duration,
     inner: &'a v2::Duration,
 ) -> LowerResult<&'a v2::Duration> {
-    if matches!(inner, v2::Duration::Instant | v2::Duration::Permanent)
-        || inner == outer
-        || (matches!(
-            inner,
-            v2::Duration::UntilEndOfTurn
-                | v2::Duration::UntilEndOfCombat
-                | v2::Duration::DuringThatCombat
-                | v2::Duration::DuringNextCombatOf(_)
-                | v2::Duration::UntilEndOfThatTurn
-        ) && matches!(
-            outer,
-            v2::Duration::UntilEndOfCombat
-                | v2::Duration::UntilYourNextTurn
-                | v2::Duration::UntilYourNextEndStep
-                | v2::Duration::UntilYourNextUpkeep
-                | v2::Duration::UntilEndOfNextTurn
-                | v2::Duration::UntilEndOfPlayersNextTurn(_)
-                | v2::Duration::UntilNextTurnOf(_)
-                | v2::Duration::UntilPlayersNextEndStep(_)
-                | v2::Duration::DuringNextTurnOf(_)
-                | v2::Duration::ForAsLongAs(_)
-                | v2::Duration::ForAsLongAsExiled
-                | v2::Duration::DuringAnyTurnWhenCondition(_)
-        ))
-        || (matches!(outer, v2::Duration::ForAsLongAs(_))
-            && matches!(
-                inner,
-                v2::Duration::UntilYourNextTurn
-                    | v2::Duration::UntilYourNextEndStep
-                    | v2::Duration::UntilYourNextUpkeep
-                    | v2::Duration::UntilEndOfNextTurn
-                    | v2::Duration::UntilSourceLeaves
-            ))
-        || (matches!(outer, v2::Duration::UntilEndOfNextTurn)
-            && matches!(inner, v2::Duration::UntilYourNextTurn))
-    {
-        Ok(outer)
-    } else {
-        Err(LoweringError::Unsupported("v2:scoped-duration-conflict"))
-    }
+    mutation::merge_scoped_duration(outer, inner)
 }
 
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.

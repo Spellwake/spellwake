@@ -2594,6 +2594,43 @@ impl EffectWindow {
             .get(&frame.entry)
             .and_then(StackPayload::body)
             .map_or(0, |b| b.instructions.len());
+        if let Some((source, kw)) = upkeep_info
+            && matches!(
+                kw,
+                crate::program::UpkeepKeyword::Echo
+                    | crate::program::UpkeepKeyword::CumulativeUpkeep
+            )
+            && let ResolutionPaymentOutcome::Paid(ref payment) = outcome
+        {
+            let mut counts: [RulesInteger; 5] = [0.into(), 0.into(), 0.into(), 0.into(), 0.into()];
+            let mut tally = |mt: ManaType, amt: &RulesInteger| match mt {
+                ManaType::White => counts[0] = counts[0].plus(amt),
+                ManaType::Blue => counts[1] = counts[1].plus(amt),
+                ManaType::Black => counts[2] = counts[2].plus(amt),
+                ManaType::Red => counts[3] = counts[3].plus(amt),
+                ManaType::Green => counts[4] = counts[4].plus(amt),
+                ManaType::Colourless => {}
+            };
+            for s in &payment.spend {
+                tally(s.mana_type, &s.amount);
+            }
+            for s in &payment.restricted_mana {
+                tally(s.mana_type, &s.amount);
+            }
+            const NAMES: [&str; 5] = [
+                "upkeep_mana_W",
+                "upkeep_mana_U",
+                "upkeep_mana_B",
+                "upkeep_mana_R",
+                "upkeep_mana_G",
+            ];
+            for (name, count) in NAMES.iter().zip(counts) {
+                self.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Object(source, (*name).to_owned()),
+                    crate::toolbox::StateTrackValue::Int(count),
+                );
+            }
+        }
         append
             .records
             .push(crate::occurrence::RulesRecord::ResolutionPaymentOutcome {

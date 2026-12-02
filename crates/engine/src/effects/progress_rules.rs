@@ -4378,6 +4378,37 @@ impl EffectWindow {
                     .filter(|(_, amount)| amount.is_positive())
                     .collect()
             }
+            EffectManaYield::LastNotedMana { include_amount } => {
+                let mut produced = BTreeMap::new();
+                if let Some(src_app) = resolve_entry_mana_source(self) {
+                    let src = src_app.object.id();
+                    const SLOTS: [(&str, ManaType); 6] = [
+                        ("noted_mana_W", ManaType::White),
+                        ("noted_mana_U", ManaType::Blue),
+                        ("noted_mana_B", ManaType::Black),
+                        ("noted_mana_R", ManaType::Red),
+                        ("noted_mana_G", ManaType::Green),
+                        ("noted_mana_C", ManaType::Colourless),
+                    ];
+                    for (name, mt) in SLOTS {
+                        let amt =
+                            self.state_tracks
+                                .int_or_zero(&crate::toolbox::StateTrackKey::Object(
+                                    src,
+                                    name.to_owned(),
+                                ));
+                        if amt.is_positive() {
+                            if *include_amount {
+                                produced.insert(mt, amt);
+                            } else {
+                                produced.insert(mt, 1.into());
+                                break;
+                            }
+                        }
+                    }
+                }
+                produced
+            }
             EffectManaYield::Fixed(produced) => produced.clone(),
         };
         let before_snapshot = self.rules_snapshot(None)?;
