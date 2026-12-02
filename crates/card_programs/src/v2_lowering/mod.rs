@@ -7517,4 +7517,136 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+    #[test]
+    fn lane_a_wave_a12_cards_lower_and_validate() {
+        let mut members: Vec<String> = [
+            "Advisor",
+            "Astartes",
+            "Beast",
+            "Berserker",
+            "Demon",
+            "Human",
+            "Hydra",
+            "Insect",
+            "Mutant",
+            "Noble",
+            "Zombie",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        members.sort();
+        let vocab = CreatureTypeVocabulary::new(
+            "v2-lowering-wave-a12-vocab".to_string(),
+            [0u8; 32],
+            members,
+        )
+        .expect("wave a12 vocab");
+        let cases = [
+            (
+                "Khârn the Betrayer",
+                "Legendary Creature — Astartes Berserker",
+                Some("{3}{R}"),
+                Some(("5", "1")),
+                "Berzerker — Khârn the Betrayer attacks or blocks each combat if able.\nSigil of Corruption — When you lose control of Khârn the Betrayer, draw two cards.\nThe Betrayer — If damage would be dealt to Khârn the Betrayer, prevent that damage and an opponent of your choice gains control of it.",
+            ),
+            (
+                "Polukranos, Unchained",
+                "Legendary Creature — Zombie Hydra",
+                Some("{2}{B}{G}"),
+                Some(("0", "0")),
+                "Polukranos enters with six +1/+1 counters on it. It escapes with twelve +1/+1 counters on it instead.\nIf damage would be dealt to Polukranos while it has a +1/+1 counter on it, prevent that damage and remove that many +1/+1 counters from it.\n{1}{B}{G}: Polukranos fights another target creature.\nEscape—{4}{B}{G}, Exile six other cards from your graveyard.",
+            ),
+            (
+                "Bloatfly Swarm",
+                "Creature — Insect Mutant",
+                Some("{3}{B}"),
+                Some(("0", "0")),
+                "Flying\nThis creature enters with five +1/+1 counters on it.\nIf damage would be dealt to this creature while it has a +1/+1 counter on it, prevent that damage, remove that many +1/+1 counters from it, then give each player a rad counter for each +1/+1 counter removed this way.",
+            ),
+            (
+                "Deflecting Palm",
+                "Instant",
+                Some("{R}{W}"),
+                None,
+                "The next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, Deflecting Palm deals that much damage to that source's controller.",
+            ),
+            (
+                "Sokrates, Athenian Teacher",
+                "Legendary Creature — Human Advisor",
+                Some("{1}{W}{U}"),
+                Some(("0", "4")),
+                "Defender\nSokrates has hexproof as long as it's untapped.\nSokratic Dialogue — {T}: Until end of turn, target creature gains \"If this creature would deal combat damage to a player, prevent that damage. This creature's controller and that player each draw half that many cards, rounded down.\"",
+            ),
+            (
+                "Louisoix's Sacrifice",
+                "Instant",
+                Some("{U}"),
+                None,
+                "As an additional cost to cast this spell, sacrifice a legendary creature or pay {2}.\nCounter target activated ability, triggered ability, or noncreature spell.",
+            ),
+            (
+                "Tale's End",
+                "Instant",
+                Some("{1}{U}"),
+                None,
+                "Counter target activated ability, triggered ability, or legendary spell.",
+            ),
+            (
+                "Invoke Justice",
+                "Sorcery",
+                Some("{1}{W}{W}{W}{W}"),
+                None,
+                "Return target permanent card from your graveyard to the battlefield, then distribute four +1/+1 counters among any number of creatures and/or Vehicles target player controls.",
+            ),
+            (
+                "Overblaze",
+                "Instant — Arcane",
+                Some("{3}{R}"),
+                None,
+                "Each time target permanent would deal damage to a permanent or player this turn, it deals double that damage to that permanent or player instead.\nSplice onto Arcane {2}{R}{R}",
+            ),
+            (
+                "Loot, Exuberant Explorer",
+                "Legendary Creature — Beast Noble",
+                Some("{2}{G}"),
+                Some(("1", "4")),
+                "You may play an additional land on each of your turns.\n{4}{G}{G}, {T}: Look at the top six cards of your library. You may reveal a creature card with mana value less than or equal to the number of lands you control from among them and put it onto the battlefield. Put the rest on the bottom in a random order.",
+            ),
+            (
+                "Artificer's Hex",
+                "Enchantment — Aura",
+                Some("{B}"),
+                None,
+                "Enchant Equipment\nAt the beginning of your upkeep, if enchanted Equipment is attached to a creature, destroy that creature.",
+            ),
+            (
+                "Xathrid Demon",
+                "Creature — Demon",
+                Some("{3}{B}{B}{B}"),
+                Some(("7", "7")),
+                "Flying, trample\nAt the beginning of your upkeep, sacrifice a creature other than this creature, then each opponent loses life equal to the sacrificed creature's power. If you can't sacrifice a creature, tap this creature and you lose 7 life.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in &cases {
+            let card = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A12 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

@@ -3463,18 +3463,40 @@ fn strip_of_chosen_player(f: &v2::ObjectFilter) -> (v2::ObjectFilter, Option<v2:
 }
 
 fn strip_among_prior_cards(f: &v2::ObjectFilter) -> (v2::ObjectFilter, bool) {
-    if !f
-        .predicates
+    if f.predicates
         .iter()
         .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards))
     {
-        return (f.clone(), false);
+        let mut cleaned = f.clone();
+        cleaned
+            .predicates
+            .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+        return (cleaned, true);
     }
-    let mut cleaned = f.clone();
-    cleaned
-        .predicates
-        .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
-    (cleaned, true)
+    if f.any_card && f.zones.is_empty() {
+        let mut cleaned = f.clone();
+        let mut lifted = false;
+        for sb in &mut cleaned.stat_bounds {
+            if let v2::ValueExpr::Count(inner) = &mut *sb.value
+                && inner.zones.is_empty()
+                && !inner.any_card
+                && inner.controller.is_some()
+                && inner
+                    .predicates
+                    .iter()
+                    .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards))
+            {
+                inner
+                    .predicates
+                    .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+                lifted = true;
+            }
+        }
+        if lifted {
+            return (cleaned, true);
+        }
+    }
+    (f.clone(), false)
 }
 
 pub(crate) fn is_bindable_prior_action(kind: v2::PriorActionKind) -> bool {

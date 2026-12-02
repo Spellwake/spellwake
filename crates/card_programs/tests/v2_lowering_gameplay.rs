@@ -28575,5 +28575,298 @@ fn wave_c14_flash_puts_creature_onto_battlefield_with_reduced_mana_cost() {
     );
 }
 
+#[test]
+fn lane_a_wave_a12_bloatfly_swarm_prevents_damage_and_gives_rad_for_removed_counters() {
+    use spellwake_engine::effects::CounterKind;
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-a12-bloatfly".to_string(),
+            [1u8; 32],
+            vec!["Insect".to_string(), "Mutant".to_string()],
+        )
+        .expect("vocab"),
+    );
+    let bloatfly = compile_card(
+        &vocab,
+        "Bloatfly Swarm",
+        "Creature — Insect Mutant",
+        Some("{3}{B}"),
+        Some(("0", "0")),
+        "Flying\nThis creature enters with five +1/+1 counters on it.\nIf damage would be dealt to this creature while it has a +1/+1 counter on it, prevent that damage, remove that many +1/+1 counters from it, then give each player a rad counter for each +1/+1 counter removed this way.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bloatfly,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+        10,
+    );
+
+    // Cast Bloatfly Swarm -> enters with 5 +1/+1 counters.
+    let bloatfly_id = object(&game, 1).id();
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bloatfly_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    let bloatfly_id = object(&game, 1).id();
+    assert_eq!(
+        game.execution()
+            .counters_of_kind(bloatfly_id, CounterKind::PlusOne),
+        5.into()
+    );
+
+    // First Bolt (3 damage): prevented, 3 counters removed (2 left), each player gets 3 rad.
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(bloatfly_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        game.execution()
+            .counters_of_kind(bloatfly_id, CounterKind::PlusOne),
+        2.into()
+    );
+    assert_eq!(
+        game.execution()
+            .player_counters_of_kind(ALICE, CounterKind::Rad),
+        3.into()
+    );
+    assert_eq!(
+        game.execution()
+            .player_counters_of_kind(BOB, CounterKind::Rad),
+        3.into()
+    );
+
+    // Second Bolt (3 damage > 2 counters): prevented, only 2 counters removed, so +2 rad (total 5, not 6).
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(bloatfly_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let game = resolve_top(&game);
+    assert_eq!(
+        game.execution()
+            .player_counters_of_kind(ALICE, CounterKind::Rad),
+        5.into(),
+        "Bloatfly Swarm must give rad counters equal to +1/+1 counters actually removed"
+    );
+    assert_eq!(
+        game.execution()
+            .player_counters_of_kind(BOB, CounterKind::Rad),
+        5.into()
+    );
+}
+
+#[test]
+fn lane_a_wave_a12_kharn_the_betrayer_prevents_damage_transfers_control_and_draws() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-a12-kharn".to_string(),
+            [1u8; 32],
+            vec!["Astartes".to_string(), "Berserker".to_string()],
+        )
+        .expect("vocab"),
+    );
+    let kharn = compile_card(
+        &vocab,
+        "Khârn the Betrayer",
+        "Legendary Creature — Astartes Berserker",
+        Some("{3}{R}"),
+        Some(("5", "1")),
+        "Berzerker — Khârn the Betrayer attacks or blocks each combat if able.\nSigil of Corruption — When you lose control of Khârn the Betrayer, draw two cards.\nThe Betrayer — If damage would be dealt to Khârn the Betrayer, prevent that damage and an opponent of your choice gains control of it.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kharn,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        10,
+    );
+
+    let kharn_id = object(&game, 1).id();
+    let alice_hand_before = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+
+    let game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(kharn_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Shock (damage prevented, Bob gains control of Kharn, Sigil of Corruption triggers).
+    let game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+    let kharn_chars = game
+        .execution()
+        .current_characteristics(kharn_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        kharn_chars.controller,
+        Some(BOB),
+        "Kharn the Betrayer must transfer control to Bob when damage is prevented"
+    );
+
+    // Resolve Sigil of Corruption trigger.
+    let game = resolve_top(&game);
+    let alice_hand_after = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        alice_hand_after,
+        alice_hand_before - 1 + 2,
+        "Alice must draw 2 cards from Sigil of Corruption after losing control of Kharn"
+    );
+}
+
+#[test]
+fn lane_a_wave_a12_xathrid_demon_upkeep_cant_sacrifice_taps_and_loses_life() {
+    let vocab = test_vocab();
+    let demon = compile_card(
+        &vocab,
+        "Xathrid Demon",
+        "Creature — Demon",
+        Some("{3}{B}{B}{B}"),
+        Some(("7", "7")),
+        "Flying, trample\nAt the beginning of your upkeep, sacrifice a creature other than this creature, then each opponent loses life equal to the sacrificed creature's power. If you can't sacrifice a creature, tap this creature and you lose 7 life.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: demon,
+        }],
+        &[],
+        10,
+    );
+
+    // Advance from Turn 1 Alice Main1 through Bob's turn to Turn 3 Alice Upkeep.
+    let mut safety = 0usize;
+    while !game.turn().is_some_and(|t| {
+        t.position().number >= 3
+            && game.execution().window().active_player() == ALICE
+            && t.position().step == Step::Upkeep
+    }) {
+        safety += 1;
+        assert!(safety < 400, "failed to reach Alice's upkeep");
+        if game.pending_decision().is_some() {
+            panic!("unexpected decision while advancing to upkeep");
+        }
+        game = pass(&game);
+    }
+
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).tapped(),
+        Some(true),
+        "Xathrid Demon must tap when no other creature can be sacrificed"
+    );
+    assert_eq!(
+        life(&game, ALICE),
+        13.into(),
+        "Alice must lose 7 life when Xathrid Demon cannot sacrifice another creature"
+    );
+    assert_eq!(life(&game, BOB), 20.into());
+}
+
 #[path = "../../../tests/domains/rules-engine/benchmarks/reported-cards/gameplay.rs"]
 mod reported_cards;

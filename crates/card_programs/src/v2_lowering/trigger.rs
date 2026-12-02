@@ -6560,6 +6560,38 @@ fn extract_intervening_if_battlefield_filter(
         {
             super::filter::lower_object_filter(filter, ctx).ok()
         }
+        v2::ConditionExpr::SubjectAttachedTo { subject, target }
+            if is_implicit_or_battlefield_zone(&target.zones)
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::EnchantedCreature
+                            | v2::AnaphoraRef::EnchantedPermanent
+                            | v2::AnaphoraRef::EquippedCreature
+                    )
+                )
+                || matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Group(f)
+                        if f.flags.contains(v2::FilterFlags::ENCHANTED)
+                            || f.flags.contains(v2::FilterFlags::EQUIPPED)
+                ) =>
+        {
+            let lowered = super::filter::lower_object_filter(target, ctx).ok()?;
+            if let spellwake_engine::program::ObjectFilter::Clause(mut c) = lowered
+                && c.relation_predicate.is_none()
+            {
+                c.relation_predicate = Some(spellwake_engine::program::ObjectRelationPredicate {
+                    property: spellwake_engine::program::SharedObjectProperty::AttachedBy,
+                    reference: spellwake_engine::program::RelationReference::AttachedHost,
+                    negated: false,
+                    match_all: false,
+                });
+                Some(spellwake_engine::program::ObjectFilter::Clause(c))
+            } else {
+                None
+            }
+        }
         _ => None,
     }
 }

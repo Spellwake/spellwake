@@ -4916,6 +4916,23 @@ fn lower_damage_replacement_rule(
                     if is_remove_n && condition.is_none() {
                         return Ok(StaticDamageRule::PreventIncomingRemoveNPlusOne);
                     }
+                    if is_remove_n && let Some(cond) = condition {
+                        let sc = lower_static_source_condition(cond, ctx)?;
+                        return Ok(StaticDamageRule::ConditionalModifyDamage {
+                            condition: Box::new(sc),
+                            source: None,
+                            source_controller: PlayerRelation::AnyParticipant,
+                            recipient,
+                            kind: StaticDamageKind::Any,
+                            op: StaticDamageOp::PreventAndFollowup {
+                                mode: DamagePreventMode::All,
+                                followup: DamagePreventFollowup::RemoveCountersFromSource {
+                                    kind: EngineCounterKind::PlusOne,
+                                    per_prevented: true,
+                                },
+                            },
+                        });
+                    }
                 }
 
                 // Counter-addition prevention followup on a permanent recipient
@@ -5027,9 +5044,14 @@ fn lower_damage_replacement_rule(
                     })
                     .collect();
                 let prev_in_trigger = ctx.in_trigger;
+                let prev_trigger_has_obj = ctx.trigger_has_object_subject;
                 ctx.in_trigger = true;
+                if matches!(target, v2::SubjectRef::SelfObject) {
+                    ctx.trigger_has_object_subject = false;
+                }
                 let body_res = lower_effect_body(&folded_rider, ctx);
                 ctx.in_trigger = prev_in_trigger;
+                ctx.trigger_has_object_subject = prev_trigger_has_obj;
                 let mut body = body_res?;
                 normalize_inline_replacement_body(&mut body);
                 if body.target != BodyTarget::None {
@@ -5214,7 +5236,8 @@ fn lower_damage_replacement_rule(
             {
                 return Ok(StaticDamageRule::PreventIncomingCombatAndExile);
             }
-            let (src_flt, src_ctrl) = if is_bare_named_self_damage_source(source) {
+            let is_bare_self_source = is_bare_named_self_damage_source(source);
+            let (src_flt, src_ctrl) = if is_bare_self_source {
                 (
                     Some(ObjectFilter::self_object()),
                     PlayerRelation::AnyParticipant,
@@ -5240,7 +5263,33 @@ fn lower_damage_replacement_rule(
                 Some(t) => lower_damage_recipient(t, ctx)?,
                 None => StaticDamageRecipient::Any,
             };
-            let mut body = lower_effect_body(rider, ctx)?;
+            let rewritten_rider: Vec<v2::Effect> = if is_bare_self_source {
+                rider
+                    .iter()
+                    .map(|eff| {
+                        let mut cloned = eff.clone();
+                        rewrite_its_controller_to_you_in_effect(&mut cloned);
+                        cloned
+                    })
+                    .collect()
+            } else {
+                rider.clone()
+            };
+            let prev_in_trigger = ctx.in_trigger;
+            let prev_trigger_has_participant = ctx.trigger_has_participant;
+            let prev_self_antecedent = ctx.self_antecedent;
+            if is_bare_self_source {
+                ctx.self_antecedent = true;
+            }
+            ctx.in_trigger = true;
+            if matches!(target, Some(v2::SubjectRef::Player(_))) {
+                ctx.trigger_has_participant = true;
+            }
+            let body_res = lower_effect_body(&rewritten_rider, ctx);
+            ctx.in_trigger = prev_in_trigger;
+            ctx.trigger_has_participant = prev_trigger_has_participant;
+            ctx.self_antecedent = prev_self_antecedent;
+            let mut body = body_res?;
             normalize_inline_replacement_body(&mut body);
             if body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
@@ -6446,6 +6495,44 @@ fn normalize_inline_replacement_body(body: &mut ExecutableBody) {
     }
 }
 
+fn rewrite_its_controller_to_you_in_effect(eff: &mut v2::Effect) {
+    let rewrite_player = |p: &mut v2::PlayerRef| {
+        if matches!(
+            p,
+            v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController
+        ) {
+            *p = v2::PlayerRef::You;
+        }
+    };
+    let rewrite_subject = |s: &mut v2::SubjectRef| {
+        if let v2::SubjectRef::Player(p) = s {
+            rewrite_player(p);
+        }
+    };
+    match eff {
+        v2::Effect::ZoneOp { actor, subject, .. } => {
+            rewrite_player(actor);
+            rewrite_subject(subject);
+        }
+        v2::Effect::MutatePlayer { player, .. } | v2::Effect::AdjustLife { player, .. } => {
+            rewrite_player(player);
+        }
+        v2::Effect::DealDamage { target, .. } => {
+            rewrite_subject(target);
+        }
+        v2::Effect::CreateToken { controller, .. } => {
+            rewrite_player(controller);
+        }
+        v2::Effect::Optional { actor, body } => {
+            rewrite_player(actor);
+            for inner in body {
+                rewrite_its_controller_to_you_in_effect(inner);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn is_supported_inline_zone_selection(
     selection: &spellwake_engine::toolbox::ZoneSelection,
 ) -> bool {
@@ -6639,7 +6726,24 @@ fn is_supported_inline_replacement_body_with(
                             spellwake_engine::toolbox::AttachOp::ToObject { ability: None, .. }
                                 | spellwake_engine::toolbox::AttachOp::ToPlayer { .. }
                         )
-                )
+                        | ObjectMutation::Control(
+                            spellwake_engine::toolbox::ControlOp::Gain { .. }
+                        )
+                ) && match &spec.op {
+                    ObjectMutation::Control(
+                        spellwake_engine::toolbox::ControlOp::Gain { controller, duration },
+                    ) => {
+                        is_supported_inline_player_selector(controller)
+                            && matches!(
+                                duration,
+                                spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn
+                                    | spellwake_engine::characteristics::ResolvedDuration::UntilEndOfCombat
+                                    | spellwake_engine::characteristics::ResolvedDuration::NoStatedDuration
+                                    | spellwake_engine::characteristics::ResolvedDuration::WhileControllingAbilitySource
+                            )
+                    }
+                    _ => true,
+                }
         }
         Instruction::SearchLibrary { .. } => true,
         Instruction::ApplyContinuous(spec) => {

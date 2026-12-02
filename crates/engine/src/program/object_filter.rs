@@ -1604,6 +1604,8 @@ pub enum SharedObjectProperty {
     CanBeEnchantedBy,
     /// Candidate is attacking the same player, planeswalker, or battle as the reference creature.
     AttackedTarget,
+    /// Candidate permanent has the reference permanent attached to it.
+    AttachedBy,
 }
 
 /// Reference object(s) against which [`ObjectRelationPredicate`] compares a candidate.

@@ -8570,6 +8570,9 @@ pub(crate) fn objects_share_property(
                 _ => false,
             }
         }),
+        SharedObjectProperty::AttachedBy => {
+            reference.attached_to == Some(TargetRef::Object(cand.object))
+        }
     }
 }
 

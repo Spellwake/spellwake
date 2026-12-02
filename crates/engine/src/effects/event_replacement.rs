@@ -306,7 +306,24 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                             crate::toolbox::AttachOp::ToObject { ability: None, .. }
                                 | crate::toolbox::AttachOp::ToPlayer { .. }
                         )
-                )
+                        | crate::toolbox::ObjectMutation::Control(
+                            crate::toolbox::ControlOp::Gain { .. }
+                        )
+                ) && match &spec.op {
+                    crate::toolbox::ObjectMutation::Control(
+                        crate::toolbox::ControlOp::Gain { controller, duration },
+                    ) => {
+                        is_supported_inline_player_selector(controller)
+                            && matches!(
+                                duration,
+                                crate::characteristics::ResolvedDuration::UntilEndOfTurn
+                                    | crate::characteristics::ResolvedDuration::UntilEndOfCombat
+                                    | crate::characteristics::ResolvedDuration::NoStatedDuration
+                                    | crate::characteristics::ResolvedDuration::WhileControllingAbilitySource
+                            )
+                    }
+                    _ => true,
+                }
         }
         Instruction::ApplyContinuous(spec) => {
             if let Some(emblem_players) = &spec.as_emblem {
@@ -1962,10 +1979,10 @@ impl EffectWindow {
                 Ok(event_amount.cloned().unwrap_or_else(|| 0.into()))
             }
             ValueExpr::EventValue(EventValueKind::LastActionCount) => {
-                if let Some(amount) = event_amount {
-                    Ok(amount.clone())
-                } else if let Some(count) = inline_env.last_action_count {
+                if let Some(count) = inline_env.last_action_count {
                     Ok(RulesInteger::from_usize(count))
+                } else if let Some(amount) = event_amount {
+                    Ok(amount.clone())
                 } else {
                     Ok(0.into())
                 }
@@ -3397,6 +3414,87 @@ impl EffectWindow {
                                 }
                             }
                             inline_env.last_action_count = Some(attached_count);
+                        }
+                        crate::toolbox::ObjectMutation::Control(
+                            crate::toolbox::ControlOp::Gain {
+                                controller,
+                                duration,
+                            },
+                        ) => {
+                            let new_ctrl = self
+                                .resolve_inline_players_env(controller, rep, inline_env)?
+                                .into_iter()
+                                .next();
+                            let affected: BTreeSet<ObjectId> = targets
+                                .into_iter()
+                                .filter(|id| {
+                                    self.window
+                                        .cards()
+                                        .get(*id)
+                                        .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
+                                })
+                                .collect();
+                            let mut changed = 0usize;
+                            if let Some(seat) = new_ctrl
+                                && !affected.is_empty()
+                            {
+                                let dur = match duration {
+                                    crate::characteristics::ResolvedDuration::UntilEndOfTurn => {
+                                        crate::characteristics::ResolvedDuration::UntilEndOfTurn
+                                    }
+                                    crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
+                                        crate::characteristics::ResolvedDuration::UntilEndOfCombat
+                                    }
+                                    crate::characteristics::ResolvedDuration::WhileControllingAbilitySource => {
+                                        match rep.source.and_then(|source| {
+                                            self.window
+                                                .cards()
+                                                .get(source)
+                                                .and_then(GameObject::control_epoch)
+                                                .map(|epoch| (source, epoch))
+                                        }) {
+                                            Some((source, epoch)) => {
+                                                crate::characteristics::ResolvedDuration::WhileSourceControlled {
+                                                    source,
+                                                    controller: rep.controller,
+                                                    epoch,
+                                                }
+                                            }
+                                            None => crate::characteristics::ResolvedDuration::NoStatedDuration,
+                                        }
+                                    }
+                                    _ => crate::characteristics::ResolvedDuration::NoStatedDuration,
+                                };
+                                changed = affected.len();
+                                let before = self.rules_snapshot(None)?;
+                                let effect = self.characteristics.add_effect_for_objects(
+                                    synthetic_entry,
+                                    affected,
+                                    crate::characteristics::ResolvedParts(vec![
+                                        crate::characteristics::ResolvedPart::Control(seat),
+                                    ]),
+                                    dur,
+                                )?;
+                                self.emit_from(
+                                    cause.clone(),
+                                    &before,
+                                    None,
+                                    append,
+                                    |previous, current, _| {
+                                        let appearances =
+                                            occurrence_flow::characteristic_appearance_changes(
+                                                previous,
+                                                current,
+                                                effect.affected.iter().copied(),
+                                            )?;
+                                        Ok(vec![RulesOccurrence::ContinuousEffectCreated {
+                                            effect,
+                                            appearances,
+                                        }])
+                                    },
+                                )?;
+                            }
+                            inline_env.last_action_count = Some(changed);
                         }
                         _ => {}
                     }
