@@ -8787,4 +8787,188 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_c_wave_c18_cross_lane_sweep_cards_compile_and_validate() {
+        let mut labels: Vec<String> = [
+            "Bear",
+            "Beast",
+            "Berserker",
+            "Cat",
+            "Citizen",
+            "Elk",
+            "Human",
+            "Kavu",
+            "Mutant",
+            "Samurai",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        labels.sort();
+        labels.dedup();
+        let vocab = CreatureTypeVocabulary::new("v2-c18-vocab".into(), [18u8; 32], labels)
+            .expect("c18 vocab");
+        let cases = [
+            (
+                "Chomping Kavu",
+                "Creature — Kavu",
+                Some("{3}{G}"),
+                Some(("3", "3")),
+                "Backup 1\nThis creature can't be blocked by creatures with power 2 or less.",
+            ),
+            (
+                "Streetwise Negotiator",
+                "Creature — Cat Citizen",
+                Some("{1}{G}"),
+                Some(("0", "2")),
+                "Backup 1\nThis creature assigns combat damage equal to its toughness rather than its power.",
+            ),
+            (
+                "Errant Minion",
+                "Enchantment — Aura",
+                Some("{2}{U}"),
+                None,
+                "Enchant creature\nAt the beginning of the upkeep of enchanted creature's controller, that player may pay any amount of mana. This Aura deals 2 damage to that player. Prevent X of that damage, where X is the amount of mana that player paid this way.",
+            ),
+            (
+                "Power Leak",
+                "Enchantment — Aura",
+                Some("{1}{U}"),
+                None,
+                "Enchant enchantment\nAt the beginning of the upkeep of enchanted enchantment's controller, that player may pay any amount of mana. This Aura deals 2 damage to that player. Prevent X of that damage, where X is the amount of mana that player paid this way.",
+            ),
+            (
+                "Yuriko, Blade of the Mighty",
+                "Legendary Creature — Human Samurai",
+                Some("{1}{W}{B}"),
+                Some(("2", "3")),
+                "During combat, players can't cast spells or activate abilities that aren't mana abilities.\nWhenever a creature you control attacks a player alone, it gains double strike until end of turn.",
+            ),
+            (
+                "Jiang Yanggu, Alone",
+                "Legendary Creature — Human Berserker",
+                Some("{2}{R}"),
+                Some(("2", "2")),
+                "Menace\nWhenever a creature you control attacks a player alone, discard a card, then draw a card. Then put a +1/+1 counter on that creature for each card you've discarded this turn.",
+            ),
+            (
+                "Watchful Radstag",
+                "Creature — Elk Mutant",
+                Some("{2}{G}"),
+                Some(("2", "2")),
+                "Evolve\nWhenever this creature evolves, create a token that's a copy of it.",
+            ),
+            (
+                "Renegade Krasis",
+                "Creature — Beast Mutant",
+                Some("{1}{G}{G}"),
+                Some(("3", "2")),
+                "Evolve\nWhenever this creature evolves, put a +1/+1 counter on each other creature you control with a +1/+1 counter on it.",
+            ),
+            (
+                "Thassa's Intervention",
+                "Instant",
+                Some("{X}{U}{U}"),
+                None,
+                "Choose one —\n• Look at the top X cards of your library. Put up to two of them into your hand and the rest on the bottom of your library in a random order.\n• Counter target spell unless its controller pays twice {X}.",
+            ),
+            (
+                "Melee",
+                "Instant",
+                Some("{4}{R}"),
+                None,
+                "Cast this spell only during combat on your turn before blockers are declared.\nYou choose which creatures block this combat and how those creatures block.\nWhenever a creature attacks and isn't blocked this combat, untap it and remove it from combat.",
+            ),
+            (
+                "Edgar's Awakening",
+                "Sorcery",
+                Some("{3}{B}{B}"),
+                None,
+                "Return target creature card from your graveyard to the battlefield.\nWhen you discard this card, you may pay {B}. When you do, return target creature card from your graveyard to your hand.",
+            ),
+            (
+                "Evendo, Waking Haven",
+                "Land — Planet",
+                None,
+                None,
+                "This land enters tapped.\n{T}: Add {G}.\nStation (Tap another creature you control: Put charge counters equal to its power on this Planet. Station only as a sorcery.)\n12+ | {G}, {T}: Add {G} for each creature you control.",
+            ),
+            (
+                "Uthros, Titanic Godcore",
+                "Land — Planet",
+                None,
+                None,
+                "This land enters tapped.\n{T}: Add {U}.\nStation (Tap another creature you control: Put charge counters equal to its power on this Planet. Station only as a sorcery.)\n12+ | {U}, {T}: Add {U} for each artifact you control.",
+            ),
+            (
+                "Nahiri's Lithoforming",
+                "Sorcery",
+                Some("{X}{R}{R}"),
+                None,
+                "Sacrifice X lands. For each land sacrificed this way, draw a card. You may play X additional lands this turn. Lands you control enter tapped this turn.",
+            ),
+            (
+                "Remand",
+                "Instant",
+                Some("{1}{U}"),
+                None,
+                "Counter target spell. If that spell is countered this way, put it into its owner's hand instead of into that player's graveyard.\nDraw a card.",
+            ),
+            (
+                "Rites of Initiation",
+                "Instant",
+                Some("{R}"),
+                None,
+                "Discard any number of cards at random. Creatures you control get +1/+0 until end of turn for each card discarded this way.",
+            ),
+            (
+                "Truce",
+                "Instant",
+                Some("{2}{W}"),
+                None,
+                "Each player may draw up to two cards. For each card less than two a player draws this way, that player gains 2 life.",
+            ),
+            (
+                "Temporary Truce",
+                "Sorcery",
+                Some("{1}{W}"),
+                None,
+                "Each player may draw up to two cards. For each card less than two a player draws this way, that player gains 2 life.",
+            ),
+            (
+                "Prismatic Boon",
+                "Instant",
+                Some("{X}{W}{U}"),
+                None,
+                "Choose a color. X target creatures gain protection from the chosen color until end of turn.",
+            ),
+            (
+                "Bathe in Light",
+                "Instant",
+                Some("{1}{W}"),
+                None,
+                "Radiance — Choose a color. Target creature and each other creature that shares a color with it gain protection from the chosen color until end of turn.",
+            ),
+        ];
+        let mut failures: Vec<String> = Vec::new();
+        for (name, type_line, mana_cost, pt, oracle) in cases {
+            let spec = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_inventory(&spec, None, &vocab, true) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 18 (C18) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

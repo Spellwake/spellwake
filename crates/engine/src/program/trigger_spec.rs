@@ -117,6 +117,8 @@ pub enum AttackTriggerMode {
     WithStrongerCreature,
     /// Exactly one creature declared as an attacker by controller (Exalted / attacks alone).
     Alone,
+    /// Exactly one creature declared as an attacker by controller, attacking a player directly.
+    AloneAtPlayer,
     /// One or more controlled creatures of `CreatureTypeId` attack (captures group).
     GroupSubtype(CreatureTypeId),
     /// Controller attacks with creatures of total power at least `u16`.
@@ -354,6 +356,8 @@ pub enum StatusTriggerKind {
     LostControl(PlayerRelation),
     /// Equipment or Aura becomes unattached from a permanent.
     BecomesUnattached,
+    /// Permanent evolves (CR 702.100a: puts a +1/+1 counter on itself with its evolve ability).
+    Evolves,
 }
 
 /// Keyword-owned trigger event with specialized rules semantics.

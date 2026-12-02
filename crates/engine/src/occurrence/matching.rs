@@ -2075,6 +2075,19 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
+                AttackTriggerMode::AloneAtPlayer => {
+                    if let ([attack], [member]) = (selected.as_slice(), membership.as_slice())
+                        && member.combatant().controller() == controller
+                        && member.combatant().object() == attack.attacker
+                        && attack.defending_planeswalker.is_none()
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(attack.defender),
+                            related: TriggerRelated::AttackedAlone(attack.attacker),
+                        });
+                    }
+                }
                 AttackTriggerMode::WithAtLeastOthers(minimum) => {
                     if selected.len() > usize::from(minimum)
                         && selected
@@ -4776,6 +4789,23 @@ pub(super) fn match_trigger_event(
             }
             StatusTriggerKind::BecomesRenowned => {
                 if let RulesOccurrence::BecameRenowned { object } = value
+                    && after.appearance(*object).is_some_and(|app| {
+                        subject.matches_appearance_with_names(source, controller, &app, after)
+                    })
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: after
+                            .evaluated
+                            .get(*object)
+                            .and_then(|v| v.controller)
+                            .or(Some(controller)),
+                        related: TriggerRelated::StateTriggerSource(*object),
+                    });
+                }
+            }
+            StatusTriggerKind::Evolves => {
+                if let RulesOccurrence::CreatureEvolved { object } = value
                     && after.appearance(*object).is_some_and(|app| {
                         subject.matches_appearance_with_names(source, controller, &app, after)
                     })

@@ -446,6 +446,18 @@ pub(crate) fn lower_object_mutation(
                     })));
                     return Ok(());
                 }
+                if let v2::SubjectRef::Compound(parts) = subject
+                    && !parts.is_empty()
+                    && !parts.iter().any(atoms::is_player_subject)
+                {
+                    for part in parts {
+                        let recipients = lower_chosen_color_protection_recipients(part, acc, ctx)?;
+                        acc.push(Instruction::ApplyContinuous(Box::new(
+                            ApplyContinuousSpec::chosen_color_protection(recipients, dur.clone()),
+                        )));
+                    }
+                    return Ok(());
+                }
                 let recipients = lower_chosen_color_protection_recipients(subject, acc, ctx)?;
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::chosen_color_protection(recipients, dur),
@@ -2974,11 +2986,35 @@ fn lower_player_mutation_inner(
             Ok(())
         }
         v2::PlayerMutation::AdditionalLandPlay(extra) => {
-            if *extra == 0 {
-                return Err(LoweringError::Unsupported("v2:additional-land-play-zero"));
-            }
             let dur = duration_default_eot(duration, ctx)?;
             let rp = atoms::lower_resolving_player(player, acc, ctx)?;
+            if *extra == 0 {
+                // `AdditionalLandPlay(0)` represents "X additional lands" (e.g. Nahiri's Lithoforming).
+                let one_land = ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::temporary_rule(
+                            TemporaryRuleKind::AdditionalLandPlay {
+                                player: rp,
+                                count: 1,
+                            },
+                            dur,
+                        ),
+                    ))],
+                );
+                let x_expr = value::lower_value_expr(&v2::ValueExpr::Var(v2::VarName::X), ctx)?;
+                acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                    body: one_land,
+                    count: Some(x_expr),
+                    continue_if: None,
+                    check_before_first: false,
+                    optional_repeat_by: None,
+                    reset_continue_slot: None,
+                    max_iterations: 256,
+                    completed_iterations: 0,
+                })));
+                return Ok(());
+            }
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::AdditionalLandPlay {
@@ -4084,8 +4120,7 @@ fn lower_chosen_color_protection_recipients(
                     zone: TargetZone::Battlefield,
                     ..
                 }
-            ) || !matches!(tc, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1))
-            {
+            ) {
                 return Err(LoweringError::Unsupported(
                     "v2:chosen-color-protection-target",
                 ));

@@ -5745,6 +5745,7 @@ impl ExecutableBody {
                         crate::toolbox::DamageTargetQuery::BoundTargets(_) => None,
                         crate::toolbox::DamageTargetQuery::Targets => Some(match &self.target {
                             BodyTarget::Player { .. } => OperandFamily::Player,
+                            BodyTarget::MultiTarget(_) => OperandFamily::DamageRecipient,
                             _ => toolbox_object_target_family(&self.target)?,
                         }),
                         crate::toolbox::DamageTargetQuery::Objects(q) => {
@@ -9291,15 +9292,26 @@ impl ExecutableBody {
                         instruction,
                         Instruction::BranchCondition { .. } | Instruction::ApplyContinuous(_)
                     ));
-                let divided_multi_target_recipient = matches!(
+                let multi_target_damage_recipient = matches!(
                     (&self.target, family),
                     (BodyTarget::MultiTarget(spec), OperandFamily::DamageRecipient)
                         if spec.division_slot.is_some()
+                            || (!spec.slots.is_empty()
+                                && spec.slots.iter().all(|slot| matches!(
+                                    slot.kind,
+                                    SingleTargetKind::Player { .. }
+                                        | SingleTargetKind::PlayerFiltered(_)
+                                        | SingleTargetKind::AnyTarget(_)
+                                        | SingleTargetKind::Object {
+                                            zone: TargetZone::Battlefield,
+                                            ..
+                                        }
+                                )))
                 );
                 if !returned_permanent_followup
                     && !continuous_special_family
                     && !any_target_permanent_followup
-                    && !divided_multi_target_recipient
+                    && !multi_target_damage_recipient
                     && !matches!(
                         (&self.target, family),
                         (

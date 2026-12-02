@@ -4471,12 +4471,24 @@ fn lower_attacks_trigger(
                     if f.controller == Some(ControllerRelation::You)
             );
             let mode = if attacking_alone {
-                if defender_opt.is_some() || or_planeswalker {
+                if or_planeswalker {
                     return Err(LoweringError::Unsupported(
                         "v2:trigger-attacks-alone-with-defender",
                     ));
                 }
-                AttackTriggerMode::Alone
+                match defender_opt {
+                    None => AttackTriggerMode::Alone,
+                    Some(v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer)
+                        if subj_controlled_by_you =>
+                    {
+                        AttackTriggerMode::AloneAtPlayer
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:trigger-attacks-alone-with-defender",
+                        ));
+                    }
+                }
             } else if or_planeswalker {
                 match defender_opt {
                     Some(v2::PlayerRef::You) => AttackTriggerMode::AtControllerOrPlaneswalker,
@@ -5853,7 +5865,7 @@ fn lower_subject_state_trigger(
                 if let Some(rel) = plain_creature_subject_player_rel(subject) {
                     EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Evolved)
                 } else {
-                    return Err(LoweringError::Unsupported("v2:trigger-subject-evolves"));
+                    EngineTriggerSpec::status_changed(f, StatusTriggerKind::Evolves)
                 }
             }
             v2::SubjectTriggerKind::Fights => {

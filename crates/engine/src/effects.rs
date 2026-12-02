@@ -10261,8 +10261,9 @@ impl EffectWindow {
                 self.characteristics.attachments.get(&src)
                     != Some(&crate::targets::TargetRef::Object(id))
             }),
-            SourceRelation::OtherThanAbilitySource => ability_source.is_none_or(|src| id != src),
-            SourceRelation::OtherThanTriggerSource => false,
+            SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
+                ability_source.is_none_or(|src| id != src)
+            }
             SourceRelation::OtherThanTriggerSubject => {
                 self.window
                     .resolving()

@@ -72,6 +72,7 @@ impl StackTargetSelector {
 pub enum CounterDestination {
     Graveyard,
     Exile,
+    Hand,
     Library {
         top: bool,
     },
