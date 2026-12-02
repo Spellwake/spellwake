@@ -2219,12 +2219,48 @@ impl EffectWindow {
                 .get(*id)
                 .is_some_and(|object| object.zone() == ObjectZone::Exile)
         });
+        let mut consumed_groups: Vec<u64> = Vec::new();
+        let mut consumed_objects: Vec<(ObjectId, SeatId)> = Vec::new();
         self.card_play_permissions.retain(|grant| {
-            self.window
+            let still_in_zone = self
+                .window
                 .cards()
                 .get(grant.object)
-                .is_some_and(|object| grant.zone.allows(object.zone()))
+                .is_some_and(|object| grant.zone.allows(object.zone()));
+            if !still_in_zone
+                && let Some(gid) = grant.one_shot_group
+                && !consumed_objects.contains(&(grant.object, grant.player))
+            {
+                consumed_objects.push((grant.object, grant.player));
+                if !consumed_groups.contains(&gid) {
+                    consumed_groups.push(gid);
+                }
+            }
+            still_in_zone
         });
+        if !consumed_groups.is_empty() {
+            let mut evicted_free = Vec::new();
+            self.card_play_permissions.retain(|grant| {
+                let keep = grant
+                    .one_shot_group
+                    .is_none_or(|gid| !consumed_groups.contains(&gid));
+                if !keep && grant.free && grant.zone == CardPlayZone::Exile {
+                    evicted_free.push((grant.object, grant.player));
+                }
+                keep
+            });
+            for pair in evicted_free {
+                let still_free = self.card_play_permissions.iter().any(|g| {
+                    g.object == pair.0
+                        && g.player == pair.1
+                        && g.free
+                        && g.zone == CardPlayZone::Exile
+                });
+                if !still_free {
+                    self.free_exiled_cards.remove(&pair);
+                }
+            }
+        }
         self.exile_play_until_next.retain(|_, (id, _)| {
             self.window
                 .cards()

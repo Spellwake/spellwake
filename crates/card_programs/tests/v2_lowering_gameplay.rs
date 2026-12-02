@@ -59824,3 +59824,872 @@ fn wave_b27_as_transforms_copy_replacement_ludevic_olag() {
         "Base 4/4 + two +1/+1 counters = 6/6"
     );
 }
+
+#[test]
+fn lane_c_w31_feature1_aminatous_augury_one_shot_per_nonland_card_type() {
+    let vocab = Arc::new(test_vocab());
+    let augury = compile_card(
+        &vocab,
+        "Aminatou's Augury",
+        "Sorcery",
+        Some("{6}{U}{U}"),
+        None,
+        "Exile the top eight cards of your library. You may put a land card from among them onto the battlefield. Until end of turn, for each nonland card type, you may cast a spell of that type from among the exiled cards without paying its mana cost.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let sol_ring = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    // Sanity-check Sanar also compiles cleanly with non-empty triggered ability.
+    let sanar = compile_card(
+        &vocab,
+        "Sanar, Innovative First-Year",
+        "Legendary Creature \u{2014} Goblin Wizard",
+        Some("{2}{U}{R}"),
+        Some(("2", "3")),
+        "Vivid \u{2014} At the beginning of your first main phase, reveal cards from the top of your library until you reveal X nonland cards, where X is the number of colors among permanents you control. For each of those colors, you may exile a card of that color from among the revealed cards. Then shuffle. You may cast the exiled cards this turn.",
+    );
+    assert!(
+        !sanar.triggered.is_empty(),
+        "Sanar must emit its Vivid main-phase triggered ability"
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: augury,
+            },
+            // Top 8 of Alice's library (cards 2..=9): 1 Island, 2 Bears, 1 Sol Ring, 4 Islands.
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: island,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2), (ALICE, ManaType::Colourless, 6)],
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2), (ManaType::Colourless, 6)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // Optional: put 1 exiled land onto the battlefield.
+    while let Some(decision) = game.pending_decision() {
+        match decision.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::PromptChoice(frame) => {
+                if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                    candidates, ..
+                } = &frame.domain
+                {
+                    let pick = candidates.first().copied().into_iter().collect();
+                    game = reply(
+                        &game,
+                        DecisionReply::PromptChoice(
+                            spellwake_engine::toolbox::PromptChoiceReply::Objects(pick),
+                        ),
+                    );
+                } else {
+                    panic!("unexpected prompt domain: {:?}", frame.domain);
+                }
+            }
+            other => panic!("unexpected decision frame during Aminatou's Augury: {other:?}"),
+        }
+    }
+
+    // Both Bears (3, 4) and Sol Ring (5) are in Exile.
+    assert_eq!(object(&game, 3).zone(), ObjectZone::Exile);
+    assert_eq!(object(&game, 4).zone(), ObjectZone::Exile);
+    assert_eq!(object(&game, 5).zone(), ObjectZone::Exile);
+
+    // Cast Bear #1 (CardId 3) from Exile for FREE.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Battlefield,
+        "First exiled Creature must be castable for free"
+    );
+
+    // CR 300.1 one-shot per nonland card type: Bear #2 (CardId 4) must NOT be castable now.
+    let second_bear_res = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    });
+    assert!(
+        second_bear_res.is_err(),
+        "Second exiled Creature must be rejected after Creature one-shot permission is consumed"
+    );
+
+    // Sol Ring (Artifact, CardId 5) is a DIFFERENT nonland card type and must STILL be castable for free!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Battlefield,
+        "Exiled Artifact must still be castable for free after Creature permission is used"
+    );
+}
+
+#[test]
+fn lane_c_w31_feature1_hurkyl_card_type_among_cast_spells() {
+    let vocab = Arc::new(test_vocab());
+    let hurkyl = compile_card(
+        &vocab,
+        "Hurkyl, Master Wizard",
+        "Legendary Creature \u{2014} Human Wizard Advisor",
+        Some("{1}{U}{U}"),
+        Some(("2", "4")),
+        "At the beginning of your end step, if you've cast a noncreature spell this turn, reveal the top five cards of your library. For each card type among noncreature spells you've cast this turn, you may put a card of that type from among the revealed cards into your hand. Put the rest on the bottom of your library in a random order.",
+    );
+    let sol_ring = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let enchantment = compile_card(
+        &vocab,
+        "Glorious Anthem Test",
+        "Enchantment",
+        Some("{1}{W}{W}"),
+        None,
+        "Creatures you control get +1/+1.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hurkyl,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sol_ring.clone(),
+            },
+            // Top 5 of library: Sol Ring (Artifact), Enchantment, 3 Islands.
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: enchantment,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: island,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 1)],
+    );
+
+    // Cast Sol Ring (Artifact) this turn so only Artifact is among noncreature spells cast.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Advance to Alice's End step.
+    for _ in 0..40 {
+        if game.turn().is_some_and(|t| t.position().step == Step::End)
+            && !game.execution().window().entries().is_empty()
+        {
+            break;
+        }
+        if matches!(
+            game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            game = pass(&game);
+        }
+    }
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Hurkyl must trigger at end step after casting an Artifact"
+    );
+    game = resolve_top(&game);
+    let mut optional_prompts = 0usize;
+    while let Some(decision) = game.pending_decision() {
+        match decision.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                optional_prompts += 1;
+                game = reply(
+                    &game,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::PromptChoice(frame) => {
+                if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                    candidates, ..
+                } = &frame.domain
+                {
+                    let pick = candidates.first().copied().into_iter().collect();
+                    game = reply(
+                        &game,
+                        DecisionReply::PromptChoice(
+                            spellwake_engine::toolbox::PromptChoiceReply::Objects(pick),
+                        ),
+                    );
+                } else {
+                    panic!("unexpected prompt domain: {:?}", frame.domain);
+                }
+            }
+            other => panic!("unexpected decision frame during Hurkyl: {other:?}"),
+        }
+    }
+    assert_eq!(
+        optional_prompts, 1,
+        "Hurkyl must only prompt for the 1 noncreature card type cast this turn (Artifact)"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "Revealed Artifact must be put into Alice's hand"
+    );
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Library(ALICE),
+        "Revealed Enchantment must stay in library since no Enchantment was cast this turn"
+    );
+}
+
+#[test]
+fn lane_c_w31_feature2_conditional_per_player_targets_geths_summons_and_mysterious_stranger() {
+    let vocab = Arc::new(test_vocab());
+    let geths_summons = compile_card(
+        &vocab,
+        "Geth's Summons",
+        "Sorcery",
+        Some("{3}{B}{B}"),
+        None,
+        "Return up to one target creature card from your graveyard to the battlefield.\nCorrupted \u{2014} For each opponent who has three or more poison counters as you cast this spell, put up to one target creature card from that player's graveyard onto the battlefield under your control.",
+    );
+    let poison_spell = compile_card(
+        &vocab,
+        "Toxic Ping Test",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Each opponent gets three poison counters.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Scenario A: Bob has 3 poison counters -> Geth's Summons returns BOTH Alice's and Bob's graveyard creatures.
+    let mut g_geth = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: poison_spell,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: geths_summons.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 3),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+    );
+    g_geth = advance(
+        &g_geth,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_geth, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_geth = resolve_top(&g_geth);
+
+    let alice_gy_bear = object(&g_geth, 3).id();
+    let bob_gy_bear = object(&g_geth, 4).id();
+    g_geth = advance(
+        &g_geth,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_geth, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 3)]),
+                slot_targets: vec![
+                    vec![TargetRef::Object(alice_gy_bear)],
+                    vec![TargetRef::Object(bob_gy_bear)],
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_geth = resolve_top(&g_geth);
+    while let Some(decision) = g_geth.pending_decision() {
+        match decision.frame() {
+            RuleFrame::PromptChoice(frame) => {
+                if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                    candidates, ..
+                } = &frame.domain
+                {
+                    let pick = candidates.first().copied().into_iter().collect();
+                    g_geth = reply(
+                        &g_geth,
+                        DecisionReply::PromptChoice(
+                            spellwake_engine::toolbox::PromptChoiceReply::Objects(pick),
+                        ),
+                    );
+                } else {
+                    panic!("unexpected Geth's Summons prompt: {:?}", frame.domain);
+                }
+            }
+            other => panic!("unexpected Geth's Summons decision: {other:?}"),
+        }
+    }
+    assert_eq!(object(&g_geth, 3).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g_geth, 4).zone(), ObjectZone::Battlefield);
+
+    // Scenario B: Bob has 0 poison counters -> attempting to supply a second slot target for Bob's graveyard must be rejected,
+    // while supplying only Alice's graveyard slot succeeds.
+    let mut g_uncorrupted = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: geths_summons,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+    );
+    let a_gy = object(&g_uncorrupted, 11).id();
+    let b_gy = object(&g_uncorrupted, 12).id();
+    assert!(
+        g_uncorrupted
+            .advance(GameInput {
+                basis: g_uncorrupted.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastWithResources {
+                    spell: object(&g_uncorrupted, 10).id(),
+                    target: None,
+                    payment: CastingPayment {
+                        mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 3)]),
+                        slot_targets: vec![
+                            vec![TargetRef::Object(a_gy)],
+                            vec![TargetRef::Object(b_gy)],
+                        ],
+                        ..Default::default()
+                    },
+                },
+            })
+            .is_err(),
+        "Uncorrupted Geth's Summons must reject a target in Bob's graveyard when Bob has < 3 poison counters"
+    );
+    g_uncorrupted = advance(
+        &g_uncorrupted,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_uncorrupted, 10).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 3)]),
+                slot_targets: vec![vec![TargetRef::Object(a_gy)]],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_uncorrupted = resolve_top(&g_uncorrupted);
+    while let Some(decision) = g_uncorrupted.pending_decision() {
+        match decision.frame() {
+            RuleFrame::PromptChoice(frame) => {
+                if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                    candidates, ..
+                } = &frame.domain
+                {
+                    let pick = candidates.first().copied().into_iter().collect();
+                    g_uncorrupted = reply(
+                        &g_uncorrupted,
+                        DecisionReply::PromptChoice(
+                            spellwake_engine::toolbox::PromptChoiceReply::Objects(pick),
+                        ),
+                    );
+                } else {
+                    panic!(
+                        "unexpected uncorrupted Geth's Summons prompt: {:?}",
+                        frame.domain
+                    );
+                }
+            }
+            other => panic!("unexpected uncorrupted Geth's Summons decision: {other:?}"),
+        }
+    }
+    assert_eq!(object(&g_uncorrupted, 11).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        object(&g_uncorrupted, 12).zone(),
+        ObjectZone::Graveyard(BOB)
+    );
+
+    // Scenario C: Mysterious Stranger (`ForEachDomain::GraveyardWith`) exiles 1 instant/sorcery from each qualifying graveyard.
+    let stranger = compile_card(
+        &vocab,
+        "Mysterious Stranger",
+        "Creature \u{2014} Human Rogue",
+        Some("{2}{U}{R}"),
+        Some(("2", "3")),
+        "Flash\nWhen this creature enters, for each graveyard with an instant or sorcery card in it, exile target instant or sorcery card from that graveyard. If two or more cards are exiled this way, choose one of them at random and copy it. You may cast the copy without paying its mana cost.",
+    );
+    let lava_spike = compile_card(
+        &vocab,
+        "Lava Spike",
+        "Sorcery \u{2014} Arcane",
+        Some("{R}"),
+        None,
+        "Lava Spike deals 3 damage to target player or planeswalker.",
+    );
+    let mut g_stranger = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(20),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: stranger,
+            },
+            SeedCard {
+                card: CardId(21),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: lava_spike.clone(),
+            },
+            SeedCard {
+                card: CardId(22),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: lava_spike,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+    g_stranger = advance(
+        &g_stranger,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_stranger, 20).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_stranger = resolve_top(&g_stranger);
+    let a_spike = object(&g_stranger, 21).id();
+    let b_spike = object(&g_stranger, 22).id();
+    if let Some(decision) = g_stranger.pending_decision()
+        && matches!(decision.frame(), RuleFrame::TriggerTarget(_))
+    {
+        g_stranger = reply(
+            &g_stranger,
+            DecisionReply::TriggerSlotTargets {
+                slot_targets: vec![
+                    vec![TargetRef::Object(a_spike)],
+                    vec![TargetRef::Object(b_spike)],
+                ],
+                target_division: Vec::new(),
+            },
+        );
+    }
+    g_stranger = resolve_top(&g_stranger);
+    while let Some(decision) = g_stranger.pending_decision() {
+        match decision.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                g_stranger = reply(
+                    &g_stranger,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                );
+            }
+            RuleFrame::PromptChoice(frame) => {
+                if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                    candidates, ..
+                } = &frame.domain
+                {
+                    let pick = candidates.first().copied().into_iter().collect();
+                    g_stranger = reply(
+                        &g_stranger,
+                        DecisionReply::PromptChoice(
+                            spellwake_engine::toolbox::PromptChoiceReply::Objects(pick),
+                        ),
+                    );
+                } else {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    assert_eq!(object(&g_stranger, 21).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g_stranger, 22).zone(), ObjectZone::Exile);
+}
+
+#[test]
+fn lane_c_w31_feature3_mogg_assassin_multi_chooser_and_quenchable_fire_delayed_pop() {
+    let vocab = Arc::new(test_vocab());
+    let mogg_assassin = compile_card(
+        &vocab,
+        "Mogg Assassin",
+        "Creature \u{2014} Goblin Assassin",
+        Some("{2}{R}"),
+        Some(("2", "1")),
+        "Haste\n{T}: You choose target creature an opponent controls, and that opponent chooses target creature. Flip a coin. If you win the flip, destroy the creature you chose. If you lose the flip, destroy the creature your opponent chose.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g_mogg = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mogg_assassin,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[],
+    )
+    .with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![1; 16]));
+    let mogg_id = object(&g_mogg, 1).id();
+    let alice_bear = object(&g_mogg, 2).id();
+    let bob_bear = object(&g_mogg, 3).id();
+    let act_id = first_activated_id(&g_mogg, 1);
+    g_mogg = advance(
+        &g_mogg,
+        ALICE,
+        GameCommand::ActivateSlotTargets {
+            source: mogg_id,
+            ability: act_id,
+            slot_targets: vec![
+                vec![TargetRef::Object(bob_bear)],
+                vec![TargetRef::Object(alice_bear)],
+            ],
+            payment: None,
+        },
+    )
+    .into_state();
+    g_mogg = resolve_top(&g_mogg);
+    let alice_dead = object(&g_mogg, 2).zone() == ObjectZone::Graveyard(ALICE);
+    let bob_dead = object(&g_mogg, 3).zone() == ObjectZone::Graveyard(BOB);
+    assert!(
+        alice_dead ^ bob_dead,
+        "Mogg Assassin coin flip must destroy exactly one of the two chosen creatures (alice_dead={alice_dead}, bob_dead={bob_dead})"
+    );
+
+    // Scenario B: Quenchable Fire targeting Bob deals 3 immediately and 3 more at Alice's next upkeep if Bob declines {U}.
+    let quenchable_fire = compile_card(
+        &vocab,
+        "Quenchable Fire",
+        "Sorcery",
+        Some("{3}{R}"),
+        None,
+        "Quenchable Fire deals 3 damage to target player or planeswalker. It deals an additional 3 damage to that player or planeswalker at the beginning of your next upkeep step unless that player or that planeswalker's controller pays {U} before that step.",
+    );
+    let mut g_fire = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(10),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: quenchable_fire,
+        }],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 3)],
+    );
+    g_fire = advance(
+        &g_fire,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_fire, 10).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 3)]),
+                slot_targets: vec![vec![TargetRef::Player(BOB)]],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_fire = resolve_top(&g_fire);
+    assert_eq!(
+        g_fire.execution().life_total(BOB),
+        Some(&17.into()),
+        "Quenchable Fire must deal 3 initial damage to Bob"
+    );
+
+    // Advance through Bob's turn to Alice's next Upkeep.
+    for _ in 0..80 {
+        if g_fire.execution().window().active_player() == ALICE
+            && g_fire
+                .turn()
+                .is_some_and(|t| t.position().step == Step::Upkeep)
+            && !g_fire.execution().window().entries().is_empty()
+        {
+            break;
+        }
+        if matches!(
+            g_fire.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            g_fire = reply(&g_fire, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g_fire = pass(&g_fire);
+        }
+    }
+    assert_eq!(
+        g_fire.execution().window().entries().len(),
+        1,
+        "Quenchable Fire delayed trigger must fire at Alice's next upkeep"
+    );
+    g_fire = resolve_top(&g_fire);
+    while let Some(decision) = g_fire.pending_decision() {
+        match decision.frame() {
+            RuleFrame::ResolutionPayment(_) => {
+                g_fire = reply(
+                    &g_fire,
+                    DecisionReply::ResolutionPayment(
+                        spellwake_engine::effects::ResolutionPaymentReply::Decline,
+                    ),
+                );
+            }
+            other => panic!("unexpected decision frame during Quenchable Fire upkeep: {other:?}"),
+        }
+    }
+    assert_eq!(
+        g_fire.execution().life_total(BOB),
+        Some(&14.into()),
+        "Quenchable Fire delayed trigger must deal 3 additional damage to Bob when Bob does not pay {{U}}"
+    );
+}

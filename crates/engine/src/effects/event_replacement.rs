@@ -4165,6 +4165,7 @@ impl EffectWindow {
                                         any_color: *any_color,
                                         free: *free,
                                         cast_only: *cast_only,
+                                        one_shot_group: None,
                                     });
                                     if *free && zone == CardPlayZone::Exile {
                                         self.free_exiled_cards.insert(permission);
@@ -4178,6 +4179,7 @@ impl EffectWindow {
                                         any_color: *any_color,
                                         free: *free,
                                         cast_only: *cast_only,
+                                        one_shot_group: None,
                                     });
                                     if *free && zone == CardPlayZone::Exile {
                                         self.free_exiled_cards.insert(permission);

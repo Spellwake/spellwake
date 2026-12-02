@@ -122,6 +122,11 @@ impl MultiTargetSpec {
             {
                 return Err(DefinitionError::InvalidInstruction);
             }
+            if let Some(TargetChooser::ControllerOfSlot(ref_idx)) = slot.chooser
+                && usize::from(ref_idx) >= idx
+            {
+                return Err(DefinitionError::InvalidInstruction);
+            }
             for relation in &slot.relations {
                 let ref_idx = usize::from(relation.referenced_slot());
                 if ref_idx >= idx {
@@ -175,6 +180,8 @@ impl MultiTargetSpec {
 pub enum TargetChooser {
     Opponent,
     RelatedPlayer,
+    /// The controller of the object (or the player) chosen for earlier slot `u8`.
+    ControllerOfSlot(u8),
 }
 
 /// Filter applied to a targeted player slot via [`SingleTargetKind::PlayerFiltered`].
@@ -203,6 +210,7 @@ pub struct TargetSlotSpec {
     pub bind_to: BindingId,
     pub relations: Vec<TargetSlotRelation>,
     pub per_player: Option<AffectedPlayers>,
+    pub per_player_condition: Option<Box<ConditionExpr>>,
     pub chooser: Option<TargetChooser>,
     pub kicker_widened_kind: Option<Box<SingleTargetKind>>,
     pub kicker_widened_max: Option<TargetBound>,
@@ -225,6 +233,7 @@ impl TargetSlotSpec {
             bind_to,
             relations: Vec::new(),
             per_player: None,
+            per_player_condition: None,
             chooser: None,
             kicker_widened_kind: None,
             kicker_widened_max: None,
@@ -288,6 +297,14 @@ impl TargetSlotSpec {
     #[must_use]
     pub const fn with_per_player(mut self, players: AffectedPlayers) -> Self {
         self.per_player = Some(players);
+        self
+    }
+
+    /// Filter seats expanded by [`Self::with_per_player`] using a per-seat [`ConditionExpr`]
+    /// evaluated with [`BindingId::LOOP_PLAYER`] bound to the candidate seat.
+    #[must_use]
+    pub fn with_per_player_condition(mut self, cond: ConditionExpr) -> Self {
+        self.per_player_condition = Some(Box::new(cond));
         self
     }
 }

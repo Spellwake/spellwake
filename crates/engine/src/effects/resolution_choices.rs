@@ -588,6 +588,13 @@ impl EffectWindow {
         role: ResolvingPlayer,
         selection_cursor: Option<&ResolutionCursor>,
     ) -> Result<SeatId, EffectError> {
+        if role == ResolvingPlayer::LoopPlayer
+            && let Some(seat) = selection_cursor
+                .or_else(|| self.resolution_cursor())
+                .and_then(|cursor| cursor.results.loop_player)
+        {
+            return Ok(seat);
+        }
         let index = selection_cursor
             .map(|cursor| cursor.instruction)
             .or_else(|| self.instruction_index());

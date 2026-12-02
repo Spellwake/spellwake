@@ -436,6 +436,7 @@ impl EffectWindow {
                     }
                     _ => CardPlayDuration::WhileInZone,
                 };
+                let one_shot_group = spec.one_shot.then(|| self.alloc_play_permission_group());
                 for obj in locked_objects.unwrap_or_default() {
                     let Some(card) = self.window.cards().get(obj) else {
                         continue;
@@ -478,6 +479,7 @@ impl EffectWindow {
                             any_color: *any_color,
                             free: *free,
                             cast_only: *cast_only,
+                            one_shot_group,
                         });
                         if *free && zone == CardPlayZone::Exile {
                             self.free_exiled_cards.insert(permission);
@@ -491,6 +493,7 @@ impl EffectWindow {
                             any_color: *any_color,
                             free: *free,
                             cast_only: *cast_only,
+                            one_shot_group,
                         });
                         if *free && zone == CardPlayZone::Exile {
                             self.free_exiled_cards.insert(permission);

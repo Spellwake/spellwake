@@ -291,6 +291,12 @@ impl EffectWindow {
             };
             if let Some(affected) = slot.per_player {
                 for seat in self.apnap_affected_seats(actor, affected)? {
+                    if let Some(ref cond) = slot.per_player_condition {
+                        let cursor = super::ResolutionCursor::for_loop_player(seat);
+                        if !self.eval_condition_expr_at(actor, None, cond, Some(&cursor))? {
+                            continue;
+                        }
+                    }
                     clauses.push(ExpandedSlotClause {
                         clause_id: TargetClauseId(next_clause_id),
                         spec_slot_index,
@@ -587,6 +593,8 @@ impl EffectWindow {
         chooser: TargetChooser,
         actor: SeatId,
         trigger_entry: Option<StackEntryId>,
+        prior_slot_target: Option<TargetRef>,
+        evaluated: &EvaluatedCharacteristics,
     ) -> Result<Option<SeatId>, EffectError> {
         match chooser {
             TargetChooser::Opponent => Ok(self
@@ -594,6 +602,20 @@ impl EffectWindow {
                 .into_iter()
                 .next()),
             TargetChooser::RelatedPlayer => Ok(self.active_trigger_related_player(trigger_entry)),
+            TargetChooser::ControllerOfSlot(_) => match prior_slot_target {
+                Some(TargetRef::Player(seat)) => Ok(Some(seat)),
+                Some(TargetRef::Object(id)) => Ok(evaluated
+                    .get(id)
+                    .and_then(|v| v.controller)
+                    .or_else(|| self.window.cards().get(id).map(GameObject::owner))),
+                Some(TargetRef::Stack(entry_id)) => Ok(self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry_id)
+                    .map(StackEntry::controller)),
+                None => Ok(None),
+            },
         }
     }
 
@@ -1348,13 +1370,26 @@ impl EffectWindow {
         } else {
             None
         };
-        let mut candidates_per_clause = Vec::with_capacity(clauses.len());
+        let mut candidates_per_clause: Vec<Vec<TargetRef>> = Vec::with_capacity(clauses.len());
         let mut resolved_choosers = Vec::with_capacity(clauses.len());
         for clause in &clauses {
+            let prior_target = match clause.chooser {
+                Some(TargetChooser::ControllerOfSlot(ref_slot)) => clauses
+                    .iter()
+                    .enumerate()
+                    .find(|(_, c)| c.spec_slot_index == ref_slot)
+                    .and_then(|(idx, _)| candidates_per_clause.get(idx))
+                    .and_then(|cands| cands.first().copied()),
+                _ => None,
+            };
             let chooser_seat = match clause.chooser {
-                Some(chooser) => {
-                    self.resolve_slot_chooser(chooser, actor, excluding_stack_entry)?
-                }
+                Some(chooser) => self.resolve_slot_chooser(
+                    chooser,
+                    actor,
+                    excluding_stack_entry,
+                    prior_target,
+                    evaluated,
+                )?,
                 None => None,
             };
             if clause.chooser.is_some() && chooser_seat.is_none() && clause.min > 0 {
@@ -1484,10 +1519,20 @@ impl EffectWindow {
         let mut next_target_id: u32 = 0;
 
         for (clause, picked) in expanded.iter().zip(per_clause_targets.iter()) {
+            let prior_target = match clause.chooser {
+                Some(TargetChooser::ControllerOfSlot(ref_slot)) => chosen_by_spec_slot
+                    .get(&ref_slot)
+                    .and_then(|v| v.first().map(|(_, t)| *t)),
+                _ => None,
+            };
             let chooser_seat = match clause.chooser {
-                Some(chooser) => {
-                    self.resolve_slot_chooser(chooser, actor, excluding_stack_entry)?
-                }
+                Some(chooser) => self.resolve_slot_chooser(
+                    chooser,
+                    actor,
+                    excluding_stack_entry,
+                    prior_target,
+                    evaluated,
+                )?,
                 None => None,
             };
             if clause.chooser.is_some() && chooser_seat.is_none() && clause.min > 0 {

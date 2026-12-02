@@ -71,6 +71,14 @@ pub(crate) struct LowerCtx<'a> {
     pub bound_x_slot: Option<BindingId>,
     pub last_moved_binding: Option<BindingId>,
     pub last_unchosen_binding: Option<BindingId>,
+    /// Most recent exiled-pool binding (survives partial moves from the exiled pool, e.g. Aminatou's Augury).
+    pub last_exiled_pool_binding: Option<BindingId>,
+    /// Full scanned-card binding from `ExileUntilReveal` (including non-matching revealed cards).
+    pub last_scanned_binding: Option<BindingId>,
+    /// Source object filter from a preceding `BindVariable(ColorCount(filter))` ("those colors").
+    pub last_color_source_filter: Option<spellwake_oracle_compiler::v2::ir::ObjectFilter>,
+    /// Multi-chooser target bindings `(chooser, binding_id)` (e.g. Mogg Assassin).
+    pub chosen_target_slots: Vec<(spellwake_oracle_compiler::v2::ir::PlayerRef, BindingId)>,
     pub last_guess_binding: Option<BindingId>,
     pub one_of_them_pool: Option<(BindingId, BindingId)>,
     pub last_succeeded_binding: Option<BindingId>,
@@ -243,6 +251,10 @@ impl<'a> LowerCtx<'a> {
             bound_x_slot: None,
             last_moved_binding: None,
             last_unchosen_binding: None,
+            last_exiled_pool_binding: None,
+            last_scanned_binding: None,
+            last_color_source_filter: None,
+            chosen_target_slots: Vec::new(),
             last_guess_binding: None,
             one_of_them_pool: None,
             last_succeeded_binding: None,
@@ -341,6 +353,10 @@ impl<'a> LowerCtx<'a> {
         self.trigger_event_kind = None;
         self.color_loop_binding = None;
         self.counter_kind_binding = None;
+        self.last_exiled_pool_binding = None;
+        self.last_scanned_binding = None;
+        self.last_color_source_filter = None;
+        self.chosen_target_slots.clear();
     }
 
     /// Resolve the active `OneOfThem` pool binding: when the prior instruction was itself a
