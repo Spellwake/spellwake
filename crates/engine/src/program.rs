@@ -2870,7 +2870,10 @@ impl InterveningCondition {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EffectManaYield {
     /// Add mana equal to the last activation mana noted on the ability source (Jeweled Amulet / Ice Cauldron).
-    LastNotedMana { include_amount: bool },
+    LastNotedMana {
+        include_amount: bool,
+        restriction: Option<crate::mana::ManaRestriction>,
+    },
     /// Add a fixed mana bundle.
     Fixed(BTreeMap<crate::mana::ManaType, RulesInteger>),
     /// Add mana equal to the printed mana cost of the first object matched by `ObjectQuery` (CR 106.10).
@@ -6673,6 +6676,18 @@ impl ExecutableBody {
                                 }
                             }
                             rf
+                        }
+                        crate::toolbox::PlayerMutation::RandomEvent(
+                            crate::toolbox::RandomEventOp::PutRandomMissingCounter {
+                                subject,
+                                kinds,
+                            },
+                        ) => {
+                            if kinds.is_empty() {
+                                return Err(DefinitionError::InvalidInstruction);
+                            }
+                            subject.validate_vocabulary(vocabulary)?;
+                            None
                         }
                         crate::toolbox::PlayerMutation::RandomEvent(
                             crate::toolbox::RandomEventOp::FlipCoins {

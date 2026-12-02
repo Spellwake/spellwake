@@ -273,6 +273,26 @@ pub(crate) fn lower_effects_into(
     if let Some(normalized) = normalize_that_turn_and_eoc_fusions(effects) {
         return lower_effects_into(&normalized, acc, ctx);
     }
+    if let [
+        v2::Effect::PromptChoice {
+            kind: v2::ChoiceKind::ChooseRandomMissingCounter { .. },
+            ..
+        },
+        v2::Effect::MutateObject {
+            subject: v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+            mutation:
+                v2::ObjectMutation::PutCounters {
+                    kind: v2::CounterKind::Any,
+                    count: v2::ValueExpr::Const(1),
+                },
+            ..
+        },
+        rest @ ..,
+    ] = effects
+    {
+        lower_one_effect(&effects[0], acc, ctx)?;
+        return lower_effects_into(rest, acc, ctx);
+    }
     // Triggered ordered any-target damage (Drakuseth, Maw of Flames).
     if ctx.in_trigger
         && !acc.target_set
@@ -14155,6 +14175,28 @@ fn lower_prompt_choice(
             })));
             Ok(())
         }
+        v2::ChoiceKind::ChooseRandomMissingCounter { subject, kinds } => {
+            if kinds.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:choose-counter-from-list-count",
+                ));
+            }
+            let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            let mut engine_kinds = Vec::with_capacity(kinds.len());
+            for k in kinds {
+                engine_kinds.push(atoms::lower_counter_kind(k)?);
+            }
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                EnginePlayerMutation::RandomEvent(
+                    spellwake_engine::toolbox::RandomEventOp::PutRandomMissingCounter {
+                        subject: Box::new(query),
+                        kinds: engine_kinds,
+                    },
+                ),
+            ))));
+            Ok(())
+        }
         v2::ChoiceKind::ChooseCounterFromList { subject, kinds } => {
             if kinds.is_empty() || kinds.len() > usize::from(u8::MAX) {
                 return Err(LoweringError::Unsupported(
@@ -21176,7 +21218,8 @@ fn body_uses_object_anaphora(effects: &[v2::Effect]) -> bool {
         v2::Effect::PromptChoice { kind, .. } => match kind {
             v2::ChoiceKind::ChooseObject(subj)
             | v2::ChoiceKind::ChooseKeywordAndGrant { subject: subj, .. }
-            | v2::ChoiceKind::ChooseCounterFromList { subject: subj, .. } => {
+            | v2::ChoiceKind::ChooseCounterFromList { subject: subj, .. }
+            | v2::ChoiceKind::ChooseRandomMissingCounter { subject: subj, .. } => {
                 subject_uses_prior_objects(subj)
             }
             v2::ChoiceKind::ChooseBranch(branches)

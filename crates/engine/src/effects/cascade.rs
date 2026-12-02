@@ -93,6 +93,7 @@ impl EffectWindow {
                         | crate::toolbox::PlayerMutation::RandomEvent(
                             crate::toolbox::RandomEventOp::RollDie { .. }
                                 | crate::toolbox::RandomEventOp::FlipCoins { .. }
+                                | crate::toolbox::RandomEventOp::PutRandomMissingCounter { .. }
                         )
                 ) =>
             {
@@ -342,6 +343,7 @@ impl EffectWindow {
                     | crate::toolbox::PlayerMutation::RandomEvent(
                         crate::toolbox::RandomEventOp::RollDie { .. }
                             | crate::toolbox::RandomEventOp::FlipCoins { .. }
+                            | crate::toolbox::RandomEventOp::PutRandomMissingCounter { .. }
                     )
             ),
             _ => false,
@@ -477,26 +479,11 @@ impl EffectWindow {
                     rolls.remove(max_idx);
                 }
             }
-            let cause = EventCause::Instruction {
-                entry: cursor.entry,
-                instruction: cursor.instruction,
-            };
-            let before = self.rules_snapshot(None)?;
-            let mut append = RulesJournal::default();
-            let occs: Vec<RulesOccurrence> = rolls
-                .iter()
-                .map(|&result| RulesOccurrence::DieRolled {
-                    player,
-                    sides: sides.get(),
-                    result,
-                })
-                .collect();
-            if !occs.is_empty() {
-                self.emit_from(cause, &before, None, &mut append, |_, _, _| Ok(occs))?;
-            }
+            let append = RulesJournal::default();
             if let Some(cur) = self.resolution_cursor_mut() {
                 cur.results.last_die_rolls = rolls;
                 cur.results.die_roll_ready = true;
+                cur.results.die_roll_mod_done.clear();
             }
             return Ok((
                 self.progress_rules(
@@ -505,6 +492,61 @@ impl EffectWindow {
                     vec![],
                     DrawJournal::default(),
                     append,
+                )?,
+                entropy,
+            ));
+        }
+        if let Some(Instruction::MutatePlayer(spec)) = self
+            .payloads
+            .get(&work.cursor.entry)
+            .and_then(StackPayload::instructions)
+            .and_then(|ops| ops.get(work.cursor.instruction))
+            .cloned()
+            && let crate::toolbox::PlayerMutation::RandomEvent(
+                crate::toolbox::RandomEventOp::PutRandomMissingCounter { subject, kinds },
+            ) = spec.op
+        {
+            let cursor = work.cursor;
+            let entry = self
+                .window
+                .resolving()
+                .ok_or(EffectError::WrongResolutionFrame)?
+                .clone();
+            self.pending_work = Some(PendingWork::Resolution(cursor.clone()));
+            let objects = self.eval_object_query_at(
+                entry.controller(),
+                Some(&entry),
+                &subject,
+                Some(&cursor),
+            )?;
+            let mut entropy = tape.clone();
+            let chosen_kind = if let Some(&obj) = objects.first() {
+                let eligible: Vec<CounterKind> = kinds
+                    .iter()
+                    .copied()
+                    .filter(|&k| !self.counters_of_kind(obj, k).is_positive())
+                    .collect();
+                if eligible.is_empty() {
+                    None
+                } else {
+                    let (idx, next) = entropy.uniform_index(eligible.len())?;
+                    entropy = next;
+                    Some(eligible[idx])
+                }
+            } else {
+                None
+            };
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.random_counter_kind = chosen_kind;
+                cur.results.random_counter_ready = true;
+            }
+            return Ok((
+                self.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    RulesJournal::default(),
                 )?,
                 entropy,
             ));

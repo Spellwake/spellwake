@@ -549,7 +549,10 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                     v2::PlayerMutation::AddMana(v2::ManaSpec::ColorFromDomain {
                         domain: v2::ManaColorDomain::ExiledWithSelf,
                         ..
-                    }),
+                    })
+                    | v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendPurpose(
+                        v2::ManaSpendPurpose::CastLastExiledWithSelf,
+                    )),
                 ..
             } => true,
             v2::Effect::ZoneOp { subject, count, .. } => {

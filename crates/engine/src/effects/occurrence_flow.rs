@@ -1254,6 +1254,7 @@ impl EffectWindow {
                                 | crate::characteristics::StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
                                 | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
                                 | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
+                        | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
                                 | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
                                 | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage => {}
                                 crate::characteristics::StaticReplacementAction::ReplaceWithBody {
@@ -1414,7 +1415,8 @@ impl EffectWindow {
                             }
                         }
                         crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreLowest
-                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest => {}
+                        | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
+                        | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. } => {}
                     }
                 }
             }
@@ -2995,9 +2997,20 @@ impl EffectWindow {
                     if change.before.object.zone() == ObjectZone::Battlefield
                         && matches!(change.after.object.zone(), ObjectZone::Graveyard(_))
                     {
-                        self.characteristics
-                            .died_this_turn
-                            .insert(change.after.object.id());
+                        let before_id = change.before.object.id();
+                        let after_id = change.after.object.id();
+                        self.characteristics.died_this_turn.insert(after_id);
+                        if let Some(pairs) = &mut self.characteristics.creature_damage_pairs {
+                            let dealers: Vec<ObjectId> = pairs
+                                .iter()
+                                .filter_map(|&(dealer, recip)| {
+                                    (recip == before_id).then_some(dealer)
+                                })
+                                .collect();
+                            for dealer in dealers {
+                                pairs.insert((dealer, after_id));
+                            }
+                        }
                     }
                     if change.before.object.zone() == ObjectZone::Battlefield
                         && change.before.is_creature()

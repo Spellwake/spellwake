@@ -2555,7 +2555,7 @@ impl EffectWindow {
                     }
                     crate::toolbox::PlayerMutation::RandomEvent(
                         crate::toolbox::RandomEventOp::RollDie {
-                            sides: _,
+                            sides,
                             count,
                             mode,
                             bonus,
@@ -2574,6 +2574,8 @@ impl EffectWindow {
                                 if let Some(cur) = self.resolution_cursor_mut() {
                                     cur.results.last_die_roll = Some(0.into());
                                     cur.results.last_die_rolls.clear();
+                                    cur.results.die_roll_mod_done.clear();
+                                    cur.results.die_roll_mod_done.clear();
                                 }
                                 self.advance_instruction()?;
                                 return Ok(StepOutcome::Continue);
@@ -2581,7 +2583,183 @@ impl EffectWindow {
                             self.suspend_for_random_resolution(roller)?;
                             return Ok(StepOutcome::Continue);
                         }
+                        // CR 706.5: Offer optional after-die-roll result modifiers
+                        // (e.g. Xenosquirrels, Night Shift of the Living Dead) before
+                        // finalizing results or emitting DieRolled triggers.
+                        {
+                            let evaluated = self.evaluated_characteristics()?;
+                            let modifiers =
+                                self.collect_die_roll_result_modifiers(&evaluated, roller);
+                            let mut next_mod = None;
+                            'find_mod: for (src_id, mod_cost, delta, once_each_turn) in modifiers {
+                                if once_each_turn
+                                    && self.state_tracks.int_or_zero(
+                                        &crate::toolbox::StateTrackKey::Object(
+                                            src_id,
+                                            "die_roll_mod_turn".to_owned(),
+                                        ),
+                                    ) == RulesInteger::from(self.current_turn_number as i64)
+                                {
+                                    continue;
+                                }
+                                let can_pay = match &mod_cost {
+                                    crate::characteristics::DieRollModifyCost::PayLife(amt) => {
+                                        let req = RulesInteger::from(i64::from(*amt));
+                                        self.life.get(roller).is_some_and(|l| *l >= req)
+                                            && !self
+                                                .life_total_cant_change_players(&evaluated)
+                                                .contains(&roller)
+                                            && !self.life_loss_prohibitions().contains(&roller)
+                                    }
+                                    crate::characteristics::DieRollModifyCost::RemoveCounterFromSource {
+                                        kind,
+                                        count: cnt,
+                                    } => {
+                                        self.counters_of_kind(src_id, *kind)
+                                            >= RulesInteger::from(i64::from(*cnt))
+                                    }
+                                };
+                                if !can_pay {
+                                    continue;
+                                }
+                                for die_idx in 0..cursor_snap.results.last_die_rolls.len() {
+                                    if !cursor_snap
+                                        .results
+                                        .die_roll_mod_done
+                                        .contains(&(src_id, die_idx))
+                                    {
+                                        next_mod = Some((
+                                            src_id,
+                                            die_idx,
+                                            mod_cost,
+                                            delta,
+                                            once_each_turn,
+                                        ));
+                                        break 'find_mod;
+                                    }
+                                }
+                            }
+                            if let Some((src_id, die_idx, mod_cost, delta, once_each_turn)) =
+                                next_mod
+                            {
+                                let cur_val = cursor_snap.results.last_die_rolls[die_idx];
+                                let chosen = self
+                                    .resolution_cursor_mut()
+                                    .and_then(|c| c.chosen_option_index.take());
+                                let Some(choice) = chosen else {
+                                    let inc_val = cur_val.saturating_add(u16::from(delta));
+                                    let mut labels = vec![
+                                        format!("Keep {cur_val}"),
+                                        format!("Increase to {inc_val}"),
+                                    ];
+                                    if cur_val > 0 {
+                                        let dec_val = cur_val.saturating_sub(u16::from(delta));
+                                        labels.push(format!("Decrease to {dec_val}"));
+                                    }
+                                    return Ok(StepOutcome::Pending(self.option_frame(
+                                        entry.id(),
+                                        index,
+                                        roller,
+                                        labels,
+                                    )?));
+                                };
+                                match choice {
+                                    0 => {
+                                        if let Some(cur) = self.resolution_cursor_mut() {
+                                            cur.results.die_roll_mod_done.push((src_id, die_idx));
+                                        }
+                                    }
+                                    1 | 2 => {
+                                        let cause = EventCause::Instruction {
+                                            entry: entry.id(),
+                                            instruction: index,
+                                        };
+                                        match mod_cost {
+                                            crate::characteristics::DieRollModifyCost::PayLife(
+                                                amt,
+                                            ) => {
+                                                self.pay_life_at_cut(
+                                                    roller,
+                                                    RulesInteger::from(i64::from(amt)),
+                                                    cause,
+                                                    None,
+                                                    ctx.append,
+                                                )?;
+                                            }
+                                            crate::characteristics::DieRollModifyCost::RemoveCounterFromSource {
+                                                kind,
+                                                count: cnt,
+                                            } => {
+                                                let amt = ValueExpr::literal(
+                                                    RulesInteger::from(i64::from(cnt)),
+                                                );
+                                                self.remove_counters_from_objects(
+                                                    entry,
+                                                    index,
+                                                    &[src_id],
+                                                    Some(kind),
+                                                    Some(&amt),
+                                                    ctx.append,
+                                                )?;
+                                            }
+                                        }
+                                        let updated = if choice == 1 {
+                                            cur_val.saturating_add(u16::from(delta))
+                                        } else {
+                                            cur_val.saturating_sub(u16::from(delta))
+                                        };
+                                        if let Some(cur) = self.resolution_cursor_mut() {
+                                            if let Some(slot) =
+                                                cur.results.last_die_rolls.get_mut(die_idx)
+                                            {
+                                                *slot = updated;
+                                            }
+                                            if once_each_turn {
+                                                cur.results
+                                                    .die_roll_mod_done
+                                                    .push((src_id, die_idx));
+                                            }
+                                        }
+                                        if once_each_turn {
+                                            self.state_tracks.set(
+                                                crate::toolbox::StateTrackKey::Object(
+                                                    src_id,
+                                                    "die_roll_mod_turn".to_owned(),
+                                                ),
+                                                crate::toolbox::StateTrackValue::Int(
+                                                    RulesInteger::from(
+                                                        self.current_turn_number as i64,
+                                                    ),
+                                                ),
+                                            );
+                                        }
+                                    }
+                                    _ => {
+                                        if let Some(cur) = self.resolution_cursor_mut() {
+                                            cur.results.die_roll_mod_done.push((src_id, die_idx));
+                                        }
+                                    }
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
+                        }
                         let rolls = cursor_snap.results.last_die_rolls.clone();
+                        if !rolls.is_empty() {
+                            let cause = EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            };
+                            let before = self.rules_snapshot(None)?;
+                            let occs: Vec<RulesOccurrence> = rolls
+                                .iter()
+                                .map(|&result| RulesOccurrence::DieRolled {
+                                    player: roller,
+                                    sides: sides.get(),
+                                    result,
+                                })
+                                .collect();
+                            self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occs))?;
+                        }
                         let even_cnt = rolls.iter().filter(|&&v| v % 2 == 0).count();
                         let odd_cnt = rolls.len().saturating_sub(even_cnt);
                         self.state_tracks.set(
@@ -2694,6 +2872,56 @@ impl EffectWindow {
                                 index,
                                 &band.body.instructions,
                             )?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        self.advance_instruction()?;
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::RandomEvent(
+                        crate::toolbox::RandomEventOp::PutRandomMissingCounter { subject, kinds },
+                    ) => {
+                        let cursor_snap = self
+                            .resolution_cursor()
+                            .ok_or(EffectError::WrongResolutionFrame)?
+                            .clone();
+                        let objects = self.eval_object_query_at(
+                            entry.controller(),
+                            Some(entry),
+                            subject,
+                            Some(&cursor_snap),
+                        )?;
+                        if !cursor_snap.results.random_counter_ready {
+                            let has_eligible = objects.first().is_some_and(|&obj| {
+                                kinds
+                                    .iter()
+                                    .any(|&k| !self.counters_of_kind(obj, k).is_positive())
+                            });
+                            if !has_eligible {
+                                self.advance_instruction()?;
+                                return Ok(StepOutcome::Continue);
+                            }
+                            self.suspend_for_random_resolution(entry.controller())?;
+                            return Ok(StepOutcome::Continue);
+                        }
+                        let chosen_kind = self.resolution_cursor_mut().and_then(|cur| {
+                            cur.results.random_counter_ready = false;
+                            cur.results.random_counter_kind.take()
+                        });
+                        if let Some(kind) = chosen_kind
+                            && !objects.is_empty()
+                        {
+                            let put_op = Instruction::MutateObject(Box::new(
+                                crate::toolbox::MutateObjectSpec::all(
+                                    (**subject).clone(),
+                                    crate::toolbox::ObjectMutation::Counters(
+                                        crate::toolbox::CounterOp::Add {
+                                            kind,
+                                            amount: ValueExpr::literal(1),
+                                        },
+                                    ),
+                                ),
+                            ));
+                            self.splice_replacing_current(entry.id(), index, &[put_op])?;
                             return Ok(StepOutcome::Continue);
                         }
                         self.advance_instruction()?;

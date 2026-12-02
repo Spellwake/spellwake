@@ -3410,9 +3410,75 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::CastFromHandWithCostReduction { .. } => Err(LoweringError::Unsupported(
             "v2:static-cast-from-hand-with-cost-reduction",
         )),
-        v2::StaticAbility::AfterDieRollModifyResult { .. } => Err(LoweringError::Unsupported(
-            "v2:static-after-die-roll-modify-result",
-        )),
+        v2::StaticAbility::AfterDieRollModifyResult {
+            cost,
+            delta,
+            once_each_turn,
+        } => {
+            let lowered_cost = match cost {
+                v2::Cost::PayLife(val) => {
+                    let amt =
+                        super::value::lower_value_const(val).and_then(|v| u8::try_from(v).ok());
+                    let Some(amt) = amt.filter(|&a| a > 0) else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-after-die-roll-modify-result",
+                        ));
+                    };
+                    spellwake_engine::characteristics::DieRollModifyCost::PayLife(amt)
+                }
+                v2::Cost::RemoveCounters {
+                    kind,
+                    count,
+                    subject,
+                } if subject.is_none()
+                    || matches!(subject.as_ref(), Some(v2::SubjectRef::SelfObject)) =>
+                {
+                    let Some(cnt) =
+                        super::value::lower_value_const(count).and_then(|v| u8::try_from(v).ok())
+                    else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-after-die-roll-modify-result",
+                        ));
+                    };
+                    let Ok(ck) = super::atoms::lower_counter_kind(kind) else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-after-die-roll-modify-result",
+                        ));
+                    };
+                    if cnt == 0 {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-after-die-roll-modify-result",
+                        ));
+                    }
+                    spellwake_engine::characteristics::DieRollModifyCost::RemoveCounterFromSource {
+                        kind: ck,
+                        count: cnt,
+                    }
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-after-die-roll-modify-result",
+                    ));
+                }
+            };
+            let id = ctx.alloc_static_id();
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id,
+                    event: spellwake_engine::characteristics::ReplaceableEvent::RollDice {
+                        player: AffectedPlayers::One(ResolvingPlayer::Controller),
+                    },
+                    condition: None,
+                    action: spellwake_engine::characteristics::StaticReplacementAction::ModifyDieRollResult {
+                        cost: lowered_cost,
+                        delta: u8::try_from(*delta).map_err(|_| LoweringError::Unsupported("v2:static-after-die-roll-modify-result"))?,
+                        once_each_turn: *once_each_turn,
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::CastWhileSearchingLibrary => Err(LoweringError::Unsupported(
             "v2:static-cast-while-searching-library",
         )),

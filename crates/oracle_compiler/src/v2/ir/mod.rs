@@ -1012,6 +1012,12 @@ pub enum ChoiceKind {
         subject: SubjectRef,
         kinds: Vec<CounterKind>,
     },
+    /// Choose a counter kind at random from `kinds` that `subject` does not yet have
+    /// (e.g. Crystalline Giant).
+    ChooseRandomMissingCounter {
+        subject: SubjectRef,
+        kinds: Vec<CounterKind>,
+    },
     ChooseAbilitiesFromList {
         count: u8,
         keywords: Vec<KeywordSpec>,

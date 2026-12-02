@@ -96,6 +96,37 @@ pub(super) fn try_parse_choose_ext(
         ts.restore(cp);
     }
 
+    // 0a. `choose(s) a kind of counter at random that <subj> doesn't have on it from among <k1>, ..., and <kN>`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["a", "kind", "of", "counter", "at", "random", "that"],
+            &["a", "counter", "at", "random", "that"],
+        ]) && let Ok(subject) = try_parse(ts, parse_subject_ref)
+            && ts.eat_any_phrase(&[
+                &["doesn't", "have", "on", "it", "from", "among"],
+                &["does", "not", "have", "on", "it", "from", "among"],
+                &["doesn't", "already", "have", "on", "it", "from", "among"],
+            ])
+        {
+            let mut kinds = Vec::new();
+            while let Ok(k) = try_parse(ts, parse_counter_kind) {
+                kinds.push(k);
+                let scp = ts.checkpoint();
+                let had_comma = ts.eat_comma();
+                let had_conj = ts.eat_any_word(&["and", "or"]);
+                if !had_comma && !had_conj {
+                    ts.restore(scp);
+                    break;
+                }
+            }
+            if !kinds.is_empty() {
+                return choose(ChoiceKind::ChooseRandomMissingCounter { subject, kinds });
+            }
+        }
+        ts.restore(cp);
+    }
+
     // 0b. `choose(s) <N> abilities from among <kw1>, <kw2>, ..., and <kwN>`
     {
         let cp = ts.checkpoint();

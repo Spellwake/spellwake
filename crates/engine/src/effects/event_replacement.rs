@@ -1388,6 +1388,7 @@ impl EffectWindow {
             | StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
             | StaticReplacementAction::RollExtraDieIgnoreLowest
             | StaticReplacementAction::RollExtraDieIgnoreHighest
+            | StaticReplacementAction::ModifyDieRollResult { .. }
             | StaticReplacementAction::EnterUnderRuleController
             | StaticReplacementAction::RemoveAllMarkedDamage => Ok(false),
         }
@@ -1576,6 +1577,7 @@ impl EffectWindow {
                 }
                 StaticReplacementAction::RollExtraDieIgnoreLowest
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
+                | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::RemoveAllMarkedDamage => {}
             }
@@ -1746,6 +1748,7 @@ impl EffectWindow {
                 | StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
                 | StaticReplacementAction::RollExtraDieIgnoreLowest
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
+                | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::RemoveAllMarkedDamage => {}
             }
@@ -1894,6 +1897,73 @@ impl EffectWindow {
         (ignore_lowest, ignore_highest)
     }
 
+    /// Collect all active battlefield `ModifyDieRollResult` static abilities applying to `roller`
+    /// in deterministic `ObjectId` order (CR 706.5).
+    pub(super) fn collect_die_roll_result_modifiers(
+        &mut self,
+        evaluated: &EvaluatedCharacteristics,
+        roller: SeatId,
+    ) -> Vec<(
+        ObjectId,
+        crate::characteristics::DieRollModifyCost,
+        u8,
+        bool,
+    )> {
+        let mut out = Vec::new();
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                let StaticContinuousAbility::EventReplacement {
+                    event: ReplaceableEvent::RollDice { player },
+                    condition,
+                    action:
+                        StaticReplacementAction::ModifyDieRollResult {
+                            cost,
+                            delta,
+                            once_each_turn,
+                        },
+                    ..
+                } = ab
+                else {
+                    continue;
+                };
+                let player_ok = match player {
+                    AffectedPlayers::One(ResolvingPlayer::Controller) => roller == ctrl,
+                    AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
+                        roller != ctrl
+                    }
+                    AffectedPlayers::EachPlayer
+                    | AffectedPlayers::One(_)
+                    | AffectedPlayers::OpponentsOf(_)
+                    | AffectedPlayers::EachPlayerExcept(_) => true,
+                    AffectedPlayers::BoundSlot(_) => false,
+                };
+                if !player_ok {
+                    continue;
+                }
+                if let Some(cond) = condition
+                    && !self.eval_static_source_condition_at(
+                        evaluated,
+                        cond,
+                        Some(perm.object),
+                        ctrl,
+                        Some(roller),
+                    )
+                {
+                    continue;
+                }
+                out.push((perm.object, cost.clone(), *delta, *once_each_turn));
+            }
+        }
+        out
+    }
+
     /// Check active `ReplaceableEvent::Untap` replacements for `object`.
     /// Returns `Ok(true)` if the untap was replaced/skipped.
     pub(super) fn try_replace_untap_event(
@@ -1958,6 +2028,7 @@ impl EffectWindow {
                 | StaticReplacementAction::ReplaceTokensWithCopyOf { .. }
                 | StaticReplacementAction::RollExtraDieIgnoreLowest
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
+                | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::RemoveAllMarkedDamage => {}
             }

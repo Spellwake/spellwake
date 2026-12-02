@@ -833,6 +833,11 @@ pub struct ManaSpendPredicate {
     pub disallow_generic: bool,
     pub allow_cost_containing_colorless: bool,
     pub allow_cost_containing_x: bool,
+    /// Template flag: resolved at mana-production time to the last card exiled with the source
+    /// permanent (Ice Cauldron).
+    pub only_last_exiled_with_source: bool,
+    /// Concrete restriction: mana may only be spent to cast this specific card object.
+    pub only_specific_card: Option<crate::object_identity::CardId>,
     /// Optional conditional spend rider attached to mana produced under this rule.
     pub spend_rider: Option<ManaSpendRider>,
 }
@@ -861,6 +866,8 @@ impl ManaSpendPredicate {
             && !self.disallow_generic
             && !self.allow_cost_containing_colorless
             && !self.allow_cost_containing_x
+            && !self.only_last_exiled_with_source
+            && self.only_specific_card.is_none()
             && !self.makes_spell_uncounterable
             && self.spell_clauses.is_empty()
             && self.ability_clauses.is_empty()
@@ -888,6 +895,8 @@ impl ManaSpendPredicate {
             || self.allow_cost_containing_colorless
             || self.allow_cost_containing_x
             || self.disallow_generic
+            || self.only_last_exiled_with_source
+            || self.only_specific_card.is_some()
             || self.spend_rider.is_some()
     }
 

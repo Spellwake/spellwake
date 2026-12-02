@@ -3355,6 +3355,12 @@ fn build_source_and_selection(
                     .zones
                     .iter()
                     .any(|z| z.zone == v2::ZoneKind::OutsideTheGame));
+        let singular_hand_card = matches!(subject, v2::SubjectRef::Group(_))
+            && eff_count.is_none()
+            && !is_random
+            && f_clean.any_card
+            && !f_clean.zones.is_empty()
+            && f_clean.zones.iter().all(|z| z.zone == v2::ZoneKind::Hand);
 
         if let v2::SubjectRef::Counted {
             filter: f_raw,
@@ -3458,6 +3464,7 @@ fn build_source_and_selection(
             || is_random
             || singular_extremum_group
             || singular_outside_the_game
+            || singular_hand_card
             || matches!(subject, v2::SubjectRef::Counted { .. })
             || (eff_count.is_some() && constraint.is_some())
         {
@@ -3472,6 +3479,7 @@ fn build_source_and_selection(
                     && (chosen_player.is_some()
                         || singular_extremum_group
                         || singular_outside_the_game
+                        || singular_hand_card
                         || (from_prior && matches!(subject, v2::SubjectRef::Group(_)))));
             let mut max_total_power: Option<Box<EngineValueExpr>> = None;
             if will_prompt {
@@ -3650,6 +3658,7 @@ fn build_source_and_selection(
             } else if chosen_player.is_some()
                 || singular_extremum_group
                 || singular_outside_the_game
+                || singular_hand_card
                 || (from_prior && matches!(subject, v2::SubjectRef::Group(_)))
             {
                 ZoneSelection::Prompt {
