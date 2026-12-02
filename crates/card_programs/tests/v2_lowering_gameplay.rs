@@ -44,6 +44,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Nightmare".to_string(),
         "Phoenix".to_string(),
         "Robot".to_string(),
+        "Clown".to_string(),
+        "Horror".to_string(),
         "Plant".to_string(),
         "Detective".to_string(),
         "Squirrel".to_string(),
@@ -89,6 +91,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Rat".to_string(),
         "Rebel".to_string(),
         "Robot".to_string(),
+        "Clown".to_string(),
+        "Horror".to_string(),
         "Rogue".to_string(),
         "Shaman".to_string(),
         "Shapeshifter".to_string(),
@@ -57534,5 +57538,612 @@ fn wave_b26_snowblind_attacking_vs_nonattacking_snow_land_scaling() {
         pt_atk.derived.toughness,
         2.into(),
         "Attacking Centaur must use defending player's 1 snow land -> 2 toughness"
+    );
+}
+
+#[test]
+fn wave_c30_meld_mechanics_graf_rats_chittering_host_and_separation() {
+    let vocab = test_vocab();
+    let mut graf_rats = compile_card(
+        &vocab,
+        "Graf Rats",
+        "Creature \u{2014} Rat",
+        Some("{1}{B}"),
+        Some(("2", "1")),
+        "At the beginning of combat on your turn, if you both own and control this creature and a creature named Midnight Scavengers, exile them, then meld them into Chittering Host.",
+    );
+    let mut midnight_scavengers = compile_card(
+        &vocab,
+        "Midnight Scavengers",
+        "Creature \u{2014} Eldrazi Horror",
+        Some("{4}{B}"),
+        Some(("3", "3")),
+        "When this creature enters, you may return target creature card with mana value 3 or less from your graveyard to your hand.",
+    );
+    let mut chittering_host = compile_card(
+        &vocab,
+        "Chittering Host",
+        "Creature \u{2014} Eldrazi Horror",
+        Some("{0}"),
+        Some(("5", "6")),
+        "Haste\nMenace\nWhen Chittering Host enters, other creatures you control get +1/+0 and gain menace until end of turn.",
+    );
+    if let spellwake_engine::program::ProgramKind::Permanent(ref mut perm) = chittering_host.kind {
+        perm.casting_cost = None;
+    }
+    graf_rats.meld_partner = Some(
+        spellwake_contracts::names::EnglishCardName::new("Midnight Scavengers".to_owned())
+            .expect("partner"),
+    );
+    graf_rats.transform_back = Some(Box::new(chittering_host.clone()));
+    midnight_scavengers.meld_partner = Some(
+        spellwake_contracts::names::EnglishCardName::new("Graf Rats".to_owned()).expect("partner"),
+    );
+    midnight_scavengers.transform_back = Some(Box::new(chittering_host));
+
+    // CR 712.9: Meld cards have a meld_back_face but cannot transform (reverse_face is None).
+    assert!(graf_rats.meld_back_face().is_some());
+    assert!(graf_rats.reverse_face().is_none());
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let unsummon = compile_card(
+        &vocab,
+        "Unsummon",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Return target creature to its owner's hand.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: graf_rats,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: midnight_scavengers,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: unsummon,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+        ],
+        &[],
+    );
+
+    // Advance from PrecombatMain to BeginningCombat -> Graf Rats trigger fires.
+    game = resolve_top(&game);
+    assert!(
+        !game.execution().window().entries().is_empty(),
+        "Graf Rats meld trigger must be on the stack at BeginningCombat"
+    );
+
+    // Resolve the meld trigger -> both cards exile and return melded as Chittering Host,
+    // and Chittering Host's ETB trigger goes on the stack.
+    game = resolve_top(&game);
+    let host_obj_from_1 = object(&game, 1);
+    let host_obj_from_2 = object(&game, 2);
+    assert_eq!(
+        host_obj_from_1.id(),
+        host_obj_from_2.id(),
+        "Both physical cards must map to the single melded permanent (CR 712.4)"
+    );
+    assert_eq!(host_obj_from_1.zone(), ObjectZone::Battlefield);
+    let host_id = host_obj_from_1.id();
+    let host_chars = game
+        .execution()
+        .current_characteristics(host_id)
+        .expect("chars")
+        .expect("host");
+    assert_eq!(
+        host_chars.power_toughness.as_ref().unwrap().derived.power,
+        5.into()
+    );
+    assert_eq!(
+        host_chars
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .toughness,
+        6.into()
+    );
+    assert_eq!(
+        host_chars.defined.mana_value,
+        7.into(),
+        "CR 202.3c: melded permanent mana value must equal sum of front faces (2 + 5 = 7)"
+    );
+
+    // Resolve Chittering Host's ETB trigger -> Bear gets +1/+0 and menace.
+    game = resolve_top(&game);
+    let bear_chars = game
+        .execution()
+        .current_characteristics(object(&game, 3).id())
+        .expect("chars")
+        .expect("bear");
+    assert_eq!(
+        bear_chars.power_toughness.as_ref().unwrap().derived.power,
+        3.into(),
+        "Chittering Host ETB must pump other creatures +1/+0"
+    );
+    assert!(
+        bear_chars
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Menace),
+        "Chittering Host ETB must grant menace to other creatures"
+    );
+
+    // CR 712.4c: Tap Island for {U} and bounce Chittering Host -> separates back into both physical cards in hand.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&game, 5).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Island,
+            ),
+        },
+    )
+    .into_state();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Object(host_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Hand(ALICE));
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Hand(ALICE));
+    assert_ne!(
+        object(&game, 1).id(),
+        object(&game, 2).id(),
+        "Separated meld components must have distinct ObjectIds in hand"
+    );
+}
+
+#[test]
+fn wave_c30_distinct_die_result_circuits_act() {
+    let vocab = test_vocab();
+    let circuits_act = compile_card(
+        &vocab,
+        "Circuits Act",
+        "Sorcery",
+        Some("{2}{R}"),
+        None,
+        "Roll three six-sided dice. For each different result, create a 1/1 white Clown Robot artifact creature token.",
+    );
+
+    // Entropy [1, 4, 1] -> die rolls (2, 5, 2) -> 2 distinct results (not 3).
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: circuits_act,
+        }],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 2)],
+    )
+    .with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![1, 4, 1]));
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let tokens: Vec<_> = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| {
+            o.zone() == ObjectZone::Battlefield && o.controller() == Some(ALICE) && o.is_token()
+        })
+        .collect();
+    assert_eq!(
+        tokens.len(),
+        2,
+        "Rolls (2, 5, 2) have exactly 2 distinct results, so Circuits Act must create 2 tokens"
+    );
+}
+
+#[test]
+fn wave_c30_color_pair_selection_niv_mizzet_reborn() {
+    let vocab = test_vocab();
+    let niv = compile_card(
+        &vocab,
+        "Niv-Mizzet Reborn",
+        "Legendary Creature \u{2014} Dragon Avatar",
+        Some("{W}{U}{B}{R}{G}"),
+        Some(("6", "6")),
+        "Flying\nWhen Niv-Mizzet enters, reveal the top ten cards of your library. For each color pair, choose a card that's exactly those colors from among them. Put the chosen cards into your hand and the rest on the bottom of your library in a random order.",
+    );
+    let azorius = compile_card(
+        &vocab,
+        "Azorius Bear",
+        "Creature \u{2014} Bear",
+        Some("{W}{U}"),
+        Some(("2", "2")),
+        "",
+    );
+    let boros = compile_card(
+        &vocab,
+        "Boros Bear",
+        "Creature \u{2014} Bear",
+        Some("{R}{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mono_white = compile_card(
+        &vocab,
+        "White Bear",
+        "Creature \u{2014} Bear",
+        Some("{W}"),
+        Some(("1", "1")),
+        "",
+    );
+    let esper = compile_card(
+        &vocab,
+        "Esper Bear",
+        "Creature \u{2014} Bear",
+        Some("{W}{U}{B}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    let mut game = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: niv,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: azorius,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: boros,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mono_white,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: esper,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Green, 1),
+        ],
+        0,
+        Step::PrecombatMain,
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 1),
+                    (ManaType::Blue, 1),
+                    (ManaType::Black, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Green, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Niv-Mizzet Reborn spell -> enters battlefield -> ETB trigger goes on stack.
+    game = resolve_top(&game);
+    // Pass priority to begin resolving ETB trigger -> answer non-trivial guild pair prompts.
+    game = resolve_top(&game);
+    let mut prompts_answered = 0usize;
+    while let Some(decision) = game.pending_decision() {
+        let RuleFrame::PromptChoice(frame) = decision.frame() else {
+            break;
+        };
+        if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } =
+            &frame.domain
+        {
+            prompts_answered += 1;
+            let pick = candidates.first().copied().into_iter().collect();
+            game = reply(
+                &game,
+                DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::Objects(
+                    pick,
+                )),
+            );
+        } else {
+            break;
+        }
+    }
+    assert_eq!(
+        prompts_answered, 2,
+        "Only the two present guild pairs (W/U and R/W) should prompt"
+    );
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Hand(ALICE));
+    assert_eq!(object(&game, 3).zone(), ObjectZone::Hand(ALICE));
+    assert_eq!(object(&game, 4).zone(), ObjectZone::Library(ALICE));
+    assert_eq!(object(&game, 5).zone(), ObjectZone::Library(ALICE));
+}
+
+#[test]
+fn wave_c30_linked_exile_other_card_spellweaver_helix() {
+    let vocab = test_vocab();
+    let helix = compile_card(
+        &vocab,
+        "Spellweaver Helix",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "Imprint \u{2014} When this artifact enters, you may exile two target sorcery cards from a single graveyard.\nWhenever a player casts a card, if it has the same name as one of the cards exiled with this artifact, you may copy the other. If you do, you may cast the copy without paying its mana cost.",
+    );
+    let lava_spike = compile_card(
+        &vocab,
+        "Lava Spike",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Lava Spike deals 3 damage to target player.",
+    );
+    let divination = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "",
+    );
+
+    let mut game = start_game_at(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: helix.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: lava_spike.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: divination,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lava_spike,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3), (ALICE, ManaType::Red, 1)],
+        0,
+        Step::PrecombatMain,
+    );
+
+    // Cast Spellweaver Helix -> resolves -> ETB trigger targets both sorceries in Alice's graveyard.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let gy_spike = object(&game, 2).id();
+    let gy_div = object(&game, 3).id();
+    while let Some(decision) = game.pending_decision() {
+        match decision.frame() {
+            RuleFrame::TriggerTarget(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::TriggerPermanentTargets(vec![
+                        TargetRef::Object(gy_spike),
+                        TargetRef::Object(gy_div),
+                    ]),
+                );
+            }
+            RuleFrame::PromptChoice(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::PromptChoice(
+                        spellwake_engine::toolbox::PromptChoiceReply::Objects(vec![
+                            gy_spike, gy_div,
+                        ]),
+                    ),
+                );
+            }
+            _ => break,
+        }
+    }
+    // Resolve ETB trigger -> Take optional imprint exile.
+    game = resolve_top(&game);
+    if let Some(decision) = game.pending_decision()
+        && matches!(decision.frame(), RuleFrame::OptionalEffect(_))
+    {
+        game = reply(
+            &game,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Exile);
+    assert_eq!(object(&game, 3).zone(), ObjectZone::Exile);
+
+    // Now cast Lava Spike from hand targeting Bob -> Spellweaver Helix triggers!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game.execution().window().entries().len(),
+        2,
+        "Spellweaver Helix cast trigger must stack above Lava Spike"
+    );
+
+    // Resolve Spellweaver Helix trigger -> Take optional copy + cast of Divination!
+    game = resolve_top(&game);
+    while let Some(decision) = game.pending_decision() {
+        match decision.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::PromptChoice(frame) => {
+                if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                    candidates, ..
+                } = &frame.domain
+                {
+                    let pick = candidates.first().copied().into_iter().collect();
+                    game = reply(
+                        &game,
+                        DecisionReply::PromptChoice(
+                            spellwake_engine::toolbox::PromptChoiceReply::Objects(pick),
+                        ),
+                    );
+                } else {
+                    panic!("unexpected prompt domain: {:?}", frame.domain);
+                }
+            }
+            other => panic!("unexpected decision frame during Spellweaver Helix: {other:?}"),
+        }
+    }
+    // Resolve the copied Divination spell + original Lava Spike.
+    while !game.execution().window().entries().is_empty() {
+        game = resolve_top(&game);
+    }
+
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Hand(ALICE),
+        "Copied Divination must have drawn card 5"
+    );
+    assert_eq!(
+        object(&game, 6).zone(),
+        ObjectZone::Hand(ALICE),
+        "Copied Divination must have drawn card 6"
+    );
+    assert_eq!(
+        game.execution().life_total(BOB),
+        Some(&17.into()),
+        "Original Lava Spike must deal 3 damage to Bob (and NOT be double-copied)"
     );
 }

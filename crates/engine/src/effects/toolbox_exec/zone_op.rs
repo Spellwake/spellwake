@@ -107,7 +107,7 @@ impl EffectWindow {
         Ok(())
     }
 
-    fn emit_zone_op_moves(
+    pub(in crate::effects) fn emit_zone_op_moves(
         &mut self,
         entry: &StackEntry,
         index: usize,

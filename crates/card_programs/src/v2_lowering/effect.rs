@@ -262,11 +262,230 @@ fn normalize_that_turn_and_eoc_fusions(effects: &[v2::Effect]) -> Option<Vec<v2:
     changed.then_some(out)
 }
 
+fn lower_for_each_color_pair(
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let [
+        v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::You,
+            kind: v2::ChoiceKind::ChooseObject(_),
+        },
+    ] = body
+    else {
+        return Err(LoweringError::Unsupported("v2:for-each-color-pair"));
+    };
+    let Some(pool_binding) = ctx.last_moved_binding else {
+        return Err(LoweringError::Unsupported("v2:for-each-color-pair"));
+    };
+    let tag_slot = ctx.alloc_binding()?;
+    let chosen_tag = TagKey::Label(format!("v2:color_pair:{}", tag_slot.0));
+    let tagged_query = ObjectQuery::Tagged {
+        key: chosen_tag.clone(),
+        value: Some(TagValue::Unit),
+        zone: None,
+        filter: None,
+    };
+    // Clear any stale tag before accumulating chosen cards across all 10 two-color pairs.
+    acc.push(Instruction::SetObjectTag {
+        query: Box::new(tagged_query.clone()),
+        key: chosen_tag.clone(),
+        value: None,
+    });
+
+    use spellwake_engine::characteristics::Color as EngineColor;
+    use spellwake_engine::program::{
+        ColorMask as EngineColorMask, ObjectClause, ObjectColorFilter,
+        ObjectFilter as EngineObjectFilter,
+    };
+    const ALL_COLORS: [EngineColor; 5] = [
+        EngineColor::White,
+        EngineColor::Blue,
+        EngineColor::Black,
+        EngineColor::Red,
+        EngineColor::Green,
+    ];
+    for (i, &c1) in ALL_COLORS.iter().enumerate() {
+        for &c2 in ALL_COLORS.iter().skip(i + 1) {
+            let none_of = ALL_COLORS
+                .iter()
+                .filter(|&&c| c != c1 && c != c2)
+                .fold(EngineColorMask::EMPTY, |m, &c| m.with(c));
+            let f1 = EngineObjectFilter::from_clause(ObjectClause {
+                color: ObjectColorFilter::Mask {
+                    any_of: EngineColorMask::from_color(c1),
+                    none_of,
+                },
+                ..ObjectClause::default()
+            });
+            let f2 = EngineObjectFilter::from_clause(ObjectClause {
+                color: ObjectColorFilter::Mask {
+                    any_of: EngineColorMask::from_color(c2),
+                    none_of: EngineColorMask::EMPTY,
+                },
+                ..ObjectClause::default()
+            });
+            let pair_query = ObjectQuery::Filtered {
+                source: Box::new(ObjectQuery::BoundFiltered {
+                    binding: pool_binding,
+                    filter: Box::new(f1),
+                }),
+                filter: Box::new(f2),
+            };
+            let pair_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                domain: PromptDomain::Objects {
+                    query: pair_query,
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    max_total_power: None,
+                    min_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: pair_slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::SetObjectTag {
+                query: Box::new(ObjectQuery::Bound(pair_slot)),
+                key: chosen_tag.clone(),
+                value: Some(TagValue::Unit),
+            });
+        }
+    }
+
+    let chosen_slot = ctx.alloc_binding()?;
+    let mut collect_chosen = ZoneOpSpec::move_all(tagged_query.clone(), EngineZoneDest::None);
+    collect_chosen.bind_moved = Some(chosen_slot);
+    acc.push(Instruction::ZoneOp(Box::new(collect_chosen)));
+    acc.push(Instruction::SetObjectTag {
+        query: Box::new(tagged_query),
+        key: chosen_tag,
+        value: None,
+    });
+
+    let rest_slot = ctx.alloc_binding()?;
+    let mut collect_rest = ZoneOpSpec::move_all(
+        ObjectQuery::Difference(
+            Box::new(ObjectQuery::Bound(pool_binding)),
+            Box::new(ObjectQuery::Bound(chosen_slot)),
+        ),
+        EngineZoneDest::None,
+    );
+    collect_rest.bind_moved = Some(rest_slot);
+    acc.push(Instruction::ZoneOp(Box::new(collect_rest)));
+
+    ctx.last_moved_binding = Some(chosen_slot);
+    ctx.last_unchosen_binding = Some(rest_slot);
+    Ok(())
+}
+
+fn try_lower_meld_sequence(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let base_consumed = match effects {
+        [
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Exile { .. },
+                subject:
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them) | v2::SubjectRef::Compound(_),
+                ..
+            },
+            v2::Effect::Meld,
+            ..,
+        ] => 2,
+        [v2::Effect::Meld, ..] => 1,
+        _ => return Ok(None),
+    };
+
+    let Some(partner_name) = ctx.meld_partner_name.as_deref() else {
+        return Err(LoweringError::Unsupported("v2:effect:meld"));
+    };
+    let partner_key = spellwake_engine::program::ExactNameKey::from_name(partner_name)
+        .ok_or(LoweringError::Unsupported("v2:effect:meld"))?;
+
+    let mut consumed = base_consumed;
+    let mut enters_tapped = false;
+    let mut enters_attacking = false;
+    // Consume optional trailing "It enters tapped and attacking." modifier on meld results (e.g. Mishra).
+    while let Some(next_eff) = effects.get(consumed) {
+        match next_eff {
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                mutation: v2::ObjectMutation::Tap,
+                ..
+            } => {
+                enters_tapped = true;
+                consumed += 1;
+            }
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Move,
+                subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                to:
+                    Some(v2::ZoneDest {
+                        zone: v2::ZoneKind::Battlefield,
+                        ..
+                    }),
+                modifiers,
+                ..
+            } if modifiers.tapped || modifiers.attacking => {
+                enters_tapped |= modifiers.tapped;
+                enters_attacking |= modifiers.attacking;
+                consumed += 1;
+            }
+            _ => break,
+        }
+    }
+
+    let partner_clause = spellwake_engine::program::ObjectClause {
+        controller: spellwake_engine::program::ControllerFilter::You,
+        owner: spellwake_engine::program::ControllerFilter::OwnerYou,
+        exact_name: Some(partner_key),
+        ..spellwake_engine::program::ObjectClause::default()
+    };
+    let partner_filter = spellwake_engine::program::ObjectFilter::from_clause(partner_clause);
+
+    let pair_query = ObjectQuery::Union(vec![
+        ObjectQuery::Source,
+        ObjectQuery::Take {
+            source: Box::new(ObjectQuery::ZoneScan {
+                zone: QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                ))),
+                filter: Box::new(partner_filter),
+                slice: QuerySlice::All,
+            }),
+            count: Box::new(EngineValueExpr::literal(1)),
+        },
+    ]);
+
+    acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+        pair_query,
+        EngineObjectMutation::Orientation(spellwake_engine::toolbox::OrientationOp::Meld {
+            enters_tapped,
+            enters_attacking,
+        }),
+    ))));
+    Ok(Some(consumed))
+}
+
 pub(crate) fn lower_effects_into(
     effects: &[v2::Effect],
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if let Some(consumed) = try_lower_meld_sequence(effects, acc, ctx)? {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
     if let Some(consumed) = mutation::try_lower_bidding_sequence(effects, acc, ctx)? {
         return lower_effects_into(&effects[consumed..], acc, ctx);
     }
@@ -10635,7 +10854,7 @@ fn lower_one_effect(
                     ApplyContinuousSpec::temporary_rule(
                         TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
                             id: ctx.alloc_static_id(),
-                            rule: StaticModifierRule::TwiceLoyaltyPerTurn,
+                            rule: StaticModifierRule::TwiceLoyaltyPerTurn { self_only: false },
                         }),
                         ResolvedDuration::UntilEndOfTurn,
                     ),
@@ -20219,10 +20438,17 @@ fn lower_for_each(
         v2::ForEachDomain::DieResultParity { .. } => {
             Err(LoweringError::Unsupported("v2:for-each-die-result-parity"))
         }
-        v2::ForEachDomain::DistinctDieResult => Err(LoweringError::Unsupported(
-            "v2:for-each-distinct-die-result",
-        )),
-        v2::ForEachDomain::ColorPair => Err(LoweringError::Unsupported("v2:for-each-color-pair")),
+        v2::ForEachDomain::DistinctDieResult => {
+            let mut sub_acc = BodyAcc::new();
+            lower_effects_into(body, &mut sub_acc, ctx)?;
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                EngineValueExpr::BoundInt(BindingId::DISTINCT_DIE_RESULTS),
+                sub_body,
+            ))));
+            Ok(())
+        }
+        v2::ForEachDomain::ColorPair => lower_for_each_color_pair(body, acc, ctx),
         v2::ForEachDomain::ColoredManaSymbolIn(_) => Err(LoweringError::Unsupported(
             "v2:for-each-colored-mana-symbol",
         )),
@@ -29336,7 +29562,7 @@ fn try_lower_optional_immediate_cast(
     };
     let prev_len = acc.instructions.len();
     lower_one_effect(cast_eff, acc, ctx)?;
-    if acc.instructions.len() == prev_len + 1
+    if (acc.instructions.len() == prev_len + 1 || acc.instructions.len() == prev_len)
         && let Some(Instruction::StackOp(spec)) = acc.instructions.last_mut()
         && let StackOpKind::ImmediateCast(imm) = &mut spec.op
     {

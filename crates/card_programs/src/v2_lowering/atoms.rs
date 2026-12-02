@@ -5894,10 +5894,32 @@ pub(crate) fn lower_anaphora_to_query(
                 Err(LoweringError::Unsupported("v2:subject:unbound-same-target"))
             }
         }
-        v2::AnaphoraRef::TheRest | v2::AnaphoraRef::OtherPile => ctx
-            .last_unchosen_binding
-            .map(ObjectQuery::Bound)
-            .ok_or(LoweringError::Unsupported("v2:subject:unbound-the-rest")),
+        v2::AnaphoraRef::TheRest | v2::AnaphoraRef::OtherPile => {
+            if let Some(binding) = ctx.last_unchosen_binding {
+                Ok(ObjectQuery::Bound(binding))
+            } else if ctx.in_trigger && ctx.link_exiles_to_source && ctx.trigger_is_spell_cast {
+                let other_filter = spellwake_engine::program::ObjectFilter::from_clause(
+                    spellwake_engine::program::ObjectClause {
+                        relation_predicate: Some(
+                            spellwake_engine::program::ObjectRelationPredicate {
+                                property: spellwake_engine::program::SharedObjectProperty::Name,
+                                reference:
+                                    spellwake_engine::program::RelationReference::TriggerSubject,
+                                negated: true,
+                                match_all: false,
+                            },
+                        ),
+                        ..spellwake_engine::program::ObjectClause::default()
+                    },
+                );
+                Ok(ObjectQuery::Filtered {
+                    source: Box::new(ObjectQuery::LinkedExile { group: None }),
+                    filter: Box::new(other_filter),
+                })
+            } else {
+                Err(LoweringError::Unsupported("v2:subject:unbound-the-rest"))
+            }
+        }
         v2::AnaphoraRef::TheExiledCard | v2::AnaphoraRef::ExiledObject => {
             if let Some(binding) = ctx.last_moved_binding {
                 Ok(ObjectQuery::Bound(binding))

@@ -4034,6 +4034,23 @@ impl StackWindow {
         self.revision = revision;
         Ok(())
     }
+    /// Combine two exiled physical meld cards into a single battlefield permanent
+    /// with their combined back face (CR 701.37a, 712.4).
+    pub(crate) fn meld_exiled_pair(
+        &mut self,
+        first: ObjectId,
+        second: ObjectId,
+        owner: SeatId,
+        controller: SeatId,
+        definition: crate::program::Program,
+    ) -> Result<crate::object_identity::GameObject, StackWindowError> {
+        let revision = self.next_revision(self.revision)?;
+        let melded = self
+            .cards
+            .meld_exiled_pair(first, second, owner, controller, definition)?;
+        self.revision = revision;
+        Ok(melded)
+    }
     /// Bestow and mutate explicitly continue resolving as an untargeted permanent
     /// spell when the only announced target is illegal (CR 702.103e and 702.140b).
     pub(crate) fn resolve_as_untargeted_permanent(

@@ -10212,7 +10212,7 @@ impl ExecutableBody {
                             | StaticModifierRule::IgnoreLegendForSelector(_)
                             | StaticModifierRule::AttachmentRestriction(_)
                             | StaticModifierRule::RetainMana { .. }
-                            | StaticModifierRule::TwiceLoyaltyPerTurn
+                            | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
                             | StaticModifierRule::AdditionalCreatureDeathTrigger
                             | StaticModifierRule::SpendManaAsAnyColor { .. }
                     ),
@@ -11806,12 +11806,22 @@ impl Program {
         })
     }
     /// Reverse definition of a physical transforming double-faced card.
+    /// Meld cards cannot transform (CR 712.9); use [`Self::meld_back_face`] for meld results.
     pub fn reverse_face(&self) -> Option<&Program> {
+        if self.meld_partner.is_some() {
+            return None;
+        }
         self.transform_back
             .as_deref()
             .or(self.nightbound_back.as_deref())
             .or(self.siege_back.as_deref())
             .or_else(|| self.disturb.as_deref().map(|disturb| &disturb.back))
+    }
+    /// Combined back-face definition of a meld card (CR 712.4).
+    pub fn meld_back_face(&self) -> Option<&Program> {
+        self.meld_partner
+            .as_ref()
+            .and(self.transform_back.as_deref())
     }
     /// Back face of any double-faced or flip card (transforming, modal, or Kamigawa flip).
     pub fn back_face(&self) -> Option<&Program> {

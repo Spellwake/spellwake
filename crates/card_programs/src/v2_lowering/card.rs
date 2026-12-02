@@ -524,11 +524,80 @@ pub(crate) fn lower_face_v2(
     )
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 struct FaceLayoutFlags {
     allow_aftermath: bool,
     allow_fuse: bool,
     allow_disturb: bool,
+    meld_partner_name: Option<String>,
+}
+
+fn infer_meld_partner_from_face(face: &CompiledFaceV2) -> Option<String> {
+    fn from_cond(cond: &v2::ConditionExpr) -> Option<String> {
+        match cond {
+            v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+                from_cond(a).or_else(|| from_cond(b))
+            }
+            v2::ConditionExpr::Controls { filter, .. } => {
+                if filter
+                    .predicates
+                    .iter()
+                    .any(|p| matches!(p, v2::FilterPredicate::OwnedAndControlledByYou))
+                {
+                    let names: Vec<&str> = filter
+                        .predicates
+                        .iter()
+                        .filter_map(|p| match p {
+                            v2::FilterPredicate::Named(n) => Some(n.as_str()),
+                            _ => None,
+                        })
+                        .collect();
+                    if !names.is_empty() {
+                        return Some(names.join(" and "));
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+    fn from_effects(effects: &[v2::Effect]) -> Option<String> {
+        for eff in effects {
+            if let v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            } = eff
+                && let Some(name) = from_cond(condition)
+                    .or_else(|| from_effects(then_body))
+                    .or_else(|| from_effects(else_body))
+            {
+                return Some(name);
+            }
+        }
+        None
+    }
+    for ab in &face.abilities {
+        match ab {
+            v2::Ability::Triggered { trigger, body, .. } => {
+                if let Some(name) = trigger
+                    .intervening_if
+                    .as_ref()
+                    .and_then(from_cond)
+                    .or_else(|| from_effects(body))
+                {
+                    return Some(name);
+                }
+            }
+            v2::Ability::Activated { body, .. } => {
+                if let Some(name) = from_effects(body) {
+                    return Some(name);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
@@ -703,15 +772,17 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
         || face.abilities.iter().any(|ab| match ab {
             v2::Ability::Triggered { trigger, body, .. } => {
                 effects_read(body, &value_reads_exiled)
-                    || trigger.intervening_if.as_ref().is_some_and(|c| match c {
-                        v2::ConditionExpr::Flag(v2::ConditionFlag::CardsExiledWithSelf) => true,
-                        v2::ConditionExpr::ZoneHasCount { filter, .. } => {
-                            filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-                        }
-                        v2::ConditionExpr::Compare { lhs, rhs, .. } => {
-                            value_reads_exiled(lhs) || value_reads_exiled(rhs)
-                        }
-                        _ => false,
+                    || trigger.intervening_if.as_ref().is_some_and(|c| {
+                        cond_reads_exiled(c)
+                            || match c {
+                                v2::ConditionExpr::ZoneHasCount { filter, .. } => {
+                                    filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                                }
+                                v2::ConditionExpr::Compare { lhs, rhs, .. } => {
+                                    value_reads_exiled(lhs) || value_reads_exiled(rhs)
+                                }
+                                _ => false,
+                            }
                     })
             }
             v2::Ability::Activated { body, .. }
@@ -2325,6 +2396,10 @@ fn lower_face_v2_inner(
 
     let mut program = build_base_program(card, face, opts, vocab)?;
     let mut ctx = LowerCtx::new(vocab, &card.name, &face.name);
+    ctx.meld_partner_name = layout_flags
+        .meld_partner_name
+        .clone()
+        .or_else(|| infer_meld_partner_from_face(compiled));
     ctx.has_only_single_ability = compiled.abilities.len() == 1
         && compiled.keywords.is_empty()
         && compiled.statics.is_empty()
@@ -3839,6 +3914,38 @@ fn compile_v2_single_face(
             (None, false)
         };
 
+    let (meld_partner_name, meld_result_program) = if card.layout == "meld"
+        && let Some(inv) = inventory
+        && let Some(oracle_id) = card.oracle_id.as_deref()
+        && let Some(meld_set) = inv.meld_set(oracle_id)
+    {
+        let partner = if card.name == meld_set.parts[0] {
+            Some(meld_set.parts[1].clone())
+        } else if card.name == meld_set.parts[1] {
+            Some(meld_set.parts[0].clone())
+        } else {
+            None
+        };
+        let back = if partner.is_some()
+            && let Some(result_card) = inv
+                .cards
+                .iter()
+                .find(|c| c.layout == "meld" && c.name == meld_set.result)
+        {
+            Some(compile_v2_meld_result(
+                result_card,
+                Some(inv),
+                vocab,
+                loyalty_source_verified,
+            )?)
+        } else {
+            None
+        };
+        (partner, back)
+    } else {
+        (None, None)
+    };
+
     let compiled_card = run_v2_compiler(card, &[face], vocab)?;
     let [compiled_face] = compiled_card.faces.as_slice() else {
         return Err(LoweringError::InvalidMetadata(
@@ -3846,7 +3953,7 @@ fn compile_v2_single_face(
         ));
     };
 
-    let program = lower_face_v2(
+    let mut program = lower_face_v2_inner(
         card,
         face,
         compiled_face,
@@ -3859,9 +3966,66 @@ fn compile_v2_single_face(
             allow_empty_mana_cost: false,
         },
         vocab,
+        FaceLayoutFlags {
+            meld_partner_name: meld_partner_name.clone(),
+            ..FaceLayoutFlags::default()
+        },
     )?;
+    if let Some(partner) = meld_partner_name {
+        program.meld_partner = Some(
+            spellwake_contracts::names::EnglishCardName::new(partner)
+                .map_err(|_| LoweringError::InvalidMetadata("v2:meta:invalid-meld-partner"))?,
+        );
+    }
+    if let Some(back) = meld_result_program {
+        program.transform_back = Some(Box::new(back));
+    }
     program.validate(vocab)?;
     Ok(program)
+}
+
+fn compile_v2_meld_result(
+    card: &InventoryCard,
+    inventory: Option<&Inventory>,
+    vocab: &CreatureTypeVocabulary,
+    loyalty_source_verified: bool,
+) -> LowerResult<Program> {
+    let [face] = card.faces.as_slice() else {
+        return Err(LoweringError::InvalidMetadata(
+            "v2:meta:multi-face-single-layout",
+        ));
+    };
+    let type_line = face
+        .type_line
+        .as_deref()
+        .ok_or(LoweringError::InvalidMetadata("v2:meta:missing-type-line"))?;
+    let parsed_tl = parse_type_line(type_line, vocab)?;
+    let (printed_loyalty, loyalty_is_x) =
+        if loyalty_source_verified && parsed_tl.card_types.contains(&CardType::Planeswalker) {
+            lookup_loyalty(inventory, card.oracle_id.as_deref(), 0)
+        } else {
+            (None, false)
+        };
+    let compiled_card = run_v2_compiler(card, &[face], vocab)?;
+    let [compiled_face] = compiled_card.faces.as_slice() else {
+        return Err(LoweringError::InvalidMetadata(
+            "v2:meta:face-count-mismatch",
+        ));
+    };
+    lower_face_v2(
+        card,
+        face,
+        compiled_face,
+        &FaceMetaOptions {
+            printed_loyalty,
+            loyalty_is_x,
+            allow_missing_loyalty: !loyalty_source_verified,
+            printed_defense: None,
+            color_indicator: None,
+            allow_empty_mana_cost: true,
+        },
+        vocab,
+    )
 }
 
 fn compile_v2_split(card: &InventoryCard, vocab: &CreatureTypeVocabulary) -> LowerResult<Program> {
@@ -3894,6 +4058,7 @@ fn compile_v2_split(card: &InventoryCard, vocab: &CreatureTypeVocabulary) -> Low
             allow_aftermath: false,
             allow_fuse: fuse,
             allow_disturb: false,
+            meld_partner_name: None,
         },
     )?;
     let mut right = lower_face_v2_inner(
@@ -3906,6 +4071,7 @@ fn compile_v2_split(card: &InventoryCard, vocab: &CreatureTypeVocabulary) -> Low
             allow_aftermath: aftermath,
             allow_fuse: fuse,
             allow_disturb: false,
+            meld_partner_name: None,
         },
     )?;
 
@@ -4048,6 +4214,7 @@ fn compile_v2_transforming_inner(
             allow_aftermath: false,
             allow_fuse: false,
             allow_disturb: disturb_cost.is_some(),
+            meld_partner_name: None,
         },
     )?;
     let is_transform_back = disturb_cost.is_none()

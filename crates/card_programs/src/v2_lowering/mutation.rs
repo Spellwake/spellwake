@@ -4296,16 +4296,50 @@ pub(crate) fn lower_grant_play_permission(
         (lower_grant_play_subject_query(subject, acc, ctx)?, None)
     };
     if *duration == v2::Duration::Instant && !any_color {
+        let mut cast_query = query;
+        let mut copy_card = false;
+        // CR 707.12: When a preceding `CopyObject` targeted an exiled card (e.g. Spellweaver Helix:
+        // "copy the other [imprinted card]. If you do, you may cast the copy without paying its mana cost"),
+        // replace the permanent-token `CreateCopy` + `ImmediateCast(CreatedTokens)` pair with a true
+        // card-copy cast (`ImmediateCast { query: LastMoved, copy_card: true }`).
+        if matches!(cast_query, ObjectQuery::CreatedTokens)
+            && acc.instructions.len() >= 2
+            && matches!(
+                acc.instructions.last(),
+                Some(Instruction::MutateObject(m))
+                    if matches!(m.source, ObjectQuery::LastMoved)
+                        && matches!(
+                            m.op,
+                            EngineObjectMutation::TokenAttach(
+                                spellwake_engine::toolbox::TokenAttachOp::CreateCopy(_)
+                            )
+                        )
+            )
+            && matches!(
+                &acc.instructions[acc.instructions.len() - 2],
+                Instruction::ZoneOp(z)
+                    if matches!(&z.source, ObjectQuery::LinkedExile { .. })
+                        || matches!(
+                            &z.source,
+                            ObjectQuery::Filtered { source, .. }
+                                if matches!(source.as_ref(), ObjectQuery::LinkedExile { .. })
+                        )
+            )
+        {
+            acc.instructions.pop();
+            cast_query = ObjectQuery::LastMoved;
+            copy_card = true;
+        }
         acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
             ImmediateCastSpec {
-                query,
+                query: cast_query,
                 caster: ps,
                 optional: false,
                 without_paying_mana_cost: free,
                 allow_lands: !cast_only,
                 extra_mana_cost: None,
                 cost_reduction: None,
-                copy_card: false,
+                copy_card,
                 pay_life_equal_to_mv: false,
                 exile_if_would_go_to_graveyard: false,
             },
@@ -9113,7 +9147,7 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
                 | StaticModifierRule::IgnoreLegendForSelector(_)
                 | StaticModifierRule::AttachmentRestriction(_)
                 | StaticModifierRule::RetainMana { .. }
-                | StaticModifierRule::TwiceLoyaltyPerTurn
+                | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
         ),
         StaticContinuousAbility::CostModifier { modifier, .. } => matches!(
@@ -12253,7 +12287,8 @@ pub(super) fn try_lower_special_effect_sequence(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<usize>> {
-    // 1. CR 707.12 card copy + optional cast without paying mana cost (+ optional IfPrevious).
+    // 1. CR 707.12 card copy + optional cast without paying mana cost (+ optional IfPrevious),
+    // e.g. Spellweaver Volute (enchanted card) and Spellweaver Helix (other imprinted card).
     if let v2::Effect::CopyObject {
         actor: v2::PlayerRef::You,
         subject,
@@ -12262,10 +12297,10 @@ pub(super) fn try_lower_special_effect_sequence(
         ..
     } = &effects[i]
         && exceptions.is_empty()
-        && matches!(
+        && (matches!(
             subject,
             v2::SubjectRef::Group(f) if f.any_card && f.flags.contains(v2::FilterFlags::ENCHANTED)
-        )
+        ) || matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest)))
         && let Some(v2::Effect::Optional {
             actor: v2::PlayerRef::You,
             body: opt_body,
@@ -12303,8 +12338,13 @@ pub(super) fn try_lower_special_effect_sequence(
             target_set: acc.target_set,
             ..Default::default()
         };
+        let copy_query = if matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest)) {
+            atoms::lower_subject_to_query(subject, acc, ctx)?
+        } else {
+            ObjectQuery::AttachedHost
+        };
         let mut spec = spellwake_engine::toolbox::ImmediateCastSpec::new(
-            ObjectQuery::AttachedHost,
+            copy_query,
             PlayerSelector::Resolving(ResolvingPlayer::Controller),
             false,
             *free,

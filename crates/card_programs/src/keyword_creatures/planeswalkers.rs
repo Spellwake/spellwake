@@ -1014,7 +1014,9 @@ pub(super) fn loyalty_support(
         program.continuous = Some(
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(1),
-                rule: spellwake_engine::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn,
+                rule: spellwake_engine::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
+                    self_only: false,
+                },
             },
         );
         (

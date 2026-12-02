@@ -44,6 +44,8 @@ impl BindingId {
     pub const SEARCHED_LIBRARY_PLAYERS: Self = Self(u16::MAX - 7);
     /// Reserved slot populated with each permanent that received excess damage (> 0) during this resolution (CR 120.4a).
     pub const EXCESS_DAMAGE_RECIPIENTS: Self = Self(u16::MAX - 8);
+    /// Reserved slot populated after a die roll with the number of distinct rolled values.
+    pub const DISTINCT_DIE_RESULTS: Self = Self(u16::MAX - 9);
 }
 
 /// Last-known-information snapshot captured before an object changes zones (CR 400.7, 608.2h).

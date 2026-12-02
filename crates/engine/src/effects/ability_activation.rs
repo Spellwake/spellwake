@@ -730,11 +730,24 @@ impl EffectWindow {
                     matches!(
                         ability,
                         crate::characteristics::StaticContinuousAbility::Modifier {
-                            rule: crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn,
+                            rule: crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
+                                self_only: false,
+                            },
                             ..
                         }
                     )
                 }) > 0
+                    || current.has_battlefield_rule(|ability| {
+                        matches!(
+                            ability,
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule: crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
+                                    self_only: true,
+                                },
+                                ..
+                            }
+                        )
+                    })
                     || self.temporary_rules.iter().any(|active| {
                         active.controller == actor
                             && self
@@ -743,7 +756,9 @@ impl EffectWindow {
                                     matches!(
                                         ab,
                                         crate::characteristics::StaticContinuousAbility::Modifier {
-                                            rule: crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn,
+                                            rule: crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
+                                                self_only: false,
+                                            },
                                             ..
                                         }
                                     )

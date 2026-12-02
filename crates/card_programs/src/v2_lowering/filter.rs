@@ -2989,7 +2989,15 @@ fn apply_predicates_to_clause(
                     .ok_or(LoweringError::Unsupported("v2:filter:pred:invalid-name"))?;
                 if let Some(existing) = clause.exact_name {
                     if existing != key {
-                        return Err(LoweringError::Unsupported("v2:filter:pred:multiple-names"));
+                        if let Some(partner) = ctx.meld_partner_name.as_deref()
+                            && let Some(partner_key) = ExactNameKey::from_name(partner)
+                        {
+                            clause.exact_name = Some(partner_key);
+                        } else {
+                            return Err(LoweringError::Unsupported(
+                                "v2:filter:pred:multiple-names",
+                            ));
+                        }
                     }
                 } else {
                     clause.exact_name = Some(key);
