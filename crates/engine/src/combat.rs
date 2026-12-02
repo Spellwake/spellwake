@@ -864,6 +864,7 @@ impl CombatState {
                 },
             },
         );
+        self.had_attackers = true;
     }
     pub(crate) fn begin_blockers(&mut self) {
         self.blockers_started = true;

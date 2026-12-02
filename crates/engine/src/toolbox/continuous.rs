@@ -81,6 +81,13 @@ pub enum ContinuousPayload {
         donor: Box<ObjectQuery>,
         exceptions: Box<crate::program::CopyExceptions>,
     },
+    /// CR 701.10g: Exchange a numerical stat (power or toughness) between the first object in
+    /// `spec.selector` and the first object in `other` in Layer 7b for `spec.duration`.
+    ExchangeStat {
+        other: Box<ObjectQuery>,
+        first_toughness: bool,
+        second_toughness: bool,
+    },
 }
 
 impl ContinuousPayload {
@@ -137,6 +144,7 @@ impl ContinuousPayload {
                 | ProtectionRecipients::ControllerAndPermanents => false,
             },
             Self::BecomeCopy { donor, .. } => donor.uses_target(),
+            Self::ExchangeStat { other, .. } => other.uses_target(),
         }
     }
 
@@ -198,6 +206,7 @@ impl ContinuousPayload {
                 }
                 Ok(())
             }
+            Self::ExchangeStat { other, .. } => other.validate_vocabulary(vocabulary),
         }
     }
 }
@@ -555,6 +564,30 @@ impl ApplyContinuousSpec {
             payload: ContinuousPayload::BecomeCopy {
                 donor: Box::new(donor),
                 exceptions: Box::new(exceptions),
+            },
+            duration,
+            condition: None,
+            one_shot: false,
+            as_emblem: None,
+            emblem_label: None,
+        }
+    }
+
+    /// Construct a Layer 7b stat-exchange effect (CR 701.10g) between `first` and `second`.
+    #[must_use]
+    pub fn exchange_stat(
+        first: ObjectQuery,
+        second: ObjectQuery,
+        first_toughness: bool,
+        second_toughness: bool,
+        duration: ResolvedDuration,
+    ) -> Self {
+        Self {
+            selector: Some(first),
+            payload: ContinuousPayload::ExchangeStat {
+                other: Box::new(second),
+                first_toughness,
+                second_toughness,
             },
             duration,
             condition: None,

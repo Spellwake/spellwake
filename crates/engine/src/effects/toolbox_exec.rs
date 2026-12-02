@@ -988,6 +988,73 @@ impl EffectWindow {
                     }
                 }
             }
+            ContinuousPayload::ExchangeStat {
+                other,
+                first_toughness,
+                second_toughness,
+            } => {
+                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())? {
+                    let first_id = locked_objects.and_then(|s| s.into_iter().next());
+                    let second_id = self
+                        .eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            other,
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next();
+                    if let (Some(a), Some(b)) = (first_id, second_id) {
+                        let evaluated = self.evaluated_characteristics()?;
+                        let pt_a = evaluated
+                            .get(a)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .and_then(|o| o.power_toughness.clone());
+                        let pt_b = evaluated
+                            .get(b)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .and_then(|o| o.power_toughness.clone());
+                        if let (Some(pt_a), Some(pt_b)) = (pt_a, pt_b) {
+                            let val_a = if *first_toughness {
+                                pt_a.derived.toughness
+                            } else {
+                                pt_a.derived.power
+                            };
+                            let val_b = if *second_toughness {
+                                pt_b.derived.toughness
+                            } else {
+                                pt_b.derived.power
+                            };
+                            let part_a = if *first_toughness {
+                                crate::characteristics::ResolvedPart::SetToughness(val_b)
+                            } else {
+                                crate::characteristics::ResolvedPart::SetPower(val_b)
+                            };
+                            let part_b = if *second_toughness {
+                                crate::characteristics::ResolvedPart::SetToughness(val_a)
+                            } else {
+                                crate::characteristics::ResolvedPart::SetPower(val_a)
+                            };
+                            self.modify_objects_for_duration(
+                                entry,
+                                index,
+                                [a].into(),
+                                crate::characteristics::ResolvedParts(vec![part_a]),
+                                resolved_dur.clone(),
+                                ctx.append,
+                            )?;
+                            self.modify_objects_for_duration(
+                                entry,
+                                index,
+                                [b].into(),
+                                crate::characteristics::ResolvedParts(vec![part_b]),
+                                resolved_dur,
+                                ctx.append,
+                            )?;
+                        }
+                    }
+                }
+            }
         }
 
         self.advance_instruction()?;

@@ -6844,6 +6844,17 @@ fn lower_trigger_subject_list(
             ],
             TriggerGrouping::EachOccurrence,
         )),
+        v2::SubjectRef::OneOfThem(_)
+            if ctx.has_object_target
+                || ctx.in_trigger
+                || ctx.last_moved_binding.is_some()
+                || ctx.delayed_tag_key.is_some() =>
+        {
+            Ok((
+                vec![ObjectFilter::creature()],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
         v2::SubjectRef::AnyTarget
         | v2::SubjectRef::AnyTargetCounted { .. }
         | v2::SubjectRef::TargetPlayer { .. }
