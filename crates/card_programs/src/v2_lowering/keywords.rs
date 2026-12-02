@@ -2250,10 +2250,51 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
 
-        // Madness <cost>
+        // Madness <cost> (supports fixed mana, X mana, and optional life payment)
         v2::KeywordKind::Madness => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:madness-cost")?;
-            if program.madness.replace(mana).is_some() {
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:madness-cost"));
+            };
+            let mut mana = ManaCost::free();
+            let mut x_symbols: u8 = 0;
+            let mut life: u16 = 0;
+            let mut saw_cost = false;
+            for cost in costs {
+                match cost {
+                    v2::Cost::Mana(mc) => {
+                        let (m, xs, hybrids, snow) = lower_v2_mana_cost(mc)
+                            .map_err(|_| LoweringError::Unsupported("v2:kw:madness-cost"))?;
+                        if !hybrids.is_empty() || snow != 0 {
+                            return Err(LoweringError::Unsupported("v2:kw:madness-cost"));
+                        }
+                        mana.generic = mana.generic.plus(&m.generic);
+                        for (mt, amt) in m.required {
+                            let slot = mana.required.entry(mt).or_insert_with(|| 0.into());
+                            *slot = slot.plus(&amt);
+                        }
+                        x_symbols = x_symbols.saturating_add(xs);
+                        saw_cost = true;
+                    }
+                    v2::Cost::PayLife(expr) => {
+                        let n = crate::v2_lowering::value::lower_value_const(expr)
+                            .and_then(|v| u16::try_from(v).ok())
+                            .filter(|&v| v > 0)
+                            .ok_or(LoweringError::Unsupported("v2:kw:madness-cost"))?;
+                        life = life.saturating_add(n);
+                        saw_cost = true;
+                    }
+                    _ => return Err(LoweringError::Unsupported("v2:kw:madness-cost")),
+                }
+            }
+            if !saw_cost {
+                return Err(LoweringError::Unsupported("v2:kw:madness-cost"));
+            }
+            let madness = spellwake_engine::program::MadnessCost {
+                mana,
+                x_symbols,
+                life,
+            };
+            if program.madness.replace(madness).is_some() {
                 return Err(LoweringError::Unsupported("v2:kw:duplicate-madness"));
             }
             Ok(())

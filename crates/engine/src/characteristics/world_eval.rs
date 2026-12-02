@@ -202,6 +202,16 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
         }
         ConditionExpr::TriggeringAbilityNotMana => overlay.triggering_ability_is_mana != Some(true),
         ConditionExpr::ControlsMeldPair => false,
+        ConditionExpr::PlayerCount {
+            selector,
+            op,
+            count,
+        } => {
+            let seats = eval_world_player_selector(ctx, selector);
+            let actual = RulesInteger::from_usize(seats.len());
+            let target = RulesInteger::from(i64::from(*count));
+            op.evaluate(&actual, &target)
+        }
         ConditionExpr::ControlsSameNameCount { filter, minimum } => {
             let needed = usize::from(*minimum);
             let mut counts: BTreeMap<spellwake_contracts::names::EnglishCardName, usize> =
@@ -7539,6 +7549,67 @@ fn eval_world_player_selector(
                     .iter()
                     .copied()
                     .filter(|&s| s != base)
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        }
+        PlayerSelector::StatExtremum {
+            base,
+            stat,
+            highest,
+        } => {
+            use crate::toolbox::PlayerExtremumStat;
+            let candidates = eval_world_player_selector(ctx, base);
+            let metric = |seat: SeatId| -> Option<RulesInteger> {
+                match stat {
+                    PlayerExtremumStat::LifeTotal => ctx.life.and_then(|l| l.get(seat)).cloned(),
+                    PlayerExtremumStat::CardsInHand => Some(RulesInteger::from_usize(
+                        ctx.cards
+                            .iter()
+                            .filter(|o| o.zone() == ObjectZone::Hand(seat))
+                            .count(),
+                    )),
+                    PlayerExtremumStat::ControlledObjects(filter) => {
+                        let n = ctx
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(seat)
+                                    && matches_world_object_filter(ctx, **filter, o)
+                            })
+                            .count();
+                        Some(RulesInteger::from_usize(n))
+                    }
+                }
+            };
+            let mut best: Option<RulesInteger> = None;
+            for seat in &candidates {
+                if let Some(val) = metric(*seat) {
+                    best = Some(match best {
+                        None => val,
+                        Some(cur) if *highest => {
+                            if val > cur {
+                                val
+                            } else {
+                                cur
+                            }
+                        }
+                        Some(cur) => {
+                            if val < cur {
+                                val
+                            } else {
+                                cur
+                            }
+                        }
+                    });
+                }
+            }
+            if let Some(target_val) = best {
+                candidates
+                    .into_iter()
+                    .filter(|seat| metric(*seat).as_ref() == Some(&target_val))
                     .collect()
             } else {
                 Vec::new()

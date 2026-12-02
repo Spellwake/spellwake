@@ -39,7 +39,7 @@ pub use mutate::{
     KeywordZoneOp, MutateObjectSpec, ObjectCombatOp, ObjectMutation, ObjectStateMarkerOp,
     OrientationOp, StickerKind, TapStateOp, TokenAttachOp, TokenCopyModification, TokenCopySpec,
 };
-pub use query::{ObjectQuery, PlayerSelector, QuerySlice, QueryZone};
+pub use query::{ObjectQuery, PlayerExtremumStat, PlayerSelector, QuerySlice, QueryZone};
 pub use stack_op::{
     CounterDestination, ImmediateCastSpec, StackOpKind, StackOpSpec, StackTargetSelector,
 };

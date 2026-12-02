@@ -1650,15 +1650,20 @@ impl EffectWindow {
         } = instruction
         {
             if let Some(resolved_expires) = self.resolve_duration(entry, expires)? {
-                let bound_target = if bind_target {
-                    match entry.targets().targets().first().map(|t| t.choice().target) {
-                        Some(crate::targets::TargetRef::Object(id)) => Some(id),
-                        _ => None,
-                    }
+                let bound_targets: Vec<Option<ObjectId>> = if bind_target {
+                    entry
+                        .targets()
+                        .targets()
+                        .iter()
+                        .filter_map(|t| match t.choice().target {
+                            crate::targets::TargetRef::Object(id) => Some(Some(id)),
+                            _ => None,
+                        })
+                        .collect()
                 } else {
-                    None
+                    vec![None]
                 };
-                if bind_target && bound_target.is_none() {
+                if bind_target && bound_targets.is_empty() {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
@@ -1679,15 +1684,17 @@ impl EffectWindow {
                             .map(|t| t.source.clone())
                     })
                     .ok_or(EffectError::InconsistentProgram)?;
-                self.triggers.delay_event_trigger(
-                    appearance,
-                    entry.controller(),
-                    *trigger,
-                    *body,
-                    resolved_expires,
-                    once,
-                    bound_target,
-                );
+                for bound_target in bound_targets {
+                    self.triggers.delay_event_trigger(
+                        appearance.clone(),
+                        entry.controller(),
+                        (*trigger).clone(),
+                        (*body).clone(),
+                        resolved_expires.clone(),
+                        once,
+                        bound_target,
+                    );
+                }
             }
             self.advance_instruction()?;
             return Ok(StepOutcome::Continue);

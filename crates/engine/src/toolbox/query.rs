@@ -40,11 +40,23 @@ pub enum PlayerSelector {
         condition: Box<crate::toolbox::ConditionExpr>,
     },
     /// Players from `base` tied for the highest (`highest: true`) or lowest (`highest: false`)
-    /// life total.
-    LifeExtremum {
+    /// value of `stat`.
+    StatExtremum {
         base: Box<PlayerSelector>,
+        stat: PlayerExtremumStat,
         highest: bool,
     },
+}
+
+/// Player metric compared by [`PlayerSelector::StatExtremum`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlayerExtremumStat {
+    /// Player's current life total.
+    LifeTotal,
+    /// Number of cards in the player's hand.
+    CardsInHand,
+    /// Number of battlefield permanents controlled by the player matching `filter`.
+    ControlledObjects(Box<ObjectFilter>),
 }
 
 impl PlayerSelector {
@@ -68,7 +80,14 @@ impl PlayerSelector {
             Self::Group(_) | Self::Bound(_) | Self::Fixed(_) | Self::EachOtherOpponent => false,
             Self::OwnersOf(q) | Self::ControllersOf(q) => q.uses_target(),
             Self::Filtered { base, condition } => base.uses_target() || condition.uses_target(),
-            Self::LifeExtremum { base, .. } => base.uses_target(),
+            Self::StatExtremum { base, stat, .. } => {
+                base.uses_target()
+                    || matches!(
+                        stat,
+                        PlayerExtremumStat::ControlledObjects(f)
+                            if f.has_target_player() || f.uses_target_permanent()
+                    )
+            }
         }
     }
 
@@ -91,7 +110,14 @@ impl PlayerSelector {
                 base.validate_vocabulary(vocabulary)?;
                 condition.validate_vocabulary(vocabulary)
             }
-            Self::LifeExtremum { base, .. } => base.validate_vocabulary(vocabulary),
+            Self::StatExtremum { base, stat, .. } => {
+                base.validate_vocabulary(vocabulary)?;
+                if let PlayerExtremumStat::ControlledObjects(f) = stat {
+                    f.validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                Ok(())
+            }
         }
     }
 }

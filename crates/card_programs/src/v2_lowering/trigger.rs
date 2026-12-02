@@ -331,6 +331,21 @@ fn lower_triggered_ability_with_engine_guards(
         }
     }
 
+    let mut extracted_extremum_stat: Option<spellwake_engine::toolbox::PlayerExtremumStat> = None;
+    let stripped_extremum_spec;
+    let effective_spec = if let Some(cond) = effective_spec.intervening_if.as_ref()
+        && let Some(stat) = try_extract_unique_max_player_stat(cond, ctx)?
+    {
+        extracted_extremum_stat = Some(stat);
+        stripped_extremum_spec = v2::TriggerSpec {
+            events: effective_spec.events.clone(),
+            intervening_if: None,
+        };
+        &stripped_extremum_spec
+    } else {
+        effective_spec
+    };
+
     let (specs, mut grouping, _world_cond) =
         match lower_trigger_events_inner(effective_spec, true, is_attachment, ctx) {
             Ok(ok) => ok,
@@ -384,6 +399,19 @@ fn lower_triggered_ability_with_engine_guards(
     }
 
     let mut extra_guards: Vec<EngineConditionExpr> = Vec::new();
+    if let Some(ref stat) = extracted_extremum_stat {
+        extra_guards.push(EngineConditionExpr::PlayerCount {
+            selector: Box::new(PlayerSelector::StatExtremum {
+                base: Box::new(PlayerSelector::Group(
+                    spellwake_engine::program::AffectedPlayers::EachPlayer,
+                )),
+                stat: stat.clone(),
+                highest: true,
+            }),
+            op: Comparison::Equal,
+            count: 1,
+        });
+    }
     if extracted.self_dies_had_counters {
         if grouping != TriggerGrouping::EachOccurrence {
             return Err(LoweringError::Unsupported(
@@ -464,8 +492,20 @@ fn lower_triggered_ability_with_engine_guards(
             CondAntecedent::None | CondAntecedent::Ambiguous => {}
         }
     }
+    let prev_extremum_stat = ctx.extremum_player_stat.clone();
+    if let Some(ref stat) = extracted_extremum_stat {
+        ctx.extremum_player_stat = Some(stat.clone());
+    }
+    let prev_if_filter = ctx.intervening_if_object_filter;
+    if let Some(cond) = effective_spec.intervening_if.as_ref()
+        && let Some(flt) = extract_intervening_if_battlefield_filter(cond, ctx)
+    {
+        ctx.intervening_if_object_filter = Some(flt);
+    }
     let exec_body_res =
         lower_triggered_body_with_extra_guard(&exec_effects, remaining_cond, extra_guard, ctx);
+    ctx.extremum_player_stat = prev_extremum_stat;
+    ctx.intervening_if_object_filter = prev_if_filter;
     ctx.trigger_has_participant = prev_has_participant;
     ctx.trigger_has_object_subject = prev_has_object_subject;
     ctx.trigger_is_spell_cast = prev_is_spell_cast;
@@ -6368,5 +6408,74 @@ pub(crate) fn trigger_event_is_stack_entry(ev: &v2::TriggerEvent) -> bool {
             )
         }
         _ => false,
+    }
+}
+
+fn try_extract_unique_max_player_stat(
+    cond: &v2::ConditionExpr,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<spellwake_engine::toolbox::PlayerExtremumStat>> {
+    use spellwake_engine::toolbox::PlayerExtremumStat;
+    match cond {
+        v2::ConditionExpr::Compare {
+            lhs,
+            op: spellwake_oracle_compiler::ast::CompareOp::Gt,
+            rhs,
+        } => match (lhs.as_ref(), rhs.as_ref()) {
+            (
+                v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::AnyPlayer,
+                    stat: lhs_stat,
+                },
+                v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::EachOtherPlayer,
+                    stat: rhs_stat,
+                },
+            ) if lhs_stat == rhs_stat => match lhs_stat {
+                spellwake_oracle_compiler::ast::PlayerStatKind::LifeTotal => {
+                    Ok(Some(PlayerExtremumStat::LifeTotal))
+                }
+                spellwake_oracle_compiler::ast::PlayerStatKind::CardsInHand => {
+                    Ok(Some(PlayerExtremumStat::CardsInHand))
+                }
+                _ => Ok(None),
+            },
+            _ => Ok(None),
+        },
+        v2::ConditionExpr::ControlsMoreThan {
+            player: v2::PlayerRef::AnyPlayer,
+            other: v2::PlayerRef::EachOtherPlayer,
+            filter,
+        } => {
+            let ef = super::filter::lower_object_filter(filter, ctx)?;
+            Ok(Some(PlayerExtremumStat::ControlledObjects(Box::new(ef))))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn extract_intervening_if_battlefield_filter(
+    cond: &v2::ConditionExpr,
+    ctx: &mut LowerCtx<'_>,
+) -> Option<spellwake_engine::program::ObjectFilter> {
+    match cond {
+        v2::ConditionExpr::Compare { lhs, .. } => match lhs.as_ref() {
+            v2::ValueExpr::Count(flt) if flt.zones.is_empty() => {
+                super::filter::lower_object_filter(flt, ctx).ok()
+            }
+            _ => None,
+        },
+        v2::ConditionExpr::SubjectMatches { subject, .. } => match subject.as_ref() {
+            v2::SubjectRef::All(flt) | v2::SubjectRef::Group(flt) | v2::SubjectRef::Each(flt)
+                if flt.zones.is_empty() =>
+            {
+                super::filter::lower_object_filter(flt, ctx).ok()
+            }
+            _ => None,
+        },
+        v2::ConditionExpr::Controls { filter, .. } if filter.zones.is_empty() => {
+            super::filter::lower_object_filter(filter, ctx).ok()
+        }
+        _ => None,
     }
 }

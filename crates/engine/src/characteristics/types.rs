@@ -2878,7 +2878,7 @@ pub struct PrintedText {
     pub entry_counter_abilities: Vec<crate::program::EntryCounterAbility>,
     /// Copiable mana-only flashback cost.
     pub plot: Option<crate::mana::ManaCost>,
-    pub madness: Option<crate::mana::ManaCost>,
+    pub madness: Option<crate::program::MadnessCost>,
     pub miracle: Option<crate::program::MiracleCost>,
     pub exile_action: Option<crate::program::ExileAction>,
     pub flashback: Option<crate::mana::ManaCost>,

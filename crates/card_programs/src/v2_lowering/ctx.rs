@@ -76,6 +76,10 @@ pub(crate) struct LowerCtx<'a> {
     pub last_antecedent_is_source: bool,
     pub attached_host_antecedent: bool,
     pub delayed_tag_key: Option<(TagKey, Option<spellwake_engine::toolbox::QueryZone>)>,
+    /// Player stat compared by an enclosing strict-unique-extremum intervening-if (e.g. Wild Mammoth, Sokenzan Renegade).
+    pub extremum_player_stat: Option<spellwake_engine::toolbox::PlayerExtremumStat>,
+    /// Battlefield object filter introduced by an enclosing trigger's intervening-if (e.g. Haphazard Bombardment, Quicksilver Fountain).
+    pub intervening_if_object_filter: Option<spellwake_engine::program::ObjectFilter>,
     pub is_spell_body: bool,
     pub last_damage_was_self: bool,
     pub has_chosen_number: bool,
@@ -215,6 +219,8 @@ impl<'a> LowerCtx<'a> {
             last_antecedent_is_source: false,
             attached_host_antecedent: false,
             delayed_tag_key: None,
+            extremum_player_stat: None,
+            intervening_if_object_filter: None,
             is_spell_body: false,
             last_damage_was_self: false,
             has_chosen_number: false,

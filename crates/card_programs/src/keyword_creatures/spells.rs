@@ -729,7 +729,7 @@ pub(super) fn compile(
     spell.sacrifice_creature_cast_cost = sacrifice_creature_cast_cost;
     spell.exile_action = exile_action;
     spell.triggered.extend(cascades);
-    spell.madness = madness;
+    spell.madness = madness.map(Into::into);
     spell.activated.extend(madness_cycling);
     spell.triggered.extend(copy_triggers);
     for body in cycling_triggers {

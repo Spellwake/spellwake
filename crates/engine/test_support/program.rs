@@ -8541,7 +8541,7 @@ pub fn decode_for_owner(
         modal_back: None,
         flip_back: None,
         prototype: None,
-        madness: raw.madness.map(Cost::native).transpose()?,
+        madness: raw.madness.map(Cost::native).transpose()?.map(Into::into),
         miracle: raw.miracle.map(|value| -> Result<_, String> {
             Ok(spellwake_engine::program::MiracleCost { mana: value.mana.native()?, x_symbols: value.x_symbols })
         }).transpose()?,
@@ -13843,7 +13843,7 @@ pub fn printed_text(value: &PrintedText) -> Value {
         };
     }
     if let Some(price) = &value.madness {
-        result["madness"] = cost(price);
+        result["madness"] = cost(&price.mana);
     }
     if let Some(price) = &value.miracle {
         result["miracle"] = json!({"mana":cost(&price.mana),"x_symbols":price.x_symbols});
@@ -14241,7 +14241,7 @@ pub fn view(value: &Program) -> Value {
         };
     }
     if let Some(price) = &value.madness {
-        result["madness"] = cost(price);
+        result["madness"] = cost(&price.mana);
     }
     if value.cast_from_own_exile {
         result["cast_from_own_exile"] = json!(true);

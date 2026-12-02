@@ -2803,6 +2803,12 @@ fn build_source_and_selection(
             ObjectQuery::TriggerSubject
         } else if ctx.link_exiles_to_source {
             ObjectQuery::LinkedExile { group: None }
+        } else if let Some(flt) = ctx.intervening_if_object_filter {
+            ObjectQuery::ZoneScan {
+                zone: QueryZone::Battlefield,
+                filter: Box::new(flt),
+                slice: QuerySlice::All,
+            }
         } else {
             return Err(LoweringError::Unsupported("v2:subject:one-of-them"));
         };

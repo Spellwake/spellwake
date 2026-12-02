@@ -2269,8 +2269,10 @@ impl EffectWindow {
             current_spell
                 .printed_text
                 .madness
-                .clone()
+                .as_ref()
                 .ok_or(EffectError::InvalidCastResource)?
+                .mana
+                .clone()
         } else if cast_for_miracle {
             program
                 .miracle
@@ -2535,9 +2537,18 @@ impl EffectWindow {
                 matches!(cost, crate::program::AdditionalCastCost::KickerX(_))
                     && payment.additional.contains_key(&i)
             });
+        let cast_for_madness =
+            resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::Madness);
         let priced_x_symbols = if cast_for_miracle {
             program
                 .miracle
+                .as_ref()
+                .ok_or(EffectError::InvalidCastResource)?
+                .x_symbols
+        } else if cast_for_madness {
+            current_spell
+                .printed_text
+                .madness
                 .as_ref()
                 .ok_or(EffectError::InvalidCastResource)?
                 .x_symbols
@@ -2649,7 +2660,10 @@ impl EffectWindow {
                     && !active_flashback_extra_uses_x)
                 || (from_foretell && current_spell.printed_text.exile_action.is_some())
                 || from_plot
-                || resolving_cast.is_some_and(|cast| cast.kind != ExileCastAbility::Impulse)
+                || resolving_cast.is_some_and(|cast| {
+                    cast.kind != ExileCastAbility::Impulse
+                        && !(cast.kind == ExileCastAbility::Madness && priced_x_symbols != 0)
+                })
                 || (payment.use_alternative && !via_granted_escape);
             if x < 0.into()
                 || (priced_x_symbols == 0 && cast_for_miracle
@@ -4118,6 +4132,19 @@ impl EffectWindow {
                 life_payment
                     .unwrap_or_else(|| 0.into())
                     .plus(&i64::from(program.flashback_life).into()),
+            )
+        } else if cast_for_madness
+            && let Some(madness_life) = current_spell
+                .printed_text
+                .madness
+                .as_ref()
+                .map(|m| m.life)
+                .filter(|&l| l > 0)
+        {
+            Some(
+                life_payment
+                    .unwrap_or_else(|| 0.into())
+                    .plus(&i64::from(madness_life).into()),
             )
         } else {
             life_payment
