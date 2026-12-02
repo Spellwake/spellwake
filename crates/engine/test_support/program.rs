@@ -13587,6 +13587,9 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             CounterManaYield::SourceChargeCounters => json!({"tag":"SourceChargeCounters"}),
             CounterManaYield::RemoveChargeForColor => json!({"tag":"RemoveChargeForColor"}),
             CounterManaYield::RemoveStorageCounters => json!({"tag":"RemoveStorageCounters"}),
+            CounterManaYield::RemoveCounter { kind, mana_type } => {
+                json!({"tag":"RemoveCounter","kind":format!("{kind:?}"),"mana_type":format!("{mana_type:?}")})
+            }
         },
         ManaOutput::TwoColors { distinct: true } => json!({"tag":"TwoDistinctColors"}),
         ManaOutput::TwoColors { distinct: false } => json!({"tag":"TwoColors","distinct":false}),
@@ -13647,6 +13650,7 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             } => {
                 json!({"tag":"ConditionalBundle", "condition":format!("{condition:?}"), "normal":normal.iter().map(|(kind,amount)|(format!("{kind:?}"),amount)).collect::<BTreeMap<_,_>>(), "fulfilled":fulfilled.iter().map(|(kind,amount)|(format!("{kind:?}"),amount)).collect::<BTreeMap<_,_>>()})
             }
+            DynamicManaYield::DoubleUnspentMana => json!({"tag":"DoubleUnspentMana"}),
         },
         ManaOutput::Modified {
             modifier,

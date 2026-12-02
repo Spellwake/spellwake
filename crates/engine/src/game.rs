@@ -2631,6 +2631,17 @@ impl GameState {
                                         .jump_to_cleanup()?,
                                 )
                             }
+                            CheckBoundary::Priority
+                                if state.take_end_combat_phase_jump()
+                                    && state.state_based_losses().is_empty() =>
+                            {
+                                Some(
+                                    self.turn
+                                        .as_ref()
+                                        .ok_or(GameError::UnexpectedKernelPhase)?
+                                        .jump_to_postcombat_main(),
+                                )
+                            }
                             CheckBoundary::Priority => None,
                             CheckBoundary::Cleanup(position) => {
                                 let turn =
@@ -3015,7 +3026,7 @@ impl GameState {
         }
         if (previous.step == Step::EndCombat
             || previous.step.phase() == crate::turn::Phase::Combat
-                && position.step == Step::Cleanup)
+                && position.step.phase() != crate::turn::Phase::Combat)
             && previous != position
         {
             let transition = self

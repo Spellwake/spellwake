@@ -207,6 +207,14 @@ impl TurnScheduler {
         next.enter(Step::Cleanup);
         Ok(next)
     }
+    /// CR 721.2: End the combat phase and advance directly to the postcombat main phase.
+    pub(crate) fn jump_to_postcombat_main(&self) -> Self {
+        let mut next = self.clone();
+        next.additional_damage_required = false;
+        next.position.additional_damage = false;
+        next.enter(Step::PostcombatMain);
+        next
+    }
     pub(crate) fn begin_additional_combat(mut self) -> Self {
         self.enter(Step::BeginningCombat);
         self

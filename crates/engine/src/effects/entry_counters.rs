@@ -2124,12 +2124,29 @@ impl EffectWindow {
                     EntryCounterAbility::DynamicCounter { kind, amount }
                     | EntryCounterAbility::ConditionalCounter { kind, amount, .. } => {
                         if let EntryCounterAbility::ConditionalCounter { condition, .. } = ability {
-                            let left = self.resolve_value_expr_with_source(
-                                controller,
-                                &condition.left,
-                                None,
-                                Some(object),
-                            )?;
+                            let left = if let (
+                                Some(entry),
+                                crate::program::ValueExpr::SourceState(
+                                    crate::program::SourceStateExpr::WasCast {
+                                        by_controller,
+                                        from_hand,
+                                    },
+                                ),
+                            ) = (spell, &condition.left)
+                            {
+                                let was_cast = matches!(entry.kind(), StackKind::CardSpell(_));
+                                let ctrl_ok = !*by_controller || entry.controller() == controller;
+                                let hand_ok =
+                                    !*from_hand || entry.cast_from_hand_of(entry.controller());
+                                i64::from(was_cast && ctrl_ok && hand_ok).into()
+                            } else {
+                                self.resolve_value_expr_with_source(
+                                    controller,
+                                    &condition.left,
+                                    None,
+                                    Some(object),
+                                )?
+                            };
                             let right = self.resolve_value_expr_with_source(
                                 controller,
                                 &condition.right,

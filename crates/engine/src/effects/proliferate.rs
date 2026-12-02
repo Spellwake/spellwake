@@ -150,6 +150,7 @@ pub enum CounterKind {
     Shadow,
     Trample,
     Vigilance,
+    Decayed,
     /// CR 122.1d stun counter (replaces untapping with removing one stun counter).
     Stun,
     /// CR 122.1c shield counter (replaces destruction or prevents damage by removing one shield counter).
@@ -172,7 +173,7 @@ pub enum CounterKind {
 
 impl CounterKind {
     /// The counter kinds representable on battlefield permanents.
-    pub const PERMANENT: [Self; 109] = {
+    pub const PERMANENT: [Self; 110] = {
         use CounterKind::*;
         [
             PlusOne,
@@ -281,6 +282,7 @@ impl CounterKind {
             Shadow,
             Trample,
             Vigilance,
+            Decayed,
             Stun,
             Shield,
             Finality,
@@ -305,6 +307,7 @@ impl CounterKind {
             Self::Shadow => KeywordAbility::Shadow,
             Self::Trample => KeywordAbility::Trample,
             Self::Vigilance => KeywordAbility::Vigilance,
+            Self::Decayed => KeywordAbility::Decayed,
             _ => return None,
         })
     }
@@ -445,6 +448,7 @@ impl CounterKind {
             Self::Shadow => Cow::Borrowed("shadow"),
             Self::Trample => Cow::Borrowed("trample"),
             Self::Vigilance => Cow::Borrowed("vigilance"),
+            Self::Decayed => Cow::Borrowed("decayed"),
             Self::Stun => Cow::Borrowed("stun"),
             Self::Shield => Cow::Borrowed("shield"),
             Self::Finality => Cow::Borrowed("finality"),
@@ -569,6 +573,7 @@ impl CounterKind {
             "shadow" => Self::Shadow,
             "trample" => Self::Trample,
             "vigilance" => Self::Vigilance,
+            "decayed" => Self::Decayed,
             "stun" => Self::Stun,
             "shield" => Self::Shield,
             "finality" => Self::Finality,

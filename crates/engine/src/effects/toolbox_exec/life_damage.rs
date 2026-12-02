@@ -1533,6 +1533,51 @@ impl EffectWindow {
                 self.additional_combats_no_main = 0;
                 return Ok(StepOutcome::Complete(RuleCompletion::Resolution));
             }
+            PlayerMutation::TurnFlow(TurnFlowOp::EndCombatPhase) => {
+                if !self
+                    .current_step
+                    .is_some_and(|step| step.phase() == crate::turn::Phase::Combat)
+                {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let before = self.rules_snapshot(None)?;
+                self.triggers.clear_waiting_at_end_turn();
+                let entries = self
+                    .window
+                    .entries()
+                    .iter()
+                    .map(|entry| entry.id())
+                    .collect();
+                let (window, exits) = self.window.exile_stack_to_end_turn(entry.id())?;
+                self.window = window;
+                self.emit_from(
+                    EventCause::Instruction {
+                        entry: entry.id(),
+                        instruction: index,
+                    },
+                    &before,
+                    None,
+                    ctx.append,
+                    |old, current, controllers| {
+                        let mut events = vec![RulesOccurrence::StackExiledToEndTurn { entries }];
+                        for exit in exits {
+                            events.push(crate::effects::exit_occurrence_at(
+                                old,
+                                current,
+                                exit,
+                                crate::occurrence::ZoneReason::ExiledByEffect,
+                                controllers,
+                            )?);
+                        }
+                        Ok(events)
+                    },
+                )?;
+                self.pending_work = None;
+                self.prune_payloads();
+                self.ending_combat_phase = true;
+                return Ok(StepOutcome::Complete(RuleCompletion::Resolution));
+            }
             PlayerMutation::Designation(PlayerDesignationOp::BecomeMonarch) => {
                 if let Some(&seat) = seats.first() {
                     self.become_monarch(entry.id(), index, seat, ctx.append)?;

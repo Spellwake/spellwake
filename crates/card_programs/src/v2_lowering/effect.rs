@@ -10690,8 +10690,27 @@ fn lower_one_effect(
         v2::Effect::EntersBlocking { .. } => {
             Err(LoweringError::Unsupported("v2:effect-enters-blocking"))
         }
-        v2::Effect::EntersFlipped { .. } => {
-            Err(LoweringError::Unsupported("v2:effect-enters-flipped"))
+        v2::Effect::EntersFlipped {
+            actor,
+            subject,
+            from,
+            to,
+            modifiers,
+        } => {
+            let mut mods = modifiers.clone();
+            mods.transformed = true;
+            zone_op::lower_zone_op(
+                *actor,
+                &v2::ZoneOpKind::Move,
+                subject,
+                from,
+                Some(to),
+                &mods,
+                None,
+                None,
+                acc,
+                ctx,
+            )
         }
         v2::Effect::GainControlOfChosenPermanent { .. } => Err(LoweringError::Unsupported(
             "v2:effect-gain-control-of-chosen-permanent",
@@ -13169,6 +13188,25 @@ fn lower_prompt_choice(
         v2::ChoiceKind::Spree { .. } => Err(LoweringError::Unsupported("v2:choice-spree-inline")),
         v2::ChoiceKind::ChooseObject(subj) => {
             match subj {
+                v2::SubjectRef::Compound(parts)
+                    if parts.len() == 2
+                        && !matches!(parts[0], v2::SubjectRef::Player(_))
+                        && matches!(parts[1], v2::SubjectRef::Player(_)) =>
+                {
+                    lower_prompt_choice(
+                        chooser,
+                        &v2::ChoiceKind::ChooseObject(parts[0].clone()),
+                        acc,
+                        ctx,
+                    )?;
+                    lower_prompt_choice(
+                        chooser,
+                        &v2::ChoiceKind::ChooseObject(parts[1].clone()),
+                        acc,
+                        ctx,
+                    )?;
+                    return Ok(());
+                }
                 v2::SubjectRef::Player(p) => {
                     let selector = match p {
                         v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
@@ -21036,16 +21074,73 @@ fn lower_delayed_trigger(
                 };
                 return lower_bind_variable(v2::VarName::X, expr, &[rewritten], acc, ctx);
             }
+            let fewer_counters_spec = if let [
+                zone_op @ v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::Move,
+                    subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                    to:
+                        Some(v2::ZoneDest {
+                            zone: v2::ZoneKind::Battlefield,
+                            ..
+                        }),
+                    modifiers,
+                    ..
+                },
+                v2::Effect::ApplyReplacement {
+                    replacement,
+                    duration: v2::Duration::Instant,
+                },
+            ] = body
+                && let v2::Replacement::EntersWithFewerCounters {
+                    subject: Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)) | None,
+                    kind: counter_kind,
+                    count: fewer_count,
+                } = replacement.as_ref()
+                && modifiers.with_counter.is_none()
+            {
+                let ek = atoms::lower_counter_kind(counter_kind)?;
+                let fewer = value::lower_value_expr(fewer_count, ctx)?;
+                let track_slot = ctx.alloc_binding()?;
+                let track_key = StateTrackKeySpec {
+                    scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ))),
+                    name: format!("v2:fewer-counters:{}", track_slot.0),
+                };
+                let counter_ref = if ctx.in_trigger && ctx.self_antecedent {
+                    CounterSubjectRef::DyingSource
+                } else if ctx.in_trigger && ctx.trigger_has_object_subject {
+                    CounterSubjectRef::TriggerSubject
+                } else {
+                    CounterSubjectRef::AbilitySource
+                };
+                acc.push(Instruction::UpdateStateTrack {
+                    key: Box::new(track_key.clone()),
+                    op: StateTrackOp::SetInt(Box::new(EngineValueExpr::Sub(
+                        Box::new(EngineValueExpr::CounterCount {
+                            subject: counter_ref,
+                            kind: Some(ek),
+                        }),
+                        Box::new(fewer),
+                    ))),
+                });
+                Some((vec![zone_op.clone()], ek, track_key))
+            } else {
+                None
+            };
+            let effective_body: &[v2::Effect] = fewer_counters_spec
+                .as_ref()
+                .map_or(body, |(stripped, _, _)| stripped.as_slice());
             let engine_step = atoms::lower_step_target(*step);
             let (own_step_only, step_owner, skip_current_turn) =
-                lower_delayed_step_owner(*owner, body, acc, ctx)?;
-            let tagged_antecedent = if body_uses_object_anaphora(body) {
+                lower_delayed_step_owner(*owner, effective_body, acc, ctx)?;
+            let tagged_antecedent = if body_uses_object_anaphora(effective_body) {
                 outer_antecedent_query_for_delayed(acc, ctx)
             } else {
                 None
             };
             let capture_target_player = matches!(acc.target, BodyTarget::Player { .. })
-                && effects_mention_player_pred(body, &|p| p == v2::PlayerRef::ThatPlayer);
+                && effects_mention_player_pred(effective_body, &|p| p == v2::PlayerRef::ThatPlayer);
             let captured_ctrl_track = if tagged_antecedent.is_none()
                 && step_owner.is_none()
                 && acc.target_set
@@ -21139,12 +21234,32 @@ fn lower_delayed_trigger(
                 ctx.has_object_target = false;
                 ctx.in_trigger = false;
                 ctx.last_moved_binding = None;
-                let res = lower_effect_body(body, ctx);
+                let res = lower_effect_body(effective_body, ctx);
                 ctx.delayed_tag_key = prev_tag;
                 ctx.has_object_target = prev_has_obj;
                 ctx.in_trigger = prev_in_trig;
                 ctx.last_moved_binding = prev_last_moved;
                 res.map(|mut inner| {
+                    if let Some((_, ek, track_key)) = fewer_counters_spec.as_ref() {
+                        for ins in &mut inner.instructions {
+                            if let Instruction::ZoneOp(spec) = ins
+                                && let EngineZoneDest::Battlefield {
+                                    entering_counters, ..
+                                } = &mut spec.destination
+                            {
+                                entering_counters.push((
+                                    *ek,
+                                    Box::new(EngineValueExpr::StateTrackInt(Box::new(
+                                        track_key.clone(),
+                                    ))),
+                                ));
+                            }
+                        }
+                        inner.instructions.push(Instruction::UpdateStateTrack {
+                            key: Box::new(track_key.clone()),
+                            op: StateTrackOp::Clear,
+                        });
+                    }
                     inner.instructions.push(Instruction::SetObjectTag {
                         query: Box::new(ObjectQuery::Tagged {
                             key: tag_key,

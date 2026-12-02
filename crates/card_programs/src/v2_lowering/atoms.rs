@@ -1038,6 +1038,7 @@ fn lower_keyword_counter_kind(kw: v2::KeywordKind) -> LowerResult<EngineCounterK
         v2::KeywordKind::Shadow => Ok(EngineCounterKind::Shadow),
         v2::KeywordKind::Trample => Ok(EngineCounterKind::Trample),
         v2::KeywordKind::Vigilance => Ok(EngineCounterKind::Vigilance),
+        v2::KeywordKind::Decayed => Ok(EngineCounterKind::Decayed),
         // Non-CR-122.1b keyword names used purely as named marker counters on cards
         // (e.g. fuse, plot, training, echo, surge, vanishing, etc.). Route through
         // `lower_named_counter_kind` so canonical variants (Fuse, Plot, Training)
@@ -1281,6 +1282,7 @@ fn lower_named_counter_kind(raw: &str) -> LowerResult<EngineCounterKind> {
         "shadow" => Some(EngineCounterKind::Shadow),
         "trample" => Some(EngineCounterKind::Trample),
         "vigilance" => Some(EngineCounterKind::Vigilance),
+        "decayed" => Some(EngineCounterKind::Decayed),
         "stun" => Some(EngineCounterKind::Stun),
         "shield" => Some(EngineCounterKind::Shield),
         "finality" => Some(EngineCounterKind::Finality),

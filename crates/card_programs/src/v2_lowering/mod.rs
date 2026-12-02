@@ -10109,4 +10109,212 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn wave_c24_lowering_and_validation_checks() {
+        let vocab = test_vocab();
+        let cases = [
+            (
+                "Rot-Curse Rakshasa",
+                "{1}{B}",
+                "Creature \u{2014} Human",
+                Some("5"),
+                Some("5"),
+                None,
+                "Trample\nDecayed\nRenew \u{2014} {X}{B}{B}, Exile this card from your graveyard: Put a decayed counter on each of X target creatures. Activate only as a sorcery.",
+            ),
+            (
+                "Burning-Rune Demon",
+                "{4}{B}{B}",
+                "Creature \u{2014} Human",
+                Some("6"),
+                Some("6"),
+                None,
+                "Flying\nWhen this creature enters, you may search your library for exactly two cards not named Burning-Rune Demon that have different names. If you do, reveal those cards. An opponent chooses one of them. Put the chosen card into your hand and the other into your graveyard, then shuffle.",
+            ),
+            (
+                "Doubling Cube",
+                "{2}",
+                "Artifact",
+                None,
+                None,
+                None,
+                "{3}, {T}: Double the amount of each type of unspent mana you have.",
+            ),
+            (
+                "Mandate of Peace",
+                "{1}{W}",
+                "Instant",
+                None,
+                None,
+                None,
+                "Cast this spell only during combat.\nYour opponents can't cast spells this turn.\nEnd the combat phase.",
+            ),
+            (
+                "Karmic Justice",
+                "{2}{W}",
+                "Enchantment",
+                None,
+                None,
+                None,
+                "Whenever a spell or ability an opponent controls destroys a noncreature permanent you control, you may destroy target permanent that opponent controls.",
+            ),
+            (
+                "Risky Move",
+                "{3}{R}{R}{R}",
+                "Enchantment",
+                None,
+                None,
+                None,
+                "At the beginning of each player's upkeep, that player gains control of this enchantment.\nWhen you gain control of this enchantment from another player, choose a creature you control and an opponent. Flip a coin. If you lose the flip, that opponent gains control of that creature.",
+            ),
+            (
+                "Bomb Squad",
+                "{3}{R}",
+                "Creature \u{2014} Human",
+                Some("1"),
+                Some("1"),
+                None,
+                "{T}: Put a fuse counter on target creature.\nAt the beginning of your upkeep, put a fuse counter on each creature with a fuse counter on it.\nWhenever a creature has four or more fuse counters on it, remove all fuse counters from it and destroy it. That creature deals 4 damage to its controller.",
+            ),
+            (
+                "Nine-Lives Familiar",
+                "{1}{B}{B}",
+                "Creature \u{2014} Human",
+                Some("1"),
+                Some("1"),
+                None,
+                "This creature enters with eight revival counters on it if you cast it.\nWhen this creature dies, if it had a revival counter on it, return it to the battlefield with one fewer revival counter on it at the beginning of the next end step.",
+            ),
+            (
+                "Rasputin Dreamweaver",
+                "{4}{W}{U}",
+                "Legendary Creature \u{2014} Human",
+                Some("4"),
+                Some("1"),
+                None,
+                "Rasputin enters with seven dream counters on it.\nRemove a dream counter from Rasputin: Add {C}.\nRemove a dream counter from Rasputin: Prevent the next 1 damage that would be dealt to Rasputin this turn.\nAt the beginning of your upkeep, if Rasputin started the turn untapped, put a dream counter on it.\nRasputin can't have more than seven dream counters on it.",
+            ),
+            (
+                "Critical Hit",
+                "{1}{R}",
+                "Instant",
+                None,
+                None,
+                None,
+                "Target creature gains double strike until end of turn.\nWhen you roll a natural 20, return this card from your graveyard to your hand.",
+            ),
+            (
+                "Netherese Puzzle-Ward",
+                "{3}{U}",
+                "Enchantment",
+                None,
+                None,
+                None,
+                "Focus Beam \u{2014} At the beginning of your upkeep, roll a d4. Scry X, where X is the result.\nPerfect Illumination \u{2014} Whenever you roll a die's highest natural result, draw a card.",
+            ),
+            (
+                "Resolute Veggiesaur",
+                "{3}{G}",
+                "Creature \u{2014} Human",
+                Some("4"),
+                Some("4"),
+                None,
+                "Trample\nWhenever you roll your third die each turn, put a +1/+1 counter on this creature.",
+            ),
+            (
+                "Stubborn Burrowfiend",
+                "{1}{G}",
+                "Creature \u{2014} Human",
+                Some("2"),
+                Some("2"),
+                None,
+                "Whenever this creature becomes saddled for the first time each turn, mill two cards, then this creature gets +X/+X until end of turn, where X is the number of creature cards in your graveyard.\nSaddle 2",
+            ),
+        ];
+        for (name, mana, ty, p, t, l, oracle) in cases {
+            let input = crate::custom_card::CustomCardCompileInput {
+                layout: "normal".to_string(),
+                rarity: "rare".to_string(),
+                faces: vec![crate::custom_card::CustomCardFaceRules {
+                    name: name.to_string(),
+                    mana_cost: Some(mana.to_string()),
+                    type_line: ty.to_string(),
+                    oracle_text: oracle.to_string(),
+                    power: p.map(str::to_string),
+                    toughness: t.map(str::to_string),
+                    loyalty: l.map(str::to_string),
+                    defense: None,
+                    color_indicator: None,
+                }],
+            };
+            let res = crate::custom_card::compile_custom_card(&input, &vocab);
+            let prog = res
+                .program
+                .unwrap_or_else(|| panic!("{name} failed lowering: {:?}", res.report.diagnostics));
+            assert_eq!(prog.validate(&vocab), Ok(()), "{name} failed validate");
+            if name == "Doubling Cube" {
+                assert_eq!(
+                    prog.mana.len(),
+                    1,
+                    "Doubling Cube must be a CR 605.1a mana ability"
+                );
+                assert_eq!(prog.activated.len(), 0);
+            }
+            if name == "Rasputin Dreamweaver" {
+                assert_eq!(
+                    prog.mana.len(),
+                    1,
+                    "Rasputin {{C}} ability must be a CR 605.1a mana ability"
+                );
+                assert_eq!(prog.activated.len(), 1);
+                assert_eq!(prog.triggered.len(), 1);
+            }
+            if name == "Critical Hit" {
+                assert_eq!(
+                    prog.triggered.len(),
+                    1,
+                    "Critical Hit must hoist graveyard trigger"
+                );
+                assert_eq!(
+                    prog.triggered[0].condition.zone,
+                    spellwake_engine::program::TriggerZone::Graveyard
+                );
+            }
+        }
+        let mut homura = test_card(
+            "Homura, Human Ascendant // Homura's Essence",
+            "Legendary Creature \u{2014} Human",
+            Some("{4}{R}{R}"),
+            Some(("4", "4")),
+            "",
+        );
+        homura.layout = "flip".to_string();
+        homura.faces = vec![
+            CatalogFace {
+                name: "Homura, Human Ascendant".to_string(),
+                mana_cost: Some("{4}{R}{R}".to_string()),
+                type_line: Some("Legendary Creature \u{2014} Human".to_string()),
+                oracle_text: Some(
+                    "Homura can't block.\nWhen Homura dies, return it to the battlefield flipped."
+                        .to_string(),
+                ),
+                power: Some("4".to_string()),
+                toughness: Some("4".to_string()),
+            },
+            CatalogFace {
+                name: "Homura's Essence".to_string(),
+                mana_cost: None,
+                type_line: Some("Legendary Enchantment".to_string()),
+                oracle_text: Some(
+                    "Creatures you control get +2/+2 and have flying and \"{R}: This creature gets +1/+0 until end of turn.\""
+                        .to_string(),
+                ),
+                power: None,
+                toughness: None,
+            },
+        ];
+        let homura_prog = compile_v2_with_reason(&homura, &vocab).expect("Homura lowers");
+        assert_eq!(homura_prog.validate(&vocab), Ok(()));
+    }
 }

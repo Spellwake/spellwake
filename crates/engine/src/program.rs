@@ -509,10 +509,10 @@ pub use spell_filter::{
 };
 pub use trigger_spec::{
     ActivatedAbilityKindFilter, AttackTriggerMode, BlockTriggerKind, CastEntryKind,
-    CounterTriggerKind, DamageTriggerRecipient, DiesTriggerMode, KeywordCostKind,
-    PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind, StatusTriggerKind,
-    TargetSourceKind, TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
-    TriggerSpec, TriggerZone, TriggeredAbilityCause,
+    CounterTriggerKind, DamageTriggerRecipient, DieRollTriggerFilter, DiesTriggerMode,
+    KeywordCostKind, PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind,
+    StatusTriggerKind, TargetSourceKind, TriggerEvent, TriggerFromZone, TriggerKeywordEvent,
+    TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbilityCause,
 };
 pub use value_expr::{
     AttachedCountKind, CounterSubjectRef, EntryProvenanceKind, EventValueKind, ManaSourceTrait,
@@ -1421,8 +1421,7 @@ impl LibrarySearch {
                     owner: ResolvingPlayer::TargetPlayer,
                     ..
                 }
-        ) && !self.is_required()
-            && !self.is_transfigure()
+        ) && !self.is_transfigure()
             && !self.is_haste_and_return()
             && matches!(
                 self.destination,

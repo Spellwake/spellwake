@@ -2716,6 +2716,7 @@ impl EffectWindow {
                         self.deathtouch_damage.clear();
                         if process.boundary == CheckBoundary::Priority
                             && !self.ending_turn
+                            && !self.ending_combat_phase
                             && self.triggers.waiting_count() != 0
                         {
                             self.start_placement()?;
@@ -3118,7 +3119,7 @@ impl EffectWindow {
         self.prune_payloads();
         self.pending_work = None;
         if boundary == CheckBoundary::Priority && self.state_based_losses.is_empty() {
-            self.window = if self.ending_turn {
+            self.window = if self.ending_turn || self.ending_combat_phase {
                 self.window.finish_end_turn_checks()?
             } else {
                 self.window.finish_checks(self.window.revision())?

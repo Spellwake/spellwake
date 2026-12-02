@@ -43191,3 +43191,936 @@ fn qa_manual_divine_gambit_skips_take_when_hand_empty_and_returns_one_under_oppo
         "permanent put onto battlefield by Divine Gambit must enter under BOB's control"
     );
 }
+#[test]
+fn wave_c24_doubling_cube_and_rasputin_mana_abilities() {
+    let vocab = test_vocab();
+    let cube = compile_card(
+        &vocab,
+        "Doubling Cube",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{3}, {T}: Double the amount of each type of unspent mana you have.",
+    );
+    assert_eq!(
+        cube.mana.len(),
+        1,
+        "Doubling Cube must be a CR 605.1a mana ability"
+    );
+    assert_eq!(cube.activated.len(), 0);
+
+    let rasputin = compile_card(
+        &vocab,
+        "Rasputin Dreamweaver",
+        "Legendary Creature \u{2014} Human",
+        Some("{4}{W}{U}"),
+        Some(("4", "1")),
+        "Rasputin enters with seven dream counters on it.\nRemove a dream counter from Rasputin: Add {C}.\nRemove a dream counter from Rasputin: Prevent the next 1 damage that would be dealt to Rasputin this turn.\nAt the beginning of your upkeep, if Rasputin started the turn untapped, put a dream counter on it.\nRasputin can't have more than seven dream counters on it.",
+    );
+    assert_eq!(
+        rasputin.mana.len(),
+        1,
+        "Rasputin {{C}} ability must be a CR 605.1a mana ability"
+    );
+    assert_eq!(rasputin.activated.len(), 1);
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: cube,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rasputin,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 3),
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::White, 1),
+        ],
+        0,
+    );
+
+    // 1. Activate Doubling Cube paying {3} colourless -> remaining {R}{R}{U}{W} doubles to {R}x4, {U}x2, {W}x2!
+    let cube_id = object(&game, 1).id();
+    let cube_mana_id = game
+        .execution()
+        .current_characteristics(cube_id)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .mana[0]
+        .id;
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateManaWithPayment {
+            source: cube_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(cube_mana_id),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]).unwrap(),
+        },
+    )
+    .into_state();
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "Doubling Cube is a CR 605.1a mana ability and must not use the stack"
+    );
+    assert_eq!(game.execution().mana(ALICE, ManaType::Colourless), 0.into());
+    assert_eq!(game.execution().mana(ALICE, ManaType::Red), 4.into());
+    assert_eq!(game.execution().mana(ALICE, ManaType::Blue), 2.into());
+    assert_eq!(game.execution().mana(ALICE, ManaType::White), 2.into());
+
+    // 2. Cast Rasputin ({4}{W}{U}) using doubled mana -> enters with 7 dream counters, then remove 1 for {C}!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Red, 4),
+                    (ManaType::White, 1),
+                    (ManaType::Blue, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let rasp_id = object(&game, 2).id();
+    let dream_kind =
+        spellwake_engine::effects::CounterKind::from_oracle_label("dream").expect("dream");
+    assert_eq!(
+        game.execution().counters_of_kind(rasp_id, dream_kind),
+        7.into(),
+        "Rasputin must enter with 7 dream counters"
+    );
+    let rasp_mana_id = game
+        .execution()
+        .current_characteristics(rasp_id)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .mana[0]
+        .id;
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: rasp_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(rasp_mana_id),
+        },
+    )
+    .into_state();
+    assert!(game.execution().window().entries().is_empty());
+    assert_eq!(
+        game.execution().counters_of_kind(rasp_id, dream_kind),
+        6.into(),
+        "Activating Rasputin's mana ability must remove 1 dream counter"
+    );
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Colourless),
+        1.into(),
+        "Rasputin's mana ability must add {{C}}"
+    );
+}
+
+#[test]
+fn wave_c24_mandate_of_peace_ends_combat_phase() {
+    let vocab = test_vocab();
+    let mut game2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Grizzly Bears",
+                    "Creature \u{2014} Bear",
+                    Some("{1}{G}"),
+                    Some(("2", "2")),
+                    "Haste",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Mandate of Peace",
+                    "Instant",
+                    Some("{1}{W}"),
+                    None,
+                    "Cast this spell only during combat.\nYour opponents can't cast spells this turn.\nEnd the combat phase.",
+                ),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Plains",
+                    "Basic Land \u{2014} Plains",
+                    None,
+                    None,
+                    "",
+                ),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Plains",
+                    "Basic Land \u{2014} Plains",
+                    None,
+                    None,
+                    "",
+                ),
+            },
+        ],
+        &[],
+        2,
+    );
+    while game2.turn().unwrap().position().step != Step::DeclareAttackers {
+        game2 = pass(&game2);
+    }
+    let bear2_id = object(&game2, 1).id();
+    game2 = reply(
+        &game2,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear2_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    for cid in [3, 4] {
+        let land_id = object(&game2, cid).id();
+        game2 = advance(
+            &game2,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                    spellwake_engine::land::BasicLandType::Plains,
+                ),
+            },
+        )
+        .into_state();
+    }
+    game2 = advance(
+        &game2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game2, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game2 = resolve_top(&game2);
+    assert_eq!(
+        game2.turn().unwrap().position().step,
+        Step::PostcombatMain,
+        "Mandate of Peace must end the combat phase and jump directly to PostcombatMain (CR 721.2)"
+    );
+    assert!(
+        game2.execution().combat().is_none(),
+        "Mandate of Peace must remove all attackers from combat"
+    );
+    assert_eq!(
+        life(&game2, BOB),
+        20.into(),
+        "No combat damage should have been dealt after Mandate of Peace ended combat"
+    );
+}
+
+#[test]
+fn wave_c24_rot_curse_rakshasa_decayed_counter_runtime() {
+    let vocab = test_vocab();
+    let rakshasa = compile_card(
+        &vocab,
+        "Rot-Curse Rakshasa",
+        "Creature \u{2014} Human",
+        Some("{1}{B}"),
+        Some(("5", "5")),
+        "Trample\nDecayed\nRenew \u{2014} {X}{B}{B}, Exile this card from your graveyard: Put a decayed counter on each of X target creatures. Activate only as a sorcery.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: rakshasa,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        2,
+    );
+
+    let rak_id = object(&game, 1).id();
+    let bear_id = object(&game, 2).id();
+    let renew_id = game
+        .execution()
+        .current_characteristics(rak_id)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .activated[0]
+        .id;
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: rak_id,
+            ability: renew_id,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::PermanentTargets(vec![
+                TargetRef::Object(bear_id),
+            ]),
+            chosen_x: Some(1.into()),
+            payment: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+            restricted_mana: Vec::new(),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Exile);
+    let bear_chars = game
+        .execution()
+        .current_characteristics(bear_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        bear_chars
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Decayed),
+        "Decayed counter must grant KeywordAbility::Decayed (CR 122.1b)"
+    );
+
+    // Attack with the decayed Bear -> must be sacrificed at End of Combat (CR 702.147a)!
+    while game.turn().unwrap().position().step != Step::DeclareAttackers {
+        game = pass(&game);
+    }
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while game.turn().unwrap().position().step != Step::PostcombatMain {
+        if game.pending_decision().is_some() {
+            game = reply(&game, DecisionReply::DeclareBlockers(Vec::new()));
+        } else {
+            game = pass(&game);
+        }
+    }
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Creature with a decayed counter must be sacrificed at end of combat after attacking"
+    );
+}
+
+#[test]
+fn wave_c24_karmic_justice_destroys_opponent_permanent() {
+    let vocab = test_vocab();
+    let karmic = compile_card(
+        &vocab,
+        "Karmic Justice",
+        "Enchantment",
+        Some("{2}{W}"),
+        None,
+        "Whenever a spell or ability an opponent controls destroys a noncreature permanent you control, you may destroy target permanent that opponent controls.",
+    );
+    let disenchant = compile_card(
+        &vocab,
+        "Disenchant",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "Destroy target artifact or enchantment.",
+    );
+    let relic = compile_card(&vocab, "Blank Relic", "Artifact", Some("{1}"), None, "");
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: karmic,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: relic.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: disenchant,
+            },
+        ],
+        &[(BOB, ManaType::White, 2)],
+        0,
+    );
+
+    // Alice passes priority -> Bob casts Disenchant targeting Alice's Blank Relic -> Karmic Justice triggers!
+    game = pass(&game);
+    let alice_relic = object(&game, 2).id();
+    let bob_relic = object(&game, 3).id();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Object(alice_relic)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Graveyard(ALICE));
+    // Karmic Justice trigger asks Alice to choose target permanent Bob controls, then accept optional destroy!
+    if game.pending_decision().is_some() {
+        game = reply(
+            &game,
+            DecisionReply::TriggerTarget(TargetRef::Object(bob_relic)),
+        );
+    }
+    game = resolve_top(&game);
+    if matches!(
+        game.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::OptionalEffect(_))
+    ) {
+        game = reply(
+            &game,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Karmic Justice must destroy target permanent controlled by the opponent whose spell destroyed Alice's artifact"
+    );
+}
+
+#[test]
+fn wave_c24_bomb_squad_fuse_counter_threshold() {
+    let vocab = test_vocab();
+    let bomb_squad = compile_card(
+        &vocab,
+        "Bomb Squad",
+        "Creature \u{2014} Human",
+        Some("{3}{R}"),
+        Some(("1", "1")),
+        "Haste\n{T}: Put a fuse counter on target creature.\nAt the beginning of your upkeep, put a fuse counter on each creature with a fuse counter on it.\nWhenever a creature has four or more fuse counters on it, remove all fuse counters from it and destroy it. That creature deals 4 damage to its controller.",
+    );
+    let add_three_fuse = compile_card(
+        &vocab,
+        "Fuse Loader",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Put three fuse counters on target creature.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bomb_squad,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: add_three_fuse,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        0,
+    );
+
+    // 1. Put 3 fuse counters on Bob's Bear -> Bomb Squad does NOT trigger yet.
+    let bear_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 3).zone(), ObjectZone::Battlefield);
+    assert_eq!(life(&game, BOB), 20.into());
+
+    // 2. Tap Bomb Squad to put the 4th fuse counter on Bob's Bear -> triggers, destroys Bear, deals 4 to Bob!
+    let squad_id = object(&game, 1).id();
+    let squad_ab = first_activated_id(&game, 1);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: squad_id,
+            ability: squad_ab,
+            target: TargetRef::Object(bear_id),
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bomb Squad must destroy the creature upon reaching 4 fuse counters"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        16.into(),
+        "Bomb Squad trigger must make the destroyed creature deal 4 damage to its controller (Bob 20 -> 16)"
+    );
+}
+
+#[test]
+fn wave_c24_nine_lives_familiar_returns_with_fewer_revival_counters() {
+    let vocab = test_vocab();
+    let familiar = compile_card(
+        &vocab,
+        "Nine-Lives Familiar",
+        "Creature \u{2014} Human",
+        Some("{1}{B}{B}"),
+        Some(("1", "1")),
+        "This creature enters with eight revival counters on it if you cast it.\nWhen this creature dies, if it had a revival counter on it, return it to the battlefield with one fewer revival counter on it at the beginning of the next end step.",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: familiar,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 4),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        2,
+    );
+
+    // Cast Nine-Lives Familiar -> enters with 8 revival counters!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let fam_id = object(&game, 1).id();
+    let revival =
+        spellwake_engine::effects::CounterKind::from_oracle_label("revival").expect("revival");
+    assert_eq!(game.execution().counters_of_kind(fam_id, revival), 8.into());
+
+    // Destroy Nine-Lives Familiar -> dies trigger schedules delayed end-step return with 7 revival counters!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(fam_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    // Advance to Step::End and resolve the delayed trigger -> returns with 7 revival counters!
+    while game.turn().unwrap().position().step != Step::End {
+        if game.pending_decision().is_some() {
+            game = reply(&game, DecisionReply::DeclareAttackers(Vec::new()));
+        } else {
+            game = pass(&game);
+        }
+    }
+    while !game.execution().window().entries().is_empty() {
+        game = resolve_top(&game);
+    }
+    let returned_id = object(&game, 1).id();
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        game.execution().counters_of_kind(returned_id, revival),
+        7.into(),
+        "Nine-Lives Familiar must return at the next end step with 7 revival counters (8 - 1)"
+    );
+}
+
+#[test]
+fn wave_c24_die_roll_triggers_and_stubborn_burrowfiend() {
+    let vocab = test_vocab();
+    let puzzle_ward = compile_card(
+        &vocab,
+        "Netherese Puzzle-Ward",
+        "Enchantment",
+        Some("{3}{U}"),
+        None,
+        "Focus Beam \u{2014} At the beginning of your upkeep, roll a d4. Scry X, where X is the result.\nPerfect Illumination \u{2014} Whenever you roll a die's highest natural result, draw a card.",
+    );
+    let veggiesaur = compile_card(
+        &vocab,
+        "Resolute Veggiesaur",
+        "Creature \u{2014} Human",
+        Some("{3}{G}"),
+        Some(("4", "4")),
+        "Trample\nWhenever you roll your third die each turn, put a +1/+1 counter on this creature.",
+    );
+    let crit_hit = compile_card(
+        &vocab,
+        "Critical Hit",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Target creature gains double strike until end of turn.\nWhen you roll a natural 20, return this card from your graveyard to your hand.",
+    );
+    let roll_d20 = compile_card(
+        &vocab,
+        "Roll Probe",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Roll a d20.",
+    );
+    let burrowfiend = compile_card(
+        &vocab,
+        "Stubborn Burrowfiend",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Whenever this creature becomes saddled for the first time each turn, mill two cards, then this creature gets +X/+X until end of turn, where X is the number of creature cards in your graveyard.\nSaddle 2",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: puzzle_ward,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: veggiesaur,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: crit_hit,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roll_d20.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roll_d20.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roll_d20,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: burrowfiend,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3)],
+        4,
+    );
+
+    // 1. Saddle Stubborn Burrowfiend with Grizzly Bears -> triggers once, mills 2 cards!
+    let fiend_id = object(&game, 7).id();
+    let bear_id = object(&game, 8).id();
+    let saddle_id = first_activated_id(&game, 7);
+    let lib_before = game.execution().window().cards().library(ALICE).len();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateWithCreatures {
+            source: fiend_id,
+            ability: saddle_id,
+            creatures: vec![bear_id],
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().window().cards().library(ALICE).len(),
+        lib_before - 2,
+        "Stubborn Burrowfiend must trigger on being saddled for the first time and mill 2 cards"
+    );
+
+    // 2. Roll 3 d20s with deterministic entropy (rolls 1, 6, 20):
+    //    - 3rd die triggers Resolute Veggiesaur (+1/+1 counter -> 5/5)
+    //    - Natural 20 triggers Netherese Puzzle-Ward (draw a card) AND Critical Hit (graveyard -> hand)!
+    let hand_before_rolls = hand_count(&game, ALICE);
+    for (idx, cid) in [4, 5, 6].into_iter().enumerate() {
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: object(&game, cid).id(),
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state();
+        if idx == 0 {
+            game = game
+                .supply_entropy(game.basis(), vec![0, 5, 19, 19, 19])
+                .expect("supply entropy")
+                .into_state();
+        }
+        while game.pending_decision().is_some() || !game.execution().window().entries().is_empty() {
+            if let Some(pending) = game.pending_decision() {
+                if let RuleFrame::Triggers(order) = pending.frame().clone() {
+                    game = reply(
+                        &game,
+                        DecisionReply::OrderTriggers(order.instances().to_vec()),
+                    );
+                } else {
+                    panic!("unexpected pending decision: {:?}", pending.frame());
+                }
+            } else {
+                game = resolve_top(&game);
+            }
+        }
+    }
+    let veg_id = object(&game, 2).id();
+    assert_eq!(
+        game.execution()
+            .current_characteristics(veg_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        5.into(),
+        "Resolute Veggiesaur must get a +1/+1 counter when Alice rolls her 3rd die this turn"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "Critical Hit must trigger from graveyard on a natural 20 and return to Alice's hand"
+    );
+    assert_eq!(
+        hand_count(&game, ALICE),
+        hand_before_rolls - 3 + 2,
+        "Alice cast 3 Roll Probes, drew 1 from Netherese Puzzle-Ward on natural 20, and returned Critical Hit to hand"
+    );
+}
+
+#[test]
+fn wave_c24_risky_move_gained_control_trigger() {
+    let vocab = test_vocab();
+    let risky_move = compile_card(
+        &vocab,
+        "Risky Move",
+        "Enchantment",
+        Some("{3}{R}{R}{R}"),
+        None,
+        "At the beginning of each player's upkeep, that player gains control of this enchantment.\nWhen you gain control of this enchantment from another player, choose a creature you control and an opponent. Flip a coin. If you lose the flip, that opponent gains control of that creature.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: risky_move,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[],
+        4,
+    );
+
+    // Advance to Bob's upkeep: Risky Move's upkeep trigger transfers control from Alice to Bob,
+    // which triggers its StatusTriggerKind::GainedControl ability for Bob!
+    while !(game.execution().window().active_player() == BOB
+        && game.turn().unwrap().position().step == Step::Upkeep)
+    {
+        if game.pending_decision().is_some() {
+            game = reply(&game, DecisionReply::DeclareAttackers(Vec::new()));
+        } else {
+            game = pass(&game);
+        }
+    }
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Risky Move upkeep trigger must be on the stack at Bob's upkeep"
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).controller(),
+        Some(BOB),
+        "Bob must gain control of Risky Move on upkeep"
+    );
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Gaining control of Risky Move from another player must trigger its second ability"
+    );
+}

@@ -93,6 +93,8 @@ pub enum DiesTriggerMode {
     CommandZoneFromAnywhere,
     /// Permanent matching `subject` is destroyed (put into a graveyard from the battlefield by destruction).
     Destroyed,
+    /// Permanent matching `subject` is destroyed by a spell or ability an opponent controls (Karmic Justice).
+    DestroyedByOpponentSpellOrAbility,
 }
 
 /// Player scope for step and spell-cast triggers.
@@ -254,6 +256,17 @@ pub enum StateThresholdKind {
     Eval(Box<super::ResolutionCondition>),
 }
 
+/// Filter predicate on [`PlayerTriggerAction::RolledDie`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DieRollTriggerFilter {
+    /// Die roll equals this exact result (e.g., natural 20 for Critical Hit).
+    Exact(u16),
+    /// Die roll equals the die's highest natural result (`result == sides`, e.g., Netherese Puzzle-Ward).
+    HighestNatural,
+    /// The Nth die rolled by that player this turn (e.g., third die for Resolute Veggiesaur).
+    NthThisTurn(u16),
+}
+
 /// Player-scoped action trigger.
 // PlayerTriggerAction is intentionally Copy and zero-allocation; Sacrificed holds ObjectFilter inline.
 #[allow(clippy::large_enum_variant)]
@@ -296,7 +309,7 @@ pub enum PlayerTriggerAction {
         won: Option<bool>,
     },
     RolledDie {
-        exact: Option<u16>,
+        filter: Option<DieRollTriggerFilter>,
     },
     BecameMonarch,
     GainedEnergy,
@@ -350,6 +363,8 @@ pub enum StatusTriggerKind {
     },
     Mutated,
     Crewed,
+    /// Mount becomes saddled (CR 702.171).
+    Saddled,
     Exerted,
     Explored,
     Regenerated,
@@ -362,6 +377,8 @@ pub enum StatusTriggerKind {
     Fought,
     /// Player matching `PlayerRelation` loses control of `subject` (controller changes or leaves battlefield).
     LostControl(PlayerRelation),
+    /// Player matching `PlayerRelation` gains control of `subject` from another player (Risky Move).
+    GainedControl(PlayerRelation),
     /// Equipment or Aura becomes unattached from a permanent.
     BecomesUnattached,
     /// Permanent evolves (CR 702.100a: puts a +1/+1 counter on itself with its evolve ability).
