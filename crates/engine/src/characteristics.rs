@@ -582,6 +582,9 @@ pub(crate) struct CharacteristicState {
     counters: BTreeMap<ObjectId, PowerToughnessCounters>,
     next_world_tenure: u64,
     world_tenures: BTreeMap<ObjectId, WorldTenure>,
+    /// Mirror of object-scoped integer `StateTrack` entries for pure world evaluation
+    /// (e.g. as-enters sacrificed count or convoked count read by static CDAs).
+    pub(crate) object_state_track_ints: BTreeMap<(ObjectId, String), RulesInteger>,
 }
 impl Default for CharacteristicState {
     fn default() -> Self {
@@ -845,11 +848,63 @@ impl Default for CharacteristicState {
             counters: BTreeMap::new(),
             next_world_tenure: 1,
             world_tenures: BTreeMap::new(),
+            object_state_track_ints: BTreeMap::new(),
         }
     }
 }
 #[allow(dead_code)]
 impl CharacteristicState {
+    pub(crate) fn object_state_track_int(&self, object: ObjectId, name: &str) -> RulesInteger {
+        self.object_state_track_ints
+            .get(&(object, name.to_owned()))
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+    }
+
+    pub(crate) fn set_object_state_track_int(
+        &mut self,
+        object: ObjectId,
+        name: String,
+        value: RulesInteger,
+    ) {
+        self.object_state_track_ints.insert((object, name), value);
+    }
+
+    pub(crate) fn add_object_state_track_int(
+        &mut self,
+        object: ObjectId,
+        name: String,
+        delta: &RulesInteger,
+    ) {
+        let key = (object, name);
+        let next = self
+            .object_state_track_ints
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+            .plus(delta);
+        self.object_state_track_ints.insert(key, next);
+    }
+
+    pub(crate) fn clear_object_state_track_int(&mut self, object: ObjectId, name: &str) {
+        self.object_state_track_ints
+            .remove(&(object, name.to_owned()));
+    }
+
+    pub(crate) fn transfer_object_state_track_ints(&mut self, from: ObjectId, to: ObjectId) {
+        let keys: Vec<(ObjectId, String)> = self
+            .object_state_track_ints
+            .keys()
+            .filter(|(id, _)| *id == from)
+            .cloned()
+            .collect();
+        for key in keys {
+            if let Some(val) = self.object_state_track_ints.remove(&key) {
+                self.object_state_track_ints.insert((to, key.1), val);
+            }
+        }
+    }
+
     pub(crate) fn attack_allocation_mark(&self) -> [u64; 4] {
         [
             self.next_effect,

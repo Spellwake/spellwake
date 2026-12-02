@@ -1195,6 +1195,13 @@ impl EffectWindow {
                         let exploited =
                             key.name == "exploited" && !resolved_keys.is_empty() && v.is_positive();
                         for k in resolved_keys {
+                            if let crate::toolbox::StateTrackKey::Object(id, ref name) = k {
+                                self.characteristics.set_object_state_track_int(
+                                    id,
+                                    name.clone(),
+                                    v.clone(),
+                                );
+                            }
                             self.state_tracks.set(k, StateTrackValue::Int(v.clone()));
                         }
                         if exploited {
@@ -1226,6 +1233,13 @@ impl EffectWindow {
                             source_id,
                         )?;
                         for k in resolved_keys {
+                            if let crate::toolbox::StateTrackKey::Object(id, ref name) = k {
+                                self.characteristics.add_object_state_track_int(
+                                    id,
+                                    name.clone(),
+                                    &delta,
+                                );
+                            }
                             self.state_tracks.add_int(k, &delta);
                         }
                     }
@@ -1258,6 +1272,9 @@ impl EffectWindow {
                     }
                     StateTrackOp::Clear => {
                         for k in resolved_keys {
+                            if let crate::toolbox::StateTrackKey::Object(id, ref name) = k {
+                                self.characteristics.clear_object_state_track_int(id, name);
+                            }
                             self.state_tracks.clear(&k);
                         }
                     }

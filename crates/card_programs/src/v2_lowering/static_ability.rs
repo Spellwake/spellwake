@@ -6842,6 +6842,31 @@ fn lower_world_numeric_expr_with_number(
     if let Some(n) = lower_value_const(expr) {
         return Ok(NumericExpression::Literal(RulesInteger::from(i64::from(n))));
     }
+    if ctx.has_as_enters_sacrifice
+        && match expr {
+            v2::ValueExpr::PriorActionCount(v2::PriorActionKind::SacrificedThisWay) => true,
+            v2::ValueExpr::Count(flt) => flt.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(
+                        v2::PriorActionKind::SacrificedThisWay
+                    )
+                )
+            }),
+            _ => false,
+        }
+    {
+        return Ok(NumericExpression::Eval(Box::new(
+            EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                        spellwake_engine::toolbox::ObjectQuery::Source,
+                    )),
+                    name: "v2:as_enters_sacrificed".to_owned(),
+                },
+            )),
+        )));
+    }
     let bind_chosen = has_chosen_player
         && ctx.last_player_target.is_none()
         && !ctx.in_trigger

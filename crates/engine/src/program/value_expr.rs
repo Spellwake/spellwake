@@ -1443,10 +1443,14 @@ impl ValueExpr {
             | Self::CountOtherSharingSourceSubtype
             | Self::CountAttackingController => true,
             Self::DomainCount(p) => world_player(*p),
+            Self::StateTrackInt(spec) => matches!(
+                &spec.scope,
+                crate::toolbox::StateTrackScope::Object(q)
+                    if matches!(q.as_ref(), crate::toolbox::ObjectQuery::Source)
+            ),
             Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }
-            | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
             Self::QueryCount(q) => q.is_world_evaluable(),
             Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),
@@ -1763,10 +1767,14 @@ impl ValueExpr {
             | Self::CountOtherSharingSourceSubtype
             | Self::CountAttackingController => true,
             Self::DomainCount(p) => trig_player(*p),
+            Self::StateTrackInt(spec) => matches!(
+                &spec.scope,
+                crate::toolbox::StateTrackScope::Object(q)
+                    if matches!(q.as_ref(), crate::toolbox::ObjectQuery::Source)
+            ),
             Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }
-            | Self::StateTrackInt(_)
             | Self::ChoiceHistoryCount { .. } => false,
             Self::QueryCount(q) => q.is_world_evaluable(),
             Self::QueryAggregate { query: q, .. } => q.is_world_evaluable(),

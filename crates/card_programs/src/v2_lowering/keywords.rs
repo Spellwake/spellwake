@@ -4139,9 +4139,17 @@ pub(crate) fn apply_face_keyword(
             let Some(v2::KeywordParam::PartnerName(partner_raw)) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:partner-param"));
             };
+            program.printed_keywords.insert(KeywordAbility::Partner);
+            // CR 702.124i-k deck-building partner variants (e.g. "Partner - Friends forever",
+            // "Partner - Character select") do not carry CR 702.124f "Partner with <name>" ETB tutors.
+            if matches!(
+                partner_raw.to_ascii_lowercase().as_str(),
+                "friends forever" | "character select" | "survivors" | "father & son"
+            ) {
+                return Ok(());
+            }
             let partner = EnglishCardName::new(partner_raw.clone())
                 .map_err(|_| LoweringError::Unsupported("v2:kw:partner-bad-name"))?;
-            program.printed_keywords.insert(KeywordAbility::Partner);
             let search = LibrarySearch::to_hand(SearchCardMatcher::AnyOfNames(vec![partner]))
                 .with_searcher(ResolvingPlayer::TargetPlayer);
             program.triggered.push(TriggeredAbility {

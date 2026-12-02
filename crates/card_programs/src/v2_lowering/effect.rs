@@ -346,7 +346,9 @@ pub(crate) fn lower_effects_into(
     let mut last_multi_player_group: Option<v2::PlayerRef> = None;
     let mut last_life_lost_slot: Option<BindingId> = None;
     let mut last_energy_paid_slot: Option<BindingId> = None;
+    let prev_track_player_action = ctx.track_player_action_count;
     while i < effects.len() {
+        ctx.track_player_action_count = effects_use_prior_player_action_count(&effects[i + 1..]);
         if i == process_start
             && current_repeat_continue_slot().is_none()
             && !ctx.in_loop_player
@@ -2757,6 +2759,7 @@ pub(crate) fn lower_effects_into(
         }
         i += 1;
     }
+    ctx.track_player_action_count = prev_track_player_action;
     normalize_body_target_bounds(acc);
     Ok(())
 }
@@ -15035,8 +15038,21 @@ fn lower_optional_core(
             && atoms::target_is_object_like(&acc.target)
             && ctx.last_moved_binding.is_none()
             && body_uses_object_anaphora(body);
+        let count_key = if ctx.track_player_action_count {
+            let track_slot = ctx.alloc_binding()?;
+            Some(StateTrackKeySpec {
+                scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                ))),
+                name: format!("v2:opt_accept_count:{}", track_slot.0),
+            })
+        } else {
+            None
+        };
         let prev = ctx.in_loop_player;
+        let prev_succeeded = ctx.last_succeeded_binding;
         ctx.in_loop_player = true;
+        ctx.last_succeeded_binding = None;
         let sub_res = (|| {
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
@@ -15053,6 +15069,25 @@ fn lower_optional_core(
                 &mut sub_acc,
                 ctx,
             )?;
+            if let Some(ref key) = count_key
+                && let Some(ok_slot) = ctx.last_succeeded_binding
+            {
+                let branch_idx = sub_acc.instructions.len();
+                sub_acc.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::BoundBool(ok_slot)),
+                    destination: 0,
+                });
+                sub_acc.push(Instruction::UpdateStateTrack {
+                    key: Box::new(key.clone()),
+                    op: StateTrackOp::AddInt(Box::new(EngineValueExpr::literal(1))),
+                });
+                let after_inc = sub_acc.instructions.len();
+                if let Some(Instruction::BranchCondition { destination, .. }) =
+                    sub_acc.instructions.get_mut(branch_idx)
+                {
+                    *destination = after_inc;
+                }
+            }
             if inherit_outer_target {
                 sub_acc.target = BodyTarget::None;
                 sub_acc.target_set = false;
@@ -15060,12 +15095,22 @@ fn lower_optional_core(
             sub_acc.into_body()
         })();
         ctx.in_loop_player = prev;
+        ctx.last_succeeded_binding = prev_succeeded;
         let sub_body = sub_res?;
+        if let Some(ref key) = count_key {
+            acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(key.clone()),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+            });
+        }
         acc.push(Instruction::ForEachPlayerQuery {
             selector: Box::new(selector),
             bind_player: BindingId::LOOP_PLAYER,
             body: Box::new(sub_body),
         });
+        if let Some(key) = count_key {
+            ctx.bindings.last_player_action_count_key = Some(key);
+        }
         return Ok(());
     }
     if let Some(()) = try_lower_optional_immediate_cast(actor, body, acc, ctx)? {
@@ -16339,6 +16384,17 @@ fn try_fuse_for_each_player_who_cant(
     }
 
     let selector = lower_player_selector(*cant_player, acc, ctx)?;
+    let count_key = if effects_use_prior_player_action_count(&effects[i + 2..]) {
+        let track_slot = ctx.alloc_binding()?;
+        Some(StateTrackKeySpec {
+            scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                ResolvingPlayer::Controller,
+            ))),
+            name: format!("v2:who_did_count:{}", track_slot.0),
+        })
+    } else {
+        None
+    };
     let prev_loop = ctx.in_loop_player;
     let prev_succeeded = ctx.last_succeeded_binding;
     let prev_moved = ctx.last_moved_binding;
@@ -16366,11 +16422,32 @@ fn try_fuse_for_each_player_who_cant(
             destination: 0,
         });
         lower_effects_into(&rewritten_cant_body, &mut sub_acc, ctx)?;
-        let after_body = sub_acc.instructions.len();
-        if let Some(Instruction::BranchCondition { destination, .. }) =
-            sub_acc.instructions.get_mut(branch_idx)
-        {
-            *destination = after_body;
+        if let Some(ref key) = count_key {
+            let jump_done_idx = sub_acc.instructions.len();
+            sub_acc.push(Instruction::Jump { destination: 0 });
+            let did_start = sub_acc.instructions.len();
+            sub_acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(key.clone()),
+                op: StateTrackOp::AddInt(Box::new(EngineValueExpr::literal(1))),
+            });
+            let after_all = sub_acc.instructions.len();
+            if let Some(Instruction::BranchCondition { destination, .. }) =
+                sub_acc.instructions.get_mut(branch_idx)
+            {
+                *destination = did_start;
+            }
+            if let Some(Instruction::Jump { destination }) =
+                sub_acc.instructions.get_mut(jump_done_idx)
+            {
+                *destination = after_all;
+            }
+        } else {
+            let after_body = sub_acc.instructions.len();
+            if let Some(Instruction::BranchCondition { destination, .. }) =
+                sub_acc.instructions.get_mut(branch_idx)
+            {
+                *destination = after_body;
+            }
         }
         if sub_acc.target_set {
             return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
@@ -16384,12 +16461,66 @@ fn try_fuse_for_each_player_who_cant(
     ctx.last_unchosen_binding = prev_unchosen;
 
     let sub_body = loop_body_res?;
+    if let Some(ref key) = count_key {
+        acc.push(Instruction::UpdateStateTrack {
+            key: Box::new(key.clone()),
+            op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+        });
+    }
     acc.push(Instruction::ForEachPlayerQuery {
         selector: Box::new(selector),
         bind_player: BindingId::LOOP_PLAYER,
         body: Box::new(sub_body),
     });
+    if let Some(key) = count_key {
+        ctx.bindings.last_player_action_count_key = Some(key);
+    }
     Ok(Some(i + 2))
+}
+
+fn value_expr_uses_prior_player_action_count(expr: &v2::ValueExpr) -> bool {
+    match expr {
+        v2::ValueExpr::CountPlayersWithCondition { condition, .. } => matches!(
+            condition.as_ref(),
+            v2::ConditionExpr::EventCheck(v2::EventCheckKind::PriorObjectEvent(_))
+        ),
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::Min(a, b) => {
+            value_expr_uses_prior_player_action_count(a)
+                || value_expr_uses_prior_player_action_count(b)
+        }
+        v2::ValueExpr::Div { expr: a, .. } => value_expr_uses_prior_player_action_count(a),
+        _ => false,
+    }
+}
+
+fn effects_use_prior_player_action_count(effects: &[v2::Effect]) -> bool {
+    effects.iter().any(|eff| match eff {
+        v2::Effect::BindVariable { expr, body, .. } => {
+            value_expr_uses_prior_player_action_count(expr)
+                || effects_use_prior_player_action_count(body)
+        }
+        v2::Effect::CopyObject { count, .. } => value_expr_uses_prior_player_action_count(count),
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::ScaledAction { amount, .. },
+            ..
+        } => value_expr_uses_prior_player_action_count(amount),
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::ForEach { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. } => effects_use_prior_player_action_count(body),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            effects_use_prior_player_action_count(then_body)
+                || effects_use_prior_player_action_count(else_body)
+        }
+        _ => false,
+    })
 }
 
 fn effect_references_player_or_that_player(eff: &v2::Effect, target: v2::PlayerRef) -> bool {

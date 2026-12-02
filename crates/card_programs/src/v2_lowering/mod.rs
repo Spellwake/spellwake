@@ -10915,4 +10915,171 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             }
         }
     }
+
+    #[test]
+    fn lane_a_wave_a26_cards() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-a26-test-vocab".to_owned(),
+            [0u8; 32],
+            vec!["Elemental".to_owned(), "Human".to_owned()],
+        )
+        .expect("vocab");
+        let single_cases = [
+            (
+                "Wernog, Rider's Chaplain",
+                "Legendary Creature \u{2014} Human",
+                Some("{W}{B}"),
+                Some(("1", "2")),
+                "When Wernog, Rider's Chaplain enters or leaves the battlefield, each opponent may investigate. Each opponent who doesn't loses 1 life. You investigate X times, where X is one plus the number of opponents who investigated this way.\nPartner\u{2014}Friends forever (You can have two commanders if both have this ability.)",
+            ),
+            (
+                "Tempt with Mayhem",
+                "Instant",
+                Some("{1}{R}{R}"),
+                None,
+                "Tempting offer \u{2014} Choose target instant or sorcery spell. Each opponent may copy that spell and may choose new targets for the copy they control. You copy that spell once plus an additional time for each opponent who copied the spell this way. You may choose new targets for the copies you control.",
+            ),
+            (
+                "Wood Elemental",
+                "Creature \u{2014} Elemental",
+                Some("{3}{G}"),
+                Some(("*", "*")),
+                "As this creature enters, sacrifice any number of untapped Forests.\nWood Elemental's power and toughness are each equal to the number of Forests sacrificed as it entered.",
+            ),
+        ];
+
+        let mut failures = Vec::new();
+        for (name, ty, cost, pt, oracle) in single_cases {
+            let card = test_card(name, ty, cost, pt, oracle);
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                    if name == "Wernog, Rider's Chaplain" {
+                        if prog.triggered.len() != 1 {
+                            failures.push(format!(
+                                "{name}: expected 1 combined ETB/LTB trigger, got {}",
+                                prog.triggered.len()
+                            ));
+                        }
+                        let has_state_track = prog.triggered.iter().all(|tr| {
+                            tr.body.instructions.iter().any(|ins| {
+                                matches!(
+                                    ins,
+                                    spellwake_engine::program::Instruction::UpdateStateTrack { .. }
+                                )
+                            })
+                        });
+                        if !has_state_track {
+                            failures.push(format!(
+                                "{name}: expected StateTrack counter in ETB and LTB triggers"
+                            ));
+                        }
+                    }
+                    if name == "Tempt with Mayhem" {
+                        let has_track = match &prog.kind {
+                            spellwake_engine::program::ProgramKind::Spell(spell) => {
+                                spell.body.instructions.iter().any(|ins| {
+                                    matches!(
+                                        ins,
+                                        spellwake_engine::program::Instruction::UpdateStateTrack { .. }
+                                    )
+                                })
+                            }
+                            _ => false,
+                        };
+                        if !has_track {
+                            failures.push(format!(
+                                "{name}: expected StateTrack acceptance counter in spell body"
+                            ));
+                        }
+                    }
+                    if name == "Wood Elemental" {
+                        let has_as_enters = prog
+                            .permanent()
+                            .and_then(|p| p.as_enters_body.as_ref())
+                            .is_some();
+                        if !has_as_enters {
+                            failures.push(format!("{name}: expected as_enters_body"));
+                        }
+                        if prog.continuous.is_none() {
+                            failures.push(format!("{name}: expected defining CDA for */*"));
+                        }
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!(
+                        "{name}: lowering err = {} ({err:?})",
+                        err.reason_code()
+                    ));
+                }
+            }
+        }
+
+        // Transform card: The Long Reach of Night // Animus of Night's Reach
+        let long_reach = InventoryCard {
+            scryfall_id: "00000000-0000-0000-0000-000000000000".to_owned(),
+            oracle_id: Some("wave-a26-long-reach".to_owned()),
+            name: "The Long Reach of Night // Animus of Night's Reach".to_owned(),
+            layout: "transform".to_owned(),
+            faces: vec![
+                CatalogFace {
+                    name: "The Long Reach of Night".to_owned(),
+                    type_line: Some("Enchantment \u{2014} Saga".to_owned()),
+                    mana_cost: Some("{3}{B}".to_owned()),
+                    power: None,
+                    toughness: None,
+                    oracle_text: Some(
+                        "(As this Saga enters and after your draw step, add a lore counter.)\nI, II \u{2014} Each opponent sacrifices a creature of their choice unless they discard a card.\nIII \u{2014} Exile this Saga, then return it to the battlefield transformed under your control."
+                            .to_owned(),
+                    ),
+                },
+                CatalogFace {
+                    name: "Animus of Night's Reach".to_owned(),
+                    type_line: Some("Enchantment Creature".to_owned()),
+                    mana_cost: Some(String::new()),
+                    power: Some("0".to_owned()),
+                    toughness: Some("4".to_owned()),
+                    oracle_text: Some(
+                        "Menace (This creature can't be blocked except by two or more creatures.)\nWhenever this creature attacks, it gets +X/+0 until end of turn, where X is the number of creature cards in defending player's graveyard."
+                            .to_owned(),
+                    ),
+                },
+            ],
+            legalities: BTreeMap::new(),
+            eligible_formats: Vec::new(),
+            required_by_base_formats: true,
+            program_evidence: "",
+        };
+        match compile_v2_with_reason(&long_reach, &vocab) {
+            Ok(prog) => {
+                if let Err(err) = prog.validate(&vocab) {
+                    failures.push(format!("The Long Reach of Night: validate err = {err:?}"));
+                }
+                let back_triggers = prog
+                    .transform_back
+                    .as_ref()
+                    .map(|b| b.triggered.len())
+                    .unwrap_or(0);
+                if back_triggers != 1 {
+                    failures.push(format!(
+                        "The Long Reach of Night: expected 1 attack trigger on back face, got {back_triggers}"
+                    ));
+                }
+            }
+            Err(err) => {
+                failures.push(format!(
+                    "The Long Reach of Night: lowering err = {} ({err:?})",
+                    err.reason_code()
+                ));
+            }
+        }
+
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A26 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
