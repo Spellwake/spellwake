@@ -17088,11 +17088,26 @@ fn lower_for_each(
                                     || matches!(*k, v2::PriorActionKind::DestroyedThisWay)
                         )
                 });
+            let is_bare_of_them = obj_filter.zones.is_empty()
+                && obj_filter.any_card
+                && !obj_filter.any_permanent
+                && obj_filter.all_types.is_empty()
+                && obj_filter.any_types.is_empty()
+                && obj_filter.forbidden_types.is_empty()
+                && obj_filter.subtypes.is_empty()
+                && obj_filter.forbidden_subtypes.is_empty()
+                && obj_filter.controller.is_none()
+                && obj_filter.owner.is_none()
+                && obj_filter.token.is_none()
+                && obj_filter.flags.is_empty()
+                && obj_filter.predicates.is_empty();
             let is_prior_card_group = ctx.last_moved_binding.is_some()
                 && obj_filter.zones.is_empty()
                 && obj_filter.any_card
                 && !obj_filter.any_permanent
                 && obj_filter.predicates.is_empty();
+            let is_trigger_event_group =
+                ctx.last_moved_binding.is_none() && ctx.in_trigger && is_bare_of_them;
             let bound_src_slot = if has_bindable_prior || is_prior_card_group {
                 ctx.last_moved_binding
             } else {
@@ -17100,7 +17115,9 @@ fn lower_for_each(
             };
             let prior_library_owner = bound_src_slot
                 .and_then(|slot| find_bound_library_zone_owner(&acc.instructions, slot));
-            let query = if let Some(src_slot) = bound_src_slot {
+            let query = if is_trigger_event_group {
+                ObjectQuery::TriggerSubject
+            } else if let Some(src_slot) = bound_src_slot {
                 let mut cleaned = obj_filter.clone();
                 cleaned.predicates.retain(|p| {
                     !matches!(p, v2::FilterPredicate::AmongPriorCards)

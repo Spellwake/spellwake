@@ -491,17 +491,6 @@ impl EffectWindow {
                     .attach(movement.after.id(), bound.choice().target, true)?;
             }
         }
-        if completion == crate::occurrence::EntryCompletion::Resolved
-            && let StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } =
-                entry.kind()
-        {
-            let count = self
-                .characteristics
-                .ability_resolutions_by_source_this_turn
-                .entry(source.id())
-                .or_insert(0);
-            *count = count.saturating_add(1);
-        }
         let reason = if matches!(destination, Some(ObjectDestination::Battlefield { .. })) {
             ZoneReason::PermanentResolution
         } else if completion == crate::occurrence::EntryCompletion::AllTargetsIllegal {

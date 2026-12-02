@@ -1491,7 +1491,27 @@ impl EffectWindow {
             else {
                 return self.commit_damage_results(journal, append);
             };
-            if applications.len() > 1 {
+            let same_unlimited_temp_prevention = applications.len() > 1
+                && match applications[0].effect {
+                    DamageEffectId::TemporaryPrevention(rule_id) => {
+                        applications
+                            .iter()
+                            .all(|a| a.effect == DamageEffectId::TemporaryPrevention(rule_id))
+                            && self.temporary_rules.iter().any(|active| {
+                                active.id == rule_id
+                                    && !active.consumed
+                                    && matches!(
+                                        &active.rule,
+                                        crate::program::TemporaryRuleKind::PreventDamageShield {
+                                            amount: None,
+                                            ..
+                                        }
+                                    )
+                            })
+                    }
+                    _ => false,
+                };
+            if applications.len() > 1 && !same_unlimited_temp_prevention {
                 return Ok(DamageProgressStep::Pending(DamagePending::Damage(
                     DamageDecision::Order(DamageOrderChoice {
                         revision: self.revision,

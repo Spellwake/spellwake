@@ -2509,6 +2509,19 @@ impl StackWindow {
             return Err(StackWindowError::StaleRevision);
         }
         self.resolving().ok_or(StackWindowError::NotResolving)?;
+        self.record_event_token_creations(expected, tokens, vocabulary)
+    }
+    /// Trusted token creation for replacement/prevention effects that may occur outside stack
+    /// resolution (e.g. combat damage prevention followups like Inkshield).
+    pub(crate) fn record_event_token_creations(
+        &self,
+        expected: u64,
+        tokens: Vec<(SeatId, crate::program::Program)>,
+        vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    ) -> Result<(Self, Vec<GameObject>), StackWindowError> {
+        if expected != self.revision {
+            return Err(StackWindowError::StaleRevision);
+        }
         for (creator, _) in &tokens {
             self.validate_player(*creator)?;
         }

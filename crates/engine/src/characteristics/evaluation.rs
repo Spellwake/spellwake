@@ -427,6 +427,118 @@ pub(crate) fn evaluate(
                     },
                 );
             }
+        } else if let Some(obj) = objects.get_mut(&physical.id()) {
+            // CR 604.3 / Grist: self-only static abilities conditioned explicitly on not being
+            // on the battlefield (`InZone(Battlefield) == 0`) apply in every non-battlefield zone.
+            for ability in program
+                .continuous
+                .iter()
+                .chain(&program.additional_battlefield_abilities)
+            {
+                let StaticContinuousAbility::Battlefield {
+                    id,
+                    selector,
+                    parts,
+                } = ability
+                else {
+                    continue;
+                };
+                if selector.controller != ControllerSelector::SourceItself {
+                    continue;
+                }
+                let is_not_on_battlefield_cond =
+                    program.static_conditions.get(id).is_some_and(|cond| {
+                        matches!(
+                            cond,
+                            crate::toolbox::ConditionExpr::Compare {
+                                left,
+                                op: crate::program::Comparison::Equal,
+                                right,
+                            } if matches!(
+                                left.as_ref(),
+                                crate::program::ValueExpr::SourceState(
+                                    crate::program::SourceStateExpr::InZone(
+                                        crate::program::SourceZoneKind::Battlefield
+                                    )
+                                )
+                            ) && matches!(
+                                right.as_ref(),
+                                crate::program::ValueExpr::Literal(n) if *n == 0.into()
+                            )
+                        )
+                    });
+                if !is_not_on_battlefield_cond {
+                    continue;
+                }
+                for part in &parts.0 {
+                    match part {
+                        StaticPart::Type(change) => {
+                            match &change.types {
+                                TypeOperation::Keep => {}
+                                TypeOperation::Add(types) => {
+                                    obj.current_types.extend(types.iter().copied());
+                                }
+                                TypeOperation::Set(types) => {
+                                    obj.current_types = types.clone();
+                                }
+                                TypeOperation::Remove(types) => {
+                                    for t in types {
+                                        obj.current_types.remove(t);
+                                    }
+                                }
+                            }
+                            match &change.supertypes {
+                                TypeOperation::Keep => {}
+                                TypeOperation::Add(supers) => {
+                                    obj.current_supertypes.extend(supers.iter().copied());
+                                }
+                                TypeOperation::Set(supers) => {
+                                    obj.current_supertypes = supers.clone();
+                                }
+                                TypeOperation::Remove(supers) => {
+                                    for st in supers {
+                                        obj.current_supertypes.remove(st);
+                                    }
+                                }
+                            }
+                            match &change.subtypes {
+                                SubtypeOperation::Add(StaticSubtypeOperand::Literal(subs)) => {
+                                    obj.current_creature_subtypes.extend(subs.iter().copied());
+                                }
+                                SubtypeOperation::Set(StaticSubtypeOperand::Literal(subs)) => {
+                                    obj.current_creature_subtypes = subs.clone();
+                                }
+                                SubtypeOperation::Remove(subs) => {
+                                    for sub in subs {
+                                        obj.current_creature_subtypes.remove(sub);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        StaticPart::SetPT(pair) => {
+                            if let (
+                                NumericExpression::Literal(power),
+                                NumericExpression::Literal(toughness),
+                            ) = (&pair.power, &pair.toughness)
+                            {
+                                let pt = PowerToughness {
+                                    power: power.clone(),
+                                    toughness: toughness.clone(),
+                                };
+                                obj.power_toughness = Some(PowerToughnessEvaluation {
+                                    object: physical.id(),
+                                    copiable: None,
+                                    base: pt.clone(),
+                                    applied_effects: Vec::new(),
+                                    derived: pt,
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
         }
     }
     for effect in world.state.effects() {
