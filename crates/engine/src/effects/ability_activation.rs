@@ -1485,7 +1485,7 @@ impl EffectWindow {
         } else {
             selected.mana_cost.clone()
         };
-        let quoted = if let Some((_, _, _, extra)) = &modal_activation {
+        let mut quoted = if let Some((_, _, _, extra)) = &modal_activation {
             let mut merged = quoted;
             merged.generic = merged.generic.plus(&extra.generic);
             for (&color, amt) in &extra.required {
@@ -1496,6 +1496,36 @@ impl EffectWindow {
         } else {
             quoted
         };
+        if let Some(extra_expr) = restriction.as_ref().and_then(|r| r.extra_generic_mana()) {
+            let extra_val = if extra_expr.is_world_evaluable() {
+                let ctx = crate::characteristics::WorldEvalCtx {
+                    active_player: self.window.active_player(),
+                    step: turn.map(|t| t.position().step).or(self.current_step),
+                    participants: self.window.participants(),
+                    life: Some(&self.life),
+                    combat: self.combat.as_ref(),
+                    cards: self.window.cards(),
+                    programs: &self.programs,
+                    state: &self.characteristics,
+                    objects: &evaluated.objects,
+                    source,
+                    controller: actor,
+                    name_rules: &self.name_rules,
+                    trigger_subject: None,
+                    related_player: None,
+                    defending_player: None,
+                };
+                crate::characteristics::eval_world_value_expr(&ctx, extra_expr)
+            } else {
+                self.resolve_value_expr_with_source(
+                    actor,
+                    extra_expr,
+                    self.resolution_cursor(),
+                    Some(source),
+                )?
+            };
+            quoted.generic = quoted.generic.plus(&extra_val.max(0.into()));
+        }
         let first_target_obj = match target.or_else(|| match &origin {
             ActivationOrigin::PermanentTargets(targets)
             | ActivationOrigin::SelectedCostWithTargets { targets, .. }
@@ -3882,6 +3912,7 @@ impl EffectWindow {
             | ActivationRestriction::DuringYourTurn
             | ActivationRestriction::Exhaust
             | ActivationRestriction::PowerUp
+            | ActivationRestriction::ExtraGenericMana(_)
             | ActivationRestriction::XNonZero => {}
         }
         Ok(())

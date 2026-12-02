@@ -1055,6 +1055,69 @@ impl EffectWindow {
                     }
                 }
             }
+            ContinuousPayload::ExchangeTextBox { other } => {
+                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())? {
+                    let (first_id, second_id) = if let Some(other_q) = other {
+                        let a = locked_objects.and_then(|s| s.into_iter().next());
+                        let b = self
+                            .eval_object_query_at(
+                                controller,
+                                Some(entry),
+                                other_q,
+                                self.resolution_cursor(),
+                            )?
+                            .into_iter()
+                            .next();
+                        (a, b)
+                    } else {
+                        let mut iter = locked_objects.into_iter().flatten();
+                        (iter.next(), iter.next())
+                    };
+                    if let (Some(a), Some(b)) = (first_id, second_id)
+                        && a != b
+                    {
+                        let evaluated = self.evaluated_characteristics()?;
+                        let src_id = source_object;
+                        let eligible = |id: ObjectId| {
+                            evaluated
+                                .get(id)
+                                .filter(|o| o.zone == ObjectZone::Battlefield || src_id == Some(id))
+                        };
+                        if let (Some(ch_a), Some(ch_b)) = (eligible(a), eligible(b)) {
+                            let snap_a =
+                                crate::characteristics::TextBoxSnapshot::from_characteristics(ch_a);
+                            let snap_b =
+                                crate::characteristics::TextBoxSnapshot::from_characteristics(ch_b);
+                            let part_a = crate::characteristics::ResolvedPart::WordTextChange(
+                                crate::characteristics::WordTextChange::ReplaceTextBox(Box::new(
+                                    snap_b,
+                                )),
+                            );
+                            let part_b = crate::characteristics::ResolvedPart::WordTextChange(
+                                crate::characteristics::WordTextChange::ReplaceTextBox(Box::new(
+                                    snap_a,
+                                )),
+                            );
+                            self.modify_objects_for_duration(
+                                entry,
+                                index,
+                                [a].into(),
+                                crate::characteristics::ResolvedParts(vec![part_a]),
+                                resolved_dur.clone(),
+                                ctx.append,
+                            )?;
+                            self.modify_objects_for_duration(
+                                entry,
+                                index,
+                                [b].into(),
+                                crate::characteristics::ResolvedParts(vec![part_b]),
+                                resolved_dur,
+                                ctx.append,
+                            )?;
+                        }
+                    }
+                }
+            }
         }
 
         self.advance_instruction()?;

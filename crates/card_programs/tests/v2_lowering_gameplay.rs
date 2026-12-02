@@ -56634,3 +56634,905 @@ fn wave_a27_rage_extractor_phyrexian_mana_cost_trigger() {
     g = resolve_top(&g);
     assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
 }
+
+// ============================================================================
+// Lane B - Wave B26: Layer-3 text-box exchange, static BindVariable
+// (CollectEvidence(ValueExpr), Bludgeon Brawl Equip {X} + +X/+0), as-enters
+// sacrificed count (Wood Elemental), and conditional Aura scaling (Snowblind).
+// ============================================================================
+
+#[test]
+fn wave_b26_exchange_of_words_swaps_text_boxes_and_reverts_on_leave() {
+    use spellwake_engine::{
+        characteristics::KeywordAbility, land::BasicLandType, mana::ManaAbilityRef,
+    };
+
+    let vocab = test_vocab();
+    let exchange_prog = compile_card(
+        &vocab,
+        "Exchange of Words",
+        "Enchantment",
+        Some("{1}{U}{U}"),
+        None,
+        "When this enchantment enters, choose two target creatures. For as long as this enchantment remains on the battlefield, exchange the text boxes of those creatures.",
+    );
+    let flyer_prog = compile_card(
+        &vocab,
+        "Sky Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{U}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+    let lifelink_prog = compile_card(
+        &vocab,
+        "Sun Ogre",
+        "Creature \u{2014} Human",
+        Some("{2}{W}"),
+        Some(("3", "4")),
+        "Lifelink",
+    );
+    let bounce_prog = compile_card(
+        &vocab,
+        "Disperse Test",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Return target nonland permanent to its owner's hand.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: exchange_prog,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: flyer_prog,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: lifelink_prog,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: bounce_prog,
+        },
+    ];
+    for cid in 10u64..=14 {
+        seeds.push(SeedCard {
+            card: CardId(cid),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: island.clone(),
+        });
+    }
+    let mut g = start_game_at(Arc::clone(&vocab), seeds, &[], 3, Step::PrecombatMain);
+
+    for cid in 10u64..=12 {
+        let land_id = object(&g, cid).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: ManaAbilityRef::BasicLand(BasicLandType::Island),
+            },
+        )
+        .into_state();
+    }
+    let exch_id = object(&g, 1).id();
+    let sky_id = object(&g, 2).id();
+    let sun_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: exch_id,
+            payment: pay_mana(&[(ManaType::Blue, 3)]),
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // ETB trigger prompts for 2 target creatures.
+    assert!(matches!(
+        g.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::TriggerTarget(_))
+    ));
+    g = reply(
+        &g,
+        DecisionReply::TriggerPermanentTargets(vec![
+            TargetRef::Object(sky_id),
+            TargetRef::Object(sun_id),
+        ]),
+    );
+    g = pass(&g);
+    g = pass(&g);
+
+    // Verify Layer-3 text boxes are swapped while P/T remains unchanged!
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let sky = eval.get(sky_id).unwrap();
+    let sun = eval.get(sun_id).unwrap();
+    assert!(
+        !sky.has_keyword(KeywordAbility::Flying) && sky.has_keyword(KeywordAbility::Lifelink),
+        "Sky Bear must lose Flying and gain Lifelink from Sun Ogre's text box"
+    );
+    assert!(
+        sky.power_toughness.as_ref().unwrap().derived.power == 2.into()
+            && sky.power_toughness.as_ref().unwrap().derived.toughness == 2.into(),
+        "Sky Bear's P/T must stay 2/2 (CR 612.5)"
+    );
+    assert!(
+        sun.has_keyword(KeywordAbility::Flying) && !sun.has_keyword(KeywordAbility::Lifelink),
+        "Sun Ogre must lose Lifelink and gain Flying from Sky Bear's text box"
+    );
+    assert!(
+        sun.power_toughness.as_ref().unwrap().derived.power == 3.into()
+            && sun.power_toughness.as_ref().unwrap().derived.toughness == 4.into(),
+        "Sun Ogre's P/T must stay 3/4 (CR 612.5)"
+    );
+
+    // Bounce Exchange of Words -> both creatures revert to original text boxes!
+    let exch_bf_id = object(&g, 1).id();
+    let i13 = object(&g, 13).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: i13,
+            ability: ManaAbilityRef::BasicLand(BasicLandType::Island),
+        },
+    )
+    .into_state();
+    let bounce_id = object(&g, 4).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bounce_id,
+            target: Some(TargetRef::Object(exch_bf_id)),
+            payment: spellwake_engine::mana::CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    let eval_after = g.execution().evaluated_characteristics().unwrap();
+    let sky_after = eval_after.get(sky_id).unwrap();
+    let sun_after = eval_after.get(sun_id).unwrap();
+    assert!(
+        sky_after.has_keyword(KeywordAbility::Flying)
+            && !sky_after.has_keyword(KeywordAbility::Lifelink),
+        "Sky Bear must revert to Flying once Exchange of Words leaves the battlefield"
+    );
+    assert!(
+        sun_after.has_keyword(KeywordAbility::Lifelink)
+            && !sun_after.has_keyword(KeywordAbility::Flying),
+        "Sun Ogre must revert to Lifelink once Exchange of Words leaves the battlefield"
+    );
+}
+
+#[test]
+fn wave_b26_deadpool_as_enters_exchanges_text_box_permanently() {
+    use spellwake_engine::{
+        characteristics::KeywordAbility, land::BasicLandType, mana::ManaAbilityRef,
+    };
+
+    let vocab = test_vocab();
+    let deadpool_prog = compile_card(
+        &vocab,
+        "Deadpool, Trading Card",
+        "Legendary Creature \u{2014} Human Warrior",
+        Some("{2}{B}{R}"),
+        Some(("5", "3")),
+        "As Deadpool enters, you may exchange his text box and another creature's.\nAt the beginning of your upkeep, you lose 3 life.\n{3}, Sacrifice this creature: Each other player draws a card.",
+    );
+    let flyer_prog = compile_card(
+        &vocab,
+        "Sky Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{U}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+    let swamp = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land \u{2014} Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: deadpool_prog,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: flyer_prog,
+        },
+        SeedCard {
+            card: CardId(10),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: swamp.clone(),
+        },
+        SeedCard {
+            card: CardId(11),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: swamp,
+        },
+        SeedCard {
+            card: CardId(12),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mountain.clone(),
+        },
+        SeedCard {
+            card: CardId(13),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mountain,
+        },
+    ];
+    let mut g = start_game_at(Arc::clone(&vocab), seeds, &[], 3, Step::PrecombatMain);
+
+    for (cid, lt) in [
+        (10u64, BasicLandType::Swamp),
+        (11, BasicLandType::Swamp),
+        (12, BasicLandType::Mountain),
+        (13, BasicLandType::Mountain),
+    ] {
+        let land_id = object(&g, cid).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: ManaAbilityRef::BasicLand(lt),
+            },
+        )
+        .into_state();
+    }
+    let dp_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: dp_id,
+            payment: pay_mana(&[(ManaType::Black, 2), (ManaType::Red, 2)]),
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Deadpool entered and exchanged text boxes with Sky Bear.
+    let dp_bf_id = object(&g, 1).id();
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let dp = eval.get(dp_bf_id).unwrap();
+    let bear = eval.get(bear_id).unwrap();
+    assert!(
+        dp.has_keyword(KeywordAbility::Flying),
+        "Deadpool must gain Flying from Sky Bear's text box"
+    );
+    assert!(
+        dp.abilities.triggered.is_empty() && dp.abilities.activated.is_empty(),
+        "Deadpool must no longer have his own upkeep trigger or sacrifice ability"
+    );
+    assert_eq!(dp.power_toughness.as_ref().unwrap().derived.power, 5.into());
+    assert_eq!(
+        dp.power_toughness.as_ref().unwrap().derived.toughness,
+        3.into()
+    );
+    assert!(
+        !bear.has_keyword(KeywordAbility::Flying),
+        "Sky Bear must lose Flying after exchanging text boxes with Deadpool"
+    );
+    assert!(
+        !bear.abilities.triggered.is_empty() && !bear.abilities.activated.is_empty(),
+        "Sky Bear must gain Deadpool's upkeep trigger and activated ability"
+    );
+}
+
+#[test]
+fn wave_b26_urgent_necropsy_dynamic_collect_evidence_cost() {
+    use spellwake_engine::{land::BasicLandType, mana::ManaAbilityRef};
+
+    let vocab = test_vocab();
+    let necropsy_prog = compile_card(
+        &vocab,
+        "Urgent Necropsy",
+        "Instant",
+        Some("{2}{B}{G}"),
+        None,
+        "As an additional cost to cast this spell, collect evidence X, where X is the total mana value of the permanents this spell targets.\nDestroy up to one target artifact, up to one target creature, up to one target enchantment, and up to one target planeswalker.",
+    );
+    let target_creature = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let gy_small = compile_card(
+        &vocab,
+        "Small Card",
+        "Creature \u{2014} Bear",
+        Some("{2}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let gy_big = compile_card(
+        &vocab,
+        "Big Card",
+        "Creature \u{2014} Beast",
+        Some("{4}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+    let swamp = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land \u{2014} Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: necropsy_prog,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: target_creature,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::Graveyard,
+            program: gy_small,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::Graveyard,
+            program: gy_big,
+        },
+        SeedCard {
+            card: CardId(10),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: swamp.clone(),
+        },
+        SeedCard {
+            card: CardId(11),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: swamp,
+        },
+        SeedCard {
+            card: CardId(12),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: forest.clone(),
+        },
+        SeedCard {
+            card: CardId(13),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: forest,
+        },
+    ];
+    let mut g = start_game_at(Arc::clone(&vocab), seeds, &[], 3, Step::PrecombatMain);
+
+    for (cid, lt) in [
+        (10u64, BasicLandType::Swamp),
+        (11, BasicLandType::Swamp),
+        (12, BasicLandType::Forest),
+        (13, BasicLandType::Forest),
+    ] {
+        let land_id = object(&g, cid).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: ManaAbilityRef::BasicLand(lt),
+            },
+        )
+        .into_state();
+    }
+    let spell_id = object(&g, 1).id();
+    let giant_id = object(&g, 2).id();
+    let small_gy_id = object(&g, 3).id();
+    let big_gy_id = object(&g, 4).id();
+
+    // Negative check: Hill Giant has MV 4, so exiling only MV 3 from graveyard must fail!
+    let err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: spellwake_engine::mana::CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Green, 2)]),
+                permanent_targets: vec![TargetRef::Object(giant_id)],
+                objects: vec![CastResource::ExtraCost(small_gy_id)],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        err.is_err(),
+        "Urgent Necropsy targeting a 4-MV permanent must reject collecting only 3 evidence"
+    );
+
+    // Positive check: exiling MV 4 card from graveyard succeeds and destroys Hill Giant!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: spellwake_engine::mana::CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Green, 2)]),
+                permanent_targets: vec![TargetRef::Object(giant_id)],
+                objects: vec![CastResource::ExtraCost(big_gy_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Graveyard(BOB));
+}
+
+#[test]
+fn wave_b26_bludgeon_brawl_noncreature_artifact_becomes_equipment_with_mv_equip_and_buff() {
+    use spellwake_engine::{land::BasicLandType, mana::ManaAbilityRef};
+
+    let vocab = test_vocab();
+    let brawl_prog = compile_card(
+        &vocab,
+        "Bludgeon Brawl",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "Each noncreature, non-Equipment artifact is an Equipment with equip {X} and \"Equipped creature gets +X/+0,\" where X is that artifact's mana value.",
+    );
+    let rock_prog = compile_card(&vocab, "Relic Rock", "Artifact", Some("{3}"), None, "");
+    let bear_prog = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: brawl_prog,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: rock_prog,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: bear_prog,
+        },
+    ];
+    for cid in 10u64..=12 {
+        seeds.push(SeedCard {
+            card: CardId(cid),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mountain.clone(),
+        });
+    }
+    let mut g = start_game_at(Arc::clone(&vocab), seeds, &[], 3, Step::PrecombatMain);
+
+    let rock_id = object(&g, 2).id();
+    let bear_id = object(&g, 3).id();
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let rock = eval.get(rock_id).unwrap();
+    assert!(
+        rock.current_artifact_subtypes
+            .contains(&spellwake_engine::program::ArtifactSubtype::Equipment),
+        "Relic Rock must become an Equipment under Bludgeon Brawl"
+    );
+    let (&equip_ref, equip_ab) = rock
+        .granted_activated
+        .iter()
+        .next()
+        .expect("Relic Rock must gain the granted Equip {X} activated ability");
+    let equip_ab_id = equip_ab.id;
+
+    // Tap only 2 Mountains -> activating Equip {3} must fail!
+    for cid in 10u64..=11 {
+        let land_id = object(&g, cid).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: ManaAbilityRef::BasicLand(BasicLandType::Mountain),
+            },
+        )
+        .into_state();
+    }
+    let fail = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateWithRestrictedMana {
+            source: rock_id,
+            ability: equip_ab_id,
+            granting_effect: Some(equip_ref),
+            origin: spellwake_engine::activated::ActivationOrigin::Targeted(TargetRef::Object(
+                bear_id,
+            )),
+            chosen_x: None,
+            payment: pay_mana(&[(ManaType::Red, 2)]),
+            restricted_mana: Vec::new(),
+        },
+    });
+    assert!(
+        fail.is_err(),
+        "Equip {{3}} on a 3-MV artifact under Bludgeon Brawl must reject paying only {{2}}"
+    );
+
+    // Tap 3rd Mountain -> activating Equip {3} succeeds and gives Grizzly Bears +3/+0 -> 5/2!
+    let m12 = object(&g, 12).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: m12,
+            ability: ManaAbilityRef::BasicLand(BasicLandType::Mountain),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: rock_id,
+            ability: equip_ab_id,
+            granting_effect: Some(equip_ref),
+            origin: spellwake_engine::activated::ActivationOrigin::Targeted(TargetRef::Object(
+                bear_id,
+            )),
+            chosen_x: None,
+            payment: pay_mana(&[(ManaType::Red, 3)]),
+            restricted_mana: Vec::new(),
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    assert_eq!(
+        g.execution().attached_to(rock_id),
+        Some(TargetRef::Object(bear_id))
+    );
+    let eval_after = g.execution().evaluated_characteristics().unwrap();
+    let bear_pt = eval_after
+        .get(bear_id)
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        bear_pt.derived.power,
+        5.into(),
+        "Equipped Grizzly Bears must have 5 power (+3/+0)"
+    );
+    assert_eq!(
+        bear_pt.derived.toughness,
+        2.into(),
+        "Equipped Grizzly Bears must keep 2 toughness"
+    );
+}
+
+#[test]
+fn wave_b26_wood_elemental_as_enters_sacrifice_forests_sets_pt() {
+    use spellwake_engine::{land::BasicLandType, mana::ManaAbilityRef};
+
+    let vocab = test_vocab();
+    let wood_prog = compile_card(
+        &vocab,
+        "Wood Elemental",
+        "Creature \u{2014} Elemental",
+        Some("{3}{G}"),
+        Some(("*", "*")),
+        "As this creature enters, sacrifice any number of untapped Forests.\nWood Elemental's power and toughness are each equal to the number of Forests sacrificed as it entered.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut seeds = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: wood_prog,
+    }];
+    for cid in 10u64..=15 {
+        seeds.push(SeedCard {
+            card: CardId(cid),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: forest.clone(),
+        });
+    }
+    let mut g = start_game_at(Arc::clone(&vocab), seeds, &[], 3, Step::PrecombatMain);
+
+    // Tap 4 Forests to cast Wood Elemental (leaving 2 untapped Forests on battlefield).
+    for cid in 10u64..=13 {
+        let land_id = object(&g, cid).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: ManaAbilityRef::BasicLand(BasicLandType::Forest),
+            },
+        )
+        .into_state();
+    }
+    let wood_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: wood_id,
+            payment: pay_mana(&[(ManaType::Green, 4)]),
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Wood Elemental enters, sacrificing the 2 untapped Forests (14 and 15) and becoming 2/2!
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 14).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&g, 15).zone(), ObjectZone::Graveyard(ALICE));
+    let wood_bf_id = object(&g, 1).id();
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let pt = eval
+        .get(wood_bf_id)
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        pt.derived.power,
+        2.into(),
+        "Wood Elemental must have power 2 after sacrificing 2 untapped Forests"
+    );
+    assert_eq!(
+        pt.derived.toughness,
+        2.into(),
+        "Wood Elemental must have toughness 2 after sacrificing 2 untapped Forests"
+    );
+}
+
+#[test]
+fn wave_b26_snowblind_attacking_vs_nonattacking_snow_land_scaling() {
+    use spellwake_engine::{land::BasicLandType, mana::ManaAbilityRef};
+
+    let vocab = test_vocab();
+    let snowblind_prog = compile_card(
+        &vocab,
+        "Snowblind",
+        "Enchantment \u{2014} Aura",
+        Some("{3}{G}"),
+        None,
+        "Enchant creature\nEnchanted creature gets -X/-Y. If that creature is attacking, X is the number of snow lands defending player controls. Otherwise, X is the number of snow lands its controller controls. Y is equal to X or to enchanted creature's toughness minus 1, whichever is smaller.",
+    );
+    let creature_prog = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature \u{2014} Centaur Warrior",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+    let snow_forest = compile_card(
+        &vocab,
+        "Snow-Covered Forest",
+        "Basic Snow Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: snowblind_prog,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: creature_prog,
+        },
+    ];
+    // Alice controls 4 Snow-Covered Forests; Bob controls 1 Snow-Covered Forest.
+    for cid in 10u64..=13 {
+        seeds.push(SeedCard {
+            card: CardId(cid),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: snow_forest.clone(),
+        });
+    }
+    seeds.push(SeedCard {
+        card: CardId(14),
+        owner: BOB,
+        destination: ObjectDestination::Battlefield { controller: BOB },
+        program: snow_forest,
+    });
+    let mut g = start_game_at(Arc::clone(&vocab), seeds, &[], 3, Step::PrecombatMain);
+
+    for cid in 10u64..=13 {
+        let land_id = object(&g, cid).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: ManaAbilityRef::BasicLand(BasicLandType::Forest),
+            },
+        )
+        .into_state();
+    }
+    let aura_id = object(&g, 1).id();
+    let centaur_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: aura_id,
+            target: Some(TargetRef::Object(centaur_id)),
+            payment: spellwake_engine::mana::CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Not attacking: X = Alice's 4 snow lands, Y = min(4, 3 - 1) = 2 -> Centaur is -1/1!
+    let eval_idle = g.execution().evaluated_characteristics().unwrap();
+    let pt_idle = eval_idle
+        .get(centaur_id)
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        pt_idle.derived.power,
+        (-1).into(),
+        "Non-attacking Centaur must get -4 power (3 - 4 = -1)"
+    );
+    assert_eq!(
+        pt_idle.derived.toughness,
+        1.into(),
+        "Non-attacking Centaur must get -2 toughness (min(4, 3-1) = 2 -> 1)"
+    );
+
+    // Advance to Declare Attackers and attack Bob: X = Bob's 1 snow land, Y = min(1, 3 - 1) = 1 -> Centaur is 2/2!
+    while g.pending_decision().is_none()
+        || g.turn().expect("turn").position().step != Step::DeclareAttackers
+    {
+        g = pass(&g);
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: centaur_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    let eval_atk = g.execution().evaluated_characteristics().unwrap();
+    let pt_atk = eval_atk
+        .get(centaur_id)
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        pt_atk.derived.power,
+        2.into(),
+        "Attacking Centaur must use defending player's 1 snow land -> 2 power"
+    );
+    assert_eq!(
+        pt_atk.derived.toughness,
+        2.into(),
+        "Attacking Centaur must use defending player's 1 snow land -> 2 toughness"
+    );
+}

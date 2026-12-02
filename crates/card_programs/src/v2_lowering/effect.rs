@@ -10846,10 +10846,14 @@ fn lower_one_effect(
             subject2,
             stat2,
             duration,
-        } => lower_exchange_stat(subject1, *stat1, subject2, *stat2, duration, acc, ctx),
-        v2::Effect::ExchangeTextBox { .. } => {
-            Err(LoweringError::Unsupported("v2:effect-exchange-text-box"))
-        }
+        } => mutation::lower_exchange_stat(subject1, *stat1, subject2, *stat2, duration, acc, ctx),
+        v2::Effect::ExchangeTextBox { subject1, subject2 } => mutation::lower_exchange_text_box(
+            subject1,
+            subject2.as_ref(),
+            &v2::Duration::Permanent,
+            acc,
+            ctx,
+        ),
         v2::Effect::RestartGame { .. } => Err(LoweringError::Unsupported("v2:effect-restart-game")),
         v2::Effect::AdditionalStep {
             player,
@@ -23277,6 +23281,15 @@ fn lower_scoped_duration(
             {
                 lower_one_effect(eff, acc, ctx)?;
             }
+            v2::Effect::ExchangeTextBox { subject1, subject2 } => {
+                mutation::lower_exchange_text_box(
+                    subject1,
+                    subject2.as_ref(),
+                    outer_duration,
+                    acc,
+                    ctx,
+                )?;
+            }
             _ => {
                 return Err(LoweringError::Unsupported(
                     "v2:scoped-duration-inner-unsupported",
@@ -30698,6 +30711,9 @@ fn rewrite_instruction_target_refs(ins: &mut Instruction, slot: BindingId, is_pl
                 ContinuousPayload::ExchangeStat { other, .. } => {
                     rewrite_object_query_target_refs(other, slot, is_player_slot);
                 }
+                ContinuousPayload::ExchangeTextBox { other: Some(other) } => {
+                    rewrite_object_query_target_refs(other, slot, is_player_slot);
+                }
                 ContinuousPayload::PlayPermission { player, .. } => {
                     rewrite_player_selector_target_refs(player, slot, is_player_slot);
                 }
@@ -31193,6 +31209,7 @@ fn instruction_references_binding(ins: &Instruction, target_slot: BindingId) -> 
                     | ContinuousPayload::PlayPermission { player, .. } => check_p(player),
                     ContinuousPayload::BecomeCopy { donor, .. } => check_q(donor),
                     ContinuousPayload::ExchangeStat { other, .. } => check_q(other),
+                    ContinuousPayload::ExchangeTextBox { other: Some(other) } => check_q(other),
                     _ => false,
                 }
         }
@@ -33893,59 +33910,6 @@ fn lower_when_counter_removed_this_way(
     acc.push(Instruction::EmitReflexiveTrigger {
         body: Box::new(refl_body),
     });
-    Ok(())
-}
-
-#[inline(never)]
-fn lower_exchange_stat(
-    subject1: &v2::SubjectRef,
-    stat1: spellwake_oracle_compiler::ast::StatKind,
-    subject2: &v2::SubjectRef,
-    stat2: spellwake_oracle_compiler::ast::StatKind,
-    duration: &v2::Duration,
-    acc: &mut BodyAcc,
-    ctx: &mut LowerCtx<'_>,
-) -> LowerResult<()> {
-    let stat_is_toughness = |s: spellwake_oracle_compiler::ast::StatKind| match s {
-        spellwake_oracle_compiler::ast::StatKind::Power => Ok(false),
-        spellwake_oracle_compiler::ast::StatKind::Toughness => Ok(true),
-        _ => Err(LoweringError::Unsupported("v2:effect-exchange-stat")),
-    };
-    let first_toughness = stat_is_toughness(stat1)?;
-    let second_toughness = stat_is_toughness(stat2)?;
-    let eng_dur = atoms::lower_duration(duration)?;
-
-    let resolve_subj = |subj: &v2::SubjectRef,
-                        acc: &mut BodyAcc,
-                        ctx: &mut LowerCtx<'_>|
-     -> LowerResult<ObjectQuery> {
-        match subj {
-            v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
-            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
-                if ctx.self_antecedent || (!ctx.has_object_target && !acc.target_set) =>
-            {
-                Ok(ObjectQuery::Source)
-            }
-            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
-                if acc.target_set && atoms::target_is_object_like(&acc.target) =>
-            {
-                Ok(ObjectQuery::Targets)
-            }
-            v2::SubjectRef::TargetObject { .. } => {
-                let (bt, tc) = atoms::lower_subject_to_target(subj, ctx)?;
-                acc.register_target(bt, tc)?;
-                ctx.has_object_target = true;
-                Ok(ObjectQuery::Targets)
-            }
-            _ => Err(LoweringError::Unsupported("v2:effect-exchange-stat")),
-        }
-    };
-
-    let q1 = resolve_subj(subject1, acc, ctx)?;
-    let q2 = resolve_subj(subject2, acc, ctx)?;
-    acc.push(Instruction::ApplyContinuous(Box::new(
-        ApplyContinuousSpec::exchange_stat(q1, q2, first_toughness, second_toughness, eng_dur),
-    )));
     Ok(())
 }
 

@@ -397,8 +397,31 @@ pub struct CreatureTypeTextChangeSpec {
     pub from: CreatureTypeWord,
     pub to: CreatureTypeWord,
 }
-/// Layer-3 substitution of a color word or basic land type word (CR 612.2, e.g. Sleight of Mind, Magical Hack).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Layer-3 snapshot of a permanent's text box for CR 612.5 text-box exchange effects
+/// (e.g. Exchange of Words, Deadpool, Trading Card).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextBoxSnapshot {
+    pub printed_text: PrintedText,
+    pub keywords: BTreeSet<KeywordAbility>,
+    pub toxic_value: Option<RulesInteger>,
+    pub abilities: PrintedAbilityRoster,
+}
+
+impl TextBoxSnapshot {
+    /// Capture the current Layer-3 text box from evaluated characteristics.
+    #[must_use]
+    pub fn from_characteristics(ch: &ObjectCharacteristics) -> Self {
+        Self {
+            printed_text: ch.printed_text.clone(),
+            keywords: ch.keywords.clone(),
+            toxic_value: ch.toxic_value.clone(),
+            abilities: ch.abilities.clone(),
+        }
+    }
+}
+
+/// Layer-3 substitution of a color word, basic land type word, or entire text box (CR 612.2, 612.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WordTextChange {
     Color {
         from: Color,
@@ -408,6 +431,7 @@ pub enum WordTextChange {
         from: crate::land::BasicLandType,
         to: crate::land::BasicLandType,
     },
+    ReplaceTextBox(Box<TextBoxSnapshot>),
 }
 /// Resolution-authored color or basic-land-type text change bound to `PromptChoice` slots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

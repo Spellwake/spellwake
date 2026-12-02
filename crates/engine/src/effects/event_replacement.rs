@@ -337,6 +337,18 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                 crate::toolbox::ContinuousPayload::BecomeCopy { donor, .. } => {
                     is_supported_inline_object_query(donor)
                 }
+                crate::toolbox::ContinuousPayload::ExchangeTextBox { other } => {
+                    spec.condition.is_none()
+                        && spec.as_emblem.is_none()
+                        && !spec.one_shot
+                        && spec
+                            .selector
+                            .as_ref()
+                            .is_some_and(is_supported_inline_object_query)
+                        && other
+                            .as_deref()
+                            .is_none_or(is_supported_inline_object_query)
+                }
                 crate::toolbox::ContinuousPayload::TemporaryRule(rule) => {
                     matches!(
                         rule.as_ref(),
@@ -4121,6 +4133,72 @@ impl EffectWindow {
                                 );
                             }
                         }
+                        crate::toolbox::ContinuousPayload::ExchangeTextBox { other } => {
+                            let first_objs = if let Some(sel) = &spec.selector {
+                                self.eval_inline_object_query(sel, rep, event_amount, inline_env)?
+                            } else {
+                                Vec::new()
+                            };
+                            let (first_id, second_id) = if let Some(other_q) = other {
+                                let b = self
+                                    .eval_inline_object_query(
+                                        other_q,
+                                        rep,
+                                        event_amount,
+                                        inline_env,
+                                    )?
+                                    .into_iter()
+                                    .next();
+                                (first_objs.into_iter().next(), b)
+                            } else {
+                                let mut iter = first_objs.into_iter();
+                                (iter.next(), iter.next())
+                            };
+                            if let (Some(a), Some(b)) = (first_id, second_id)
+                                && a != b
+                            {
+                                let evaluated = self.evaluated_characteristics()?;
+                                let eligible = |id: ObjectId| {
+                                    evaluated.get(id).filter(|o| {
+                                        o.zone == ObjectZone::Battlefield || rep.source == Some(id)
+                                    })
+                                };
+                                if let (Some(ch_a), Some(ch_b)) = (eligible(a), eligible(b)) {
+                                    let snap_a = crate::characteristics::TextBoxSnapshot::from_characteristics(ch_a);
+                                    let snap_b = crate::characteristics::TextBoxSnapshot::from_characteristics(ch_b);
+                                    let part_a =
+                                        crate::characteristics::ResolvedPart::WordTextChange(
+                                            crate::characteristics::WordTextChange::ReplaceTextBox(
+                                                Box::new(snap_b),
+                                            ),
+                                        );
+                                    let part_b =
+                                        crate::characteristics::ResolvedPart::WordTextChange(
+                                            crate::characteristics::WordTextChange::ReplaceTextBox(
+                                                Box::new(snap_a),
+                                            ),
+                                        );
+                                    let dur = match spec.duration {
+                                        crate::characteristics::ResolvedDuration::UntilEndOfTurn => {
+                                            crate::characteristics::ResolvedDuration::UntilEndOfTurn
+                                        }
+                                        _ => crate::characteristics::ResolvedDuration::NoStatedDuration,
+                                    };
+                                    self.characteristics.add_effect_for_objects(
+                                        synthetic_entry,
+                                        [a].into(),
+                                        crate::characteristics::ResolvedParts(vec![part_a]),
+                                        dur.clone(),
+                                    )?;
+                                    self.characteristics.add_effect_for_objects(
+                                        synthetic_entry,
+                                        [b].into(),
+                                        crate::characteristics::ResolvedParts(vec![part_b]),
+                                        dur,
+                                    )?;
+                                }
+                            }
+                        }
                         crate::toolbox::ContinuousPayload::ResolvedParts(parts_spec) => {
                             let affected: BTreeSet<ObjectId> = if let Some(sel) = &spec.selector {
                                 self.eval_inline_object_query(sel, rep, event_amount, inline_env)?
@@ -4765,6 +4843,13 @@ impl EffectWindow {
                                 )? {
                                     moved_ids.push(moved);
                                 }
+                            }
+                            if matches!(semantics, crate::toolbox::GraveyardSemantics::Sacrifice)
+                                && let Some(src) = rep.source
+                                && self.characteristics.entry_chosen_number(src).is_none()
+                            {
+                                self.characteristics
+                                    .record_entry_chosen_number(src, moved_ids.len() as u32);
                             }
                             moved_ids
                         }

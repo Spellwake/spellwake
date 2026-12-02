@@ -11082,4 +11082,47 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_b26_corpus_unlocks() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = [
+            "Exchange of Words",
+            "Deadpool, Trading Card",
+            "Urgent Necropsy",
+            "Bludgeon Brawl",
+            "Wood Elemental",
+            "Snowblind",
+        ];
+        for name in names {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            if name == "Urgent Necropsy" {
+                assert!(
+                    prog.extra_cast_costs.iter().any(|c| matches!(
+                        c,
+                        spellwake_engine::activated::ExtraActivationCost::CollectEvidence(_)
+                    )),
+                    "Urgent Necropsy: expected dynamic CollectEvidence extra cast cost"
+                );
+            }
+            if name == "Snowblind" {
+                assert!(
+                    prog.static_conditions
+                        .values()
+                        .all(|cond| format!("{cond:?}").contains("AttachedHost")),
+                    "Snowblind: static conditions must test AttachedHost, not AbilitySource"
+                );
+            }
+        }
+    }
 }

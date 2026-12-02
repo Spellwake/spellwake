@@ -660,6 +660,9 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                 crate::toolbox::ContinuousPayload::ExchangeStat { other, .. } => {
                     collect_object_query_bindings(other, out);
                 }
+                crate::toolbox::ContinuousPayload::ExchangeTextBox { other: Some(other) } => {
+                    collect_object_query_bindings(other, out);
+                }
                 crate::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
                     collect_player_selector_bindings(player, out);
                 }
