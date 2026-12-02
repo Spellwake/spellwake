@@ -15,13 +15,29 @@ impl EffectWindow {
         let index = self
             .instruction_index()
             .ok_or(EffectError::WrongResolutionFrame)?;
-        let bound = self.instruction_target(&entry)?;
-        let choice = bound.choice();
-        let target = self
-            .resolution_cursor()
-            .and_then(|c| c.results.returned_target_permanent)
-            .map(TargetRef::Object)
-            .unwrap_or(choice.target);
+        let (choice_opt, target) = if let Instruction::StackOp(ref spec) = instruction
+            && let crate::toolbox::StackTargetSelector::Bound(binding) = spec.target
+        {
+            let id = self
+                .resolution_cursor()
+                .and_then(|c| c.env.target_stack_entries(binding).into_iter().next())
+                .ok_or(EffectError::InconsistentProgram)?;
+            (None, TargetRef::Stack(id))
+        } else {
+            let bound = self.instruction_target(&entry)?;
+            let choice = bound.choice();
+            let target = self
+                .resolution_cursor()
+                .and_then(|c| c.results.returned_target_permanent)
+                .map(TargetRef::Object)
+                .unwrap_or(choice.target);
+            (Some(choice), target)
+        };
+        let choice = choice_opt.unwrap_or(TargetChoice {
+            id: crate::TargetId(0),
+            clause: crate::targets::TargetClauseId(0),
+            target,
+        });
         let before = self.rules_snapshot(None)?;
         // Function-local transient cut enum; consumed immediately without heap storage.
         #[allow(clippy::large_enum_variant)]
@@ -63,7 +79,9 @@ impl EffectWindow {
             | Instruction::SearchLibrary { .. } => {
                 return Err(EffectError::InconsistentProgram);
             }
-            Instruction::StackOp(spec) if !spec.requires_stack_target() => {
+            Instruction::StackOp(spec)
+                if !spec.requires_stack_target() && !spec.is_interactive_copy_or_retarget() =>
+            {
                 return Err(EffectError::InconsistentProgram);
             }
             Instruction::StackOp(spec) => {
@@ -257,8 +275,19 @@ impl EffectWindow {
                         single_target_only,
                         new_target,
                     } => {
-                        let TargetRef::Stack(original) = target else {
-                            return Err(EffectError::InconsistentProgram);
+                        let original = match spec.target {
+                            crate::toolbox::StackTargetSelector::Bound(binding) => self
+                                .resolution_cursor()
+                                .and_then(|c| {
+                                    c.env.target_stack_entries(binding).into_iter().next()
+                                })
+                                .ok_or(EffectError::InconsistentProgram)?,
+                            _ => {
+                                let TargetRef::Stack(original) = target else {
+                                    return Err(EffectError::InconsistentProgram);
+                                };
+                                original
+                            }
                         };
                         let changes = if let Some(query) = new_target
                             && !matches!(
@@ -278,7 +307,20 @@ impl EffectWindow {
                         } else {
                             let (actor, changes) =
                                 copy_choice.ok_or(EffectError::CopyChoiceRequired)?;
-                            if actor != entry.controller() {
+                            let expected_actor = if matches!(
+                                spec.target,
+                                crate::toolbox::StackTargetSelector::Bound(_)
+                            ) {
+                                self.window
+                                    .entries()
+                                    .iter()
+                                    .find(|s| s.id() == original)
+                                    .map(|s| s.controller())
+                                    .unwrap_or(entry.controller())
+                            } else {
+                                entry.controller()
+                            };
+                            if actor != expected_actor {
                                 return Err(EffectError::WrongChooser);
                             }
                             changes

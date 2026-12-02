@@ -1277,6 +1277,11 @@ pub enum ManaOutputModifier {
     DiscardHand,
     /// Pay this much life as part of the mana ability's cost (Horizon Canopy, Fiery Islet, Mana Confluence).
     PayLife(RulesInteger),
+    /// Remove `count` counters of `kind` from the source permanent as part of the mana ability's cost (CR 605.1a).
+    RemoveSelfCounters {
+        kind: crate::effects::CounterKind,
+        count: u32,
+    },
     /// Activation does not tap the source permanent (pure mana filters like Urn of Godfire, Orochi Leafcaller).
     SkipSourceTap,
     /// Activation requires controlling at least `minimum` battlefield permanents matching `selector`.
@@ -1660,6 +1665,7 @@ impl ManaOutput {
                     }
                     ManaOutputModifier::DiscardHand => true,
                     ManaOutputModifier::PayLife(amount) => amount.is_positive(),
+                    ManaOutputModifier::RemoveSelfCounters { count, .. } => *count > 0,
                     ManaOutputModifier::SkipSourceTap => true,
                     ManaOutputModifier::RequirePermanents { selector, minimum } => {
                         minimum.is_positive()

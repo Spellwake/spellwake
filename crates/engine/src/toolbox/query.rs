@@ -46,6 +46,11 @@ pub enum PlayerSelector {
         stat: PlayerExtremumStat,
         highest: bool,
     },
+    /// Players from `base` who were dealt combat damage this game by an object with `source_name`.
+    DealtCombatDamageByNameThisGame {
+        base: Box<PlayerSelector>,
+        source_name: String,
+    },
 }
 
 /// Player metric compared by [`PlayerSelector::StatExtremum`].
@@ -88,6 +93,7 @@ impl PlayerSelector {
                             if f.has_target_player() || f.uses_target_permanent()
                     )
             }
+            Self::DealtCombatDamageByNameThisGame { base, .. } => base.uses_target(),
         }
     }
 
@@ -117,6 +123,9 @@ impl PlayerSelector {
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                 }
                 Ok(())
+            }
+            Self::DealtCombatDamageByNameThisGame { base, .. } => {
+                base.validate_vocabulary(vocabulary)
             }
         }
     }

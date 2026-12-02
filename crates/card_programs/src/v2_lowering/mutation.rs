@@ -730,6 +730,7 @@ pub(crate) fn lower_object_mutation(
                         ctx,
                         |slot, out| {
                             let mut p_sub = BodyAcc::new();
+                            let end_dest = ALL_PLAYER_COUNTER_KINDS.len() * 3;
                             for &ek in &ALL_PLAYER_COUNTER_KINDS {
                                 let has_cnt = EngineConditionExpr::Compare {
                                     left: Box::new(EngineValueExpr::CounterCount {
@@ -742,7 +743,7 @@ pub(crate) fn lower_object_mutation(
                                     op: Comparison::Greater,
                                     right: Box::new(EngineValueExpr::literal(0)),
                                 };
-                                let skip_dest = p_sub.instructions.len() + 2;
+                                let skip_dest = p_sub.instructions.len() + 3;
                                 p_sub.push(Instruction::BranchCondition {
                                     condition: Box::new(has_cnt),
                                     destination: skip_dest,
@@ -754,6 +755,9 @@ pub(crate) fn lower_object_mutation(
                                         EngineValueExpr::literal(1),
                                     ),
                                 )));
+                                p_sub.push(Instruction::Jump {
+                                    destination: end_dest,
+                                });
                             }
                             out.push(Instruction::ForEachPlayerQuery {
                                 selector: Box::new(PlayerSelector::Bound(slot)),
@@ -5533,7 +5537,21 @@ fn lower_object_state_action(
             Ok(())
         }
         v2::ObjectStateAction::MustAttackEachCombat => {
-            let dur = duration_default_eot(duration, ctx)?;
+            let mut dur = duration_default_eot(duration, ctx)?;
+            if dur == ResolvedDuration::UntilEndOfCombat
+                && acc.instructions.iter().any(|ins| {
+                    matches!(
+                        ins,
+                        Instruction::MutatePlayer(mp)
+                            if matches!(
+                                mp.op,
+                                EnginePlayerMutation::TurnFlow(spellwake_engine::toolbox::TurnFlowOp::AdditionalCombat { .. })
+                            )
+                    )
+                })
+            {
+                dur = ResolvedDuration::UntilEndOfTurn;
+            }
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(

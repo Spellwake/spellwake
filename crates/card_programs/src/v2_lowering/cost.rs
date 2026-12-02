@@ -3268,6 +3268,7 @@ fn try_lower_pure_mana_abilities(
     let mut remove_one_charge = false;
     let mut discard_hand = false;
     let mut pay_life: Option<RulesInteger> = None;
+    let mut remove_self_counters: Option<(spellwake_engine::effects::CounterKind, u32)> = None;
 
     for atom in cost {
         match atom {
@@ -3317,8 +3318,21 @@ fn try_lower_pure_mana_abilities(
                 kind: v2::CounterKind::Charge,
                 count: v2::ValueExpr::Const(1),
                 subject: None | Some(v2::SubjectRef::SelfObject),
-            } if !remove_one_charge => {
+            } if !remove_one_charge && remove_self_counters.is_none() => {
                 remove_one_charge = true;
+            }
+            v2::Cost::RemoveCounters {
+                kind,
+                count: v2::ValueExpr::Const(n),
+                subject: None | Some(v2::SubjectRef::SelfObject),
+            } if *n > 0 && !remove_one_charge && remove_self_counters.is_none() => {
+                let Ok(ek) = super::atoms::lower_counter_kind(kind) else {
+                    return Ok(None);
+                };
+                let Ok(cnt) = u32::try_from(*n) else {
+                    return Ok(None);
+                };
+                remove_self_counters = Some((ek, cnt));
             }
             v2::Cost::DiscardHand if !discard_hand => {
                 discard_hand = true;
@@ -3347,6 +3361,7 @@ fn try_lower_pure_mana_abilities(
         && sac_cost.is_none()
         && !tap_controlled_artifact
         && !remove_one_charge
+        && remove_self_counters.is_none()
         && !pure_mana_filter
     {
         return Ok(None);
@@ -3424,6 +3439,12 @@ fn try_lower_pure_mana_abilities(
         }
         if let Some(ref life_cost) = pay_life {
             out = out.pay_life(life_cost.clone());
+        }
+        if let Some((kind, count)) = remove_self_counters {
+            out = out.with_modifier(ManaOutputModifier::RemoveSelfCounters { kind, count });
+            if !tap_self {
+                out = out.skip_source_tap();
+            }
         }
         if pure_mana_filter {
             out = out.skip_source_tap();

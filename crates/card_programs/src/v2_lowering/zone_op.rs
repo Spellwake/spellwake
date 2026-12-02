@@ -737,6 +737,119 @@ fn lower_exile(
     }
     let prev_exile_binding = ctx.last_moved_binding;
     let is_face_down = face_down || modifiers.face_down;
+
+    // Simultaneous battlefield exile with negated creature-type relation against a dynamic
+    // battlefield reference group (e.g. Everything Comes to Dust).
+    if except.is_none()
+        && from.is_empty()
+        && count.is_none()
+        && lowered_counters.is_none()
+        && !is_face_down
+        && let v2::SubjectRef::Compound(parts) = subject
+        && parts.len() >= 2
+        && let Some((ex_idx, base_flt, ref_flt)) = parts.iter().enumerate().find_map(|(idx, p)| {
+            let v2::SubjectRef::All(f) = p else {
+                return None;
+            };
+            let mut found_ref: Option<v2::ObjectFilter> = None;
+            let mut other_preds = Vec::new();
+            for pred in &f.predicates {
+                if found_ref.is_none()
+                    && let v2::FilterPredicate::Exclude(ex_subj) = pred
+                    && let v2::SubjectRef::Group(ex_flt) = ex_subj.as_ref()
+                    && ex_flt.predicates.len() == 1
+                    && let v2::FilterPredicate::SharesPropertyWith {
+                        property: v2::SharedProperty::CreatureType,
+                        reference,
+                        negated: false,
+                    } = &ex_flt.predicates[0]
+                    && let v2::SubjectRef::Group(rf) = reference.as_ref()
+                {
+                    found_ref = Some((**rf).clone());
+                } else {
+                    other_preds.push(pred.clone());
+                }
+            }
+            let rf = found_ref?;
+            let mut cleaned = (**f).clone();
+            cleaned.predicates = other_preds;
+            Some((idx, cleaned, rf))
+        })
+    {
+        let base_ef = filter::lower_object_filter(&base_flt, ctx)?;
+        let ref_ef = filter::lower_object_filter(&ref_flt, ctx)?;
+        let mut other_queries = Vec::new();
+        for (idx, p) in parts.iter().enumerate() {
+            if idx == ex_idx {
+                continue;
+            }
+            let v2::SubjectRef::All(f) = p else {
+                return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+            };
+            let ef = filter::lower_object_filter(f, ctx)?;
+            other_queries.push(ObjectQuery::zone(QueryZone::Battlefield, ef));
+        }
+        let ref_slot = ctx.alloc_binding()?;
+        let mut bind_ref = ZoneOpSpec::move_all(
+            ObjectQuery::zone(QueryZone::Battlefield, ref_ef),
+            EngineZoneDest::None,
+        );
+        bind_ref.bind_moved = Some(ref_slot);
+        acc.push(Instruction::ZoneOp(Box::new(bind_ref)));
+
+        let mut filtered_base = base_ef;
+        if let EngineObjectFilter::Clause(ref mut clause) = filtered_base {
+            clause.relation_predicate = Some(spellwake_engine::program::ObjectRelationPredicate {
+                property: spellwake_engine::program::SharedObjectProperty::CreatureType,
+                reference: spellwake_engine::program::RelationReference::Bound(ref_slot),
+                negated: true,
+                match_all: false,
+            });
+        } else {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+
+        let exile_dest = EngineZoneDest::Exile {
+            face_down: false,
+            viewer: None,
+            link_to_source: ctx.link_exiles_to_source,
+            delayed_return: None,
+            link_group: None,
+        };
+        let mut convoked_union = vec![ObjectQuery::zone(QueryZone::Battlefield, filtered_base)];
+        convoked_union.extend(other_queries.iter().cloned());
+        let mut unconvoked_union = vec![ObjectQuery::zone(QueryZone::Battlefield, base_ef)];
+        unconvoked_union.extend(other_queries);
+
+        let moved_slot = ctx.alloc_binding()?;
+        let mut spec_convoked =
+            ZoneOpSpec::move_all(ObjectQuery::Union(convoked_union), exile_dest.clone());
+        spec_convoked.bind_moved = Some(moved_slot);
+        let mut spec_unconvoked =
+            ZoneOpSpec::move_all(ObjectQuery::Union(unconvoked_union), exile_dest);
+        spec_unconvoked.bind_moved = Some(moved_slot);
+
+        let has_ref = EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::QueryCount(Box::new(ObjectQuery::Bound(
+                ref_slot,
+            )))),
+            op: spellwake_engine::program::Comparison::Greater,
+            right: Box::new(EngineValueExpr::literal(0)),
+        };
+        let false_idx = acc.instructions.len() + 3;
+        let end_idx = acc.instructions.len() + 4;
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(has_ref),
+            destination: false_idx,
+        });
+        acc.push(Instruction::ZoneOp(Box::new(spec_convoked)));
+        acc.push(Instruction::Jump {
+            destination: end_idx,
+        });
+        acc.push(Instruction::ZoneOp(Box::new(spec_unconvoked)));
+        ctx.last_moved_binding = Some(moved_slot);
+        return Ok(());
+    }
     let built = if except.is_none()
         && let [zref] = from
         && zref.zone == v2::ZoneKind::Library
@@ -800,7 +913,13 @@ fn lower_exile(
             ObjectMutation::Counters(CounterOp::Add { kind, amount }),
         ))));
     }
-    if let (Some(prev), Some(curr)) = (prev_exile_binding, ctx.last_moved_binding)
+    if matches!(
+        subject,
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest | v2::AnaphoraRef::OtherPile)
+    ) && prev_exile_binding.is_some()
+    {
+        ctx.last_moved_binding = prev_exile_binding;
+    } else if let (Some(prev), Some(curr)) = (prev_exile_binding, ctx.last_moved_binding)
         && prev != curr
         && ctx.bindings.last_partition.is_none()
     {
@@ -1526,6 +1645,76 @@ fn lower_search_library(
         return lower_extended_library_search_zone_op(
             actor, reveal, shuffle, exact, subject, from, to, modifiers, count, acc, ctx,
         );
+    }
+    // Multi-zone bind-only search (e.g. Doomsday: "Search your library and graveyard for five
+    // cards and exile the rest. Put the chosen cards on top of your library in any order.")
+    if to.is_none()
+        && !reveal
+        && !shuffle
+        && from.len() >= 2
+        && from
+            .iter()
+            .all(|z| matches!(z.zone, v2::ZoneKind::Library | v2::ZoneKind::Graveyard))
+        && !is_multi_player_ref(actor)
+        && let Some(cs) = count
+        && !cs.any_number
+        && let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) = subject
+    {
+        let actor_sel = atoms::lower_player_ref(actor, acc, ctx)?;
+        let ef = filter::lower_object_filter(f, ctx)?;
+        let mut union_parts = Vec::with_capacity(from.len());
+        for zref in from {
+            let zone_owner = match zref.owner {
+                v2::ZoneOwner::Default | v2::ZoneOwner::You | v2::ZoneOwner::ThatPlayer => {
+                    actor_sel.clone()
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:search-library-unsupported-modifiers",
+                    ));
+                }
+            };
+            let qz = match zref.zone {
+                v2::ZoneKind::Library => QueryZone::Library(Box::new(zone_owner)),
+                v2::ZoneKind::Graveyard => QueryZone::Graveyard(Box::new(zone_owner)),
+                _ => unreachable!(),
+            };
+            union_parts.push(ObjectQuery::zone(qz, ef));
+        }
+        let max_expr = value::lower_value_expr(&cs.count, ctx)?;
+        // CR 701.19b: searching for cards with no quality restriction cannot fail to find.
+        let is_unrestricted_any_card = f.any_card
+            && f.all_types.0 == 0
+            && f.any_types.0 == 0
+            && f.forbidden_types.0 == 0
+            && f.subtypes.is_empty()
+            && f.predicates.is_empty()
+            && f.flags.0 == 0;
+        let min_expr = if cs.up_to && !is_unrestricted_any_card {
+            EngineValueExpr::literal(0)
+        } else {
+            max_expr.clone()
+        };
+        let chosen_slot = ctx.alloc_binding()?;
+        let rest_slot = ctx.alloc_binding()?;
+        let mut spec = ZoneOpSpec::simple(
+            ObjectQuery::Union(union_parts),
+            ZoneSelection::Prompt {
+                chooser: actor_sel,
+                min: Box::new(min_expr),
+                max: Box::new(max_expr),
+                constraint: None,
+                category: spellwake_engine::toolbox::ChoiceCategory::Search,
+                hidden: false,
+            },
+            EngineZoneDest::None,
+        );
+        spec.bind_moved = Some(chosen_slot);
+        spec.bind_unchosen = Some(rest_slot);
+        acc.push(Instruction::ZoneOp(Box::new(spec)));
+        ctx.last_moved_binding = Some(chosen_slot);
+        ctx.last_unchosen_binding = Some(rest_slot);
+        return Ok(());
     }
     let source = lower_search_source(actor, from, acc, ctx)?;
     if search_needs_zone_op_pipeline(to, modifiers, actor, source) {
