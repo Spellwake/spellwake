@@ -3274,7 +3274,14 @@ impl ValueExpr {
                 }
             },
             Self::CounterCount { subject, kind } => match subject {
-                CounterSubjectRef::AbilitySource | CounterSubjectRef::AttachedHost => {
+                CounterSubjectRef::AbilitySource => {
+                    if kind.is_none_or(CounterKind::is_permanent) {
+                        Ok(())
+                    } else {
+                        Err(DefinitionError::InvalidInstruction)
+                    }
+                }
+                CounterSubjectRef::AttachedHost => {
                     if kind.is_none_or(CounterKind::is_permanent) && context.has_source() {
                         Ok(())
                     } else {
@@ -4034,7 +4041,14 @@ impl ValueExpr {
                 }
             }
             Self::CounterCount { subject, kind } => match subject {
-                CounterSubjectRef::AbilitySource | CounterSubjectRef::AttachedHost => {
+                CounterSubjectRef::AbilitySource => {
+                    if kind.is_none_or(CounterKind::is_permanent) {
+                        Ok(())
+                    } else {
+                        Err(DefinitionError::InvalidInstruction)
+                    }
+                }
+                CounterSubjectRef::AttachedHost => {
                     if kind.is_none_or(CounterKind::is_permanent) && context.has_source() {
                         Ok(())
                     } else {

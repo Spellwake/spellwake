@@ -4312,6 +4312,21 @@ fn validate_toolbox_filter(
             && filter.uses_first_target_controller()
         {
             OperandFamily::DamageRecipient
+        } else if matches!(
+            target,
+            BodyTarget::MultiTarget(spec)
+                if spec.slots.first().is_some_and(|s| matches!(
+                    s.kind,
+                    SingleTargetKind::Player { .. }
+                        | SingleTargetKind::PermanentOrPlayer { .. }
+                        | SingleTargetKind::Object {
+                            zone: TargetZone::Battlefield,
+                            ..
+                        }
+                ))
+        ) && filter.uses_first_target_controller()
+        {
+            return Ok(family);
         } else {
             OperandFamily::Permanent
         };
@@ -7456,15 +7471,31 @@ impl ExecutableBody {
                                         fam = merge_family(fam, Some(OperandFamily::Player))?;
                                     }
                                     if filter.uses_target_permanent() {
-                                        let target_fam =
-                                            if matches!(&self.target, BodyTarget::AnyTarget(_))
-                                                && filter.uses_first_target_controller()
-                                            {
-                                                OperandFamily::DamageRecipient
-                                            } else {
-                                                OperandFamily::Permanent
-                                            };
-                                        fam = merge_family(fam, Some(target_fam))?;
+                                        let multi_first_ctrl = matches!(
+                                            &self.target,
+                                            BodyTarget::MultiTarget(spec)
+                                                if spec.slots.first().is_some_and(|s| matches!(
+                                                    s.kind,
+                                                    SingleTargetKind::Player { .. }
+                                                        | SingleTargetKind::PermanentOrPlayer { .. }
+                                                        | SingleTargetKind::Object {
+                                                            zone: TargetZone::Battlefield,
+                                                            ..
+                                                        }
+                                                ))
+                                        ) && filter
+                                            .uses_first_target_controller();
+                                        if !multi_first_ctrl {
+                                            let target_fam =
+                                                if matches!(&self.target, BodyTarget::AnyTarget(_))
+                                                    && filter.uses_first_target_controller()
+                                                {
+                                                    OperandFamily::DamageRecipient
+                                                } else {
+                                                    OperandFamily::Permanent
+                                                };
+                                            fam = merge_family(fam, Some(target_fam))?;
+                                        }
                                     }
                                     fam
                                 }

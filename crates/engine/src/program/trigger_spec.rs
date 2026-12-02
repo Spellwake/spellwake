@@ -358,6 +358,8 @@ pub enum StatusTriggerKind {
     BecomesUnattached,
     /// Permanent evolves (CR 702.100a: puts a +1/+1 counter on itself with its evolve ability).
     Evolves,
+    /// Card becomes plotted (CR 702.170).
+    BecomesPlotted,
 }
 
 /// Keyword-owned trigger event with specialized rules semantics.

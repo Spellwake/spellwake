@@ -5917,9 +5917,8 @@ fn lower_subject_state_trigger(
                 if let Some(rel) = plain_card_subject_player_rel(subject) {
                     EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Plotted)
                 } else {
-                    return Err(LoweringError::Unsupported(
-                        "v2:trigger-subject-becomes-plotted",
-                    ));
+                    EngineTriggerSpec::status_changed(f, StatusTriggerKind::BecomesPlotted)
+                        .in_zone(TriggerZone::Any)
                 }
             }
             v2::SubjectTriggerKind::IsChampioned => {

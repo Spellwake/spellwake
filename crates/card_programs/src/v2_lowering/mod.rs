@@ -9063,4 +9063,100 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_c_wave_19_lowering_tests() {
+        let vocab = test_vocab();
+        let cases = &[
+            (
+                "Longhorn Sharpshooter",
+                "Creature — Goblin",
+                Some("{2}{R}"),
+                Some(("3", "3")),
+                "Reach\nWhen this card becomes plotted, it deals 2 damage to any target.\nPlot {3}{R}",
+            ),
+            (
+                "The Peregrine Dynamo",
+                "Legendary Artifact Creature — Goblin",
+                Some("{3}"),
+                Some(("1", "5")),
+                "Haste\n{1}, {T}: Copy target activated or triggered ability you control from another legendary source that's not a commander. You may choose new targets for the copy.",
+            ),
+            (
+                "Glyph of Life",
+                "Instant",
+                Some("{W}"),
+                None,
+                "Choose target Goblin creature. Whenever that creature is dealt damage by an attacking creature this turn, you gain that much life.",
+            ),
+            (
+                "Concussive Bolt",
+                "Sorcery",
+                Some("{3}{R}{R}"),
+                None,
+                "Concussive Bolt deals 4 damage to target player or planeswalker.\nMetalcraft — If you control three or more artifacts, creatures controlled by that player or by that planeswalker's controller can't block this turn.",
+            ),
+            (
+                "Aladdin's Lamp",
+                "Artifact",
+                Some("{10}"),
+                None,
+                "{X}, {T}: The next time you would draw a card this turn, instead look at the top X cards of your library, put all but one of them on the bottom of your library in a random order, then draw a card. X can't be 0.",
+            ),
+            (
+                "Dragonspark Reactor",
+                "Artifact",
+                Some("{2}"),
+                None,
+                "Whenever this artifact or another artifact you control enters, put a charge counter on this artifact.\n{4}, Sacrifice this artifact: It deals damage equal to the number of charge counters on it to target player and that much damage to up to one target creature.",
+            ),
+            (
+                "Bigger on the Inside",
+                "Enchantment — Aura",
+                Some("{3}{R}{G}"),
+                None,
+                "Enchant artifact or land\nEnchanted permanent has \"{T}: Target player adds two mana of any one color. The next spell they cast this turn has cascade.\"",
+            ),
+            (
+                "Endless Whispers",
+                "Enchantment",
+                Some("{2}{B}{B}"),
+                None,
+                "Each creature has \"When this creature dies, choose target opponent. That player puts this card from its owner's graveyard onto the battlefield under their control at the beginning of the next end step.\"",
+            ),
+            (
+                "Braids, Arisen Nightmare",
+                "Legendary Creature — Goblin",
+                Some("{1}{B}{B}"),
+                Some(("3", "3")),
+                "At the beginning of your end step, you may sacrifice an artifact, creature, enchantment, land, or planeswalker. If you do, each opponent may sacrifice a permanent of their choice that shares a card type with it. For each opponent who doesn't, that player loses 2 life and you draw a card.",
+            ),
+            (
+                "Great Train Heist",
+                "Instant",
+                Some("{R}"),
+                None,
+                "Spree\n+ {2}{R} — Untap all creatures you control. If it's your combat phase, there is an additional combat phase after this phase.\n+ {2} — Creatures you control get +1/+0 and gain first strike until end of turn.\n+ {R} — Choose target opponent. Whenever a creature you control deals combat damage to that player this turn, create a tapped Treasure token.",
+            ),
+        ];
+        let mut failures: Vec<String> = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle) in cases {
+            let spec = test_card(name, type_line, mana_cost, pt, oracle);
+            match compile_v2_with_inventory(&spec, None, &vocab, true) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!("{name}: lower err = {}", err.reason_code()));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane C Wave 19 (C19) failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

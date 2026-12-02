@@ -32423,3 +32423,138 @@ fn lane_a_wave_a16_shah_of_naar_isle_echo_paid_triggers_opponent_draw() {
         "expected Bob to draw cards from Shah of Naar Isle's echo-paid trigger (before={bob_hand_before}, after={bob_hand_after})"
     );
 }
+
+#[test]
+fn wave_c19_longhorn_sharpshooter_becomes_plotted_deals_damage() {
+    let vocab = test_vocab();
+    let sharpshooter = compile_card(
+        &vocab,
+        "Longhorn Sharpshooter",
+        "Creature — Goblin",
+        Some("{2}{R}"),
+        Some(("3", "3")),
+        "Reach\nWhen this card becomes plotted, it deals 2 damage to any target.\nPlot {3}{R}",
+    );
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: sharpshooter,
+        }],
+        &[(ALICE, ManaType::Red, 4)],
+    );
+    let hand_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::Plot {
+            source: hand_id,
+            payment: pay_mana(&[(ManaType::Red, 4)]),
+        },
+    )
+    .into_state();
+
+    assert!(
+        matches!(
+            game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::TriggerTarget(_))
+        ),
+        "BecomesPlotted trigger must prompt for target; got {:?}",
+        game.pending_decision().map(|p| p.frame())
+    );
+    game = reply(&game, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        18.into(),
+        "Longhorn Sharpshooter plotted trigger must deal 2 damage to Bob"
+    );
+}
+
+#[test]
+fn wave_c19_concussive_bolt_metalcraft_prevents_blocking() {
+    let vocab = test_vocab();
+    let bolt = compile_card(
+        &vocab,
+        "Concussive Bolt",
+        "Sorcery",
+        Some("{3}{R}{R}"),
+        None,
+        "Concussive Bolt deals 4 damage to target player or planeswalker.\nMetalcraft — If you control three or more artifacts, creatures controlled by that player or by that planeswalker's controller can't block this turn.",
+    );
+    let relic = compile_card(&vocab, "Darksteel Relic", "Artifact", Some("{0}"), None, "");
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: relic.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: relic.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 5)],
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 5)]),
+                slot_targets: vec![vec![TargetRef::Player(BOB)]],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        16.into(),
+        "Concussive Bolt must deal 4 damage to Bob"
+    );
+    let bob_bear = object(&game, 5).id();
+    let evaluated = game.execution().evaluated_characteristics().unwrap();
+    let view = evaluated.get(bob_bear).unwrap();
+    assert!(
+        view.blocking_restrictions
+            .contains(&spellwake_engine::characteristics::BlockingRestriction::CannotBlock),
+        "With Metalcraft active, Bob's creature must not be able to block this turn"
+    );
+}

@@ -4331,10 +4331,13 @@ fn lower_target_object_filter(
             && (!src_flt.all_types.is_empty()
                 || !src_flt.any_types.is_empty()
                 || !src_flt.forbidden_types.is_empty()
+                || !src_flt.required_supertypes.is_empty()
+                || !src_flt.forbidden_supertypes.is_empty()
                 || !src_flt.any_colors.is_empty()
                 || !src_flt.forbidden_colors.is_empty()
                 || src_flt.color_arity.is_some()
-                || !src_flt.subtypes.is_empty())
+                || !src_flt.subtypes.is_empty()
+                || !src_flt.flags.is_empty())
         {
             Some(lower_object_filter(src_flt, ctx)?)
         } else {

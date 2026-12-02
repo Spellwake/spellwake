@@ -845,6 +845,9 @@ impl EffectWindow {
         kind: CounterKind,
     ) -> Result<RulesInteger, EffectError> {
         let source = match entry.kind() {
+            StackKind::CardSpell(source) => {
+                return Ok(self.counters_of_kind(*source, kind));
+            }
             StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
                 source.id()
             }
