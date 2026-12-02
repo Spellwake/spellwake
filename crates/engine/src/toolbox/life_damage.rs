@@ -603,6 +603,12 @@ pub enum RandomEventOp {
         lose_body: Option<Box<ExecutableBody>>,
         lose_destination: Option<usize>,
     },
+    /// Choose a counter kind at random from `kinds` that `subject` does not already have on it
+    /// and put one counter of that kind on `subject` (e.g. Crystalline Giant).
+    PutRandomMissingCounter {
+        subject: Box<super::ObjectQuery>,
+        kinds: Vec<crate::effects::CounterKind>,
+    },
 }
 
 /// Domain for [`PlayerKeywordAction::SecretChoice`].
@@ -826,6 +832,9 @@ impl PlayerMutation {
                             .iter()
                             .any(crate::program::Instruction::uses_mode_target)
                     })
+            }
+            Self::RandomEvent(RandomEventOp::PutRandomMissingCounter { subject, .. }) => {
+                subject.uses_target()
             }
             Self::RandomEvent(RandomEventOp::FlipCoins {
                 mode,

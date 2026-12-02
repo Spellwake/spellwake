@@ -49215,3 +49215,859 @@ fn wave_b22_cost_sacrifice_restriction_counters_remain_and_aura_cast_target() {
         "Enthralling Hold on tapped creature must transfer control to Alice"
     );
 }
+
+// ============================================================================
+// Lane A - Wave A23: Live GameState execution tests (1 per new feature)
+// ============================================================================
+
+#[test]
+fn wave_a23_after_die_roll_modify_result_night_shift_and_xenosquirrels() {
+    use spellwake_contracts::RulesInteger;
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-a23-die-mod".to_string(),
+            [0u8; 32],
+            ["Alien", "Employee", "Human", "Squirrel", "Zombie"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let night_shift = compile_card(
+        &vocab,
+        "Night Shift of the Living Dead",
+        "Enchantment",
+        Some("{2}{B}"),
+        None,
+        "After you roll a die, you may pay 1 life. If you do, increase or decrease the result by 1. Do this only once each turn.\nWhenever you roll a 6, create a 2/2 black Zombie Employee creature token.",
+    );
+    let xenosquirrels = compile_card(
+        &vocab,
+        "Xenosquirrels",
+        "Creature \u{2014} Alien Squirrel",
+        Some("{2}{B}"),
+        Some(("1", "1")),
+        "This creature enters with two +1/+1 counters on it.\nAfter you roll a die, you may remove a +1/+1 counter from this creature. If you do, increase or decrease the result by 1.",
+    );
+    let roll_d6 = compile_card(
+        &vocab,
+        "Test Roll d6",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Roll a d6. You gain X life, where X is the result.",
+    );
+
+    // Part 1: Night Shift of the Living Dead turns a natural 5 into 6 by paying 1 life,
+    // triggering its own "Whenever you roll a 6" Zombie Employee token trigger, and is
+    // limited to once each turn.
+    // Entropy word `4` produces uniform_index(6) == 4 => die roll 5.
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: night_shift,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roll_d6.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roll_d6.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+        vec![4, 4, 4, 4],
+    );
+
+    // Cast first d6 roll spell (natural roll 5).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Night Shift prompts: [Keep 5, Increase to 6, Decrease to 4]. Pick 1 (Increase to 6).
+    assert!(
+        g.pending_decision().is_some(),
+        "Night Shift must prompt to modify die roll result"
+    );
+    g = reply(&g, DecisionReply::OptionIndex(1));
+    // Resolve Night Shift's "Whenever you roll a 6" trigger on the stack.
+    g = pass(&g);
+    g = pass(&g);
+
+    // Paid 1 life (20 -> 19) and gained 6 life from the modified roll (19 -> 25).
+    assert_eq!(
+        life(&g, ALICE),
+        RulesInteger::from(25),
+        "Night Shift must pay 1 life and increase die roll from 5 to 6 (20 - 1 + 6 = 25)"
+    );
+    let zombies = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
+        .count();
+    assert_eq!(
+        zombies, 1,
+        "Increasing the roll from 5 to 6 must trigger Night Shift's roll-6 Zombie token trigger"
+    );
+
+    // Cast second d6 roll spell in the same turn: Night Shift must NOT prompt again (once each turn).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_none(),
+        "Night Shift must not offer a second modification in the same turn"
+    );
+    // Natural roll 5 gained directly: 25 + 5 = 30.
+    assert_eq!(
+        life(&g, ALICE),
+        RulesInteger::from(30),
+        "Second roll in same turn must resolve unmodified as 5 (25 + 5 = 30)"
+    );
+
+    // Part 2: Xenosquirrels enters with two +1/+1 counters and can remove counters
+    // repeatedly on the same die roll.
+    // Entropy word `3` produces uniform_index(6) == 3 => die roll 4.
+    let mut g2 = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: xenosquirrels,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roll_d6,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 3), (ALICE, ManaType::Red, 1)],
+        vec![3, 3, 3, 3],
+    );
+    // Cast Xenosquirrels so its enters-with-2-counters replacement runs.
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 10).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    assert_eq!(
+        g2.execution()
+            .current_characteristics(object(&g2, 10).id())
+            .unwrap()
+            .unwrap()
+            .plus_one_counters,
+        RulesInteger::from(2),
+        "Xenosquirrels must enter with two +1/+1 counters"
+    );
+
+    // Cast roll d6 (natural 4) and use BOTH +1/+1 counters to increase 4 -> 5 -> 6.
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 11).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    assert!(
+        g2.pending_decision().is_some(),
+        "first Xenosquirrels prompt"
+    );
+    g2 = reply(&g2, DecisionReply::OptionIndex(1));
+    assert!(
+        g2.pending_decision().is_some(),
+        "second repeatable Xenosquirrels prompt"
+    );
+    g2 = reply(&g2, DecisionReply::OptionIndex(1));
+    assert!(
+        g2.pending_decision().is_none(),
+        "no prompt once Xenosquirrels has 0 +1/+1 counters"
+    );
+    assert_eq!(
+        g2.execution()
+            .current_characteristics(object(&g2, 10).id())
+            .unwrap()
+            .unwrap()
+            .plus_one_counters,
+        RulesInteger::from(0),
+        "both +1/+1 counters must be removed from Xenosquirrels"
+    );
+    assert_eq!(
+        life(&g2, ALICE),
+        RulesInteger::from(26),
+        "roll 4 increased twice by Xenosquirrels must yield 6 life (20 + 6 = 26)"
+    );
+}
+
+#[test]
+fn wave_a23_ice_cauldron_exile_note_and_restricted_mana() {
+    use spellwake_contracts::RulesInteger;
+    let vocab = test_vocab();
+    let cauldron = compile_card(
+        &vocab,
+        "Ice Cauldron",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{X}, {T}: You may exile a nonland card from your hand. You may cast that card for as long as it remains exiled. Put a charge counter on this artifact and note the type and amount of mana spent to pay this activation cost. Activate only if there are no charge counters on this artifact.\n{T}, Remove a charge counter from this artifact: Add this artifact's last noted type and amount of mana. Spend this mana only to cast the last card exiled with this artifact.",
+    );
+    let bolt_a = compile_card(
+        &vocab,
+        "Fireball A",
+        "Sorcery",
+        Some("{R}{R}"),
+        None,
+        "You gain 3 life.",
+    );
+    let bolt_b = compile_card(
+        &vocab,
+        "Fireball B",
+        "Sorcery",
+        Some("{R}{R}"),
+        None,
+        "You gain 5 life.",
+    );
+
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: cauldron,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt_a,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt_b.clone(),
+            },
+            SeedCard {
+                card: CardId(90),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bolt_b.clone(),
+            },
+            SeedCard {
+                card: CardId(91),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bolt_b.clone(),
+            },
+            SeedCard {
+                card: CardId(92),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bolt_b.clone(),
+            },
+            SeedCard {
+                card: CardId(93),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bolt_b,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+        vec![1, 2, 3, 4],
+    );
+
+    // Activate Ice Cauldron's first ability with X = 2 (paying {R}{R}).
+    let ab1 = spellwake_engine::activated::ActivatedAbilityId(1000);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: object(&g, 1).id(),
+            ability: ab1,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+            chosen_x: Some(RulesInteger::from(2)),
+            payment: pay_mana(&[(ManaType::Red, 2)]),
+            restricted_mana: Vec::new(),
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Resolve optional exile prompt -> choose CardId 2 from hand -> optional play permission.
+    for _ in 0..8 {
+        let Some(pending) = g.pending_decision() else {
+            break;
+        };
+        match pending.frame() {
+            RuleFrame::PromptChoice(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                        object(&g, 2).id(),
+                    ])),
+                );
+            }
+            _ => {
+                g = reply(
+                    &g,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+        }
+    }
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "chosen nonland card must be exiled by Ice Cauldron"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "unchosen nonland card must remain in hand"
+    );
+    assert_eq!(
+        g.execution().counters_of_kind(
+            object(&g, 1).id(),
+            spellwake_engine::effects::CounterKind::Charge
+        ),
+        RulesInteger::from(1),
+        "Ice Cauldron must have 1 charge counter"
+    );
+
+    // Advance to Alice's next Precombat Main so Ice Cauldron untaps.
+    for _ in 0..40 {
+        if let Some(pending) = g.pending_decision()
+            && matches!(pending.frame(), RuleFrame::Combat(_))
+        {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        if g.execution().window().active_player() == ALICE
+            && g.turn().unwrap().position().step == Step::PrecombatMain
+            && object(&g, 1).tapped() == Some(false)
+        {
+            break;
+        }
+        g = pass(&g);
+    }
+    assert!(
+        object(&g, 1).tapped() == Some(false),
+        "Ice Cauldron must be untapped on Alice's next turn"
+    );
+
+    // Activate Ice Cauldron's second ability ({T}, Remove a charge counter) to add noted {R}{R}.
+    let ab2 = spellwake_engine::activated::ActivatedAbilityId(1001);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 1).id(),
+            ability: ab2,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    let exiled_id = object(&g, 2).id();
+    let cauldron_restriction = spellwake_engine::mana::ManaRestriction::Predicate(
+        spellwake_engine::mana::ManaSpendPredicate {
+            only_specific_card: Some(CardId(2)),
+            ..Default::default()
+        },
+    );
+    let spend_cauldron = vec![spellwake_engine::mana::RestrictedManaSpend {
+        mana_type: ManaType::Red,
+        restriction: cauldron_restriction,
+        amount: RulesInteger::from(2),
+    }];
+
+    // Trying to spend Ice Cauldron's restricted {R}{R} to cast Fireball B from hand MUST fail.
+    let bad_cast = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                restricted_mana: spend_cauldron.clone(),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bad_cast.is_err(),
+        "Ice Cauldron's noted mana must NOT be spendable on a different card in hand"
+    );
+
+    // Spending Ice Cauldron's restricted {R}{R} to cast the exiled Fireball A MUST succeed.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: exiled_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                restricted_mana: spend_cauldron,
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        RulesInteger::from(23),
+        "Casting the exiled card with Ice Cauldron's noted mana must resolve and gain 3 life"
+    );
+}
+
+#[test]
+fn wave_a23_crystalline_giant_random_missing_counter() {
+    use spellwake_contracts::RulesInteger;
+    use spellwake_engine::effects::CounterKind;
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-a23-giant".to_string(),
+            [0u8; 32],
+            ["Giant", "Human"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let giant = compile_card(
+        &vocab,
+        "Crystalline Giant",
+        "Artifact Creature \u{2014} Giant",
+        Some("{3}"),
+        Some(("3", "3")),
+        "At the beginning of combat on your turn, choose a kind of counter at random that this creature doesn't have on it from among flying, first strike, deathtouch, hexproof, lifelink, menace, reach, trample, vigilance, and +1/+1. Put a counter of that kind on this creature.",
+    );
+
+    let dummy = compile_card(
+        &vocab,
+        "Dummy",
+        "Sorcery",
+        Some("{1}"),
+        None,
+        "You gain 1 life.",
+    );
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(90),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: dummy.clone(),
+            },
+            SeedCard {
+                card: CardId(91),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: dummy.clone(),
+            },
+            SeedCard {
+                card: CardId(92),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: dummy.clone(),
+            },
+            SeedCard {
+                card: CardId(93),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: dummy,
+            },
+        ],
+        &[],
+        // Always pick index 0 from remaining eligible counters: Flying, then FirstStrike.
+        vec![0, 0, 0, 0],
+    );
+
+    let count_listed = |state: &GameState| -> usize {
+        let id = object(state, 1).id();
+        let kinds = [
+            CounterKind::Flying,
+            CounterKind::FirstStrike,
+            CounterKind::Deathtouch,
+            CounterKind::Hexproof,
+            CounterKind::Lifelink,
+            CounterKind::Menace,
+            CounterKind::Reach,
+            CounterKind::Trample,
+            CounterKind::Vigilance,
+            CounterKind::PlusOne,
+        ];
+        kinds
+            .into_iter()
+            .filter(|&k| state.execution().counters_of_kind(id, k) > RulesInteger::from(0))
+            .count()
+    };
+
+    assert_eq!(count_listed(&g), 0);
+
+    // Advance through Alice's first Beginning of Combat so trigger resolves.
+    for _ in 0..20 {
+        if let Some(pending) = g.pending_decision()
+            && matches!(pending.frame(), RuleFrame::Combat(_))
+        {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        g = pass(&g);
+        if count_listed(&g) >= 1 {
+            break;
+        }
+    }
+    assert_eq!(
+        count_listed(&g),
+        1,
+        "Crystalline Giant must gain 1 counter at beginning of combat on controller's turn"
+    );
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(object(&g, 1).id(), CounterKind::Flying),
+        RulesInteger::from(1),
+        "With entropy 0, first chosen counter from list must be Flying"
+    );
+
+    // Advance to Alice's NEXT Beginning of Combat: must pick a DIFFERENT counter (FirstStrike),
+    // never duplicating Flying.
+    for _ in 0..50 {
+        if let Some(pending) = g.pending_decision()
+            && matches!(pending.frame(), RuleFrame::Combat(_))
+        {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        g = pass(&g);
+        if count_listed(&g) >= 2 {
+            break;
+        }
+    }
+    assert_eq!(
+        count_listed(&g),
+        2,
+        "Crystalline Giant must gain a second distinct counter on next own combat"
+    );
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(object(&g, 1).id(), CounterKind::Flying),
+        RulesInteger::from(1),
+        "Flying counter must not be duplicated"
+    );
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(object(&g, 1).id(), CounterKind::FirstStrike),
+        RulesInteger::from(1),
+        "Second chosen counter with entropy 0 must be FirstStrike"
+    );
+}
+
+#[test]
+fn wave_a23_krovikan_vampire_end_step_return_and_lose_control_sacrifice() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-a23-vampire".to_string(),
+            [0u8; 32],
+            ["Human", "Vampire"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let vampire = compile_card(
+        &vocab,
+        "Krovikan Vampire",
+        "Creature \u{2014} Vampire",
+        Some("{3}{B}{B}"),
+        Some(("3", "3")),
+        "At the beginning of each end step, if a creature dealt damage by this creature this turn died, put that card onto the battlefield under your control. Sacrifice it when you lose control of this creature.",
+    );
+    let victim = compile_card(
+        &vocab,
+        "Bob Victim",
+        "Creature \u{2014} Human",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let steal = compile_card(
+        &vocab,
+        "Steal Creature",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Gain control of target creature.",
+    );
+
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: vampire,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: victim,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: steal.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: compile_card(
+                    &vocab,
+                    "Island",
+                    "Basic Land \u{2014} Island",
+                    None,
+                    None,
+                    "{T}: Add {U}.",
+                ),
+            },
+            SeedCard {
+                card: CardId(90),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: steal.clone(),
+            },
+            SeedCard {
+                card: CardId(91),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: steal.clone(),
+            },
+            SeedCard {
+                card: CardId(92),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: steal.clone(),
+            },
+            SeedCard {
+                card: CardId(93),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: steal,
+            },
+        ],
+        &[(BOB, ManaType::Blue, 1)],
+        vec![1, 2, 3, 4],
+    );
+
+    // Pass through Alice's turn 1 and Bob's turn 2 so Krovikan Vampire has no summoning sickness.
+    for _ in 0..40 {
+        if g.turn().unwrap().position().number >= 3
+            && g.execution().window().active_player() == ALICE
+            && g.turn().unwrap().position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision()
+            && matches!(pending.frame(), RuleFrame::Combat(_))
+        {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        g = pass(&g);
+    }
+
+    // Advance to Alice's Declare Attackers prompt on turn 3, attack with Krovikan Vampire, Bob blocks with Bob Victim.
+    let mut declared_attack = false;
+    let mut declared_block = false;
+    for _ in 0..40 {
+        if let Some(pending) = g.pending_decision()
+            && matches!(pending.frame(), RuleFrame::Combat(_))
+        {
+            if !declared_attack {
+                declared_attack = true;
+                g = reply(
+                    &g,
+                    DecisionReply::DeclareAttackers(vec![
+                        spellwake_engine::combat::AttackDeclaration {
+                            attacker: object(&g, 1).id(),
+                            defender: BOB,
+                            defending_planeswalker: None,
+                        },
+                    ]),
+                );
+                continue;
+            } else if !declared_block {
+                declared_block = true;
+                g = reply(
+                    &g,
+                    DecisionReply::DeclareBlockers(vec![
+                        spellwake_engine::combat::BlockDeclaration {
+                            blocker: object(&g, 2).id(),
+                            attacker: object(&g, 1).id(),
+                        },
+                    ]),
+                );
+                continue;
+            }
+        }
+        if g.turn().unwrap().position().step == Step::End
+            && object(&g, 2).zone() == ObjectZone::Battlefield
+            && g.execution()
+                .current_characteristics(object(&g, 2).id())
+                .unwrap()
+                .unwrap()
+                .controller
+                == Some(ALICE)
+        {
+            break;
+        }
+        g = pass(&g);
+    }
+    assert!(
+        declared_attack && declared_block,
+        "combat must have occurred"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Krovikan Vampire must return the creature dealt damage by it that died this turn"
+    );
+    assert_eq!(
+        g.execution()
+            .current_characteristics(object(&g, 2).id())
+            .unwrap()
+            .unwrap()
+            .controller,
+        Some(ALICE),
+        "Returned creature must enter under Krovikan Vampire's controller's control"
+    );
+
+    // Advance to Bob's Precombat Main and cast Steal Creature targeting Krovikan Vampire.
+    for _ in 0..20 {
+        if g.execution().window().active_player() == BOB
+            && g.turn().unwrap().position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        g = pass(&g);
+    }
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateMana {
+            source: object(&g, 4).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(object(&g, 1).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Steal Creature and the delayed LoseControl sacrifice trigger.
+    for _ in 0..6 {
+        g = pass(&g);
+    }
+    assert_eq!(
+        g.execution()
+            .current_characteristics(object(&g, 1).id())
+            .unwrap()
+            .unwrap()
+            .controller,
+        Some(BOB),
+        "Bob must now control Krovikan Vampire"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Losing control of Krovikan Vampire must trigger the delayed sacrifice of the returned creature"
+    );
+}

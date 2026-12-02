@@ -9950,6 +9950,16 @@ fn try_apply_mana_restriction_to_yield(
             };
             true
         }
+        EffectManaYield::LastNotedMana {
+            include_amount,
+            restriction: None,
+        } => {
+            *yield_kind = EffectManaYield::LastNotedMana {
+                include_amount,
+                restriction: Some(restriction),
+            };
+            true
+        }
         EffectManaYield::AnyCombination {
             colors,
             amount,

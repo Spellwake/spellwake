@@ -2052,10 +2052,13 @@ struct ResolutionResults {
     last_die_roll: Option<RulesInteger>,
     last_die_rolls: Vec<u16>,
     die_roll_ready: bool,
+    die_roll_mod_done: Vec<(ObjectId, usize)>,
     last_coin_flips_won: Option<RulesInteger>,
     last_coin_flip_won: Option<bool>,
     coin_flip_ready: bool,
     random_player_ready: bool,
+    random_counter_kind: Option<CounterKind>,
+    random_counter_ready: bool,
     chosen_card_type: Option<CardType>,
     chosen_basic_land_type: Option<crate::land::LandType>,
     chosen_card_name: Option<String>,
@@ -2124,10 +2127,13 @@ impl Default for ResolutionResults {
             last_die_roll: None,
             last_die_rolls: Vec::new(),
             die_roll_ready: false,
+            die_roll_mod_done: Vec::new(),
             last_coin_flips_won: None,
             last_coin_flip_won: None,
             coin_flip_ready: false,
             random_player_ready: false,
+            random_counter_kind: None,
+            random_counter_ready: false,
             chosen_card_type: None,
             chosen_basic_land_type: None,
             chosen_card_name: None,
@@ -5097,6 +5103,16 @@ impl EffectWindow {
         actor: SeatId,
         cost: &ManaCost,
     ) -> bool {
+        if pred.only_last_exiled_with_source {
+            return false;
+        }
+        if let Some(req_card) = pred.only_specific_card {
+            return matches!(
+                spell.kind(),
+                StackKind::CardSpell(obj)
+                    if self.window.cards().get(*obj).and_then(|o| o.card_id()) == Some(req_card)
+            );
+        }
         if pred.allow_any_spell {
             return true;
         }
@@ -10951,6 +10967,11 @@ impl EffectWindow {
             && !self
                 .battlefield_marked_damage(id)
                 .is_some_and(|damage| damage.is_positive())
+            && !self
+                .characteristics
+                .creature_damage_pairs
+                .as_ref()
+                .is_some_and(|pairs| pairs.iter().any(|&(_, recip)| recip == id))
         {
             return false;
         }

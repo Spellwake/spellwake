@@ -623,6 +623,7 @@ pub(crate) fn lower_mana_spec(
         }
         v2::ManaSpec::LastNotedMana { include_amount } => Ok(EffectManaYield::LastNotedMana {
             include_amount: *include_amount,
+            restriction: None,
         }),
         v2::ManaSpec::CircledColors => Err(LoweringError::Unsupported("v2:stage4c:mana-spec")),
     }
@@ -5794,6 +5795,22 @@ pub(crate) fn lower_anaphora_to_query(
                 )
             {
                 return Ok(ObjectQuery::LastMoved);
+            }
+            if let Some(died_filter) = ctx.intervening_died_card_filter
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThoseCards
+                        | v2::AnaphoraRef::ThoseCreatures
+                )
+            {
+                return Ok(ObjectQuery::zone(
+                    QueryZone::Graveyard(Box::new(PlayerSelector::Group(
+                        AffectedPlayers::EachPlayer,
+                    ))),
+                    died_filter,
+                ));
             }
             Err(LoweringError::Unsupported("v2:subject:unbound-anaphora"))
         }

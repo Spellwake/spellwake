@@ -4250,8 +4250,17 @@ fn lower_mana_spend_purpose(
                 pred,
             )))
         }
-        v2::ManaSpendPurpose::CastLastExiledWithSelf
-        | v2::ManaSpendPurpose::ActivateThisAbilityWithColor
+        v2::ManaSpendPurpose::CastLastExiledWithSelf => {
+            let mut pred = ManaSpendPredicate {
+                only_last_exiled_with_source: true,
+                ..Default::default()
+            };
+            pred.canonicalize();
+            Some(ManaOutputRestriction::Fixed(ManaRestriction::Predicate(
+                pred,
+            )))
+        }
+        v2::ManaSpendPurpose::ActivateThisAbilityWithColor
         | v2::ManaSpendPurpose::GenericManaCosts => None,
     }
 }

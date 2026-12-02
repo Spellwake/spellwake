@@ -873,6 +873,25 @@ pub enum StaticReplacementAction {
     EnterUnderRuleController,
     /// Instead of being destroyed, remove all damage marked on the permanent (Pyramids).
     RemoveAllMarkedDamage,
+    /// After rolling a die, optionally pay `cost` to increase or decrease the result by `delta`
+    /// (CR 706.5: Xenosquirrels, Night Shift of the Living Dead).
+    ModifyDieRollResult {
+        cost: DieRollModifyCost,
+        delta: u8,
+        once_each_turn: bool,
+    },
+}
+
+/// Optional cost paid to modify a die roll result under [`StaticReplacementAction::ModifyDieRollResult`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DieRollModifyCost {
+    /// Pay `amount` life (Night Shift of the Living Dead).
+    PayLife(u8),
+    /// Remove `count` counters of `kind` from the source permanent (Xenosquirrels).
+    RemoveCounterFromSource {
+        kind: crate::effects::CounterKind,
+        count: u8,
+    },
 }
 
 /// Static draw replacement, draw limit, or hand-size rule.
@@ -1954,6 +1973,7 @@ impl StaticContinuousAbility {
                     StaticReplacementAction::Skip
                     | StaticReplacementAction::RollExtraDieIgnoreLowest
                     | StaticReplacementAction::RollExtraDieIgnoreHighest
+                    | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
                     | StaticReplacementAction::RemoveAllMarkedDamage => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
@@ -2442,6 +2462,7 @@ impl StaticContinuousAbility {
                     StaticReplacementAction::Skip
                     | StaticReplacementAction::RollExtraDieIgnoreLowest
                     | StaticReplacementAction::RollExtraDieIgnoreHighest
+                    | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
                     | StaticReplacementAction::RemoveAllMarkedDamage => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {

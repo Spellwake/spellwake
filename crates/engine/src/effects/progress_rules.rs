@@ -4460,7 +4460,10 @@ impl EffectWindow {
                     .filter(|(_, amount)| amount.is_positive())
                     .collect()
             }
-            EffectManaYield::LastNotedMana { include_amount } => {
+            EffectManaYield::LastNotedMana {
+                include_amount,
+                restriction,
+            } => {
                 let mut produced = BTreeMap::new();
                 if let Some(src_app) = resolve_entry_mana_source(self) {
                     let src = src_app.object.id();
@@ -4486,6 +4489,33 @@ impl EffectWindow {
                                 produced.insert(mt, 1.into());
                                 break;
                             }
+                        }
+                    }
+                    if let Some(res) = restriction
+                        && !produced.is_empty()
+                    {
+                        let mut resolved_res = res.clone();
+                        if let crate::mana::ManaRestriction::Predicate(pred) = &mut resolved_res
+                            && pred.only_last_exiled_with_source
+                        {
+                            pred.only_last_exiled_with_source = false;
+                            pred.only_specific_card = self
+                                .characteristics
+                                .linked_exiles
+                                .get(&src)
+                                .and_then(|v| v.last().copied())
+                                .and_then(|oid| self.window.cards().get(oid))
+                                .and_then(|o| o.card_id());
+                            pred.canonicalize();
+                        }
+                        for (&color, qty) in &produced {
+                            let key = (recipient, color, resolved_res.clone());
+                            let previous = self
+                                .restricted_mana
+                                .get(&key)
+                                .cloned()
+                                .unwrap_or_else(|| 0.into());
+                            self.restricted_mana.insert(key, previous.plus(qty));
                         }
                     }
                 }

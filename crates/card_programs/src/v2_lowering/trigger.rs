@@ -686,9 +686,21 @@ fn lower_triggered_body_with_extra_guard(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ExecutableBody> {
     let prev_in_trigger = ctx.in_trigger;
+    let prev_died_filter = ctx.intervening_died_card_filter;
     ctx.in_trigger = true;
+    if let Some(v2::ConditionExpr::PlayerTurnEvent {
+        event: v2::TurnEventKind::CreatureDied,
+        filter: Some(flt),
+        ..
+    }) = remaining_cond
+        && let Ok(base_flt) = super::filter::lower_object_filter(flt, ctx)
+    {
+        ctx.intervening_died_card_filter =
+            Some(base_flt.with_flags(spellwake_engine::program::ObjectFilterFlags::DIED_THIS_TURN));
+    }
     let result = lower_triggered_body_inner(exec_effects, remaining_cond, extra_guard, ctx);
     ctx.in_trigger = prev_in_trigger;
+    ctx.intervening_died_card_filter = prev_died_filter;
     result
 }
 

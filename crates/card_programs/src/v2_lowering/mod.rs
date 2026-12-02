@@ -10684,4 +10684,144 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             failures.join("\n")
         );
     }
+
+    #[test]
+    fn lane_a_wave_a23_cards() {
+        let vocab = CreatureTypeVocabulary::new(
+            "wave-a23".to_string(),
+            [0u8; 32],
+            [
+                "Alien", "Employee", "Giant", "Goblin", "Human", "Squirrel", "Vampire", "Zombie",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+        )
+        .expect("vocab");
+        let cards = &[
+            (
+                "Xenosquirrels",
+                "Creature \u{2014} Alien Squirrel",
+                "{2}{B}",
+                Some(("1", "1")),
+                "This creature enters with two +1/+1 counters on it.\nAfter you roll a die, you may remove a +1/+1 counter from this creature. If you do, increase or decrease the result by 1.",
+            ),
+            (
+                "Night Shift of the Living Dead",
+                "Enchantment",
+                "{2}{B}",
+                None,
+                "After you roll a die, you may pay 1 life. If you do, increase or decrease the result by 1. Do this only once each turn.\nWhenever you roll a 6, create a 2/2 black Zombie Employee creature token.",
+            ),
+            (
+                "Crystalline Giant",
+                "Artifact Creature \u{2014} Giant",
+                "{3}",
+                Some(("3", "3")),
+                "At the beginning of combat on your turn, choose a kind of counter at random that this creature doesn't have on it from among flying, first strike, deathtouch, hexproof, lifelink, menace, reach, trample, vigilance, and +1/+1. Put a counter of that kind on this creature.",
+            ),
+            (
+                "Ice Cauldron",
+                "Artifact",
+                "{4}",
+                None,
+                "{X}, {T}: You may exile a nonland card from your hand. You may cast that card for as long as it remains exiled. Put a charge counter on this artifact and note the type and amount of mana spent to pay this activation cost. Activate only if there are no charge counters on this artifact.\n{T}, Remove a charge counter from this artifact: Add this artifact's last noted type and amount of mana. Spend this mana only to cast the last card exiled with this artifact.",
+            ),
+            (
+                "Krovikan Vampire",
+                "Creature \u{2014} Vampire",
+                "{3}{B}{B}",
+                Some(("3", "3")),
+                "At the beginning of each end step, if a creature dealt damage by this creature this turn died, put that card onto the battlefield under your control. Sacrifice it when you lose control of this creature.",
+            ),
+        ];
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle_text) in cards {
+            let card = spellwake_content::InventoryCard {
+                scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+                oracle_id: Some("00000000-0000-0000-0000-000000000001".to_string()),
+                name: name.to_string(),
+                layout: "normal".to_string(),
+                faces: vec![spellwake_content::CatalogFace {
+                    name: name.to_string(),
+                    type_line: Some(type_line.to_string()),
+                    oracle_text: Some(oracle_text.to_string()),
+                    mana_cost: Some(mana_cost.to_string()),
+                    power: pt.map(|(p, _)| p.to_string()),
+                    toughness: pt.map(|(_, t)| t.to_string()),
+                }],
+                legalities: BTreeMap::new(),
+                eligible_formats: Vec::new(),
+                required_by_base_formats: true,
+                program_evidence: "wave-a23-unit-test",
+            };
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                    if name == "Ice Cauldron" {
+                        let links_exile = prog.activated.iter().any(|ab| {
+                            ab.body.instructions.iter().any(|ins| {
+                                matches!(
+                                    ins,
+                                    spellwake_engine::program::Instruction::ZoneOp(spec)
+                                        if matches!(
+                                            spec.destination,
+                                            spellwake_engine::toolbox::ZoneDest::Exile {
+                                                link_to_source: true,
+                                                ..
+                                            }
+                                        ) && matches!(
+                                            spec.selection,
+                                            spellwake_engine::toolbox::ZoneSelection::Prompt { .. }
+                                        )
+                                )
+                            })
+                        });
+                        if !links_exile {
+                            failures.push(format!(
+                                "{name}: expected linked prompt exile for first activated ability"
+                            ));
+                        }
+                    }
+                    if name == "Crystalline Giant" {
+                        let has_random_counter = prog.triggered.iter().any(|tr| {
+                            tr.body.instructions.iter().any(|ins| {
+                                matches!(
+                                    ins,
+                                    spellwake_engine::program::Instruction::MutatePlayer(spec)
+                                        if matches!(
+                                            spec.op,
+                                            spellwake_engine::toolbox::PlayerMutation::RandomEvent(
+                                                spellwake_engine::toolbox::RandomEventOp::PutRandomMissingCounter {
+                                                    ref kinds,
+                                                    ..
+                                                }
+                                            ) if kinds.len() == 10
+                                        )
+                                )
+                            })
+                        });
+                        if !has_random_counter {
+                            failures.push(format!(
+                                "{name}: expected PutRandomMissingCounter with 10 counter kinds"
+                            ));
+                        }
+                    }
+                }
+                Err(err) => {
+                    failures.push(format!(
+                        "{name}: lowering err = {} ({err:?})",
+                        err.reason_code()
+                    ));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A23 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }

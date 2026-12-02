@@ -767,6 +767,8 @@ pub(super) fn translate_mana_predicate(
         disallow_generic: pred.disallow_generic,
         allow_cost_containing_colorless: pred.allow_cost_containing_colorless,
         allow_cost_containing_x: pred.allow_cost_containing_x,
+        only_last_exiled_with_source: false,
+        only_specific_card: None,
         spend_rider,
     };
     out.canonicalize();
