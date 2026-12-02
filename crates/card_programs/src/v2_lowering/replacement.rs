@@ -5026,7 +5026,11 @@ fn lower_damage_replacement_rule(
                         vec![eff.clone()]
                     })
                     .collect();
-                let mut body = lower_effect_body(&folded_rider, ctx)?;
+                let prev_in_trigger = ctx.in_trigger;
+                ctx.in_trigger = true;
+                let body_res = lower_effect_body(&folded_rider, ctx);
+                ctx.in_trigger = prev_in_trigger;
+                let mut body = body_res?;
                 normalize_inline_replacement_body(&mut body);
                 if body.target != BodyTarget::None {
                     return Err(LoweringError::Unsupported(

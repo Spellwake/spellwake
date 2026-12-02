@@ -482,7 +482,11 @@ pub(super) fn conditional(
             let cost = fixed_cost(&symbols.to_ascii_uppercase())?;
             Some(match name {
                 "prowl" => ConditionalCastCost::Prowl(cost),
-                "freerunning" => ConditionalCastCost::Freerunning(cost),
+                "freerunning" => ConditionalCastCost::Freerunning {
+                    mana: cost,
+                    x_symbols: 0,
+                    extra_costs: Vec::new(),
+                },
                 "mayhem" => ConditionalCastCost::Mayhem(cost),
                 _ => ConditionalCastCost::WebSlinging(cost),
             })

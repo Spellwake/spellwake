@@ -2545,7 +2545,7 @@ impl EffectWindow {
                 .values()
                 .any(entry_counters::needs_damage_history)
                 .then(BTreeMap::new),
-            track_combat_prices: programs.values().any(|program| matches!(program.conditional_cost, Some(crate::program::ConditionalCastCost::Freerunning(_) | crate::program::ConditionalCastCost::Prowl(_)))),
+            track_combat_prices: programs.values().any(|program| matches!(program.conditional_cost, Some(crate::program::ConditionalCastCost::Freerunning { .. } | crate::program::ConditionalCastCost::Prowl(_)))),
             recent_graveyard_cards: programs
                 .values()
                 .any(|p| {
@@ -5136,7 +5136,7 @@ impl EffectWindow {
                         if self.copiable_program(*obj).is_some_and(|p| {
                             matches!(
                                 p.conditional_cost,
-                                Some(crate::program::ConditionalCastCost::Freerunning(_))
+                                Some(crate::program::ConditionalCastCost::Freerunning { .. })
                             )
                         })
                 ),

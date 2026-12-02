@@ -927,7 +927,11 @@ pub(super) fn compile_bestow(
     if program.conditional_cost.is_some() || program.continuous.is_some() {
         return None;
     }
-    program.conditional_cost = Some(ConditionalCastCost::Bestow(cost?));
+    program.conditional_cost = Some(ConditionalCastCost::Bestow {
+        mana: cost?,
+        x_symbols: 0,
+        extra_costs: Vec::new(),
+    });
     program.continuous = Some(host?);
     Some(program)
 }

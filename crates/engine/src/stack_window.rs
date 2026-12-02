@@ -2136,7 +2136,13 @@ impl StackWindow {
         let actor = self
             .stack
             .last()
-            .filter(|value| value.id() == entry && matches!(value.kind(), StackKind::CardSpell(_)))
+            .filter(|value| {
+                value.id() == entry
+                    && matches!(
+                        value.kind(),
+                        StackKind::CardSpell(_) | StackKind::ActivatedAbility { .. }
+                    )
+            })
             .ok_or(StackWindowError::InconsistentStack)?
             .controller();
         if objects.iter().any(|id| {

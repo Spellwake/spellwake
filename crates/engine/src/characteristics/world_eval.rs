@@ -855,7 +855,7 @@ pub(super) fn object_has_keyword_tag(
             cast_ok
                 && matches!(
                     p.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::Bestow(_))
+                    Some(ConditionalCastCost::Bestow { .. })
                 )
         }
         KeywordTag::Cleave => {
@@ -928,7 +928,7 @@ pub(super) fn object_has_keyword_tag(
             cast_ok
                 && matches!(
                     p.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::Freerunning(_))
+                    Some(ConditionalCastCost::Freerunning { .. })
                 )
         }
         KeywordTag::Harmonize => {

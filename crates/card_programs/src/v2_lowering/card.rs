@@ -2467,6 +2467,71 @@ fn lower_face_v2_inner(
                     condition: Some(merged_cond),
                 };
                 lower_static_into_program(&lifted, &mut program, &mut ctx)?;
+            } else if let v2::Effect::ScopedDuration {
+                duration: v2::Duration::ForAsLongAs(dur_cond),
+                body: scoped_body,
+            } = eff
+                && let [
+                    v2::Effect::MutateObject {
+                        subject:
+                            v2::SubjectRef::SelfObject
+                            | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCard),
+                        mutation: v2::ObjectMutation::GrantKeywords(kws),
+                        ..
+                    },
+                ] = scoped_body.as_slice()
+                && let [
+                    v2::KeywordSpec {
+                        kind: v2::KeywordKind::Flashback,
+                        param: Some(v2::KeywordParam::Cost(costs)),
+                    },
+                ] = kws.as_slice()
+            {
+                let is_self_in_gy = |c: &v2::ConditionExpr| {
+                    matches!(
+                        c,
+                        v2::ConditionExpr::InZone {
+                            subject,
+                            zone: v2::ZoneRef {
+                                zone: v2::ZoneKind::Graveyard,
+                                owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+                            },
+                        } if matches!(
+                            subject.as_ref(),
+                            v2::SubjectRef::SelfObject
+                                | v2::SubjectRef::Anaphora(
+                                    v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCard
+                                )
+                        )
+                    )
+                };
+                let effective_cond = match dur_cond.as_ref() {
+                    v2::ConditionExpr::And(lhs, rhs) if is_self_in_gy(rhs) => Some((**lhs).clone()),
+                    v2::ConditionExpr::And(lhs, rhs) if is_self_in_gy(lhs) => Some((**rhs).clone()),
+                    c if is_self_in_gy(c) => None,
+                    other => Some(other.clone()),
+                };
+                let lifted = v2::StaticAbility::ZoneCastPermission {
+                    player: v2::PlayerRef::You,
+                    filter: None,
+                    subject: Some(v2::SubjectRef::SelfObject),
+                    zone: Some(v2::ZoneRef {
+                        zone: v2::ZoneKind::Graveyard,
+                        owner: v2::ZoneOwner::You,
+                    }),
+                    mode: v2::CastPermissionMode::AlternativeCost(costs.clone()),
+                    condition: effective_cond,
+                };
+                lower_static_into_program(&lifted, &mut program, &mut ctx)?;
+                if let Some(
+                    spellwake_engine::program::GraveyardSelfCast::ConditionalAlternative {
+                        exile_if_graveyard,
+                        ..
+                    },
+                ) = &mut program.graveyard_self_cast
+                {
+                    *exile_if_graveyard = true;
+                }
             } else if let v2::Effect::BranchCondition {
                 condition,
                 then_body,
@@ -2662,7 +2727,7 @@ fn lower_face_v2_inner(
             };
             let (overload_mana, overload_x, overload_hybrids, overload_snow) =
                 lower_v2_mana_cost(mc)?;
-            if overload_x != 0 || !overload_hybrids.is_empty() || overload_snow != 0 {
+            if !overload_hybrids.is_empty() || overload_snow != 0 {
                 return Err(LoweringError::Unsupported("v2:kw:overload"));
             }
             if program.conditional_cost.is_some() {
@@ -2688,6 +2753,7 @@ fn lower_face_v2_inner(
             program.conditional_cost =
                 Some(spellwake_engine::program::ConditionalCastCost::Overload {
                     mana: overload_mana,
+                    x_symbols: overload_x,
                     each: Box::new(each_body),
                 });
             continue;
@@ -5516,6 +5582,39 @@ fn rewrite_subject_for_overload(
 }
 
 fn rewrite_effects_for_overload(effects: &[v2::Effect]) -> LowerResult<(Vec<v2::Effect>, bool)> {
+    // Pattern: `Choose target <filter>. For each ... chosen this way, <body>.`
+    // Overload replaces "target" with "each", collapsing the choice directly into
+    // `ForEach { over: Each(<filter>), body }` (e.g. March of Progress).
+    if let [
+        v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::You,
+            kind:
+                v2::ChoiceKind::ChooseObject(v2::SubjectRef::TargetObject {
+                    filter,
+                    count: v2::TargetCount::Exact(1),
+                    another: false,
+                }),
+        },
+        v2::Effect::ForEach {
+            over: v2::ForEachDomain::Object(over_subj),
+            body,
+        },
+    ] = effects
+        && over_subj.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ChosenThisWay)
+            )
+        })
+    {
+        return Ok((
+            vec![v2::Effect::ForEach {
+                over: v2::ForEachDomain::Object(filter.clone()),
+                body: body.clone(),
+            }],
+            true,
+        ));
+    }
     let mut changed = false;
     let mut out = Vec::with_capacity(effects.len());
     for eff in effects {
@@ -6127,7 +6226,11 @@ fn take_granted_spell_keyword(
                 });
             }
             ConditionalCastCost::Prowl(mana) => return Some(GrantedSpellKeyword::Prowl(mana)),
-            ConditionalCastCost::Freerunning(mana) => {
+            ConditionalCastCost::Freerunning {
+                mana,
+                x_symbols: 0,
+                extra_costs,
+            } if extra_costs.is_empty() => {
                 return Some(GrantedSpellKeyword::Freerunning(mana));
             }
             ConditionalCastCost::Harmonize(mana) => {

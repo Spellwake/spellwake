@@ -642,7 +642,12 @@ impl EffectWindow {
                 }
                 if !ids.is_empty() {
                     let before = self.rules_snapshot(turn)?;
-                    let (window, changes) = self.window.tap_for_effect(entry, &ids)?;
+                    let (window, changes) =
+                        if self.window.resolving().is_some_and(|r| r.id() == entry) {
+                            self.window.tap_for_effect(entry, &ids)?
+                        } else {
+                            self.window.tap_for_cast_cost(entry, &ids)?
+                        };
                     self.window = window;
                     self.emit_from(cause.clone(), &before, turn, append, |_, _, _| {
                         Ok(occurrence_flow::status_occurrences(
@@ -1125,7 +1130,12 @@ impl EffectWindow {
                 }
                 if !tapped_helpers.is_empty() {
                     let before = self.rules_snapshot(turn)?;
-                    let (window, changes) = self.window.tap_for_effect(entry, &tapped_helpers)?;
+                    let (window, changes) =
+                        if self.window.resolving().is_some_and(|r| r.id() == entry) {
+                            self.window.tap_for_effect(entry, &tapped_helpers)?
+                        } else {
+                            self.window.tap_for_cast_cost(entry, &tapped_helpers)?
+                        };
                     self.window = window;
                     self.emit_from(cause.clone(), &before, turn, append, |_, _, _| {
                         Ok(occurrence_flow::status_occurrences(
@@ -1149,7 +1159,77 @@ impl EffectWindow {
                     .minus(&RulesInteger::from_usize(tapped_helpers.len()))
                     .max(0.into());
                 if remaining_cost != ManaCost::free() {
-                    let spend = self.prepare_mana_payment(&remaining_cost, None, actor)?;
+                    let mut auto_spend = Vec::new();
+                    let mut used_by_type: BTreeMap<ManaType, RulesInteger> = BTreeMap::new();
+                    for (&mana_type, req_amt) in &remaining_cost.required {
+                        if req_amt.is_positive() {
+                            let reserved = reserved_unrestricted
+                                .get(&mana_type)
+                                .cloned()
+                                .unwrap_or_else(|| 0.into());
+                            let avail = self
+                                .unrestricted_mana(actor, mana_type)
+                                .minus(&reserved)
+                                .max(0.into());
+                            if avail < *req_amt {
+                                return Err(EffectError::InsufficientMana);
+                            }
+                            used_by_type.insert(mana_type, req_amt.clone());
+                            auto_spend.push(ManaSpend {
+                                mana_type,
+                                amount: req_amt.clone(),
+                            });
+                        }
+                    }
+                    let mut gen_needed = remaining_cost.generic.clone();
+                    for mana_type in [
+                        ManaType::Colourless,
+                        ManaType::White,
+                        ManaType::Blue,
+                        ManaType::Black,
+                        ManaType::Red,
+                        ManaType::Green,
+                    ] {
+                        if !gen_needed.is_positive() {
+                            break;
+                        }
+                        let reserved = reserved_unrestricted
+                            .get(&mana_type)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into());
+                        let already = used_by_type
+                            .get(&mana_type)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into());
+                        let avail = self
+                            .unrestricted_mana(actor, mana_type)
+                            .minus(&reserved)
+                            .minus(&already)
+                            .max(0.into());
+                        if avail.is_positive() {
+                            let take = avail.min(gen_needed.clone());
+                            gen_needed = gen_needed.minus(&take);
+                            if let Some(existing) =
+                                auto_spend.iter_mut().find(|s| s.mana_type == mana_type)
+                            {
+                                existing.amount = existing.amount.plus(&take);
+                            } else {
+                                auto_spend.push(ManaSpend {
+                                    mana_type,
+                                    amount: take,
+                                });
+                            }
+                        }
+                    }
+                    if gen_needed.is_positive() {
+                        return Err(EffectError::InsufficientMana);
+                    }
+                    let auto_payment = ManaPayment {
+                        from_lots: Default::default(),
+                        spend: auto_spend,
+                    };
+                    let spend =
+                        self.prepare_mana_payment(&remaining_cost, Some(&auto_payment), actor)?;
                     let receipt = ManaPaymentRecord {
                         from_lots: Default::default(),
                         source: entry,

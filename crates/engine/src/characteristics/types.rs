@@ -3107,7 +3107,7 @@ impl PrintedText {
         if flags.contains(ObjectFilterFlags::HAS_FREERUNNING)
             && !matches!(
                 self.conditional_cost,
-                Some(ConditionalCastCost::Freerunning(_))
+                Some(ConditionalCastCost::Freerunning { .. })
             )
         {
             return false;
@@ -3118,7 +3118,10 @@ impl PrintedText {
             return false;
         }
         if flags.contains(ObjectFilterFlags::HAS_BESTOW)
-            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Bestow(_)))
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Bestow { .. })
+            )
         {
             return false;
         }
@@ -3503,7 +3506,7 @@ impl ObjectCharacteristics {
             && (self.abilities.cast_abilities_removed
                 || !matches!(
                     self.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::Freerunning(_))
+                    Some(ConditionalCastCost::Freerunning { .. })
                 ))
         {
             return false;
@@ -3521,7 +3524,7 @@ impl ObjectCharacteristics {
             && (self.abilities.cast_abilities_removed
                 || !matches!(
                     self.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::Bestow(_))
+                    Some(ConditionalCastCost::Bestow { .. })
                 ))
         {
             return false;
