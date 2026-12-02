@@ -122,6 +122,15 @@ pub struct StaticAbilityId(pub u64);
 /// High-bit flag marking synthetic `StaticAbilityId` values allocated for Layer 6 granted statics.
 pub const GRANTED_STATIC_ID_FLAG: u64 = 1u64 << 63;
 pub const GRANTED_ZONE_REPLACEMENT_ID_FLAG: u64 = 1u64 << 63;
+/// Runtime-bound duration predicates materialized at resolution from trigger/event context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResolvedBoundDuration {
+    /// Active while the bound attachment (`attachment`, materialized from trigger subject) remains attached to the affected permanent (e.g. Eriette, the Beguiler).
+    WhileAttached { attachment: Option<ObjectId> },
+    /// Active while the bound player (`player`, materialized from related/trigger player) remains the monarch (e.g. Garland, Royal Kidnapper).
+    WhilePlayerIsMonarch { player: Option<SeatId> },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolvedDuration {
     NoStatedDuration,
@@ -209,6 +218,8 @@ pub enum ResolvedDuration {
     UntilPlayerSelectorNextTurn(Box<crate::toolbox::PlayerSelector>),
     /// Active through the next turn of the player resolved from `PlayerSelector`.
     DuringPlayerSelectorNextTurn(Box<crate::toolbox::PlayerSelector>),
+    /// Active while a runtime-bound attachment or player state remains true.
+    WhileBound(ResolvedBoundDuration),
 }
 impl ResolvedDuration {
     /// Whether this authored duration requires an ability source permanent to bind against.
@@ -241,7 +252,10 @@ impl ResolvedDuration {
     pub const fn is_target_bound(&self) -> bool {
         matches!(
             self,
-            Self::WhileTargetHasCounter(_) | Self::WhileTargetEnchanted | Self::WhileTargetTapped
+            Self::WhileTargetHasCounter(_)
+                | Self::WhileTargetEnchanted
+                | Self::WhileTargetTapped
+                | Self::WhileBound(ResolvedBoundDuration::WhileAttached { .. })
         )
     }
 
@@ -271,7 +285,8 @@ impl ResolvedDuration {
             | Self::WhileObjectInZone { .. }
             | Self::WhileCondition(_)
             | Self::UntilPlayerSelectorNextTurn(_)
-            | Self::DuringPlayerSelectorNextTurn(_) => false,
+            | Self::DuringPlayerSelectorNextTurn(_)
+            | Self::WhileBound(_) => false,
             Self::UntilEndOfTurn | Self::UntilEndOfCombat => true,
             Self::ThroughNextTurn {
                 player,

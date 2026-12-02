@@ -3036,7 +3036,7 @@ pub(crate) fn apply_face_keyword(
                     vec![
                         Instruction::OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
-                            instructions: 1,
+                            instructions: 2,
                         },
                         Instruction::ZoneOp(Box::new(ZoneOpSpec::sacrifice(
                             AffectedPlayers::One(ResolvingPlayer::Controller),
@@ -3048,6 +3048,17 @@ pub(crate) fn apply_face_keyword(
                                 object_filter: None,
                             },
                         ))),
+                        Instruction::UpdateStateTrack {
+                            key: Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                                scope: spellwake_engine::toolbox::StateTrackScope::Object(
+                                    Box::new(ObjectQuery::LastMoved),
+                                ),
+                                name: "exploited".to_owned(),
+                            }),
+                            op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                                EngineValueExpr::literal(1),
+                            )),
+                        },
                     ],
                 ),
             });
@@ -4333,6 +4344,7 @@ pub(crate) fn apply_face_keyword(
                     grouping: TriggerGrouping::EachOccurrence,
                     body: copy_body,
                 }],
+                activated: Vec::new(),
             };
             spell
                 .body
@@ -4426,6 +4438,7 @@ pub(crate) fn apply_face_keyword(
                     grouping: TriggerGrouping::EachOccurrence,
                     body: copy_body,
                 }],
+                activated: Vec::new(),
             };
             spell
                 .body

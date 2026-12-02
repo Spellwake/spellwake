@@ -2309,9 +2309,17 @@ impl EffectWindow {
                                     .max(0.into());
                                 rem.minus(&available).max(0.into())
                             }
+                            crate::characteristics::DamagePreventMode::NoneReflect => rem.clone(),
                         };
                         let allocations = work.batch.limit_damage(application, eligible, leave)?;
-                        let prevented = Self::allocations_total(&allocations);
+                        let prevented = if matches!(
+                            mode,
+                            crate::characteristics::DamagePreventMode::NoneReflect
+                        ) {
+                            rem.clone()
+                        } else {
+                            Self::allocations_total(&allocations)
+                        };
                         prevented_total = prevented_total.plus(&prevented);
                         let damage_source_object =
                             work.batch
@@ -2945,9 +2953,17 @@ impl EffectWindow {
                                 );
                                 rem.minus(&available).max(0.into())
                             }
+                            crate::characteristics::DamagePreventMode::NoneReflect => rem.clone(),
                         };
                         let allocations = work.batch.limit_damage(application, eligible, leave)?;
-                        let prevented = Self::allocations_total(&allocations);
+                        let prevented = if matches!(
+                            mode,
+                            crate::characteristics::DamagePreventMode::NoneReflect
+                        ) {
+                            rem.clone()
+                        } else {
+                            Self::allocations_total(&allocations)
+                        };
                         prevented_total = prevented_total.plus(&prevented);
                         let damage_source_object =
                             work.batch

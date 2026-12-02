@@ -33424,3 +33424,310 @@ fn wave_a18_jaya_ballard_emblem_casts_from_graveyard_and_exiles_on_resolve() {
         "Lightning Bolt cast via Jaya's emblem must be exiled instead of going to graveyard"
     );
 }
+
+#[test]
+fn wave_b17_machine_gods_effigy_type_override_and_belt_of_giant_strength_equip_discount() {
+    let vocab = test_vocab();
+
+    // Part A: Machine God's Effigy enters as a copy of a 4/4 Beast creature, except it's ONLY an Artifact (not a creature) with {T}: Add {U}.
+    let effigy = compile_card(
+        &vocab,
+        "Machine God's Effigy",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "You may have this artifact enter as a copy of any creature on the battlefield, except it's an artifact and it has \"{T}: Add {U}.\" (It's not a creature.)\n{T}: Add {U}.",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Rumbling Baloth",
+        "Creature \u{2014} Beast",
+        Some("{2}{G}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: effigy,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 4)],
+        2,
+    );
+    let beast_id = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // Choose to copy Rumbling Baloth.
+    if let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::ZoneReplacement(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::ZoneReplacement(
+                        spellwake_engine::effects::ZoneReplacementReply::EntryCopy(Some(beast_id)),
+                    ),
+                );
+            }
+            other => panic!("unexpected pending frame: {other:?}"),
+        }
+    }
+    let effigy_id = object(&game, 2).id();
+    let effigy_chars = game
+        .execution()
+        .current_characteristics(effigy_id)
+        .unwrap()
+        .expect("Machine God's Effigy must be on the battlefield");
+    assert!(
+        effigy_chars.has_type(spellwake_engine::program::CardType::Artifact),
+        "Machine God's Effigy copy must be an Artifact"
+    );
+    assert!(
+        !effigy_chars.has_type(spellwake_engine::program::CardType::Creature),
+        "Machine God's Effigy copy must NOT be a Creature (override_types)"
+    );
+    assert!(
+        effigy_chars.power_toughness.is_none(),
+        "Non-creature non-Vehicle Machine God's Effigy copy must have no P/T"
+    );
+
+    // Part B: Belt of Giant Strength (Equip {10}, costs {X} less where X is targeted creature's power).
+    // Targeting a 6/6 creature must allow equipping for {4} (and fail for {3}), then set its P/T to 10/10.
+    let belt = compile_card(
+        &vocab,
+        "Belt of Giant Strength",
+        "Artifact \u{2014} Equipment",
+        Some("{1}{G}"),
+        None,
+        "Equipped creature has base power and toughness 10/10.\nEquip {10}. This ability costs {X} less to activate, where X is the power of the creature it targets.",
+    );
+    let wurm = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature \u{2014} Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let mut bgame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: belt,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wurm,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 4)],
+        2,
+    );
+    let belt_id = object(&bgame, 1).id();
+    let wurm_id = object(&bgame, 2).id();
+    let equip_ab = first_activated_id(&bgame, 1);
+
+    // Paying {3} must fail because 10 - 6 = 4.
+    let too_cheap = bgame.advance(GameInput {
+        basis: bgame.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateAbility {
+            source: belt_id,
+            ability: equip_ab,
+            target: TargetRef::Object(wurm_id),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    });
+    assert!(
+        too_cheap.is_err(),
+        "Belt of Giant Strength equip targeting a 6-power creature must cost {{4}}, not {{3}}"
+    );
+
+    // Paying {4} succeeds and makes Craw Wurm 10/10!
+    bgame = advance(
+        &bgame,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: belt_id,
+            ability: equip_ab,
+            target: TargetRef::Object(wurm_id),
+            payment: pay_mana(&[(ManaType::Colourless, 4)]),
+        },
+    )
+    .into_state();
+    bgame = resolve_top(&bgame);
+    let wurm_pt = bgame
+        .execution()
+        .current_characteristics(wurm_id)
+        .unwrap()
+        .unwrap()
+        .power_toughness
+        .clone()
+        .expect("Craw Wurm must have P/T");
+    assert_eq!(wurm_pt.derived.power, 10.into());
+    assert_eq!(wurm_pt.derived.toughness, 10.into());
+}
+
+#[test]
+fn wave_b17_taste_of_paradise_multikicker_and_dracoplasm_as_enters_lki_pt() {
+    let vocab = test_vocab();
+
+    // Part A: Taste of Paradise ({3}{G}, optional repeatable {1}{G}, gain 3 + 3*k life).
+    // Pay {1}{G} twice -> gain 3 + 3*2 = 9 life (20 -> 29).
+    let taste = compile_card(
+        &vocab,
+        "Taste of Paradise",
+        "Sorcery",
+        Some("{3}{G}"),
+        None,
+        "As an additional cost to cast this spell, you may pay {1}{G} any number of times.\nYou gain 3 life plus an additional 3 life for each additional {1}{G} you paid.",
+    );
+    let mut tgame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: taste,
+        }],
+        &[
+            (ALICE, ManaType::Green, 3),
+            (ALICE, ManaType::Colourless, 5),
+        ],
+        2,
+    );
+    tgame = advance(
+        &tgame,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&tgame, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 3), (ManaType::Colourless, 5)]),
+                additional: [(0usize, 2.into())].into(),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    tgame = resolve_top(&tgame);
+    assert_eq!(
+        life(&tgame, ALICE),
+        29.into(),
+        "Taste of Paradise paid twice must gain 3 + 3*2 = 9 life (20 -> 29)"
+    );
+
+    // Part B: Dracoplasm (As this creature enters, sacrifice any number of creatures.
+    // Its power becomes the total power of those creatures and its toughness becomes their total toughness.)
+    let dracoplasm = compile_card(
+        &vocab,
+        "Dracoplasm",
+        "Creature \u{2014} Shapeshifter",
+        Some("{U}{R}"),
+        Some(("0", "0")),
+        "Flying\nAs this creature enters, sacrifice any number of creatures. This creature's power becomes the total power of those creatures and its toughness becomes their total toughness.\n{R}: This creature gets +1/+0 until end of turn.",
+    );
+    let ogre = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{2}{R}"),
+        Some(("3", "2")),
+        "",
+    );
+    let spider = compile_card(
+        &vocab,
+        "Rumbling Baloth",
+        "Creature \u{2014} Beast",
+        Some("{3}{G}"),
+        Some(("2", "4")),
+        "",
+    );
+    let mut dgame = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ogre,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: spider,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: dracoplasm,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Red, 1)],
+        2,
+    );
+    dgame = advance(
+        &dgame,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&dgame, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    dgame = resolve_top(&dgame);
+    let draco_id = object(&dgame, 3).id();
+    let draco_pt = dgame
+        .execution()
+        .current_characteristics(draco_id)
+        .unwrap()
+        .expect("Dracoplasm must be on the battlefield")
+        .power_toughness
+        .clone()
+        .expect("Dracoplasm must have P/T");
+    assert_eq!(
+        draco_pt.derived.power,
+        5.into(),
+        "Dracoplasm power must equal total power of sacrificed creatures (3 + 2 = 5)"
+    );
+    assert_eq!(
+        draco_pt.derived.toughness,
+        6.into(),
+        "Dracoplasm toughness must equal total toughness of sacrificed creatures (2 + 4 = 6)"
+    );
+    assert_eq!(object(&dgame, 1).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&dgame, 2).zone(), ObjectZone::Graveyard(ALICE));
+}

@@ -458,6 +458,33 @@ pub(crate) fn lower_value_expr(
         },
         v2::ValueExpr::ObjectStat { subject, stat } => {
             let stat_kind = lower_stat_kind(*stat);
+            if matches!(subject.as_ref(), v2::SubjectRef::ExiledCardsUsedToCraft) {
+                return Ok(EngineValueExpr::ZoneAggregate {
+                    zone: ValueZone::LinkedExile,
+                    filter: Box::new(spellwake_engine::program::ObjectFilter::any()),
+                    stat: stat_kind,
+                    op: StatAggregate::Sum,
+                });
+            }
+            if let v2::SubjectRef::Group(flt) = subject.as_ref()
+                && flt
+                    .predicates
+                    .iter()
+                    .any(|p| matches!(p, v2::FilterPredicate::UsedToCraft))
+            {
+                let mut stripped = flt.clone();
+                stripped
+                    .predicates
+                    .retain(|p| !matches!(p, v2::FilterPredicate::UsedToCraft));
+                stripped.zones.clear();
+                let ef = lower_object_filter(&stripped, ctx)?;
+                return Ok(EngineValueExpr::ZoneAggregate {
+                    zone: ValueZone::LinkedExile,
+                    filter: Box::new(ef),
+                    stat: stat_kind,
+                    op: StatAggregate::Sum,
+                });
+            }
             if let Some(binding) = ctx.in_loop_object
                 && matches!(
                     subject.as_ref(),
@@ -1981,19 +2008,39 @@ pub(crate) fn lower_value_expr(
                 name: "life_lost_on_entry".to_owned(),
             },
         ))),
+        v2::ValueExpr::AdditionalCostPaidCount(_) => {
+            Ok(EngineValueExpr::EventValue(EventValueKind::KickerCount(0)))
+        }
+        v2::ValueExpr::DieRollResultIndex(idx) => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: format!("last_roll_index_{idx}"),
+            },
+        ))),
+        v2::ValueExpr::DieRollMatchingCount { parity_even, exact } => {
+            let name = match (parity_even, exact) {
+                (Some(true), None) => "last_roll_even_count".to_owned(),
+                (Some(false), None) => "last_roll_odd_count".to_owned(),
+                (None, Some(v)) => format!("last_roll_value_{v}"),
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                    name,
+                },
+            )))
+        }
         v2::ValueExpr::StickerStatTotal { .. }
         | v2::ValueExpr::HighestNotedNumberForCardsNamed(_)
         | v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
         | v2::ValueExpr::GreatestStoredResultsOfSameValue(_)
-        | v2::ValueExpr::DieRollResultIndex(_)
-        | v2::ValueExpr::DieRollMatchingCount { .. }
         | v2::ValueExpr::ManaProducedBySubject(_)
         | v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)
         | v2::ValueExpr::ItemsRevealed(_)
         | v2::ValueExpr::NumberGuessed(_)
         | v2::ValueExpr::CreaturesChosenBeforeIt
-        | v2::ValueExpr::AdditionalCostPaidCount(_)
         | v2::ValueExpr::DamageDealtBySourceThisTurn { .. }
         | v2::ValueExpr::StickerCountOn { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:value"))

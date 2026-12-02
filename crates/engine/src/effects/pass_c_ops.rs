@@ -2351,6 +2351,40 @@ impl EffectWindow {
                             return Ok(StepOutcome::Continue);
                         }
                         let rolls = cursor_snap.results.last_die_rolls.clone();
+                        let even_cnt = rolls.iter().filter(|&&v| v % 2 == 0).count();
+                        let odd_cnt = rolls.len().saturating_sub(even_cnt);
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global(
+                                "last_roll_even_count".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(
+                                even_cnt,
+                            )),
+                        );
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global("last_roll_odd_count".to_owned()),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(odd_cnt)),
+                        );
+                        for v in 1u16..=20 {
+                            let cnt = rolls.iter().filter(|&&r| r == v).count();
+                            self.state_tracks.set(
+                                crate::toolbox::StateTrackKey::Global(format!(
+                                    "last_roll_value_{v}"
+                                )),
+                                crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(cnt)),
+                            );
+                        }
+                        for (idx, &r) in rolls.iter().enumerate() {
+                            self.state_tracks.set(
+                                crate::toolbox::StateTrackKey::Global(format!(
+                                    "last_roll_index_{}",
+                                    idx + 1
+                                )),
+                                crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                    i64::from(r),
+                                )),
+                            );
+                        }
                         let mut unchosen_result: Option<u16> = None;
                         let final_result: u16 = match mode {
                             DieRollMode::Sum => {

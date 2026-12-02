@@ -30059,9 +30059,7 @@ fn lower_next_time_replacement(
                 return Ok(());
             }
 
-            Err(LoweringError::Unsupported(
-                "v2:effect-next-time-replacement",
-            ))
+            replacement::lower_next_time_replacement_ext(event, instead, dur, acc, ctx)
         }
         v2::TriggerEvent::WouldBeDestroyed(subject) => {
             if let [
@@ -30181,9 +30179,7 @@ fn lower_next_time_replacement(
                 "v2:effect-next-time-replacement",
             ))
         }
-        _ => Err(LoweringError::Unsupported(
-            "v2:effect-next-time-replacement",
-        )),
+        _ => replacement::lower_next_time_replacement_ext(event, instead, dur, acc, ctx),
     }
 }
 

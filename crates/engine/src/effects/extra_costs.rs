@@ -453,6 +453,14 @@ impl EffectWindow {
                         | CounterCostDelta::RemoveX
                 ) {
                     record_removed(paid_named_counters, &removed);
+                    if *kind == CounterKind::Loyalty {
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global(
+                                "last_loyalty_removed".to_owned(),
+                            ),
+                            crate::toolbox::StateTrackValue::Int(removed),
+                        );
+                    }
                 }
             }
             ExtraActivationCost::RemovePermanentCounters {
@@ -1350,8 +1358,27 @@ impl EffectWindow {
                         .first()
                         .ok_or(EffectError::InvalidCastResource)?
                 };
+                let prev_host = self.characteristics.attachments.get(&id).copied();
+                let host_subtypes: Vec<spellwake_contracts::creature_types::CreatureTypeId> =
+                    if let Some(TargetRef::Object(host)) = prev_host {
+                        self.evaluated_characteristics()?
+                            .get(host)
+                            .map(|v| v.defined.creature_subtypes.iter().copied().collect())
+                            .unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
                 if self.characteristics.attachments.remove(&id).is_none() {
                     return Err(EffectError::InvalidCastResource);
+                }
+                for ct in host_subtypes {
+                    self.state_tracks.set(
+                        crate::toolbox::StateTrackKey::Object(
+                            id,
+                            format!("unattached_from_subtype_{ct:?}"),
+                        ),
+                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(1)),
+                    );
                 }
             }
             ExtraActivationCost::PayMana(mana_cost) => {

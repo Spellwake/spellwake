@@ -4599,16 +4599,59 @@ pub(crate) fn lower_resolution_condition(
                 right: EngineValueExpr::EventValue(EventValueKind::ChosenNumber),
             })
         }
-        v2::ConditionExpr::RolledExactValueCount { .. }
-        | v2::ConditionExpr::CycledCardNamedThisGame { .. }
-        | v2::ConditionExpr::PlayerRemovedLoyaltyCountersToActivate { .. }
+        v2::ConditionExpr::RolledExactValueCount {
+            value, exact_count, ..
+        } => Ok(ResolutionCondition {
+            left: EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                    name: format!("last_roll_value_{value}"),
+                },
+            )),
+            comparison: Comparison::Equal,
+            right: EngineValueExpr::literal(RulesInteger::from(i64::from(*exact_count))),
+        }),
+        v2::ConditionExpr::PlayerRemovedLoyaltyCountersToActivate { min_count, .. } => {
+            Ok(rc_ge_u16(
+                EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                        name: "last_loyalty_removed".to_owned(),
+                    },
+                )),
+                *min_count,
+            ))
+        }
+        v2::ConditionExpr::SubjectExploited(_, _) => Ok(rc_ge_one(EngineValueExpr::StateTrackInt(
+            Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                    spellwake_engine::toolbox::ObjectQuery::TriggerSubject,
+                )),
+                name: "exploited".to_owned(),
+            }),
+        ))),
+        v2::ConditionExpr::SubjectUnattachedFrom(flt) => {
+            if let [sub] = flt.subtypes.as_slice()
+                && let Some(ct) = ctx.lookup_creature_type(sub)
+            {
+                Ok(rc_ge_one(EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                            spellwake_engine::toolbox::ObjectQuery::Source,
+                        )),
+                        name: format!("unattached_from_subtype_{ct:?}"),
+                    },
+                ))))
+            } else {
+                Err(LoweringError::Unsupported("v2:stage4c:cond"))
+            }
+        }
+        v2::ConditionExpr::CycledCardNamedThisGame { .. }
         | v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn { .. }
         | v2::ConditionExpr::BlockingComposition { .. }
         | v2::ConditionExpr::EachCouldExchangeBlockers { .. }
         | v2::ConditionExpr::EntersAsFilter(_)
-        | v2::ConditionExpr::SubjectExploited(_, _)
         | v2::ConditionExpr::PlayerPaidOnlyCost { .. }
-        | v2::ConditionExpr::SubjectUnattachedFrom(_)
         | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(_)
         | v2::ConditionExpr::PlayerGuessedForCardsNamed { .. }
         | v2::ConditionExpr::RemovedFromDraftWithCardsNamed { .. }

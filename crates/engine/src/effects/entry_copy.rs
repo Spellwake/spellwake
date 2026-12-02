@@ -409,6 +409,35 @@ impl EntryCopyPool {
                 .extend(spec.extra_artifact_subtypes.iter().copied());
             def.enchantment_subtypes
                 .extend(spec.extra_enchantment_subtypes.iter().copied());
+            if spec.override_types.is_some()
+                && spec.override_pt.is_none()
+                && !def.card_types.contains(&crate::program::CardType::Creature)
+                && !def
+                    .artifact_subtypes
+                    .contains(&crate::program::ArtifactSubtype::Vehicle)
+                && let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind
+            {
+                permanent.printed_pt = None;
+                let is_pt_cda = |ab: &crate::characteristics::StaticContinuousAbility| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::CharacteristicDefining {
+                            parts,
+                            ..
+                        } if parts.0.iter().any(|part| {
+                            matches!(
+                                part,
+                                crate::characteristics::DefiningPart::PowerToughness { .. }
+                            )
+                        })
+                    )
+                };
+                if def.continuous.as_ref().is_some_and(is_pt_cda) {
+                    def.continuous = None;
+                }
+                def.additional_battlefield_abilities
+                    .retain(|ab| !is_pt_cda(ab));
+            }
             def.printed_keywords
                 .extend(spec.extra_keywords.iter().copied());
             if let Some(colors) = &spec.override_colors {

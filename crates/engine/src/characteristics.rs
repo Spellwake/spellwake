@@ -1899,6 +1899,19 @@ impl CharacteristicState {
                     .or(fallback_watch)
                     .is_none_or(|watch| in_source_zone(watch, *zone)),
                 ResolvedDuration::WhileCondition(_) => cond_result.unwrap_or(true),
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::WhilePlayerIsMonarch {
+                        player: Some(seat),
+                    },
+                ) => self.monarch == Some(*seat),
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::WhileAttached {
+                        attachment: Some(att),
+                    },
+                ) => cards.get(*att).is_some_and(|card| {
+                    card.zone() == crate::object_identity::ObjectZone::Battlefield
+                        && cards.phased_out_under(*att).is_none()
+                }),
                 _ => true,
             }
         };
@@ -1931,6 +1944,17 @@ impl CharacteristicState {
                         && cards
                             .get(watch)
                             .is_some_and(|card| card.tapped() == Some(true))
+                }
+                ResolvedDuration::WhileBound(
+                    crate::characteristics::ResolvedBoundDuration::WhileAttached {
+                        attachment: Some(att),
+                    },
+                ) => {
+                    on_bf
+                        && evaluated.get(*att).is_some_and(|a| {
+                            a.zone == crate::object_identity::ObjectZone::Battlefield
+                                && a.attached_to == Some(crate::targets::TargetRef::Object(watch))
+                        })
                 }
                 _ => true,
             }
@@ -2283,6 +2307,22 @@ impl CharacteristicState {
     #[must_use]
     pub(crate) fn was_monarch_at_turn_start(&self, seat: SeatId) -> bool {
         self.monarch_at_turn_start == Some(seat)
+    }
+
+    /// Extract any resolved continuous effects affecting `from` so they can be re-attached
+    /// to the newly created battlefield permanent after `complete_at_cut` (e.g. Dracoplasm as-enters).
+    pub(crate) fn take_resolved_effects_for_object(
+        &mut self,
+        from: ObjectId,
+    ) -> Vec<(ResolvedParts, ResolvedDuration)> {
+        let mut out = Vec::new();
+        self.resolved.retain(|_, effect| {
+            if effect.affected.remove(&from) {
+                out.push((effect.parts.clone(), effect.duration.clone()));
+            }
+            !effect.affected.is_empty()
+        });
+        out
     }
 
     #[must_use]

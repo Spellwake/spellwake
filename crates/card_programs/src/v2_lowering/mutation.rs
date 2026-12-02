@@ -3080,88 +3080,101 @@ fn lower_player_mutation_inner(
                 )));
                 return Ok(());
             }
-            let mut granted = ctx.with_granted_ability_ctx(false, |inner_ctx| {
-                card::lower_granted_face(face, inner_ctx)
-            })?;
-            // Fold "If a spell cast this way would be put into your graveyard, exile it instead."
-            // into a graveyard cast permission's `exile_on_gy` flag (e.g. Jaya Ballard's emblem).
-            if granted.zone_replacements.len() == 1
-                && face.replacements.len() == 1
-                && matches!(
-                    &face.replacements[0],
-                    v2::Replacement::EventInstead {
-                        event: v2::TriggerEvent::ZoneChange {
-                            to: Some(v2::ZoneKind::Graveyard),
-                            ..
-                        },
-                        instead,
-                    } if matches!(
-                        instead.as_slice(),
-                        [v2::Effect::ZoneOp {
-                            op: v2::ZoneOpKind::Exile { .. },
-                            ..
-                        }]
-                    )
-                )
-            {
-                let mut folded = false;
-                for st in &mut granted.statics {
-                    if let StaticContinuousAbility::CastPermission { permission, .. } = st {
-                        match permission {
-                            spellwake_engine::characteristics::CastPermissionRule::GraveyardMatching {
-                                filter,
-                                lands_allowed,
-                                once_each_turn,
-                            } => {
-                                *permission = spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(Box::new(
-                                    spellwake_engine::characteristics::ZoneCastPermissionSpec {
-                                        zones: vec![spellwake_engine::characteristics::CastPermissionZone::Graveyard],
-                                        filter: filter.clone(),
-                                        lands_allowed: *lands_allowed,
-                                        once_each_turn: *once_each_turn,
-                                        exile_on_gy: true,
-                                        ..Default::default()
-                                    },
-                                ));
-                                folded = true;
-                                break;
+            let (mut granted, activated_entries) = ctx
+                .with_granted_ability_ctx(false, |inner_ctx| {
+                    card::lower_granted_face_with_restrictions(face, inner_ctx)
+                })?;
+            // Fold "if a spell cast this way would be put into your graveyard, exile it instead"
+            // directly onto an accompanying graveyard cast permission (e.g. Jaya Ballard's emblem).
+            if granted.zone_replacements.len() == 1 {
+                let zr = &granted.zone_replacements[0];
+                if zr.destination == spellwake_engine::program::PublicZoneDestination::Graveyard
+                    && zr.replace_with == spellwake_engine::program::PublicZoneDestination::Exile
+                    && zr.choice == spellwake_engine::program::ZoneReplacementChoice::Mandatory
+                {
+                    let mut folded = false;
+                    for st in &mut granted.statics {
+                        if let StaticContinuousAbility::CastPermission { permission, .. } = st {
+                            match permission {
+                                spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(
+                                    spec,
+                                ) if spec.zones.contains(
+                                    &spellwake_engine::characteristics::CastPermissionZone::Graveyard,
+                                ) =>
+                                {
+                                    spec.exile_on_gy = true;
+                                    folded = true;
+                                }
+                                spellwake_engine::characteristics::CastPermissionRule::GraveyardMatching {
+                                    lands_allowed,
+                                    filter,
+                                    once_each_turn,
+                                } => {
+                                    *permission =
+                                        spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(
+                                            Box::new(
+                                                spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                                                    zones: vec![
+                                                        spellwake_engine::characteristics::CastPermissionZone::Graveyard,
+                                                    ],
+                                                    filter: filter.clone(),
+                                                    lands_allowed: *lands_allowed,
+                                                    once_each_turn: *once_each_turn,
+                                                    own_turn_only: false,
+                                                    without_paying_mana_cost: false,
+                                                    pay_life_equal_to_mv: false,
+                                                    spend_mana_as_any_color: false,
+                                                    linked_to_source: false,
+                                                    exiled_this_turn: false,
+                                                    additional_cost: None,
+                                                    max_mv: None,
+                                                    enters_tapped: false,
+                                                    entry_counter: None,
+                                                    grant_haste_eot: false,
+                                                    put_into_gy_this_turn_non_bf: false,
+                                                    milled_this_turn: false,
+                                                    from_library_this_turn: false,
+                                                    any_player: false,
+                                                    snow_mana_as_any_color: false,
+                                                    on_cast_trigger: None,
+                                                    alt_cost: spellwake_engine::characteristics::CastPermissionAltCost::None,
+                                                    enters_with_counter: None,
+                                                    exile_on_gy: true,
+                                                    any_type: false,
+                                                    bound_zone_owner: false,
+                                                },
+                                            ),
+                                        );
+                                    folded = true;
+                                }
+                                _ => {}
                             }
-                            spellwake_engine::characteristics::CastPermissionRule::GraveyardMatchingOwnTurn {
-                                filter,
-                                lands_allowed,
-                                once_each_turn,
-                            } => {
-                                *permission = spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(Box::new(
-                                    spellwake_engine::characteristics::ZoneCastPermissionSpec {
-                                        zones: vec![spellwake_engine::characteristics::CastPermissionZone::Graveyard],
-                                        filter: filter.clone(),
-                                        lands_allowed: *lands_allowed,
-                                        once_each_turn: *once_each_turn,
-                                        own_turn_only: true,
-                                        exile_on_gy: true,
-                                        ..Default::default()
-                                    },
-                                ));
-                                folded = true;
-                                break;
-                            }
-                            spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(spec)
-                                if spec.zones.contains(&spellwake_engine::characteristics::CastPermissionZone::Graveyard) =>
-                            {
-                                spec.exile_on_gy = true;
-                                folded = true;
-                                break;
-                            }
-                            _ => {}
                         }
                     }
-                }
-                if folded {
-                    granted.zone_replacements.clear();
+                    if folded {
+                        granted.zone_replacements.clear();
+                    }
                 }
             }
+            let mut emblem_activated = Vec::new();
+            for ab in granted.activated {
+                emblem_activated.push(spellwake_engine::emblem::EmblemActivatedAbility {
+                    ability: ab,
+                    extra_costs: Vec::new(),
+                });
+            }
+            for entry in activated_entries {
+                if entry.restriction.is_some() || !entry.hybrid_symbols.is_empty() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:emblem-unsupported-ability-kind",
+                    ));
+                }
+                emblem_activated.push(spellwake_engine::emblem::EmblemActivatedAbility {
+                    ability: entry.ability,
+                    extra_costs: entry.extra_costs,
+                });
+            }
             if !granted.keywords.is_empty()
-                || !granted.activated.is_empty()
                 || !granted.mana.is_empty()
                 || !granted.zone_replacements.is_empty()
             {
@@ -3187,7 +3200,10 @@ fn lower_player_mutation_inner(
                     "v2:granted:auxiliary-program-state",
                 ));
             }
-            if granted.statics.is_empty() && granted.triggered.is_empty() {
+            if granted.statics.is_empty()
+                && granted.triggered.is_empty()
+                && emblem_activated.is_empty()
+            {
                 return Err(LoweringError::Unsupported("v2:emblem-empty"));
             }
             acc.push(Instruction::ApplyContinuous(Box::new(
@@ -3198,6 +3214,7 @@ fn lower_player_mutation_inner(
                         continuous: granted.statics,
                         static_conditions: granted.static_conditions,
                         triggered: granted.triggered,
+                        activated: emblem_activated,
                     },
                 ),
             )));
@@ -5800,21 +5817,35 @@ fn lower_object_keyword_action(
             };
             effect::register_value_expr_player_targets(amount, acc, ctx)?;
             let amt = value::lower_value_expr(amount, ctx)?;
-            let cond = EngineConditionExpr::Compare {
-                left: Box::new(EngineValueExpr::CounterCount {
-                    subject: counter_subject,
-                    kind: Some(EngineCounterKind::PlusOne),
-                }),
-                op: Comparison::Equal,
-                right: Box::new(EngineValueExpr::literal(0)),
-            };
+            let cond = EngineConditionExpr::Or(vec![
+                EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::CounterCount {
+                        subject: counter_subject,
+                        kind: Some(EngineCounterKind::PlusOne),
+                    }),
+                    op: Comparison::Equal,
+                    right: Box::new(EngineValueExpr::literal(0)),
+                },
+                EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::StateTrackInt(Box::new(
+                        spellwake_engine::toolbox::StateTrackKeySpec {
+                            scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                                query.clone(),
+                            )),
+                            name: "adapt_ignore_plus_one".to_owned(),
+                        },
+                    ))),
+                    op: Comparison::GreaterOrEqual,
+                    right: Box::new(EngineValueExpr::literal(1)),
+                },
+            ]);
             let branch_idx = acc.instructions.len();
             acc.push(Instruction::BranchCondition {
                 condition: Box::new(cond),
                 destination: 0,
             });
             emit_object_mutation(
-                query,
+                query.clone(),
                 EngineObjectMutation::Counters(CounterOp::Add {
                     kind: EngineCounterKind::PlusOne,
                     amount: amt,
@@ -5822,6 +5853,15 @@ fn lower_object_keyword_action(
                 acc,
                 ctx,
             )?;
+            acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(query)),
+                    name: "adapt_ignore_plus_one".to_owned(),
+                }),
+                op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                    EngineValueExpr::literal(0),
+                )),
+            });
             let after_add = acc.instructions.len();
             if let Some(Instruction::BranchCondition { destination, .. }) =
                 acc.instructions.get_mut(branch_idx)
