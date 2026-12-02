@@ -3288,7 +3288,12 @@ fn lower_distinct_mana_values_count(
         .predicates
         .retain(|p| !is_distinct_mana_value_predicate(p));
 
-    let vz = if cleaned.zones.is_empty() {
+    let vz = if cleaned.zones.is_empty()
+        && cleaned.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+    {
+        cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+        ValueZone::LinkedExile
+    } else if cleaned.zones.is_empty() {
         ValueZone::Battlefield
     } else if cleaned.zones.len() == 1 {
         let zone = cleaned.zones.remove(0);
@@ -3896,6 +3901,16 @@ fn lower_count_expr(
                 zone: ValueZone::Battlefield,
                 filter: Box::new(obj),
                 controller_scope: Some(ResolvingPlayer::TargetPlayer),
+            });
+        }
+        if filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) {
+            let mut cleaned = filter.clone();
+            cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+            let obj = lower_object_filter(&cleaned, ctx)?;
+            return Ok(EngineValueExpr::Count {
+                zone: ValueZone::LinkedExile,
+                filter: Box::new(obj),
+                controller_scope: None,
             });
         }
         let obj = lower_object_filter(filter, ctx)?;

@@ -2105,7 +2105,12 @@ fn matches_world_clause_with_loop(
                 .state
                 .entry_planeswalker_types
                 .get(&ctx.source)
-                .is_some_and(|pw| p.current_planeswalker_subtypes.contains(pw)))
+                .is_some_and(|pw| p.current_planeswalker_subtypes.contains(pw))
+            || ctx
+                .state
+                .entry_land_types
+                .get(&ctx.source)
+                .is_some_and(|lt| p.current_land_subtypes.contains(lt)))
     {
         return false;
     }
@@ -2121,7 +2126,12 @@ fn matches_world_clause_with_loop(
                 .state
                 .entry_planeswalker_types
                 .get(&ctx.source)
-                .is_some_and(|pw| p.current_planeswalker_subtypes.contains(pw)))
+                .is_some_and(|pw| p.current_planeswalker_subtypes.contains(pw))
+            || ctx
+                .state
+                .entry_land_types
+                .get(&ctx.source)
+                .is_some_and(|lt| p.current_land_subtypes.contains(lt)))
     {
         return false;
     }
@@ -7085,10 +7095,16 @@ pub(crate) fn matches_selector_extra_flags(
         }
     }
     if flags.contains(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_TYPE)
-        && !objects
+        && !(objects
             .get(&source)
             .and_then(|src| src.entry_creature_type)
             .is_some_and(|ct| p.current_creature_subtypes.contains(&ct))
+            || state
+                .and_then(|s| s.entry_planeswalker_types.get(&source))
+                .is_some_and(|pw| p.current_planeswalker_subtypes.contains(pw))
+            || state
+                .and_then(|s| s.entry_land_types.get(&source))
+                .is_some_and(|lt| p.current_land_subtypes.contains(lt)))
     {
         return false;
     }

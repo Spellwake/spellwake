@@ -7218,7 +7218,8 @@ fn is_supported_inline_object_query_with(
         | ObjectQuery::LastMoved
         | ObjectQuery::Revealed
         | ObjectQuery::Bound(_)
-        | ObjectQuery::BoundFiltered { .. } => true,
+        | ObjectQuery::BoundFiltered { .. }
+        | ObjectQuery::LinkedExile { .. } => true,
         ObjectQuery::TriggerSubject => allow_trigger_subject,
         ObjectQuery::EffectSubject(subject) => {
             matches!(
@@ -7647,6 +7648,7 @@ fn is_supported_inline_replacement_body_with(
                         && is_supported_inline_player_selector(player)
                         && spec.selector.as_ref().is_some_and(query_ok)
                 }
+                ContinuousPayload::BecomeCopy { donor, .. } => query_ok(donor),
                 ContinuousPayload::ExchangeTextBox { other } => {
                     spec.condition.is_none()
                         && spec.as_emblem.is_none()

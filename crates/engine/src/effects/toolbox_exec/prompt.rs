@@ -622,6 +622,12 @@ impl EffectWindow {
                         LandType::Forest,
                     ],
                 },
+                SubtypeChoiceKind::NonbasicLand => ResolvedPromptDomain::BasicLandType {
+                    allowed: LandType::ALL
+                        .into_iter()
+                        .filter(|lt| lt.basic().is_none())
+                        .collect(),
+                },
                 SubtypeChoiceKind::Land => ResolvedPromptDomain::BasicLandType {
                     allowed: LandType::ALL.to_vec(),
                 },
@@ -956,6 +962,15 @@ impl EffectWindow {
             }
             PromptChoiceReply::BasicLandType(lt) => {
                 chosen_count = 1;
+                if let crate::stack_window::StackKind::ActivatedAbility { source }
+                | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .entry_land_types
+                        .insert(source.id(), lt);
+                } else if let crate::stack_window::StackKind::CardSpell(id) = entry.kind() {
+                    self.characteristics.entry_land_types.insert(*id, lt);
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     cur.results.chosen_basic_land_type = Some(lt);
                     cur.env

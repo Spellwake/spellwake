@@ -1566,11 +1566,7 @@ impl EffectWindow {
                                             .ability_donors_in_exile
                                             .get(&src)
                                             .is_some_and(|list| list.contains(&card.object))
-                                        || self
-                                            .characteristics
-                                            .linked_exiles
-                                            .get(&src)
-                                            .is_some_and(|list| list.contains(&card.object)))
+                                        || self.is_linked_exile_of(src, card.object))
                                     && self.matches_object_filter(
                                         bound_filter,
                                         card,

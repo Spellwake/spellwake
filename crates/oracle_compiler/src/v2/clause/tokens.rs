@@ -1175,7 +1175,22 @@ fn parse_copy_exceptions_list(ts: &mut TokenStream<'_>) -> Vec<CopyException> {
                 }
             }
             let inline_name = eat_optional_named_clause(ts);
-            let keep_existing_types = ts.eat_in_addition_to_other_types()
+            let keep_existing_colors = ts.eat_any_phrase(&[
+                &[
+                    "in", "addition", "to", "its", "other", "colors", "and", "types",
+                ],
+                &[
+                    "in", "addition", "to", "their", "other", "colors", "and", "types",
+                ],
+                &[
+                    "in", "addition", "to", "his", "other", "colors", "and", "types",
+                ],
+                &[
+                    "in", "addition", "to", "her", "other", "colors", "and", "types",
+                ],
+            ]);
+            let keep_existing_types = keep_existing_colors
+                || ts.eat_in_addition_to_other_types()
                 || ts.eat_any_phrase(&[
                     &["in", "addition", "to", "his", "other", "types"],
                     &["in", "addition", "to", "her", "other", "types"],
@@ -1190,6 +1205,11 @@ fn parse_copy_exceptions_list(ts: &mut TokenStream<'_>) -> Vec<CopyException> {
                 }
                 if is_colorless && colors.is_empty() {
                     exceptions.push(CopyException::SetColor(ColorMask::EMPTY));
+                } else if !colors.is_empty() {
+                    exceptions.push(CopyException::SetColorWithKeep {
+                        colors,
+                        keep_existing: keep_existing_colors,
+                    });
                 }
                 exceptions.push(CopyException::SetBasePTAndTypes {
                     power: pt.map(|(p, _)| p),

@@ -59347,3 +59347,480 @@ fn qa_manual_b47_akki_war_paint_conditional_aura_buffs_enchanted_creature() {
     );
     assert_eq!(bear_pt.derived.toughness, 3.into());
 }
+
+#[test]
+fn wave_b27_nonbasic_land_type_choice_march_from_velis_vel() {
+    let vocab = test_vocab();
+    let march_prog = compile_card(
+        &vocab,
+        "March from Velis Vel",
+        "Sorcery",
+        Some("{1}{U}"),
+        None,
+        "Choose a nonbasic land type. Each land you control of that type becomes a copy of target creature you control until end of turn and gains haste until end of turn.\n\
+         Flashback {4}{U}",
+    );
+
+    let desert_prog = compile_card(
+        &vocab,
+        "Sunscorched Desert",
+        "Land — Desert",
+        None,
+        None,
+        "{T}: Add {C}.",
+    );
+    let gate_prog = compile_card(
+        &vocab,
+        "Simic Guildgate",
+        "Land — Gate",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let island_prog = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let giant_prog = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("4", "4")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: march_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: desert_prog,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: gate_prog,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island_prog,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giant_prog,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 1)],
+    );
+    let march_id = object(&g, 1).id();
+    let desert_id = object(&g, 2).id();
+    let gate_id = object(&g, 3).id();
+    let island_id = object(&g, 4).id();
+    let giant_id = object(&g, 5).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: march_id,
+            target: Some(TargetRef::Object(giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Verify prompt only offers nonbasic land types (Desert allowed, Island excluded).
+    match g.pending_decision().map(|d| d.frame()) {
+        Some(RuleFrame::PromptChoice(prompt)) => {
+            let spellwake_engine::toolbox::ResolvedPromptDomain::BasicLandType { allowed } =
+                &prompt.domain
+            else {
+                panic!("expected BasicLandType domain, got {:?}", prompt.domain);
+            };
+            assert!(
+                allowed.contains(&spellwake_engine::land::LandType::Desert),
+                "Desert must be in nonbasic land type choices"
+            );
+            assert!(
+                !allowed.contains(&spellwake_engine::land::LandType::Island),
+                "Basic land type Island must NOT be in nonbasic land type choices"
+            );
+        }
+        other => panic!("expected BasicLandType prompt for NonbasicLandType choice, got {other:?}"),
+    }
+
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::BasicLandType(
+            spellwake_engine::land::LandType::Desert,
+        )),
+    );
+
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let desert_view = eval.get(desert_id).unwrap();
+    assert!(
+        desert_view.has_type(spellwake_engine::program::CardType::Creature),
+        "Chosen Desert land must become a creature copy of Hill Giant"
+    );
+    assert_eq!(
+        desert_view.power_toughness.as_ref().unwrap().derived.power,
+        4.into()
+    );
+    assert_eq!(
+        desert_view
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .toughness,
+        4.into()
+    );
+    assert!(
+        desert_view.has_keyword(spellwake_engine::characteristics::KeywordAbility::Haste),
+        "Chosen Desert land must gain haste until end of turn"
+    );
+    assert!(
+        !eval
+            .get(gate_id)
+            .unwrap()
+            .has_type(spellwake_engine::program::CardType::Creature),
+        "Unchosen Gate land must remain a non-creature land"
+    );
+    assert!(
+        !eval
+            .get(island_id)
+            .unwrap()
+            .has_type(spellwake_engine::program::CardType::Creature),
+        "Basic Island must remain a non-creature land"
+    );
+}
+
+#[test]
+fn wave_b27_tiered_shared_effect_mode_folding_vincents_limit_break() {
+    let vocab = test_vocab();
+    let limit_prog = compile_card(
+        &vocab,
+        "Vincent's Limit Break",
+        "Instant",
+        Some("{1}{B}"),
+        None,
+        "Tiered (Choose one additional cost.)\n\
+         Until end of turn, target creature you control gains \"When this creature dies, return it to the battlefield tapped under its owner's control\" and has the chosen base power and toughness.\n\
+         \u{2022} Galian Beast \u{2014} {0} \u{2014} 3/2.\n\
+         \u{2022} Death Gigas \u{2014} {1} \u{2014} 5/2.\n\
+         \u{2022} Hellmasker \u{2014} {3} \u{2014} 7/2.",
+    );
+
+    let squire_prog = compile_card(
+        &vocab,
+        "Squire",
+        "Creature — Human Soldier",
+        Some("{1}{W}"),
+        Some(("1", "1")),
+        "",
+    );
+    let murder_prog = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: limit_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: squire_prog,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder_prog,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 3),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+    );
+    let limit_id = object(&g, 1).id();
+    let squire_id = object(&g, 2).id();
+    let murder_id = object(&g, 3).id();
+
+    // Cast mode 1 (Death Gigas — {1} — 5/2): total mana cost {1}{B} + {1} = {2}{B}.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: limit_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 2)]),
+                modes: vec![spellwake_engine::mana::CastMode {
+                    mode: 1,
+                    target: Some(TargetRef::Object(squire_id)),
+                    targets: Vec::new(),
+                }],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let pt = eval
+        .get(squire_id)
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        pt.derived.power,
+        5.into(),
+        "Death Gigas mode must set base power to 5"
+    );
+    assert_eq!(
+        pt.derived.toughness,
+        2.into(),
+        "Death Gigas mode must set base toughness to 2"
+    );
+
+    // Destroy Squire -> granted dies trigger returns it to the battlefield tapped!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: murder_id,
+            target: Some(TargetRef::Object(squire_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    // Resolve the granted dies trigger.
+    g = resolve_top(&g);
+
+    let squire_after = object(&g, 2);
+    assert_eq!(
+        squire_after.zone(),
+        ObjectZone::Battlefield,
+        "Granted dies trigger must return Squire to the battlefield"
+    );
+    assert_eq!(
+        squire_after.tapped(),
+        Some(true),
+        "Granted dies trigger must return Squire tapped"
+    );
+}
+
+#[test]
+fn wave_b27_as_transforms_copy_replacement_ludevic_olag() {
+    let vocab = test_vocab();
+    let ludevic_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000b271".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000b271".to_string()),
+        name: "Ludevic, Necrogenius // Olag, Ludevic's Hubris".to_string(),
+        layout: "transform".to_string(),
+        faces: vec![
+            CatalogFace {
+                name: "Ludevic, Necrogenius".to_string(),
+                type_line: Some("Legendary Creature — Human Wizard".to_string()),
+                oracle_text: Some(
+                    "Whenever Ludevic enters or attacks, mill a card.\n\
+                     {X}{U}{U}{B}{B}, Exile X creature cards from your graveyard: Transform Ludevic. X can't be 0. Activate only as a sorcery."
+                        .to_string(),
+                ),
+                mana_cost: Some("{U}{B}".to_string()),
+                power: Some("1".to_string()),
+                toughness: Some("3".to_string()),
+            },
+            CatalogFace {
+                name: "Olag, Ludevic's Hubris".to_string(),
+                type_line: Some("Legendary Creature — Zombie".to_string()),
+                oracle_text: Some(
+                    "As this creature transforms into Olag, Ludevic's Hubris, it becomes a copy of a creature card exiled with it, except its name is Olag, Ludevic's Hubris, it's 4/4, and it's a legendary blue and black Zombie in addition to its other colors and types. Put a number of +1/+1 counters on Olag equal to the number of creature cards exiled with it."
+                        .to_string(),
+                ),
+                mana_cost: Some(String::new()),
+                power: Some("4".to_string()),
+                toughness: Some("4".to_string()),
+            },
+        ],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let ludevic_prog = compile_v2_with_reason(&ludevic_card, &vocab)
+        .unwrap_or_else(|e| panic!("failed to compile Ludevic // Olag: {e:?}"));
+    ludevic_prog
+        .validate(&vocab)
+        .expect("valid Ludevic // Olag");
+
+    let elf_prog = compile_card(
+        &vocab,
+        "Winged Elf",
+        "Creature — Elf",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+    let bear_prog = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ludevic_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: elf_prog,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear_prog,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 2),
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+    let ludevic_id = object(&g, 1).id();
+    let elf_id = object(&g, 2).id();
+    let bear_id = object(&g, 3).id();
+
+    // Activate Ludevic's transform ability with X = 2, exiling both creature cards from graveyard.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: ludevic_id,
+            ability: first_activated_id(&g, 1),
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::SelectedCost {
+                target: None,
+                objects: vec![elf_id, bear_id],
+            },
+            chosen_x: Some(2.into()),
+            payment: pay_mana(&[
+                (ManaType::Blue, 2),
+                (ManaType::Black, 2),
+                (ManaType::Colourless, 2),
+            ]),
+            restricted_mana: Vec::new(),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Ludevic transformed into Olag, copied an exiled creature card, and got 2 +1/+1 counters!
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let olag_view = eval.get(ludevic_id).unwrap();
+    assert!(
+        olag_view
+            .current_names
+            .iter()
+            .any(|n| n.as_str() == "Olag, Ludevic's Hubris"),
+        "Transformed Olag must keep name Olag, Ludevic's Hubris, got {:?}",
+        olag_view.current_names
+    );
+    assert!(
+        olag_view
+            .current_supertypes
+            .contains(&spellwake_engine::program::Supertype::Legendary),
+        "Olag must be Legendary"
+    );
+    assert!(
+        olag_view
+            .current_colors
+            .contains(&spellwake_engine::characteristics::Color::Blue)
+            && olag_view
+                .current_colors
+                .contains(&spellwake_engine::characteristics::Color::Black)
+            && olag_view
+                .current_colors
+                .contains(&spellwake_engine::characteristics::Color::Green),
+        "Olag must be Blue and Black in addition to Green, got {:?}",
+        olag_view.current_colors
+    );
+    let zombie_id = vocab.resolve_label("Zombie").unwrap();
+    assert!(
+        olag_view.current_creature_subtypes.contains(&zombie_id),
+        "Olag must be a Zombie in addition to its other types"
+    );
+    let counters = g
+        .execution()
+        .counters_of_kind(ludevic_id, spellwake_engine::effects::CounterKind::PlusOne);
+    assert_eq!(
+        counters,
+        2.into(),
+        "Olag must get 2 +1/+1 counters equal to the 2 creature cards exiled with it"
+    );
+    let pt = olag_view.power_toughness.as_ref().unwrap();
+    assert_eq!(
+        pt.derived.power,
+        6.into(),
+        "Base 4/4 + two +1/+1 counters = 6/6"
+    );
+    assert_eq!(
+        pt.derived.toughness,
+        6.into(),
+        "Base 4/4 + two +1/+1 counters = 6/6"
+    );
+}

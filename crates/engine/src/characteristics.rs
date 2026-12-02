@@ -469,6 +469,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) entry_chosen_permanents: BTreeMap<ObjectId, ObjectId>,
     /// Planeswalker subtype chosen as a source permanent entered the battlefield (Deification).
     pub(crate) entry_planeswalker_types: BTreeMap<ObjectId, crate::program::PlaneswalkerSubtype>,
+    /// Land subtype chosen as a source entered or resolved (March from Velis Vel, basic/nonbasic land type choices).
+    pub(crate) entry_land_types: BTreeMap<ObjectId, crate::land::LandType>,
     /// Objects that dealt combat damage during the current turn (`NotDealtCombatDamageYet`).
     pub(crate) dealt_combat_damage_objects_this_turn: BTreeSet<ObjectId>,
     /// Number of creatures devoured by each permanent as it entered (CR 702.82).
@@ -764,6 +766,7 @@ impl Default for CharacteristicState {
             entry_sacrificed_counts: BTreeMap::new(),
             entry_chosen_permanents: BTreeMap::new(),
             entry_planeswalker_types: BTreeMap::new(),
+            entry_land_types: BTreeMap::new(),
             dealt_combat_damage_objects_this_turn: BTreeSet::new(),
             devoured_counts: BTreeMap::new(),
             players_who_lost_game: BTreeSet::new(),
@@ -2337,6 +2340,8 @@ impl CharacteristicState {
         self.entry_chosen_permanents
             .retain(|source, chosen| live.contains(source) && live.contains(chosen));
         self.entry_planeswalker_types
+            .retain(|source, _| live.contains(source));
+        self.entry_land_types
             .retain(|source, _| live.contains(source));
         self.devoured_counts
             .retain(|object, _| live.contains(object));

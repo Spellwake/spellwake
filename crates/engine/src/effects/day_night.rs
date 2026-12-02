@@ -106,6 +106,21 @@ impl EffectWindow {
         for &id in &transformable {
             self.window.transform(id)?;
         }
+        let transform_cause = crate::occurrence::EventCause::Instruction {
+            entry: entry.id(),
+            instruction,
+        };
+        for &id in &transformable {
+            if let Some(controller) = self.window.cards().get(id).and_then(|obj| obj.controller()) {
+                let _ = self.apply_as_enters_spec(
+                    id,
+                    controller,
+                    Some(entry),
+                    transform_cause.clone(),
+                    append,
+                )?;
+            }
+        }
         let clock = self.day_night();
         self.emit_from(
             crate::occurrence::EventCause::Instruction {
