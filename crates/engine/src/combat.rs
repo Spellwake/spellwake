@@ -828,12 +828,21 @@ impl CombatState {
     }
     /// After blockers have been declared, a creature put into combat starts unblocked.
     pub(crate) fn enter_attacking(&mut self, combatant: Combatant, defender: SeatId) {
+        self.enter_attacking_target(combatant, defender, None);
+    }
+    /// Put a creature into combat attacking `defender` or `defending_planeswalker` (CR 508.4).
+    pub(crate) fn enter_attacking_target(
+        &mut self,
+        combatant: Combatant,
+        defender: SeatId,
+        defending_planeswalker: Option<ObjectId>,
+    ) {
         self.attackers.insert(
             combatant.object(),
             AttackingCreature {
                 combatant,
                 defender,
-                defending_planeswalker: None,
+                defending_planeswalker,
                 block_status: if self.blockers_started {
                     BlockStatus::Unblocked
                 } else {

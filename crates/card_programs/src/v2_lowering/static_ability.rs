@@ -17142,7 +17142,7 @@ fn lower_temp_next_spell_modifier(
             self_spell: false,
             delta,
             less,
-            scale: None,
+            scale,
             min_mana: None,
             condition: None,
         } => {
@@ -17154,7 +17154,18 @@ fn lower_temp_next_spell_modifier(
             if subject != filter && !is_bare_any_spell(subject) {
                 return Err(LoweringError::Unsupported("v2:temp-next-spell-modifier"));
             }
-            let amount = if delta.symbols.as_slice() == [v2::ManaSymbol::VariableX] {
+            let amount = if let Some(scale_expr) = scale {
+                if delta.symbols.as_slice() == [v2::ManaSymbol::VariableX] {
+                    return Err(LoweringError::Unsupported("v2:temp-next-spell-cost-mana"));
+                }
+                let n = lower_pure_generic_mana_u8(delta, "v2:temp-next-spell-cost-mana")?;
+                let scale_val = lower_value_expr(scale_expr, ctx)?;
+                if n == 1 {
+                    scale_val
+                } else {
+                    scale_val.scaled(i64::from(n))
+                }
+            } else if delta.symbols.as_slice() == [v2::ManaSymbol::VariableX] {
                 lower_value_expr(&v2::ValueExpr::Var(v2::VarName::X), ctx)?
             } else {
                 let n = lower_pure_generic_mana_u8(delta, "v2:temp-next-spell-cost-mana")?;

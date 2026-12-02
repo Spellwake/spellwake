@@ -35390,3 +35390,978 @@ fn wave_b18_nethergoyf_escape_card_types_and_greymond_chosen_abilities() {
         "Greymond option 0 must NOT grant unchosen Lifelink"
     );
 }
+
+#[test]
+fn wave_c22_jaws_triggers_on_noncreature_artifact_destroyed() {
+    let vocab = test_vocab();
+    let jaws = compile_card(
+        &vocab,
+        "Jaws, Relentless Predator",
+        "Legendary Creature — Beast",
+        Some("{3}{R}{R}"),
+        Some(("5", "5")),
+        "Trample, haste\nWhenever Jaws deals combat damage to a player, create that many Blood tokens.\nWhenever a noncreature artifact is sacrificed or destroyed, Jaws deals 1 damage to each opponent.",
+    );
+    let relic = compile_card(&vocab, "Relic Bauble", "Artifact", Some("{1}"), None, "");
+    let shatter = compile_card(
+        &vocab,
+        "Shatter Test",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Destroy target artifact.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: jaws,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shatter,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+    );
+
+    let bob_life_before = life(&game, BOB);
+    let relic_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(relic_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Shatter Test -> destroys Relic Bauble -> Jaws's DiesTriggerMode::Destroyed trigger fires.
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Jaws must trigger when a noncreature artifact is destroyed"
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        bob_life_before.minus(&1.into()),
+        "Jaws trigger must deal 1 damage to each opponent"
+    );
+}
+
+#[test]
+fn wave_c22_mutated_cultist_scales_next_spell_cost_reduction() {
+    let vocab = test_vocab();
+    let cultist = compile_card(
+        &vocab,
+        "Mutated Cultist",
+        "Creature — Human",
+        Some("{1}{B}"),
+        Some(("1", "3")),
+        "Devoid\nWhen you cast this spell, remove all counters from up to one target permanent or opponent. The next spell you cast this turn costs {1} less to cast for each counter removed this way.\nDeathtouch",
+    );
+    let hydra = compile_card(
+        &vocab,
+        "Countered Beast",
+        "Creature — Beast",
+        Some("{2}{G}"),
+        Some(("2", "2")),
+        "This creature enters with three +1/+1 counters on it.",
+    );
+    let big_spell = compile_card(
+        &vocab,
+        "Colossal Spell",
+        "Sorcery",
+        Some("{3}{G}"),
+        None,
+        "You gain 4 life.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hydra,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cultist,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: big_spell,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+    );
+
+    // 1. Cast Countered Beast for {2}{G} so it enters with 3 +1/+1 counters.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let hydra_id = object(&game, 1).id();
+    assert_eq!(
+        game.execution()
+            .counters_of_kind(hydra_id, spellwake_engine::effects::CounterKind::PlusOne),
+        3.into(),
+        "Countered Beast should enter with three +1/+1 counters"
+    );
+
+    // 2. Cast Mutated Cultist for {1}{B}; its cast trigger targets Countered Beast.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    if let Some(pending) = game.pending_decision() {
+        assert!(matches!(pending.frame(), RuleFrame::TriggerTarget(_)));
+        game = reply(
+            &game,
+            DecisionReply::TriggerPermanentTargets(vec![TargetRef::Object(hydra_id)]),
+        );
+    }
+    // Resolve cast trigger (removes 3 counters -> next spell costs {3} less) then Cultist itself.
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution()
+            .counters_of_kind(hydra_id, spellwake_engine::effects::CounterKind::PlusOne),
+        0.into(),
+        "Mutated Cultist cast trigger must remove all 3 counters from Countered Beast"
+    );
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Battlefield);
+
+    // 3. Cast Colossal Spell ({3}{G}) paying ONLY {G} thanks to the {3} scaled cost reduction!
+    let alice_life_before = life(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        alice_life_before.plus(&4.into()),
+        "Colossal Spell must be castable for just {{G}} after Mutated Cultist removed 3 counters"
+    );
+}
+
+#[test]
+fn wave_c22_forgotten_lore_repeats_excluding_prior_choices_and_returns_last() {
+    let vocab = test_vocab();
+    let forgotten_lore = compile_card(
+        &vocab,
+        "Forgotten Lore",
+        "Sorcery",
+        Some("{G}"),
+        None,
+        "Target opponent chooses a card in your graveyard. You may pay {G}. If you do, repeat this process except that opponent can't choose a card already chosen for Forgotten Lore. Then put the last chosen card into your hand.",
+    );
+    let bear_a = compile_card(
+        &vocab,
+        "Card Alpha",
+        "Creature — Beast",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear_b = compile_card(
+        &vocab,
+        "Card Beta",
+        "Creature — Beast",
+        Some("{1}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forgotten_lore,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear_a,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear_b.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear_b,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2)],
+    );
+
+    let card_a_id = object(&game, 2).id();
+    let card_b_id = object(&game, 3).id();
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // 1. Bob chooses Card Alpha from Alice's graveyard.
+    let pending = game
+        .pending_decision()
+        .expect("expected Bob to choose a graveyard card");
+    assert!(
+        matches!(pending.frame(), RuleFrame::PromptChoice(_)),
+        "expected PromptChoice, got {:?}",
+        pending.frame()
+    );
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![card_a_id])),
+    );
+
+    // 2. Alice elects to pay {G} to repeat the process.
+    let pending = game
+        .pending_decision()
+        .expect("expected Alice optional pay {G}");
+    if matches!(pending.frame(), RuleFrame::OptionalEffect(_)) {
+        game = reply(
+            &game,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    if let Some(pending) = game.pending_decision()
+        && matches!(pending.frame(), RuleFrame::ResolutionPayment(_))
+    {
+        game = reply(
+            &game,
+            DecisionReply::ResolutionPayment(ResolutionPaymentReply::Pay(
+                pay_mana(&[(ManaType::Green, 1)]).unwrap(),
+            )),
+        );
+    }
+
+    // 3. Repeat iteration: Bob can ONLY choose Card Beta (Card Alpha is excluded!).
+    let pending = game
+        .pending_decision()
+        .expect("expected Bob second graveyard choice");
+    if let RuleFrame::PromptChoice(frame) = pending.frame() {
+        let dbg = format!("{:?}", frame.domain);
+        assert!(
+            !dbg.contains(&format!("{card_a_id:?}")),
+            "Card Alpha must be excluded on repeat iteration: {dbg}"
+        );
+        assert!(
+            dbg.contains(&format!("{card_b_id:?}")),
+            "Card Beta must be offered on repeat iteration: {dbg}"
+        );
+    } else {
+        panic!("expected PromptChoice, got {:?}", pending.frame());
+    }
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![card_b_id])),
+    );
+
+    // 4. Alice declines (or has no mana left) and loop ends -> Card Beta moves to Alice's hand!
+    if let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                );
+            }
+            RuleFrame::ResolutionPayment(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline),
+                );
+            }
+            other => panic!("unexpected post-repeat decision: {other:?}"),
+        }
+    }
+
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "Forgotten Lore must put the last chosen card (Card Beta) into Alice's hand"
+    );
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Previously chosen Card Alpha must remain in Alice's graveyard"
+    );
+}
+
+#[test]
+fn wave_c22_flesh_reaver_compound_damage_trigger() {
+    let vocab = test_vocab();
+    let flesh_reaver = compile_card(
+        &vocab,
+        "Flesh Reaver",
+        "Creature — Beast",
+        Some("{1}{B}"),
+        Some(("4", "4")),
+        "Whenever this creature deals damage to a creature or opponent, this creature deals that much damage to you.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: flesh_reaver,
+        }],
+        &[],
+    );
+
+    // Advance to combat and attack Bob with Flesh Reaver -> Bob takes 4, Flesh Reaver deals 4 to Alice!
+    let alice_before = life(&game, ALICE);
+    let bob_before = life(&game, BOB);
+    while !matches!(
+        game.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        game = pass(&game);
+    }
+    let reaver_id = object(&game, 1).id();
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: reaver_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Pass through combat (handling blockers if offered) -> Flesh Reaver deals 4 to Bob -> triggers self-damage 4 to Alice.
+    for _ in 0..10 {
+        if let Some(pending) = game.pending_decision() {
+            if matches!(
+                pending.frame(),
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_))
+            ) {
+                game = reply(&game, DecisionReply::DeclareBlockers(vec![]));
+                continue;
+            }
+            break;
+        }
+        if !game.execution().window().entries().is_empty() {
+            game = resolve_top(&game);
+        } else if life(&game, ALICE) != alice_before {
+            break;
+        } else {
+            game = pass(&game);
+        }
+    }
+    assert_eq!(
+        life(&game, BOB),
+        bob_before.minus(&4.into()),
+        "Flesh Reaver must deal 4 combat damage to Bob"
+    );
+    assert_eq!(
+        life(&game, ALICE),
+        alice_before.minus(&4.into()),
+        "Flesh Reaver compound-recipient trigger must deal 4 damage to its controller after hitting opponent"
+    );
+}
+
+#[test]
+fn wave_c22_lost_and_damned_not_hand_and_desert_warfare_discard_triggers() {
+    let vocab = test_vocab();
+    let lost_and_damned = compile_card(
+        &vocab,
+        "The Lost and the Damned",
+        "Enchantment",
+        Some("{1}{U}{R}"),
+        None,
+        "Whenever a land you control enters from anywhere other than your hand or you cast a spell from anywhere other than your hand, create a 3/3 red Beast creature token.",
+    );
+    let desert_warfare = compile_card(
+        &vocab,
+        "Desert Warfare",
+        "Enchantment",
+        Some("{2}{G}"),
+        None,
+        "Whenever you sacrifice a Desert and whenever a Desert card is put into your graveyard from your hand or library, put that card onto the battlefield under your control at the beginning of your next end step.",
+    );
+    let desert = compile_card(
+        &vocab,
+        "Arid Desert",
+        "Land — Desert",
+        None,
+        None,
+        "{T}: Add {C}.",
+    );
+    let ramp = compile_card(
+        &vocab,
+        "Rampant Fetch",
+        "Sorcery",
+        Some("{1}{G}"),
+        None,
+        "Search your library for a land card, put it onto the battlefield tapped, then shuffle.",
+    );
+    let rummage = compile_card(
+        &vocab,
+        "Discard Spell",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Discard a card.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: lost_and_damned,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: desert_warfare,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: desert.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: desert.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ramp,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: desert,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rummage,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2), (ALICE, ManaType::Red, 1)],
+        1,
+    );
+
+    // 1. Playing a land from hand must NOT trigger The Lost and the Damned (NotHand).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::PlayLand {
+            land: object(&game, 3).id(),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game.execution().window().entries().len(),
+        0,
+        "Playing a land from hand must NOT trigger The Lost and the Damned"
+    );
+
+    // 2. Putting a land onto the battlefield from library MUST trigger The Lost and the Damned -> 3/3 token!
+    let lib_desert_id = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if let Some(pending) = game.pending_decision()
+        && matches!(pending.frame(), RuleFrame::LibraryTop(_))
+    {
+        game = reply(
+            &game,
+            DecisionReply::LibraryTop(LibraryTopReply::SearchWithEntryColors {
+                selected: vec![lib_desert_id],
+                colors: vec![],
+            }),
+        );
+    }
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Land entering from library must trigger The Lost and the Damned"
+    );
+    game = resolve_top(&game);
+    let token_count = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.is_token())
+        .count();
+    assert_eq!(
+        token_count, 1,
+        "The Lost and the Damned must create a 3/3 token"
+    );
+
+    // 3. Discarding a Desert from hand must trigger Desert Warfare (DiscardedMatching)!
+    let hand_desert_id = object(&game, 6).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 7).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::PromptChoice(_) => {
+                game = reply(
+                    &game,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![hand_desert_id])),
+                );
+            }
+            other => panic!("unexpected discard decision: {other:?}"),
+        }
+    }
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Discarding a Desert card from hand must trigger Desert Warfare"
+    );
+}
+
+#[test]
+fn wave_c22_storm_herald_exiles_returned_aura_on_leave_and_furygale_flocking_tokens() {
+    let vocab = test_vocab();
+    let storm_herald = compile_card(
+        &vocab,
+        "Storm Herald",
+        "Creature — Human",
+        Some("{2}{R}"),
+        Some(("3", "2")),
+        "Haste\nWhen this creature enters, return any number of Aura cards from your graveyard to the battlefield attached to creatures you control. Exile those Auras at the beginning of your next end step. If those Auras would leave the battlefield, exile them instead of putting them anywhere else.",
+    );
+    let aura = compile_card(
+        &vocab,
+        "Might Aura",
+        "Enchantment — Aura",
+        Some("{G}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +1/+1.",
+    );
+    let disenchant = compile_card(
+        &vocab,
+        "Disenchant Test",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "Destroy target enchantment.",
+    );
+    let furygale = compile_card(
+        &vocab,
+        "Furygale Flocking",
+        "Sorcery",
+        Some("{5}{U}{R}"),
+        None,
+        "This spell costs {1} less to cast for each instant and sorcery card in your graveyard.\nFor each opponent, create two 3/3 blue and red Beast creature tokens with flying that attack that opponent this turn if able. They gain haste until end of turn.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: storm_herald,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: aura,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: disenchant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: furygale,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 4),
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 6),
+        ],
+    );
+
+    // 1. Cast Storm Herald -> returns Might Aura from graveyard attached to Storm Herald.
+    let aura_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // Resolve Storm Herald ETB trigger.
+    game = resolve_top(&game);
+    while let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::PromptChoice(_) => {
+                let herald_id = object(&game, 1).id();
+                let pick = if object(&game, 2).zone() == ObjectZone::Graveyard(ALICE) {
+                    aura_id
+                } else {
+                    herald_id
+                };
+                game = reply(
+                    &game,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pick])),
+                );
+            }
+            other => panic!("unexpected decision during Storm Herald ETB: {other:?}"),
+        }
+    }
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Battlefield);
+
+    // 2. Destroy Might Aura -> Storm Herald's LastMoved exile replacement exiles it instead of graveyard!
+    let bf_aura_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(bf_aura_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Exile,
+        "Storm Herald's leave-battlefield replacement must exile the returned Aura instead of graveyard"
+    );
+
+    // 3. Cast Furygale Flocking ({1} cheaper for Disenchant in GY -> costs {4}{U}{R}) -> creates 2 hasty flying tokens!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Colourless, 4),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if let Some(pending) = game.pending_decision()
+        && let RuleFrame::TimestampOrder(order) = pending.frame()
+    {
+        let members: Vec<_> = order.members().iter().map(|m| m.member).collect();
+        game = reply(&game, DecisionReply::TimestampOrder(members));
+    }
+    let hasty_flyers: Vec<_> = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.is_token())
+        .collect();
+    assert_eq!(
+        hasty_flyers.len(),
+        2,
+        "Furygale Flocking must create 2 tokens for 1 opponent"
+    );
+    for tok in hasty_flyers {
+        let chars = game
+            .execution()
+            .current_characteristics(tok.id())
+            .unwrap()
+            .unwrap();
+        assert!(chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying));
+        assert!(chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Haste));
+    }
+}
+
+#[test]
+fn wave_c22_seraphic_greatsword_and_vengeful_pharaoh_combat_triggers() {
+    let vocab = test_vocab();
+    let greatsword = compile_card(
+        &vocab,
+        "Seraphic Greatsword",
+        "Artifact — Equipment",
+        Some("{2}{W}"),
+        None,
+        "Equipped creature gets +2/+2.\nWhenever equipped creature attacks the player with the most life or tied for most life, create a 4/4 white Angel creature token with flying that's tapped and attacking that player.\nEquip {4}",
+    );
+    let pharaoh = compile_card(
+        &vocab,
+        "Vengeful Pharaoh",
+        "Creature — Zombie",
+        Some("{2}{B}{B}{B}"),
+        Some(("5", "4")),
+        "Deathtouch\nWhenever combat damage is dealt to you or a planeswalker you control, if this card is in your graveyard, destroy target attacking creature, then put this card on top of your library.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Equipped Bear",
+        "Creature — Beast",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: greatsword,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: pharaoh,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 4)],
+    );
+
+    // 1. Equip Seraphic Greatsword onto Equipped Bear ({4}).
+    let sword_id = object(&game, 1).id();
+    let bear_id = object(&game, 2).id();
+    let equip_id = first_activated_id(&game, 1);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: sword_id,
+            ability: equip_id,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Colourless, 4)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // 2. Attack Bob (tied for most life at 20-20) with Equipped Bear -> Seraphic Greatsword triggers!
+    while !matches!(
+        game.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        game = pass(&game);
+    }
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Seraphic Greatsword must trigger when equipped creature attacks highest-life player"
+    );
+    game = resolve_top(&game);
+    let angel_tokens: Vec<_> = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.is_token())
+        .collect();
+    assert_eq!(
+        angel_tokens.len(),
+        1,
+        "Seraphic Greatsword must create a 4/4 Angel token attacking Bob"
+    );
+
+    // 3. Advance through combat damage -> Bob takes combat damage -> Vengeful Pharaoh triggers from Bob's GRAVEYARD!
+    let mut pharaoh_triggered = false;
+    for _ in 0..16 {
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame().clone() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    game = reply(&game, DecisionReply::DeclareBlockers(vec![]));
+                }
+                RuleFrame::Triggers(order) => {
+                    game = reply(
+                        &game,
+                        DecisionReply::OrderTriggers(order.instances().to_vec()),
+                    );
+                }
+                RuleFrame::TriggerTarget(_) => {
+                    pharaoh_triggered = true;
+                    game = reply(
+                        &game,
+                        DecisionReply::TriggerTarget(TargetRef::Object(bear_id)),
+                    );
+                }
+                _ => break,
+            }
+            continue;
+        }
+        if !game.execution().window().entries().is_empty() {
+            game = resolve_top(&game);
+            if object(&game, 3).zone() == ObjectZone::Library(BOB) {
+                break;
+            }
+        } else {
+            game = pass(&game);
+        }
+    }
+    assert!(
+        pharaoh_triggered,
+        "Vengeful Pharaoh must trigger from graveyard when Bob is dealt combat damage"
+    );
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Vengeful Pharaoh must destroy the targeted attacking creature"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Library(BOB),
+        "Vengeful Pharaoh must put itself on top of its owner's library"
+    );
+}

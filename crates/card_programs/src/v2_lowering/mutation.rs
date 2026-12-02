@@ -2394,10 +2394,46 @@ pub(crate) fn lower_object_mutation(
                 "v2:stage4c:object-mutation-block-creatures-other-was-blocking",
             ))
         }
-        v2::ObjectMutation::AttackingTarget(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-attacking-target",
-        )),
-        v2::ObjectMutation::MustAttackTarget(defender_subj) => {
+        v2::ObjectMutation::AttackingTarget(defender_subj)
+            if *duration == v2::Duration::Instant =>
+        {
+            let (defender_player, defender_object) = match defender_subj.as_ref() {
+                v2::SubjectRef::Player(p) => (Some(atoms::lower_player_ref(*p, acc, ctx)?), None),
+                v2::SubjectRef::TargetPlayer { .. } => {
+                    let (bt, tc) = atoms::lower_subject_to_target(defender_subj, ctx)?;
+                    acc.register_target(bt, tc)?;
+                    ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                    (
+                        Some(PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer)),
+                        None,
+                    )
+                }
+                _ => (
+                    None,
+                    Some(Box::new(lower_mutation_subject_query(
+                        defender_subj,
+                        acc,
+                        ctx,
+                    )?)),
+                ),
+            };
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(
+                MutateObjectSpec::with_selection(
+                    source,
+                    selection,
+                    EngineObjectMutation::Combat(
+                        spellwake_engine::toolbox::ObjectCombatOp::PutAttackingTarget {
+                            defender_player,
+                            defender_object,
+                        },
+                    ),
+                ),
+            )));
+            Ok(())
+        }
+        v2::ObjectMutation::AttackingTarget(defender_subj)
+        | v2::ObjectMutation::MustAttackTarget(defender_subj) => {
             if let v2::Duration::DuringNextTurnOf(p)
             | v2::Duration::UntilNextTurnOf(p)
             | v2::Duration::UntilEndOfPlayersNextTurn(p)
@@ -2927,6 +2963,26 @@ fn lower_player_mutation_inner(
                         new_target: lowered_new_target,
                     },
                 })));
+                return Ok(());
+            }
+            if let Some(binding) = ctx.in_loop_object
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatObject
+                    )
+                )
+                && lowered_new_target.is_none()
+            {
+                acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                    ObjectQuery::Bound(binding),
+                    EngineObjectMutation::Combat(
+                        spellwake_engine::toolbox::ObjectCombatOp::ReselectAttackDefender,
+                    ),
+                ))));
                 return Ok(());
             }
             if matches!(

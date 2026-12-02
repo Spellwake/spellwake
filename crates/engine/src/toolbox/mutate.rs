@@ -260,6 +260,12 @@ pub enum ObjectCombatOp {
         attacker_controller: Option<PlayerSelector>,
         duration: crate::characteristics::ResolvedDuration,
     },
+    /// Put selected battlefield creatures into combat attacking the resolved player or
+    /// planeswalker if currently in a combat phase (CR 508.4).
+    PutAttackingTarget {
+        defender_player: Option<PlayerSelector>,
+        defender_object: Option<Box<ObjectQuery>>,
+    },
 }
 
 /// Object state-marker mutations executed by [`ObjectMutation::StateMarker`].
@@ -439,6 +445,17 @@ impl ObjectMutation {
                     || attacker_controller
                         .as_ref()
                         .is_some_and(PlayerSelector::uses_target)
+            }
+            Self::Combat(ObjectCombatOp::PutAttackingTarget {
+                defender_player,
+                defender_object,
+            }) => {
+                defender_player
+                    .as_ref()
+                    .is_some_and(PlayerSelector::uses_target)
+                    || defender_object
+                        .as_deref()
+                        .is_some_and(ObjectQuery::uses_target)
             }
             Self::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => true,
             Self::Counters(CounterOp::Move { to, amount, .. }) => {

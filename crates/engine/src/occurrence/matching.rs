@@ -2132,30 +2132,26 @@ pub(super) fn match_trigger_event(
                     }
                 }
                 AttackTriggerMode::HighestLifeDefender => {
-                    let Some(attack) = selected
-                        .iter()
-                        .find(|row| row.attacker == source.object.id())
-                    else {
-                        return Ok(());
-                    };
-                    if attack.defending_planeswalker.is_some() {
-                        return Ok(());
-                    }
-                    let defending = after
-                        .life
-                        .get(attack.defender)
-                        .ok_or(TriggerError::InvalidWorld)?;
-                    if after
-                        .window
-                        .participants()
-                        .iter()
-                        .all(|&seat| after.life.get(seat).is_some_and(|life| life <= defending))
-                    {
-                        members.push(TriggerCauseMember {
-                            occurrence: occurrence.id,
-                            related_player: Some(controller),
-                            related: TriggerRelated::Combatant(attack.attacker),
-                        });
+                    for attack in selected {
+                        if attack.defending_planeswalker.is_some() {
+                            continue;
+                        }
+                        let defending = after
+                            .life
+                            .get(attack.defender)
+                            .ok_or(TriggerError::InvalidWorld)?;
+                        if after
+                            .window
+                            .participants()
+                            .iter()
+                            .all(|&seat| after.life.get(seat).is_some_and(|life| life <= defending))
+                        {
+                            members.push(TriggerCauseMember {
+                                occurrence: occurrence.id,
+                                related_player: Some(attack.defender),
+                                related: TriggerRelated::Combatant(attack.attacker),
+                            });
+                        }
                     }
                 }
                 AttackTriggerMode::WithStrongerCreature => {
@@ -3283,6 +3279,9 @@ pub(super) fn match_trigger_event(
                         TriggerFromZone::NotBattlefield => {
                             change.before.object.zone() != ObjectZone::Battlefield
                         }
+                        TriggerFromZone::NotHand => {
+                            !matches!(change.before.object.zone(), ObjectZone::Hand(_))
+                        }
                         TriggerFromZone::Any => true,
                     }
                     && subject.matches_appearance_with_names(
@@ -3377,6 +3376,9 @@ pub(super) fn match_trigger_event(
                     TriggerFromZone::NotBattlefield => {
                         change.before.object.zone() != ObjectZone::Battlefield
                     }
+                    TriggerFromZone::NotHand => {
+                        !matches!(change.before.object.zone(), ObjectZone::Hand(_))
+                    }
                 }
                 && subject.matches_appearance_with_views(
                     source,
@@ -3426,6 +3428,9 @@ pub(super) fn match_trigger_event(
                     }
                     TriggerFromZone::NotBattlefield => {
                         change.before.object.zone() != ObjectZone::Battlefield
+                    }
+                    TriggerFromZone::NotHand => {
+                        !matches!(change.before.object.zone(), ObjectZone::Hand(_))
                     }
                     TriggerFromZone::NotGraveyardOrExile => !matches!(
                         change.before.object.zone(),
@@ -3608,6 +3613,17 @@ pub(super) fn match_trigger_event(
                         after,
                         before,
                     );
+                    (ok, None)
+                }
+                DiesTriggerMode::Destroyed => {
+                    let ok = change.reason == ZoneReason::Destroyed
+                        && subject.matches_appearance_with_views(
+                            source,
+                            controller,
+                            &change.before,
+                            after,
+                            before,
+                        );
                     (ok, None)
                 }
                 DiesTriggerMode::Creature => {
@@ -5421,6 +5437,9 @@ pub(super) fn match_trigger_event(
                             ),
                             TriggerFromZone::NotBattlefield => {
                                 change.before.object.zone() != ObjectZone::Battlefield
+                            }
+                            TriggerFromZone::NotHand => {
+                                !matches!(change.before.object.zone(), ObjectZone::Hand(_))
                             }
                         }
                         && filter.matches_appearance_with_names(

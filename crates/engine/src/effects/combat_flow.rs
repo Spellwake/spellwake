@@ -422,7 +422,16 @@ impl EffectWindow {
         let cursor = self
             .resolution_cursor()
             .ok_or(EffectError::WrongResolutionFrame)?;
-        let Some(attacker) = self.legal_permanent_targets()?.into_iter().next() else {
+        let attacker_opt = if let Ok(Instruction::MutateObject(spec)) = self.current_instruction()
+            && !matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+        {
+            self.eval_object_query_at(entry.controller(), Some(entry), &spec.source, Some(cursor))?
+                .into_iter()
+                .next()
+        } else {
+            self.legal_permanent_targets()?.into_iter().next()
+        };
+        let Some(attacker) = attacker_opt else {
             return Ok(None);
         };
         let Some(membership) = self

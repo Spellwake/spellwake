@@ -3618,6 +3618,27 @@ fn lower_single_trigger_event(
                     extracted.dies_or_leaves_had_counters,
                     ctx,
                 )
+            } else if from.is_none()
+                && *to == Some(v2::ZoneKind::Battlefield)
+                && exclude_from.len() == 2
+                && exclude_from.contains(&v2::ZoneKind::Graveyard)
+                && exclude_from.contains(&v2::ZoneKind::Exile)
+            {
+                let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
+                let cast_origin = infer_cast_entry_kind(subject)?;
+                let specs = filters
+                    .into_iter()
+                    .map(|f| {
+                        EngineTriggerSpec::new(EngineTriggerEvent::Enters {
+                            subject: f,
+                            from_zone:
+                                spellwake_engine::program::TriggerFromZone::NotGraveyardOrExile,
+                            cast_origin,
+                            attached_to_creature: false,
+                        })
+                    })
+                    .collect();
+                Ok((specs, grouping))
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:trigger-zone-change-excluding",
@@ -3874,13 +3895,14 @@ fn lower_zone_change_trigger(
     let is_self_only = matches!(subject, v2::SubjectRef::SelfObject);
     let subject_owner_rel = infer_subject_owner_relation(subject);
 
-    let exclude_bf_supported = from.is_none()
-        && exclude_from == Some(v2::ZoneKind::Battlefield)
-        && matches!(
-            to,
-            Some(v2::ZoneKind::Graveyard | v2::ZoneKind::Battlefield | v2::ZoneKind::Exile)
-        );
-    if exclude_from.is_some() && !exclude_bf_supported {
+    let exclude_supported = from.is_none()
+        && ((exclude_from == Some(v2::ZoneKind::Battlefield)
+            && matches!(
+                to,
+                Some(v2::ZoneKind::Graveyard | v2::ZoneKind::Battlefield | v2::ZoneKind::Exile)
+            ))
+            || (exclude_from == Some(v2::ZoneKind::Hand) && to == Some(v2::ZoneKind::Battlefield)));
+    if exclude_from.is_some() && !exclude_supported {
         return Err(LoweringError::Unsupported(
             "v2:trigger-zone-change-exclude-from",
         ));
@@ -3888,10 +3910,12 @@ fn lower_zone_change_trigger(
 
     match (from, to) {
         (from_opt, Some(v2::ZoneKind::Battlefield)) => {
-            let from_zone = if exclude_from == Some(v2::ZoneKind::Battlefield) {
-                spellwake_engine::program::TriggerFromZone::NotBattlefield
-            } else {
-                lower_trigger_from_zone(from_opt)?
+            let from_zone = match exclude_from {
+                Some(v2::ZoneKind::Battlefield) => {
+                    spellwake_engine::program::TriggerFromZone::NotBattlefield
+                }
+                Some(v2::ZoneKind::Hand) => spellwake_engine::program::TriggerFromZone::NotHand,
+                _ => lower_trigger_from_zone(from_opt)?,
             };
             let cast_origin = infer_cast_entry_kind(subject)?;
             let specs = filters
@@ -4016,6 +4040,25 @@ fn lower_zone_change_trigger(
                         subject: f,
                         player,
                     })
+                })
+                .collect();
+            Ok((specs, effective_grouping))
+        }
+        (Some(v2::ZoneKind::Hand), Some(v2::ZoneKind::Graveyard)) => {
+            let player = subject_owner_rel.unwrap_or(PlayerRelation::AnyParticipant);
+            let effective_grouping =
+                if grouping == TriggerGrouping::OneOrMoreTogether && subject_owner_rel.is_some() {
+                    TriggerGrouping::OneOrMoreByPlayer
+                } else {
+                    grouping
+                };
+            let specs = filters
+                .into_iter()
+                .map(|f| {
+                    EngineTriggerSpec::player_action(
+                        player,
+                        PlayerTriggerAction::DiscardedMatching(f),
+                    )
                 })
                 .collect();
             Ok((specs, effective_grouping))
@@ -4258,6 +4301,19 @@ fn lower_dealt_damage_trigger(
                 vec![EngineTriggerSpec::deals_damage(
                     ObjectFilter::any(),
                     DamageTriggerRecipient::SelfObject,
+                    true,
+                )],
+                TriggerGrouping::EachOccurrence,
+            ));
+        }
+        if let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) = subject
+            && f.zones.is_empty()
+        {
+            let ef = lower_object_filter(f, ctx)?;
+            return Ok((
+                vec![EngineTriggerSpec::deals_damage(
+                    ObjectFilter::any(),
+                    DamageTriggerRecipient::MatchingObject(ef),
                     true,
                 )],
                 TriggerGrouping::EachOccurrence,
@@ -4638,9 +4694,7 @@ fn lower_attacks_trigger(
                     }
                     Some(v2::PlayerRef::EnchantedPlayer) => AttackTriggerMode::AtEnchantedPlayer,
                     Some(v2::PlayerRef::Monarch) => AttackTriggerMode::AtMonarch,
-                    Some(v2::PlayerRef::HighestLifePlayer)
-                        if matches!(subj, v2::SubjectRef::SelfObject) =>
-                    {
+                    Some(v2::PlayerRef::HighestLifePlayer) => {
                         AttackTriggerMode::HighestLifeDefender
                     }
                     Some(_) => {
@@ -4738,6 +4792,28 @@ fn lower_deals_damage_trigger(
                             DamageTriggerRecipient::ControllerOrMatchingPermanent(recipient_ef),
                             None,
                         )
+                    } else if let Ok(recs) = parts
+                        .iter()
+                        .map(lower_damage_trigger_recipient)
+                        .collect::<LowerResult<Vec<_>>>()
+                    {
+                        let mut specs = Vec::with_capacity(sources.len() * recs.len());
+                        for src in sources {
+                            for &rec in &recs {
+                                let spec = if noncombat_only {
+                                    EngineTriggerSpec::new(
+                                        EngineTriggerEvent::DealsNoncombatDamage {
+                                            source: src,
+                                            recipient: rec,
+                                        },
+                                    )
+                                } else {
+                                    EngineTriggerSpec::deals_damage(src, rec, combat_only)
+                                };
+                                specs.push(spec);
+                            }
+                        }
+                        return Ok((specs, raw_grouping));
                     } else {
                         return Err(err);
                     }
@@ -5929,9 +6005,14 @@ fn lower_subject_state_trigger(
                 })
             }
             v2::SubjectTriggerKind::IsSacrificedOrDestroyed => {
-                return Err(LoweringError::Unsupported(
-                    "v2:trigger-sacrificed-or-destroyed",
+                specs.push(EngineTriggerSpec::player_action(
+                    PlayerRelation::AnyParticipant,
+                    PlayerTriggerAction::Sacrificed(f),
                 ));
+                EngineTriggerSpec::new(EngineTriggerEvent::Dies {
+                    subject: f,
+                    mode: spellwake_engine::program::DiesTriggerMode::Destroyed,
+                })
             }
             v2::SubjectTriggerKind::BecomesRenowned => {
                 EngineTriggerSpec::status_changed(f, StatusTriggerKind::BecomesRenowned)
