@@ -1908,7 +1908,7 @@ impl EffectWindow {
             if active.consumed {
                 continue;
             }
-            if let crate::program::TemporaryRuleKind::TemporaryZoneReplacement(ability) =
+            if let crate::program::TemporaryRuleKind::TemporaryZoneReplacement { ability, .. } =
                 &active.rule
             {
                 let before = active
@@ -3029,37 +3029,54 @@ impl EffectWindow {
             let Some(source) = batch.sources().get(&step.application.effect) else {
                 continue;
             };
-            if source.instance.unearth
-                || source.instance.madness
-                || source.instance.created.is_some()
-            {
+            if source.instance.unearth || source.instance.madness {
                 continue;
             }
-            let extra = batch
-                .evaluated()
-                .get(source.instance.source)
-                .and_then(|view| {
-                    view.printed_text
-                        .zone_replacement_extras
-                        .get(&source.instance.ability)
-                })
-                .or_else(|| {
-                    self.copiable_program(source.instance.source)
-                        .and_then(|program| {
-                            program
+            let extra =
+                match source.instance.created {
+                    Some(CreatedZoneEffect::TemporaryZoneReplacement(rule_id)) => {
+                        self.temporary_rules.iter().find_map(|active| {
+                            (active.id == rule_id).then_some(&active.rule).and_then(|r| {
+                            if let crate::program::TemporaryRuleKind::TemporaryZoneReplacement {
+                                extra: Some(extra),
+                                ..
+                            } = r
+                            {
+                                Some((**extra).clone())
+                            } else {
+                                None
+                            }
+                        })
+                        })
+                    }
+                    Some(_) => continue,
+                    None => batch
+                        .evaluated()
+                        .get(source.instance.source)
+                        .and_then(|view| {
+                            view.printed_text
                                 .zone_replacement_extras
                                 .get(&source.instance.ability)
                         })
-                })
-                .cloned();
+                        .or_else(|| {
+                            self.copiable_program(source.instance.source)
+                                .and_then(|program| {
+                                    program
+                                        .zone_replacement_extras
+                                        .get(&source.instance.ability)
+                                })
+                        })
+                        .cloned(),
+                };
             let Some(extra) = extra else {
                 continue;
             };
+            let after_id = moved.iter().find_map(|&(before_id, after_id)| {
+                (before_id == step.application.event.before()).then_some(after_id)
+            });
             if let Some((kind, count)) = extra.exile_counters
                 && count > 0
-                && let Some(after_id) = moved.iter().find_map(|&(before_id, after_id)| {
-                    (before_id == step.application.event.before()).then_some(after_id)
-                })
+                && let Some(after_id) = after_id
                 && let Some(after_zone) = self.window.cards().get(after_id).map(GameObject::zone)
                 && matches!(after_zone, ObjectZone::Exile | ObjectZone::Battlefield)
             {
@@ -3079,10 +3096,15 @@ impl EffectWindow {
                     .and_then(|view| view.controller)
                     .or_else(|| source.before.controller())
                     .unwrap_or_else(|| source.before.owner());
-                let affected_player = batch
-                    .candidates()
-                    .get(&step.application.event)
-                    .map_or(source_controller, |candidate| batch.chooser(candidate));
+                let affected_player = after_id
+                    .and_then(|id| self.window.cards().get(id).map(GameObject::owner))
+                    .or_else(|| {
+                        batch
+                            .candidates()
+                            .get(&step.application.event)
+                            .map(|candidate| batch.chooser(candidate))
+                    })
+                    .unwrap_or(source_controller);
                 let rep = super::event_replacement::EventBodyReplacement {
                     source: Some(source.instance.source),
                     ability: crate::characteristics::StaticAbilityId(
@@ -3093,7 +3115,13 @@ impl EffectWindow {
                     optional: false,
                     body: (**body).clone(),
                 };
-                self.execute_inline_replacement_body(&rep, cause.clone(), append)?;
+                self.execute_inline_replacement_body_with_subject(
+                    &rep,
+                    after_id,
+                    None,
+                    cause.clone(),
+                    append,
+                )?;
             }
         }
         Ok(())

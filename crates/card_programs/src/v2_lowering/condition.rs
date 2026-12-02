@@ -8409,6 +8409,37 @@ fn lower_filter_check_condition(
 ) -> LowerResult<ResolutionCondition> {
     match kind {
         v2::FilterConditionKind::RevealedThisWay => {
+            if filter.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+                let mut cleaned = filter.clone();
+                cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+                let base_query = ctx
+                    .last_moved_binding
+                    .map(spellwake_engine::toolbox::ObjectQuery::Bound)
+                    .unwrap_or(spellwake_engine::toolbox::ObjectQuery::Revealed);
+                let is_plain_card = cleaned.all_types.is_empty()
+                    && cleaned.any_types.is_empty()
+                    && cleaned.forbidden_types.is_empty()
+                    && cleaned.subtypes.is_empty()
+                    && cleaned.predicates.is_empty()
+                    && cleaned.flags.is_empty()
+                    && cleaned.controller.is_none();
+                let query = if cleaned.is_empty() || (cleaned.any_card && is_plain_card) {
+                    base_query
+                } else {
+                    let obj_filter = lower_object_filter(&cleaned, ctx)?;
+                    spellwake_engine::toolbox::ObjectQuery::Filtered {
+                        source: Box::new(base_query),
+                        filter: Box::new(obj_filter),
+                    }
+                };
+                return Ok(rc_ge_u16(
+                    EngineValueExpr::QueryAggregate {
+                        query: Box::new(query),
+                        op: spellwake_engine::program::QueryAggregateOp::DistinctNames,
+                    },
+                    value.max(1),
+                ));
+            }
             let obj_filter = lower_object_filter(filter, ctx)?;
             Ok(rc_ge_u16(
                 EngineValueExpr::LastActionMatchingCount(Box::new(obj_filter)),

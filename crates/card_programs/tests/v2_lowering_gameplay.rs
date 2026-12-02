@@ -44540,3 +44540,1133 @@ fn qa_manual_b24_frankensteins_monster_puts_into_graveyard_when_fewer_than_x_car
         "Frankenstein's Monster must go to graveyard instead of battlefield"
     );
 }
+
+#[test]
+fn wave_a22_jegantha_mana_restriction() {
+    use spellwake_contracts::RulesInteger;
+    use spellwake_engine::mana::{ManaRestriction, RestrictedManaSpend};
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-a22".to_string(),
+            [0u8; 32],
+            vec![
+                "Elemental".to_string(),
+                "Elk".to_string(),
+                "Human".to_string(),
+            ],
+        )
+        .unwrap(),
+    );
+    let jegantha = compile_card(
+        &vocab,
+        "Jegantha, the Wellspring",
+        "Legendary Creature \u{2014} Elemental Elk",
+        Some("{4}{R/G}"),
+        Some(("5", "5")),
+        "Companion \u{2014} No card in your starting deck has more than one of the same mana symbol in its mana cost.\n{T}: Add {W}{U}{B}{R}{G}. This mana can't be spent to pay generic mana costs.",
+    );
+    assert_eq!(
+        jegantha.mana.len(),
+        1,
+        "Jegantha must lower as a CR 605.1a mana ability"
+    );
+    let colored_only_spell = compile_card(
+        &vocab,
+        "Five Color Test",
+        "Sorcery",
+        Some("{W}{U}{B}{R}{G}"),
+        None,
+        "You gain 2 life.",
+    );
+    let generic_spell = compile_card(
+        &vocab,
+        "Generic Test",
+        "Sorcery",
+        Some("{1}{R}"),
+        None,
+        "You gain 2 life.",
+    );
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: jegantha,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: generic_spell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: colored_only_spell,
+            },
+        ],
+        &[],
+    );
+    // Advance to Alice's next turn so Jegantha does not have summoning sickness.
+    for _ in 0..40 {
+        if g.turn()
+            .is_some_and(|t| t.position().number >= 3 && t.position().step == Step::PrecombatMain)
+            && g.execution().window().active_player() == ALICE
+            && g.pending_decision().is_none()
+        {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g = pass(&g);
+        }
+    }
+    let jeg_id = object(&g, 1).id();
+    let mana_id = g
+        .execution()
+        .current_characteristics(jeg_id)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .mana[0]
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: jeg_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id),
+        },
+    )
+    .into_state();
+
+    let jeg_restriction = ManaRestriction::Predicate(spellwake_engine::mana::ManaSpendPredicate {
+        allow_any_spell: true,
+        allow_any_ability: true,
+        special_actions: spellwake_engine::mana::ManaSpecialAction::ALL
+            .into_iter()
+            .collect(),
+        disallow_generic: true,
+        ..Default::default()
+    });
+
+    // Trying to spend Jegantha's mana on a spell with a generic {1} cost must be rejected.
+    let err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Green, 1)]),
+                restricted_mana: vec![
+                    RestrictedManaSpend {
+                        mana_type: ManaType::Red,
+                        restriction: jeg_restriction.clone(),
+                        amount: 1.into(),
+                    },
+                    RestrictedManaSpend {
+                        mana_type: ManaType::Green,
+                        restriction: jeg_restriction.clone(),
+                        amount: 1.into(),
+                    },
+                ],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        err.is_err(),
+        "Jegantha mana must NOT be spendable to pay generic mana costs"
+    );
+
+    // Spending Jegantha's {W}{U}{B}{R}{G} on a purely colored {W}{U}{B}{R}{G} spell must succeed.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 1),
+                    (ManaType::Blue, 1),
+                    (ManaType::Black, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Green, 1),
+                ]),
+                restricted_mana: vec![
+                    RestrictedManaSpend {
+                        mana_type: ManaType::White,
+                        restriction: jeg_restriction.clone(),
+                        amount: 1.into(),
+                    },
+                    RestrictedManaSpend {
+                        mana_type: ManaType::Blue,
+                        restriction: jeg_restriction.clone(),
+                        amount: 1.into(),
+                    },
+                    RestrictedManaSpend {
+                        mana_type: ManaType::Black,
+                        restriction: jeg_restriction.clone(),
+                        amount: 1.into(),
+                    },
+                    RestrictedManaSpend {
+                        mana_type: ManaType::Red,
+                        restriction: jeg_restriction.clone(),
+                        amount: 1.into(),
+                    },
+                    RestrictedManaSpend {
+                        mana_type: ManaType::Green,
+                        restriction: jeg_restriction,
+                        amount: 1.into(),
+                    },
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), RulesInteger::from(22));
+}
+
+#[test]
+fn wave_a22_firestorm_phoenix_death_replacement() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-a22-phoenix".to_string(),
+            [0u8; 32],
+            vec!["Phoenix".to_string()],
+        )
+        .unwrap(),
+    );
+    let phoenix = compile_card(
+        &vocab,
+        "Firestorm Phoenix",
+        "Creature \u{2014} Phoenix",
+        Some("{4}{R}{R}"),
+        Some(("3", "2")),
+        "Flying\nIf this creature would die, return it to its owner's hand instead. Until that player's next turn, that player plays with that card revealed in their hand and can't play it.",
+    );
+    let kill = compile_card(
+        &vocab,
+        "Kill Test",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: phoenix,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: kill,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 1), (ALICE, ManaType::Red, 6)],
+    );
+    let phoenix_bf = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(phoenix_bf)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Firestorm Phoenix must be returned to Alice's hand instead of dying.
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Hand(ALICE),
+        "Firestorm Phoenix must return to its owner's hand instead of dying"
+    );
+
+    // Alice cannot recast Firestorm Phoenix this turn (until Alice's next turn).
+    let recast_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 6)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        recast_err.is_err(),
+        "Alice must NOT be able to cast Firestorm Phoenix before her next turn"
+    );
+}
+
+#[test]
+fn wave_a22_cosmic_intervention_exile_and_return() {
+    let vocab = test_vocab();
+    let intervention = compile_card(
+        &vocab,
+        "Cosmic Intervention",
+        "Instant",
+        Some("{3}{W}"),
+        None,
+        "If a permanent you control would be put into a graveyard from the battlefield this turn, exile it instead. Return it to the battlefield under its owner's control at the beginning of the next end step.\nForetell {1}{W}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let kill = compile_card(
+        &vocab,
+        "Destroy Bear",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: intervention,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: kill,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4), (ALICE, ManaType::Black, 1)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Destroy Alice's creature -> exiled instead of graveyard.
+    let bear_bf = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(bear_bf)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Cosmic Intervention must exile the dying permanent instead of putting it in graveyard"
+    );
+
+    // Advance to end step and let the delayed trigger resolve -> creature returns to battlefield.
+    for _ in 0..40 {
+        if object(&g, 2).zone() == ObjectZone::Battlefield {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Cosmic Intervention delayed end-step trigger must return the exiled permanent to the battlefield"
+    );
+}
+
+fn start_game_with_entropy(
+    vocab: Arc<CreatureTypeVocabulary>,
+    cards: Vec<SeedCard>,
+    mana: &[(SeatId, ManaType, i64)],
+    entropy_words: Vec<u64>,
+) -> GameState {
+    let battlefield_order = cards
+        .iter()
+        .filter(|c| matches!(c.destination, ObjectDestination::Battlefield { .. }))
+        .map(|c| c.card)
+        .collect();
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        ALICE,
+        cards,
+        battlefield_order,
+        mana.iter()
+            .map(|&(player, mana_type, amount)| FloatingMana {
+                player,
+                mana_type,
+                amount: amount.into(),
+            })
+            .collect(),
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        vocab,
+        names,
+    );
+    GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("init scheduled game")
+    .into_state()
+    .with_entropy(spellwake_engine::shuffle::EntropyTape::new(entropy_words))
+}
+
+#[test]
+fn wave_a22_ecological_appreciation_multi_zone_distinct_names() {
+    use spellwake_contracts::RulesInteger;
+    let vocab = test_vocab();
+    let eco = compile_card(
+        &vocab,
+        "Ecological Appreciation",
+        "Sorcery",
+        Some("{X}{2}{G}"),
+        None,
+        "Search your library and graveyard for up to four creature cards with different names that each have mana value X or less and reveal them. An opponent chooses two of those cards. Shuffle the chosen cards into your library and put the rest onto the battlefield. Exile Ecological Appreciation.",
+    );
+    let c1 = compile_card(
+        &vocab,
+        "Alpha Bear",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let c2 = compile_card(
+        &vocab,
+        "Beta Bear",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let c3 = compile_card(
+        &vocab,
+        "Gamma Bear",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let c4 = compile_card(
+        &vocab,
+        "Delta Bear",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let dup = compile_card(
+        &vocab,
+        "Alpha Bear",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: eco,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: c1,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: c2,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: c3,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: c4,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: dup,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 5)],
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 5)]),
+                chosen_x: Some(RulesInteger::from(2)),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Alice searches library+graveyard; selecting duplicate "Alpha Bear" (2 + 6) must be rejected.
+    let pending = g.pending_decision().expect("search prompt");
+    let dup_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                object(&g, 2).id(),
+                object(&g, 6).id(),
+            ])),
+        },
+    });
+    assert!(
+        dup_err.is_err(),
+        "Ecological Appreciation must reject selecting two creatures with the same name"
+    );
+
+    // Selecting 4 creatures with distinct names (2 from library, 2 from graveyard) succeeds.
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+            object(&g, 2).id(),
+            object(&g, 3).id(),
+            object(&g, 4).id(),
+            object(&g, 5).id(),
+        ])),
+    );
+    // Bob chooses 2 of those 4 to shuffle into Alice's library; the rest enter the battlefield.
+    if let Some(p) = g.pending_decision()
+        && matches!(p.frame(), RuleFrame::PromptChoice(_))
+        && let Ok(next) = g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::Reply {
+                decision: p.id(),
+                choice: DecisionReply::PromptChoice(PromptChoiceReply::Players(vec![BOB])),
+            },
+        })
+    {
+        g = next.into_state();
+    }
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                object(&g, 2).id(),
+                object(&g, 3).id(),
+            ])),
+        );
+    }
+
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Library(ALICE));
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Library(ALICE));
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Exile,
+        "Ecological Appreciation must exile itself"
+    );
+}
+
+#[test]
+fn wave_a22_signal_the_clans_distinct_names_random() {
+    let vocab = test_vocab();
+    let signal = compile_card(
+        &vocab,
+        "Signal the Clans",
+        "Instant",
+        Some("{R}{G}"),
+        None,
+        "Search your library for three creature cards and reveal them. If you reveal three cards with different names, choose one of them at random and put that card into your hand. Shuffle the rest into your library.",
+    );
+    let c1 = compile_card(
+        &vocab,
+        "Clan Bear One",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let c2 = compile_card(
+        &vocab,
+        "Clan Bear Two",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let c3 = compile_card(
+        &vocab,
+        "Clan Bear Three",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: signal,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: c1,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: c2,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: c3,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Green, 1)],
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Select 3 creatures with distinct names -> 1 chosen at random (no second prompt) goes to hand, 2 stay in library.
+    g = reply(
+        &g,
+        DecisionReply::LibraryTop(LibraryTopReply::SearchWithEntryColors {
+            selected: vec![object(&g, 2).id(), object(&g, 3).id(), object(&g, 4).id()],
+            colors: vec![],
+        }),
+    );
+    assert!(
+        g.pending_decision().is_none(),
+        "Signal the Clans must pick 1 at random without prompting the player"
+    );
+    let in_hand = [2u64, 3, 4]
+        .into_iter()
+        .filter(|&id| object(&g, id).zone() == ObjectZone::Hand(ALICE))
+        .count();
+    let in_lib = [2u64, 3, 4]
+        .into_iter()
+        .filter(|&id| object(&g, id).zone() == ObjectZone::Library(ALICE))
+        .count();
+    assert_eq!(
+        in_hand, 1,
+        "Exactly 1 of the 3 distinct creatures must go to hand"
+    );
+    assert_eq!(
+        in_lib, 2,
+        "The other 2 creatures must be shuffled into library"
+    );
+}
+
+#[test]
+fn wave_a22_fight_or_flight_pile_attack_restriction() {
+    let vocab = test_vocab();
+    let fof = compile_card(
+        &vocab,
+        "Fight or Flight",
+        "Enchantment",
+        Some("{3}{W}"),
+        None,
+        "At the beginning of combat on each opponent's turn, separate all creatures that player controls into two piles. Only creatures in the pile of their choice can attack this turn.",
+    );
+    let b1 = compile_card(
+        &vocab,
+        "Bob Attacker A",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let b2 = compile_card(
+        &vocab,
+        "Bob Attacker B",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fof,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: b1,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: b2,
+            },
+        ],
+        &[],
+    );
+    let mut saw_partition = false;
+    let mut saw_pile_choice = false;
+    for _ in 0..60 {
+        if let Some(pending) = g.pending_decision() {
+            let active = g.execution().window().active_player();
+            match pending.frame() {
+                RuleFrame::Combat(_) if active == ALICE => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                    continue;
+                }
+                RuleFrame::PromptChoice(frame) => {
+                    if !saw_partition {
+                        saw_partition = true;
+                        assert_eq!(
+                            frame.chooser(),
+                            ALICE,
+                            "Alice separates Bob's creatures into 2 piles"
+                        );
+                        let b1_id = object(&g, 2).id();
+                        let b2_id = object(&g, 3).id();
+                        g = reply(
+                            &g,
+                            DecisionReply::PromptChoice(PromptChoiceReply::Partition(vec![
+                                vec![b1_id],
+                                vec![b2_id],
+                            ])),
+                        );
+                        continue;
+                    } else {
+                        saw_pile_choice = true;
+                        assert_eq!(frame.chooser(), BOB, "Bob chooses which pile can attack");
+                        g = reply(
+                            &g,
+                            DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                        );
+                        continue;
+                    }
+                }
+                RuleFrame::Combat(_) if active == BOB => {
+                    let b1_id = object(&g, 2).id();
+                    let b2_id = object(&g, 3).id();
+                    // Trying to attack with b2 (unchosen pile) must be rejected.
+                    let bad_atk = g.advance(GameInput {
+                        basis: g.basis().clone(),
+                        actor: BOB,
+                        command: GameCommand::Reply {
+                            decision: pending.id(),
+                            choice: DecisionReply::DeclareAttackers(vec![
+                                spellwake_engine::combat::AttackDeclaration {
+                                    attacker: b2_id,
+                                    defender: ALICE,
+                                    defending_planeswalker: None,
+                                },
+                            ]),
+                        },
+                    });
+                    assert!(
+                        bad_atk.is_err(),
+                        "Creature in unchosen Fight or Flight pile must NOT be allowed to attack"
+                    );
+                    // Attacking with b1 (chosen pile) must succeed.
+                    let _ = reply(
+                        &g,
+                        DecisionReply::DeclareAttackers(vec![
+                            spellwake_engine::combat::AttackDeclaration {
+                                attacker: b1_id,
+                                defender: ALICE,
+                                defending_planeswalker: None,
+                            },
+                        ]),
+                    );
+                    break;
+                }
+                other => panic!("unexpected decision: {other:?}"),
+            }
+        }
+        g = pass(&g);
+    }
+    assert!(
+        saw_partition,
+        "Fight or Flight must prompt Alice to partition Bob's creatures"
+    );
+    assert!(
+        saw_pile_choice,
+        "Fight or Flight must prompt Bob to choose a pile"
+    );
+}
+
+#[test]
+fn wave_a22_grave_endeavor_die_roll_counters_and_life() {
+    use spellwake_contracts::RulesInteger;
+    let vocab = test_vocab();
+    let endeavor = compile_card(
+        &vocab,
+        "Grave Endeavor",
+        "Instant",
+        Some("{5}{B}{B}"),
+        None,
+        "Roll two d10 and choose one result. Return a creature card from your graveyard to the battlefield with a number of +1/+1 counters on it equal to that result. Then each opponent loses X life and you gain X life, where X is the other result.",
+    );
+    let gy_bear = compile_card(
+        &vocab,
+        "Grave Bear",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: endeavor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: gy_bear,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 7)],
+        vec![3, 7, 1, 2, 3, 4],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 7)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Choose die roll 0 from the ChooseOne die roll prompt.
+    let _pending = g.pending_decision().expect("die choice prompt");
+    g = reply(&g, DecisionReply::OptionIndex(0));
+
+    // If prompted to select the creature card from graveyard, pick it.
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![object(&g, 2).id()])),
+        );
+    }
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Grave Endeavor must return the creature from graveyard to battlefield"
+    );
+    let counters = g
+        .execution()
+        .current_characteristics(object(&g, 2).id())
+        .unwrap()
+        .unwrap()
+        .plus_one_counters;
+    assert!(
+        counters >= RulesInteger::from(1) && counters <= RulesInteger::from(10),
+        "Creature must enter with 1..=10 +1/+1 counters equal to chosen d10 result, got {counters:?}"
+    );
+    let bob_lost = RulesInteger::from(20).minus(&life(&g, BOB));
+    let alice_gained = life(&g, ALICE).minus(&RulesInteger::from(20));
+    assert_eq!(
+        bob_lost, alice_gained,
+        "Opponent life loss must equal controller life gain (other d10 result)"
+    );
+    assert!(
+        bob_lost >= RulesInteger::from(1) && bob_lost <= RulesInteger::from(10),
+        "Life swing must be 1..=10 (other d10 result), got {bob_lost:?}"
+    );
+}
+
+#[test]
+fn wave_a22_winter_delirium_min_distinct_card_types() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-a22-winter".to_string(),
+            [0u8; 32],
+            vec!["Human".to_string(), "Warlock".to_string()],
+        )
+        .unwrap(),
+    );
+    let winter = compile_card(
+        &vocab,
+        "Winter, Cynical Opportunist",
+        "Legendary Creature \u{2014} Human Warlock",
+        Some("{2}{B}{G}"),
+        Some(("2", "5")),
+        "Deathtouch\nWhenever Winter attacks, mill three cards.\nDelirium \u{2014} At the beginning of your end step, you may exile any number of cards from your graveyard with four or more card types among them. If you do, put a permanent card from among them onto the battlefield with a finality counter on it.",
+    );
+    let gy_creature = compile_card(
+        &vocab,
+        "GY Human",
+        "Creature \u{2014} Human",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let gy_artifact = compile_card(&vocab, "GY Relic", "Artifact", Some("{1}"), None, "");
+    let gy_instant = compile_card(
+        &vocab,
+        "GY Ping",
+        "Instant",
+        Some("{R}"),
+        None,
+        "You gain 1 life.",
+    );
+    let gy_land = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: winter,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: gy_creature,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: gy_artifact,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: gy_instant,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: gy_land,
+            },
+        ],
+        &[],
+    );
+    let mut saw_exile_prompt = false;
+    for _ in 0..40 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                    continue;
+                }
+                RuleFrame::OptionalEffect(_) => {
+                    g = reply(
+                        &g,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                    continue;
+                }
+                RuleFrame::PromptChoice(_) => {
+                    if !saw_exile_prompt {
+                        saw_exile_prompt = true;
+                        // Reject exiling only 2 card types (Creature + Artifact < 4).
+                        let bad = g.advance(GameInput {
+                            basis: g.basis().clone(),
+                            actor: ALICE,
+                            command: GameCommand::Reply {
+                                decision: pending.id(),
+                                choice: DecisionReply::PromptChoice(PromptChoiceReply::Objects(
+                                    vec![object(&g, 2).id(), object(&g, 3).id()],
+                                )),
+                            },
+                        });
+                        assert!(
+                            bad.is_err(),
+                            "Winter Delirium must reject exiling cards with fewer than 4 distinct card types"
+                        );
+                        // Exile all 4 cards (Creature + Artifact + Instant + Land = 4 card types).
+                        g = reply(
+                            &g,
+                            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                                object(&g, 2).id(),
+                                object(&g, 3).id(),
+                                object(&g, 4).id(),
+                                object(&g, 5).id(),
+                            ])),
+                        );
+                        continue;
+                    } else {
+                        // Put the permanent card (CardId 2 = GY Human) onto the battlefield with a finality counter.
+                        g = reply(
+                            &g,
+                            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                                object(&g, 2).id(),
+                            ])),
+                        );
+                        break;
+                    }
+                }
+                other => panic!("unexpected decision: {other:?}"),
+            }
+        }
+        g = pass(&g);
+    }
+    assert!(
+        saw_exile_prompt,
+        "Winter end-step Delirium trigger must fire"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Chosen permanent card must enter the battlefield"
+    );
+    let finality = g.execution().counters_of_kind(
+        object(&g, 2).id(),
+        spellwake_engine::effects::CounterKind::Finality,
+    );
+    assert_eq!(
+        finality,
+        1.into(),
+        "Permanent returned by Winter must enter with 1 finality counter"
+    );
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Exile);
+}

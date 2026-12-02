@@ -2771,6 +2771,7 @@ impl EffectWindow {
             | ResolvingPlayer::TargetPlayer
             | ResolvingPlayer::TargetController
             | ResolvingPlayer::TargetOwner
+            | ResolvingPlayer::SourceOwner
             | ResolvingPlayer::CombatDamageSourceController
             | ResolvingPlayer::TriggerSubjectController
             | ResolvingPlayer::TriggerSubjectOwner => Ok(rep.affected_player),
@@ -2812,6 +2813,12 @@ impl EffectWindow {
             target,
             ..InlineReplacementEnv::default()
         };
+        if let Some(id) = subject {
+            inline_env.last_moved.push(id);
+            inline_env
+                .bindings
+                .insert(crate::toolbox::BindingId::LAST_MOVED, vec![id]);
+        }
         let mut steps = 0usize;
         self.run_inline_replacement_instructions(
             &rep.body.instructions,
@@ -3857,6 +3864,62 @@ impl EffectWindow {
                                         .no_max_hand_size_players
                                         .insert(rep.controller);
                                 }
+                                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                                    players,
+                                    kind:
+                                        crate::program::TempPlayerRestrictionKind::RevealedCardCantBePlayed,
+                                } => {
+                                    let seats = self.resolve_inline_players_env(
+                                        &crate::toolbox::PlayerSelector::Group(*players),
+                                        rep,
+                                        inline_env,
+                                    )?;
+                                    let objects: BTreeSet<ObjectId> = match &spec.selector {
+                                        Some(query) => self
+                                            .eval_inline_object_query(
+                                                query,
+                                                rep,
+                                                event_amount,
+                                                inline_env,
+                                            )?
+                                            .into_iter()
+                                            .collect(),
+                                        None => inline_env.subject.into_iter().collect(),
+                                    };
+                                    let duration = match &spec.duration {
+                                        crate::characteristics::ResolvedDuration::UntilPlayerSelectorNextTurn(
+                                            sel,
+                                        ) => {
+                                            let player = self
+                                                .resolve_inline_players_env(sel, rep, inline_env)?
+                                                .into_iter()
+                                                .next()
+                                                .unwrap_or(rep.affected_player);
+                                            crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                                                player,
+                                                created_in_turn: self.current_turn_number,
+                                            }
+                                        }
+                                        other => other.clone(),
+                                    };
+                                    let rule_id = self.next_temp_rule_id;
+                                    self.next_temp_rule_id = self.next_temp_rule_id.wrapping_add(1);
+                                    self.temporary_rules.push(super::ActiveTemporaryRule {
+                                        id: rule_id,
+                                        controller: rep.controller,
+                                        source_object: rep.source,
+                                        source_damage: None,
+                                        source_entry: None,
+                                        rule: (**rule).clone(),
+                                        duration,
+                                        resolved_players: seats.into_iter().collect(),
+                                        resolved_objects: objects,
+                                        target: inline_env.target,
+                                        second_target: None,
+                                        consumed: false,
+                                        spell_cast_baselines: BTreeMap::new(),
+                                    });
+                                }
                                 _ => {}
                             }
                         }
@@ -4730,6 +4793,63 @@ impl EffectWindow {
                         optional_end = None;
                         continue;
                     }
+                }
+                Instruction::SetObjectTag { query, key, value } => {
+                    let ids =
+                        self.eval_inline_object_query(&query, rep, event_amount, inline_env)?;
+                    let scoped_key = disambiguate_inline_delayed_tag(&key, inline_env.subject);
+                    for id in ids {
+                        match &value {
+                            Some(v) => self.object_tags.set(id, scoped_key.clone(), v.clone()),
+                            None => {
+                                self.object_tags.remove(id, &scoped_key);
+                            }
+                        }
+                    }
+                }
+                Instruction::ScheduleDelayedStepTrigger {
+                    step,
+                    own_step_only,
+                    step_owner,
+                    skip_current_turn,
+                    body,
+                } => {
+                    let snapshot = self.rules_snapshot(None)?;
+                    let appearance = rep
+                        .source
+                        .and_then(|src| snapshot.view().appearance(src))
+                        .or_else(|| {
+                            inline_env
+                                .subject
+                                .and_then(|subj| snapshot.view().appearance(subj))
+                        })
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    let resolved_step_owner = match step_owner {
+                        Some(player) => self
+                            .resolve_inline_players_env(
+                                &crate::toolbox::PlayerSelector::Resolving(player),
+                                rep,
+                                inline_env,
+                            )?
+                            .into_iter()
+                            .next(),
+                        None => None,
+                    };
+                    let min_turn =
+                        skip_current_turn.then(|| self.current_turn_number.saturating_add(1));
+                    let mut scoped_body = *body;
+                    if let Some(subj) = inline_env.subject {
+                        disambiguate_inline_delayed_tags_in_body(&mut scoped_body, subj);
+                    }
+                    self.triggers.delay_step_body_with_owner(
+                        appearance,
+                        rep.controller,
+                        step,
+                        own_step_only,
+                        resolved_step_owner,
+                        min_turn,
+                        Box::new(scoped_body),
+                    );
                 }
                 _ => return Err(EffectError::InconsistentProgram),
             }
@@ -6016,5 +6136,77 @@ impl EffectWindow {
             }
         }
         produced
+    }
+}
+
+fn disambiguate_inline_delayed_tag(
+    key: &crate::toolbox::TagKey,
+    subject: Option<ObjectId>,
+) -> crate::toolbox::TagKey {
+    let Some(subj) = subject else {
+        return key.clone();
+    };
+    match key {
+        crate::toolbox::TagKey::Label(label) if label.starts_with("v2:delayed:") => {
+            crate::toolbox::TagKey::Label(format!("{label}:{subj:?}"))
+        }
+        other => other.clone(),
+    }
+}
+
+fn disambiguate_inline_delayed_tags_in_query(
+    query: &mut crate::toolbox::ObjectQuery,
+    subject: ObjectId,
+) {
+    match query {
+        crate::toolbox::ObjectQuery::Tagged { key, .. } => {
+            *key = disambiguate_inline_delayed_tag(key, Some(subject));
+        }
+        crate::toolbox::ObjectQuery::Union(parts) => {
+            for part in parts {
+                disambiguate_inline_delayed_tags_in_query(part, subject);
+            }
+        }
+        crate::toolbox::ObjectQuery::Difference(left, right) => {
+            disambiguate_inline_delayed_tags_in_query(left, subject);
+            disambiguate_inline_delayed_tags_in_query(right, subject);
+        }
+        crate::toolbox::ObjectQuery::Filtered { source, .. }
+        | crate::toolbox::ObjectQuery::Take { source, .. } => {
+            disambiguate_inline_delayed_tags_in_query(source, subject);
+        }
+        crate::toolbox::ObjectQuery::Intersect(left, right) => {
+            disambiguate_inline_delayed_tags_in_query(left, subject);
+            disambiguate_inline_delayed_tags_in_query(right, subject);
+        }
+        _ => {}
+    }
+}
+
+fn disambiguate_inline_delayed_tags_in_body(
+    body: &mut crate::program::ExecutableBody,
+    subject: ObjectId,
+) {
+    for ins in &mut body.instructions {
+        match ins {
+            Instruction::SetObjectTag { query, key, .. } => {
+                disambiguate_inline_delayed_tags_in_query(query, subject);
+                *key = disambiguate_inline_delayed_tag(key, Some(subject));
+            }
+            Instruction::ZoneOp(spec) => {
+                disambiguate_inline_delayed_tags_in_query(&mut spec.source, subject);
+            }
+            Instruction::MutateObject(spec) => {
+                disambiguate_inline_delayed_tags_in_query(&mut spec.source, subject);
+            }
+            Instruction::ForEach { query, body, .. } => {
+                disambiguate_inline_delayed_tags_in_query(query, subject);
+                disambiguate_inline_delayed_tags_in_body(body, subject);
+            }
+            Instruction::ForEachPlayerQuery { body, .. } => {
+                disambiguate_inline_delayed_tags_in_body(body, subject);
+            }
+            _ => {}
+        }
     }
 }

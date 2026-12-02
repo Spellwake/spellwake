@@ -1735,6 +1735,8 @@ pub enum TempPlayerRestrictionKind {
     CantPlayFromHand,
     /// The controller of the temporary rule can't attack the affected players (e.g. Call for Aid).
     CantBeAttackedByController,
+    /// Specific card(s) in `resolved_objects` stay revealed in hand and cannot be played (e.g. Firestorm Phoenix).
+    RevealedCardCantBePlayed,
 }
 
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).
@@ -1799,7 +1801,10 @@ pub enum TemporaryRuleKind {
         entry_tapped: bool,
     },
     /// Duration-scoped zone replacement effect (e.g. Yawgmoth's Will, Hallowed Moonlight, Cosmic Intervention).
-    TemporaryZoneReplacement(Box<ZoneReplacementAbility>),
+    TemporaryZoneReplacement {
+        ability: Box<ZoneReplacementAbility>,
+        extra: Option<Box<ZoneReplacementExtra>>,
+    },
     DamageCantBePrevented,
     /// Temporary exile replacement when matching permanents die or leave the battlefield,
     /// or when matching spells cast by `players` would be put into a graveyard on resolution.
@@ -2177,7 +2182,7 @@ impl TemporaryRuleKind {
                             | crate::characteristics::DamageRedirectTarget::SecondTargetObject
                     )
             }
-            Self::TemporaryZoneReplacement(ability) => ability.uses_target(),
+            Self::TemporaryZoneReplacement { ability, .. } => ability.uses_target(),
             Self::TemporaryStatic {
                 ability,
                 condition,
@@ -9855,8 +9860,18 @@ impl ExecutableBody {
                 }
                 player.validate(context, &self.target, facts.definitely_exiled_target)?
             }
-            TemporaryRuleKind::TemporaryZoneReplacement(ability) => {
+            TemporaryRuleKind::TemporaryZoneReplacement { ability, extra } => {
                 zone_replacement::validate_ability(ability, true, vocabulary)?;
+                if let Some(extra) = extra {
+                    if let Some((kind, _)) = &extra.exile_counters
+                        && !kind.is_permanent()
+                    {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
+                    if let Some(body) = &extra.followup_body {
+                        body.validate_in(vocabulary, BodyContext::ACTIVATED)?;
+                    }
+                }
                 None
             }
             TemporaryRuleKind::DamageCantBePrevented => None,

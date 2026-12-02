@@ -5407,9 +5407,19 @@ fn lower_apply_rule_mutation(
             ));
         }
         v2::RuleRestrictionKind::RevealedAndCantBePlayed => {
-            return Err(LoweringError::Unsupported(
-                "v2:rule-revealed-and-cant-be-played",
-            ));
+            let owner_rp = ctx
+                .last_player_target
+                .unwrap_or(ResolvingPlayer::Controller);
+            let mut spec = ApplyContinuousSpec::temporary_rule(
+                TemporaryRuleKind::TemporaryPlayerRestriction {
+                    players: AffectedPlayers::One(owner_rp),
+                    kind: spellwake_engine::program::TempPlayerRestrictionKind::RevealedCardCantBePlayed,
+                },
+                dur,
+            );
+            spec.selector = Some(query);
+            acc.push(Instruction::ApplyContinuous(Box::new(spec)));
+            return Ok(());
         }
         v2::RuleRestrictionKind::CantBeBlockedExceptByFlyingAndChosenPile => {
             return Err(LoweringError::Unsupported(
@@ -11835,75 +11845,6 @@ pub(super) fn try_fuse_destroy_no_regen(
         return Some((vec![fused_destroy, mid.clone()], i + 3));
     }
     None
-}
-
-/// Lower `[PromptChoice(ChooseObject(Compound([TargetPlayer(1), TargetObject(filter, AnyNumber)]))), ChangeAttackTargetTo(ThoseCreatures, ThatPlayer)]`
-/// (e.g. Portal Manipulator) into a 2-slot MultiTarget + `ChangeAttackDefender`.
-pub(super) fn try_lower_choose_player_and_redirect_attackers(
-    effects: &[v2::Effect],
-    i: usize,
-    acc: &mut BodyAcc,
-    ctx: &mut LowerCtx<'_>,
-) -> LowerResult<Option<usize>> {
-    let Some(v2::Effect::PromptChoice {
-        chooser: v2::PlayerRef::You,
-        kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Compound(parts)),
-    }) = effects.get(i)
-    else {
-        return Ok(None);
-    };
-    let [
-        v2::SubjectRef::TargetPlayer {
-            opponent_only,
-            count: v2::TargetCount::Exact(1),
-        },
-        v2::SubjectRef::TargetObject {
-            filter: obj_flt,
-            count: v2::TargetCount::AnyNumber,
-            another: false,
-        },
-    ] = parts.as_slice()
-    else {
-        return Ok(None);
-    };
-    let Some(v2::Effect::ChangeAttackTargetTo {
-        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThoseCreatures | v2::AnaphoraRef::Them),
-        target: v2::PlayerRef::ThatPlayer,
-    }) = effects.get(i + 1)
-    else {
-        return Ok(None);
-    };
-    let player_slot = ctx.alloc_binding()?;
-    let player_kind = spellwake_engine::program::SingleTargetKind::Player {
-        opponents_only: *opponent_only,
-    };
-    acc.register_multi_slot(spellwake_engine::program::TargetSlotSpec::single(
-        player_kind,
-        player_slot,
-    ))?;
-    let prev_player_tgt = ctx.last_player_target;
-    ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
-    let obj_ef = filter::lower_object_filter(obj_flt, ctx)?;
-    ctx.last_player_target = prev_player_tgt;
-    let obj_slot = ctx.alloc_binding()?;
-    acc.register_multi_slot(spellwake_engine::program::TargetSlotSpec::new(
-        spellwake_engine::program::SingleTargetKind::Object {
-            zone: spellwake_engine::program::TargetZone::Battlefield,
-            filter: obj_ef,
-        },
-        spellwake_engine::program::TargetBound::Fixed(0),
-        spellwake_engine::program::TargetBound::AnyNumber,
-        obj_slot,
-    ))?;
-    acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
-        ObjectQuery::Bound(obj_slot),
-        EngineObjectMutation::Combat(
-            spellwake_engine::toolbox::ObjectCombatOp::ChangeAttackDefender(PlayerSelector::Bound(
-                player_slot,
-            )),
-        ),
-    ))));
-    Ok(Some(i + 2))
 }
 
 /// Lower `[PromptChoice(EachOpponent|EachPlayer, ChooseObject(permanent of each permanent type)), ZoneOp(Sacrifice, TheRest)]`

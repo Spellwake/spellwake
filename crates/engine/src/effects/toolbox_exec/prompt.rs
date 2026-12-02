@@ -92,7 +92,10 @@ impl EffectWindow {
         ids: &[ObjectId],
         constraint: SelectionConstraint,
     ) -> Result<bool, EffectError> {
-        if ids.len() <= 1 {
+        if ids.is_empty() {
+            return Ok(true);
+        }
+        if ids.len() == 1 && !matches!(constraint, SelectionConstraint::MinDistinctCardTypes(_)) {
             return Ok(true);
         }
         let evaluated = self.evaluated_characteristics()?;

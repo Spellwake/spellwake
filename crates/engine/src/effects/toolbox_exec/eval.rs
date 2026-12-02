@@ -1146,213 +1146,98 @@ impl EffectWindow {
                 zone,
                 filter,
                 slice,
-            } => match (zone, slice) {
-                (QueryZone::Library(players), QuerySlice::Top(expr)) => {
-                    let count = self
-                        .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
-                        .to_usize()
-                        .unwrap_or(0);
-                    let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
-                    let cards = self.window.cards();
-                    let mut collected = Vec::new();
-                    for seat in seats {
-                        for &id in cards.library(seat).iter().take(count) {
-                            if self.object_passes_filter(
-                                id, **filter, controller, source_id, &evaluated,
-                            ) {
-                                collected.push(id);
-                            }
-                        }
+            } => {
+                let bound_filter = Box::new(if filter.has_mana_value_at_most_x() {
+                    if let Some(x) = entry
+                        .and_then(|e| e.chosen_x())
+                        .and_then(RulesInteger::to_usize)
+                        .and_then(|v| u32::try_from(v).ok())
+                    {
+                        filter.bind_mana_value_at_most_x(x)
+                    } else {
+                        **filter
                     }
-                    collected
-                }
-                (QueryZone::Library(players), QuerySlice::Bottom(expr)) => {
-                    let count = self
-                        .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
-                        .to_usize()
-                        .unwrap_or(0);
-                    let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
-                    let cards = self.window.cards();
-                    let mut collected = Vec::new();
-                    for seat in seats {
-                        let lib = cards.library(seat);
-                        let skip = lib.len().saturating_sub(count);
-                        for &id in lib.iter().skip(skip) {
-                            if self.object_passes_filter(
-                                id, **filter, controller, source_id, &evaluated,
-                            ) {
-                                collected.push(id);
-                            }
-                        }
-                    }
-                    collected
-                }
-                (QueryZone::Library(players), QuerySlice::AllButBottom(expr)) => {
-                    let keep = self
-                        .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
-                        .to_usize()
-                        .unwrap_or(0);
-                    let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
-                    let cards = self.window.cards();
-                    let mut collected = Vec::new();
-                    for seat in seats {
-                        let lib = cards.library(seat);
-                        let take = lib.len().saturating_sub(keep);
-                        for &id in lib.iter().take(take) {
-                            if self.object_passes_filter(
-                                id, **filter, controller, source_id, &evaluated,
-                            ) {
-                                collected.push(id);
-                            }
-                        }
-                    }
-                    collected
-                }
-                (QueryZone::Library(players), QuerySlice::UntilTotalManaValue(expr)) => {
-                    let target_mv = self
-                        .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
-                        .to_usize()
-                        .unwrap_or(0);
-                    let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
-                    let cards = self.window.cards();
-                    let mut collected = Vec::new();
-                    for seat in seats {
-                        let mut sum_mv = 0usize;
-                        for &id in cards.library(seat) {
-                            if sum_mv >= target_mv {
-                                break;
-                            }
-                            let mv = self
-                                .copiable_program(id)
-                                .and_then(|p| p.mana_value().to_usize())
-                                .unwrap_or(0);
-                            sum_mv = sum_mv.saturating_add(mv);
-                            if self.object_passes_filter(
-                                id, **filter, controller, source_id, &evaluated,
-                            ) {
-                                collected.push(id);
-                            }
-                        }
-                    }
-                    collected
-                }
-                (
-                    QueryZone::Library(players),
-                    QuerySlice::UntilMatch {
-                        filter: match_filter,
-                        count,
-                        include_non_matches,
-                    },
-                ) => {
-                    let need = self
-                        .resolve_value_expr_with_source(controller, count, cursor, source_id)?
-                        .to_usize()
-                        .unwrap_or(0);
-                    let seats = self.eval_player_selector_at(controller, entry, players, cursor)?;
-                    let cards = self.window.cards();
-                    let mut collected = Vec::new();
-                    for seat in seats {
-                        let mut matched = 0usize;
-                        for &id in cards.library(seat) {
-                            if matched >= need {
-                                break;
-                            }
-                            let is_hit = self.object_passes_filter(
-                                id,
-                                **match_filter,
-                                controller,
-                                source_id,
-                                &evaluated,
-                            );
-                            if is_hit {
-                                matched += 1;
+                } else {
+                    **filter
+                });
+                let filter = &bound_filter;
+                match (zone, slice) {
+                    (QueryZone::Library(players), QuerySlice::Top(expr)) => {
+                        let count = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let seats =
+                            self.eval_player_selector_at(controller, entry, players, cursor)?;
+                        let cards = self.window.cards();
+                        let mut collected = Vec::new();
+                        for seat in seats {
+                            for &id in cards.library(seat).iter().take(count) {
                                 if self.object_passes_filter(
                                     id, **filter, controller, source_id, &evaluated,
                                 ) {
                                     collected.push(id);
                                 }
-                            } else if *include_non_matches
-                                && self.object_passes_filter(
-                                    id, **filter, controller, source_id, &evaluated,
-                                )
-                            {
-                                collected.push(id);
                             }
                         }
+                        collected
                     }
-                    collected
-                }
-                (_, slice) => {
-                    let raw = self.collect_zone_objects(controller, entry, zone, cursor)?;
-                    match slice {
-                        QuerySlice::All => raw
-                            .into_iter()
-                            .filter(|&id| {
-                                self.object_passes_filter(
+                    (QueryZone::Library(players), QuerySlice::Bottom(expr)) => {
+                        let count = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let seats =
+                            self.eval_player_selector_at(controller, entry, players, cursor)?;
+                        let cards = self.window.cards();
+                        let mut collected = Vec::new();
+                        for seat in seats {
+                            let lib = cards.library(seat);
+                            let skip = lib.len().saturating_sub(count);
+                            for &id in lib.iter().skip(skip) {
+                                if self.object_passes_filter(
                                     id, **filter, controller, source_id, &evaluated,
-                                )
-                            })
-                            .collect(),
-                        QuerySlice::Top(expr) => {
-                            let count = self
-                                .resolve_value_expr_with_source(
-                                    controller, expr, cursor, source_id,
-                                )?
-                                .to_usize()
-                                .unwrap_or(0);
-                            raw.into_iter()
-                                .take(count)
-                                .filter(|&id| {
-                                    self.object_passes_filter(
-                                        id, **filter, controller, source_id, &evaluated,
-                                    )
-                                })
-                                .collect()
+                                ) {
+                                    collected.push(id);
+                                }
+                            }
                         }
-                        QuerySlice::Bottom(expr) => {
-                            let count = self
-                                .resolve_value_expr_with_source(
-                                    controller, expr, cursor, source_id,
-                                )?
-                                .to_usize()
-                                .unwrap_or(0);
-                            let skip = raw.len().saturating_sub(count);
-                            raw.into_iter()
-                                .skip(skip)
-                                .filter(|&id| {
-                                    self.object_passes_filter(
-                                        id, **filter, controller, source_id, &evaluated,
-                                    )
-                                })
-                                .collect()
+                        collected
+                    }
+                    (QueryZone::Library(players), QuerySlice::AllButBottom(expr)) => {
+                        let keep = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let seats =
+                            self.eval_player_selector_at(controller, entry, players, cursor)?;
+                        let cards = self.window.cards();
+                        let mut collected = Vec::new();
+                        for seat in seats {
+                            let lib = cards.library(seat);
+                            let take = lib.len().saturating_sub(keep);
+                            for &id in lib.iter().take(take) {
+                                if self.object_passes_filter(
+                                    id, **filter, controller, source_id, &evaluated,
+                                ) {
+                                    collected.push(id);
+                                }
+                            }
                         }
-                        QuerySlice::AllButBottom(expr) => {
-                            let keep = self
-                                .resolve_value_expr_with_source(
-                                    controller, expr, cursor, source_id,
-                                )?
-                                .to_usize()
-                                .unwrap_or(0);
-                            let take = raw.len().saturating_sub(keep);
-                            raw.into_iter()
-                                .take(take)
-                                .filter(|&id| {
-                                    self.object_passes_filter(
-                                        id, **filter, controller, source_id, &evaluated,
-                                    )
-                                })
-                                .collect()
-                        }
-                        QuerySlice::UntilTotalManaValue(expr) => {
-                            let target_mv = self
-                                .resolve_value_expr_with_source(
-                                    controller, expr, cursor, source_id,
-                                )?
-                                .to_usize()
-                                .unwrap_or(0);
+                        collected
+                    }
+                    (QueryZone::Library(players), QuerySlice::UntilTotalManaValue(expr)) => {
+                        let target_mv = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let seats =
+                            self.eval_player_selector_at(controller, entry, players, cursor)?;
+                        let cards = self.window.cards();
+                        let mut collected = Vec::new();
+                        for seat in seats {
                             let mut sum_mv = 0usize;
-                            let mut collected = Vec::new();
-                            for id in raw {
+                            for &id in cards.library(seat) {
                                 if sum_mv >= target_mv {
                                     break;
                                 }
@@ -1367,22 +1252,28 @@ impl EffectWindow {
                                     collected.push(id);
                                 }
                             }
-                            collected
                         }
+                        collected
+                    }
+                    (
+                        QueryZone::Library(players),
                         QuerySlice::UntilMatch {
                             filter: match_filter,
                             count,
                             include_non_matches,
-                        } => {
-                            let need = self
-                                .resolve_value_expr_with_source(
-                                    controller, count, cursor, source_id,
-                                )?
-                                .to_usize()
-                                .unwrap_or(0);
+                        },
+                    ) => {
+                        let need = self
+                            .resolve_value_expr_with_source(controller, count, cursor, source_id)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let seats =
+                            self.eval_player_selector_at(controller, entry, players, cursor)?;
+                        let cards = self.window.cards();
+                        let mut collected = Vec::new();
+                        for seat in seats {
                             let mut matched = 0usize;
-                            let mut collected = Vec::new();
-                            for id in raw {
+                            for &id in cards.library(seat) {
                                 if matched >= need {
                                     break;
                                 }
@@ -1408,11 +1299,141 @@ impl EffectWindow {
                                     collected.push(id);
                                 }
                             }
-                            collected
+                        }
+                        collected
+                    }
+                    (_, slice) => {
+                        let raw = self.collect_zone_objects(controller, entry, zone, cursor)?;
+                        match slice {
+                            QuerySlice::All => raw
+                                .into_iter()
+                                .filter(|&id| {
+                                    self.object_passes_filter(
+                                        id, **filter, controller, source_id, &evaluated,
+                                    )
+                                })
+                                .collect(),
+                            QuerySlice::Top(expr) => {
+                                let count = self
+                                    .resolve_value_expr_with_source(
+                                        controller, expr, cursor, source_id,
+                                    )?
+                                    .to_usize()
+                                    .unwrap_or(0);
+                                raw.into_iter()
+                                    .take(count)
+                                    .filter(|&id| {
+                                        self.object_passes_filter(
+                                            id, **filter, controller, source_id, &evaluated,
+                                        )
+                                    })
+                                    .collect()
+                            }
+                            QuerySlice::Bottom(expr) => {
+                                let count = self
+                                    .resolve_value_expr_with_source(
+                                        controller, expr, cursor, source_id,
+                                    )?
+                                    .to_usize()
+                                    .unwrap_or(0);
+                                let skip = raw.len().saturating_sub(count);
+                                raw.into_iter()
+                                    .skip(skip)
+                                    .filter(|&id| {
+                                        self.object_passes_filter(
+                                            id, **filter, controller, source_id, &evaluated,
+                                        )
+                                    })
+                                    .collect()
+                            }
+                            QuerySlice::AllButBottom(expr) => {
+                                let keep = self
+                                    .resolve_value_expr_with_source(
+                                        controller, expr, cursor, source_id,
+                                    )?
+                                    .to_usize()
+                                    .unwrap_or(0);
+                                let take = raw.len().saturating_sub(keep);
+                                raw.into_iter()
+                                    .take(take)
+                                    .filter(|&id| {
+                                        self.object_passes_filter(
+                                            id, **filter, controller, source_id, &evaluated,
+                                        )
+                                    })
+                                    .collect()
+                            }
+                            QuerySlice::UntilTotalManaValue(expr) => {
+                                let target_mv = self
+                                    .resolve_value_expr_with_source(
+                                        controller, expr, cursor, source_id,
+                                    )?
+                                    .to_usize()
+                                    .unwrap_or(0);
+                                let mut sum_mv = 0usize;
+                                let mut collected = Vec::new();
+                                for id in raw {
+                                    if sum_mv >= target_mv {
+                                        break;
+                                    }
+                                    let mv = self
+                                        .copiable_program(id)
+                                        .and_then(|p| p.mana_value().to_usize())
+                                        .unwrap_or(0);
+                                    sum_mv = sum_mv.saturating_add(mv);
+                                    if self.object_passes_filter(
+                                        id, **filter, controller, source_id, &evaluated,
+                                    ) {
+                                        collected.push(id);
+                                    }
+                                }
+                                collected
+                            }
+                            QuerySlice::UntilMatch {
+                                filter: match_filter,
+                                count,
+                                include_non_matches,
+                            } => {
+                                let need = self
+                                    .resolve_value_expr_with_source(
+                                        controller, count, cursor, source_id,
+                                    )?
+                                    .to_usize()
+                                    .unwrap_or(0);
+                                let mut matched = 0usize;
+                                let mut collected = Vec::new();
+                                for id in raw {
+                                    if matched >= need {
+                                        break;
+                                    }
+                                    let is_hit = self.object_passes_filter(
+                                        id,
+                                        **match_filter,
+                                        controller,
+                                        source_id,
+                                        &evaluated,
+                                    );
+                                    if is_hit {
+                                        matched += 1;
+                                        if self.object_passes_filter(
+                                            id, **filter, controller, source_id, &evaluated,
+                                        ) {
+                                            collected.push(id);
+                                        }
+                                    } else if *include_non_matches
+                                        && self.object_passes_filter(
+                                            id, **filter, controller, source_id, &evaluated,
+                                        )
+                                    {
+                                        collected.push(id);
+                                    }
+                                }
+                                collected
+                            }
                         }
                     }
                 }
-            },
+            }
             ObjectQuery::Empty => Vec::new(),
             ObjectQuery::Fixed(ids) => ids
                 .iter()

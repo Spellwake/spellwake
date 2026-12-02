@@ -788,6 +788,13 @@ impl GameState {
         let scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
         Self::initialize_boundary(game, context, seed, InitialBoundary::Turn(scheduler))
     }
+    /// Attach an explicit deterministic [`EntropyTape`] to a scheduled [`GameState`] for
+    /// tests and scenarios exercising die rolls, coin flips, random picks, or library shuffles.
+    #[must_use]
+    pub fn with_entropy(mut self, entropy: EntropyTape) -> Self {
+        self.random = Some(entropy);
+        self
+    }
     /// Start a constructed Commander game with the declared command cards face up.
     /// Card and partner eligibility is determined by the catalogue's pregame deck admission.
     ///

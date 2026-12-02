@@ -3664,10 +3664,46 @@ fn lower_count_expr(
     {
         return Ok(arrivals);
     }
-    let (stripped_prior, prior_match) = split_prior_set_predicate(filter);
+    let (mut stripped_prior, prior_match) = split_prior_set_predicate(filter);
     if let Some(prior) = prior_match
         && stripped_prior.zones.is_empty()
     {
+        if stripped_prior
+            .flags
+            .contains(v2::FilterFlags::DIFFERENT_NAMES)
+        {
+            stripped_prior.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+            let base_query = if prior.affected_is_not_chosen {
+                let Some(slot) = ctx.last_unchosen_binding else {
+                    return Err(LoweringError::Unsupported("v2:value:prior-chosen-count"));
+                };
+                ObjectQuery::Bound(slot)
+            } else if let Some(slot) = ctx.last_moved_binding {
+                ObjectQuery::Bound(slot)
+            } else {
+                ObjectQuery::Revealed
+            };
+            let is_plain_card = stripped_prior.all_types.is_empty()
+                && stripped_prior.any_types.is_empty()
+                && stripped_prior.forbidden_types.is_empty()
+                && stripped_prior.subtypes.is_empty()
+                && stripped_prior.predicates.is_empty()
+                && stripped_prior.flags.is_empty()
+                && stripped_prior.controller.is_none();
+            let query = if stripped_prior.is_empty() || (stripped_prior.any_card && is_plain_card) {
+                base_query
+            } else {
+                let ef = lower_object_filter(&stripped_prior, ctx)?;
+                ObjectQuery::Filtered {
+                    source: Box::new(base_query),
+                    filter: Box::new(ef),
+                }
+            };
+            return Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctNames,
+            });
+        }
         let ef = if stripped_prior.is_empty() {
             EngineObjectFilter::any()
         } else {
@@ -3726,6 +3762,33 @@ fn lower_count_expr(
         stripped
             .predicates
             .retain(|p| !matches!(p, v2::FilterPredicate::AffectedByPriorAction(_)));
+        if stripped.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+            stripped.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+            let base_query = ctx
+                .last_moved_binding
+                .map(ObjectQuery::Bound)
+                .unwrap_or(ObjectQuery::Revealed);
+            let is_plain_card = stripped.all_types.is_empty()
+                && stripped.any_types.is_empty()
+                && stripped.forbidden_types.is_empty()
+                && stripped.subtypes.is_empty()
+                && stripped.predicates.is_empty()
+                && stripped.flags.is_empty()
+                && stripped.controller.is_none();
+            let query = if stripped.is_empty() || (stripped.any_card && is_plain_card) {
+                base_query
+            } else {
+                let obj = lower_object_filter(&stripped, ctx)?;
+                ObjectQuery::Filtered {
+                    source: Box::new(base_query),
+                    filter: Box::new(obj),
+                }
+            };
+            return Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctNames,
+            });
+        }
         let obj = if stripped.is_empty() {
             EngineObjectFilter::any()
         } else {
@@ -4816,10 +4879,46 @@ fn lower_distinct_card_types_among(
         }
     }
 
-    let (stripped_prior, prior_match) = split_prior_set_predicate(filter);
+    let (mut stripped_prior, prior_match) = split_prior_set_predicate(filter);
     if let Some(prior) = prior_match
         && stripped_prior.zones.is_empty()
     {
+        if stripped_prior
+            .flags
+            .contains(v2::FilterFlags::DIFFERENT_NAMES)
+        {
+            stripped_prior.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+            let base_query = if prior.affected_is_not_chosen {
+                let Some(slot) = ctx.last_unchosen_binding else {
+                    return Err(LoweringError::Unsupported("v2:value:prior-chosen-count"));
+                };
+                ObjectQuery::Bound(slot)
+            } else if let Some(slot) = ctx.last_moved_binding {
+                ObjectQuery::Bound(slot)
+            } else {
+                ObjectQuery::Revealed
+            };
+            let is_plain_card = stripped_prior.all_types.is_empty()
+                && stripped_prior.any_types.is_empty()
+                && stripped_prior.forbidden_types.is_empty()
+                && stripped_prior.subtypes.is_empty()
+                && stripped_prior.predicates.is_empty()
+                && stripped_prior.flags.is_empty()
+                && stripped_prior.controller.is_none();
+            let query = if stripped_prior.is_empty() || (stripped_prior.any_card && is_plain_card) {
+                base_query
+            } else {
+                let ef = lower_object_filter(&stripped_prior, ctx)?;
+                ObjectQuery::Filtered {
+                    source: Box::new(base_query),
+                    filter: Box::new(ef),
+                }
+            };
+            return Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(query),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctNames,
+            });
+        }
         let ef = if stripped_prior.is_empty() {
             EngineObjectFilter::any()
         } else {

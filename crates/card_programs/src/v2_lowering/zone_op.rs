@@ -1735,7 +1735,14 @@ fn lower_search_library(
         && let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) = subject
     {
         let actor_sel = atoms::lower_player_ref(actor, acc, ctx)?;
-        let ef = filter::lower_object_filter(f, ctx)?;
+        let mut cleaned = (**f).clone();
+        let constraint = if cleaned.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+            cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+            Some(SelectionConstraint::DistinctNames)
+        } else {
+            None
+        };
+        let ef = filter::lower_object_filter(&cleaned, ctx)?;
         let mut union_parts = Vec::with_capacity(from.len());
         for zref in from {
             let zone_owner = match zref.owner {
@@ -1757,13 +1764,13 @@ fn lower_search_library(
         }
         let max_expr = value::lower_value_expr(&cs.count, ctx)?;
         // CR 701.19b: searching for cards with no quality restriction cannot fail to find.
-        let is_unrestricted_any_card = f.any_card
-            && f.all_types.0 == 0
-            && f.any_types.0 == 0
-            && f.forbidden_types.0 == 0
-            && f.subtypes.is_empty()
-            && f.predicates.is_empty()
-            && f.flags.0 == 0;
+        let is_unrestricted_any_card = cleaned.any_card
+            && cleaned.all_types.0 == 0
+            && cleaned.any_types.0 == 0
+            && cleaned.forbidden_types.0 == 0
+            && cleaned.subtypes.is_empty()
+            && cleaned.predicates.is_empty()
+            && cleaned.flags.0 == 0;
         let min_expr = if cs.up_to && !is_unrestricted_any_card {
             EngineValueExpr::literal(0)
         } else {
@@ -1777,7 +1784,7 @@ fn lower_search_library(
                 chooser: actor_sel,
                 min: Box::new(min_expr),
                 max: Box::new(max_expr),
-                constraint: None,
+                constraint,
                 category: spellwake_engine::toolbox::ChoiceCategory::Search,
                 hidden: false,
             },

@@ -10317,4 +10317,164 @@ When this creature enters, target instant or sorcery card in your graveyard gain
         let homura_prog = compile_v2_with_reason(&homura, &vocab).expect("Homura lowers");
         assert_eq!(homura_prog.validate(&vocab), Ok(()));
     }
+
+    #[test]
+    fn lane_a_wave_a22_cards_lower_and_validate() {
+        let vocab = CreatureTypeVocabulary::new(
+            "test-wave-a22".to_string(),
+            [0u8; 32],
+            vec![
+                "Elemental".to_string(),
+                "Elk".to_string(),
+                "Human".to_string(),
+                "Phoenix".to_string(),
+                "Warlock".to_string(),
+            ],
+        )
+        .unwrap();
+        type WaveA22CardSpec<'a> = (
+            &'a str,
+            &'a str,
+            &'a str,
+            Option<(&'a str, &'a str)>,
+            &'a str,
+        );
+        let cards: &[WaveA22CardSpec<'_>] = &[
+            (
+                "Jegantha, the Wellspring",
+                "Legendary Creature — Elemental Elk",
+                "{4}{R/G}",
+                Some(("5", "5")),
+                "Companion — No card in your starting deck has more than one of the same mana symbol in its mana cost.\n{T}: Add {W}{U}{B}{R}{G}. This mana can't be spent to pay generic mana costs.",
+            ),
+            (
+                "Firestorm Phoenix",
+                "Creature — Phoenix",
+                "{4}{R}{R}",
+                Some(("3", "2")),
+                "Flying\nIf this creature would die, return it to its owner's hand instead. Until that player's next turn, that player plays with that card revealed in their hand and can't play it.",
+            ),
+            (
+                "Cosmic Intervention",
+                "Instant",
+                "{3}{W}",
+                None,
+                "If a permanent you control would be put into a graveyard from the battlefield this turn, exile it instead. Return it to the battlefield under its owner's control at the beginning of the next end step.\nForetell {1}{W}",
+            ),
+            (
+                "Ecological Appreciation",
+                "Sorcery",
+                "{X}{2}{G}",
+                None,
+                "Search your library and graveyard for up to four creature cards with different names that each have mana value X or less and reveal them. An opponent chooses two of those cards. Shuffle the chosen cards into your library and put the rest onto the battlefield. Exile Ecological Appreciation.",
+            ),
+            (
+                "Signal the Clans",
+                "Instant",
+                "{R}{G}",
+                None,
+                "Search your library for three creature cards and reveal them. If you reveal three cards with different names, choose one of them at random and put that card into your hand. Shuffle the rest into your library.",
+            ),
+            (
+                "Fight or Flight",
+                "Enchantment",
+                "{3}{W}",
+                None,
+                "At the beginning of combat on each opponent's turn, separate all creatures that player controls into two piles. Only creatures in the pile of their choice can attack this turn.",
+            ),
+            (
+                "Grave Endeavor",
+                "Instant",
+                "{5}{B}{B}",
+                None,
+                "Roll two d10 and choose one result. Return a creature card from your graveyard to the battlefield with a number of +1/+1 counters on it equal to that result. Then each opponent loses X life and you gain X life, where X is the other result.",
+            ),
+            (
+                "Winter, Cynical Opportunist",
+                "Legendary Creature — Human Warlock",
+                "{2}{B}{G}",
+                Some(("2", "5")),
+                "Deathtouch\nWhenever Winter attacks, mill three cards.\nDelirium — At the beginning of your end step, you may exile any number of cards from your graveyard with four or more card types among them. If you do, put a permanent card from among them onto the battlefield with a finality counter on it.",
+            ),
+        ];
+        let mut failures = Vec::new();
+        for &(name, type_line, mana_cost, pt, oracle_text) in cards {
+            let card = spellwake_content::InventoryCard {
+                scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+                oracle_id: Some("00000000-0000-0000-0000-000000000001".to_string()),
+                name: name.to_string(),
+                layout: "normal".to_string(),
+                faces: vec![spellwake_content::CatalogFace {
+                    name: name.to_string(),
+                    type_line: Some(type_line.to_string()),
+                    oracle_text: Some(oracle_text.to_string()),
+                    mana_cost: Some(mana_cost.to_string()),
+                    power: pt.map(|(p, _)| p.to_string()),
+                    toughness: pt.map(|(_, t)| t.to_string()),
+                }],
+                legalities: BTreeMap::new(),
+                eligible_formats: Vec::new(),
+                required_by_base_formats: true,
+                program_evidence: "wave-a22-unit-test",
+            };
+            match compile_v2_with_reason(&card, &vocab) {
+                Ok(prog) => {
+                    if let Err(err) = prog.validate(&vocab) {
+                        failures.push(format!("{name}: validate err = {err:?}"));
+                    }
+                    if name == "Jegantha, the Wellspring" && prog.mana.len() != 1 {
+                        failures.push(format!(
+                            "{name}: expected 1 CR 605.1a mana ability, got {}",
+                            prog.mana.len()
+                        ));
+                    }
+                    if name == "Signal the Clans" {
+                        let has_random = matches!(
+                            &prog.kind,
+                            spellwake_engine::program::ProgramKind::Spell(s)
+                                if s.body.instructions.iter().any(|ins| {
+                                    matches!(
+                                        ins,
+                                        spellwake_engine::program::Instruction::ZoneOp(spec)
+                                            if matches!(
+                                                spec.selection,
+                                                spellwake_engine::toolbox::ZoneSelection::Random { .. }
+                                            )
+                                    )
+                                })
+                        );
+                        if !has_random {
+                            failures.push(format!(
+                                "{name}: expected ZoneSelection::Random for 'choose one of them at random'"
+                            ));
+                        }
+                    }
+                }
+                Err(err) => {
+                    let oracle_vocab = cached_oracle_vocab(&vocab);
+                    let input = CardInput {
+                        oracle_id: card.oracle_id.as_deref().unwrap_or(""),
+                        name: &card.name,
+                        layout: &card.layout,
+                        faces: vec![FaceInput {
+                            name,
+                            type_line,
+                            oracle_text,
+                        }],
+                    };
+                    let compiled = compile_card_v2(&input, &oracle_vocab);
+                    failures.push(format!(
+                        "{name}: lowering err = {} ({err:?})\n  IR = {:?}",
+                        err.reason_code(),
+                        compiled.faces
+                    ));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Lane A Wave A22 failures:\n{}",
+            failures.join("\n")
+        );
+    }
 }
