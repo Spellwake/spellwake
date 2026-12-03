@@ -98010,3 +98010,732 @@ fn wave_b52_flames_of_the_blood_hand_unpreventable_and_target_lifegain_skip() {
         "Targeted planeswalker's controller must gain no life this turn even after the planeswalker dies"
     );
 }
+
+#[test]
+fn wave_c49_sower_of_discord_paired_chosen_player_damage_trigger() {
+    let vocab = test_vocab();
+    let sower = compile_card(
+        &vocab,
+        "Sower of Discord",
+        "Creature \u{2014} Demon",
+        Some("{4}{B}{B}"),
+        Some(("6", "6")),
+        "Flying\nAs this creature enters, choose two players.\nWhenever damage is dealt to one of the chosen players, the other chosen player also loses that much life.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sower,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 4),
+            (ALICE, ManaType::Red, 2),
+        ],
+        10,
+    );
+
+    // Cast Sower of Discord and choose [ALICE, BOB] as it enters.
+    let sower_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: sower_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Players([ALICE, BOB])),
+    );
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+
+    // 1. Deal 3 damage to Bob -> Sower of Discord triggers -> Alice also loses 3 life (20 -> 17).
+    let bolt_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), 17.into(), "Bob must take 3 damage from Bolt");
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Sower of Discord must trigger when chosen player Bob is dealt damage"
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        17.into(),
+        "Other chosen player Alice must also lose 3 life"
+    );
+
+    // 2. Deal 2 damage to Alice -> Sower of Discord triggers -> Bob also loses 2 life (17 -> 15).
+    let shock_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shock_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 15.into());
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Sower of Discord must trigger when chosen player Alice is dealt damage"
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        15.into(),
+        "Other chosen player Bob must also lose 2 life"
+    );
+}
+
+#[test]
+fn wave_c49_ghyrson_starn_deals_one_damage_trigger() {
+    let vocab = test_vocab();
+    let ghyrson = compile_card(
+        &vocab,
+        "Ghyrson Starn, Kelermorph",
+        "Legendary Creature \u{2014} Human",
+        Some("{1}{U}{R}"),
+        Some(("3", "2")),
+        "Ward {2}\nThree Autostubs \u{2014} Whenever another source you control deals exactly 1 damage to a permanent or player, Ghyrson Starn deals 2 damage to that permanent or player.",
+    );
+    let pinger = compile_card(
+        &vocab,
+        "Prodigal Pyromancer",
+        "Creature \u{2014} Human Wizard",
+        Some("{2}{R}"),
+        Some(("1", "1")),
+        "Haste\n{T}: This creature deals 1 damage to any target.",
+    );
+    let pinger_ab = pinger.activated[0].id;
+    let dart = compile_card(
+        &vocab,
+        "Spark",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Spark deals 1 damage to any target.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "4")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ghyrson,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pinger,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: dart,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hill_giant,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+        10,
+    );
+
+    // 1. Permanent source deals 1 damage to Bob's 3/4 Hill Giant -> Ghyrson deals 2 more (3 total).
+    let giant_id = object(&g, 5).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&g, 2).id(),
+            ability: pinger_ab,
+            target: TargetRef::Object(giant_id),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Ghyrson Starn must trigger when another permanent you control deals 1 damage to a creature"
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().battlefield_marked_damage(giant_id),
+        Some(3.into()),
+        "Hill Giant must have 1 + 2 = 3 marked damage"
+    );
+
+    // 2. Spell source deals 1 damage to Bob -> Ghyrson deals 2 more to Bob (20 -> 17).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Ghyrson Starn must trigger when a spell you control deals 1 damage to a player"
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        17.into(),
+        "Bob must take 1 + 2 = 3 total damage from Spark + Ghyrson Starn"
+    );
+
+    // 3. Negative case: Shock deals 2 damage to Bob -> Ghyrson deals NO bonus damage (17 -> 15).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+    assert_eq!(
+        life(&g, BOB),
+        15.into(),
+        "Ghyrson Starn must NOT deal bonus damage when Shock deals 2 damage"
+    );
+}
+
+#[test]
+fn wave_c49_hellish_rebuke_grantor_damage_trigger() {
+    let vocab = test_vocab();
+    let rebuke = compile_card(
+        &vocab,
+        "Hellish Rebuke",
+        "Instant",
+        Some("{2}{B}"),
+        None,
+        "Until end of turn, permanents your opponents control gain \"When this permanent deals damage to the player who cast Hellish Rebuke, sacrifice this permanent. You lose 2 life.\"",
+    );
+    let pinger = compile_card(
+        &vocab,
+        "Prodigal Pyromancer",
+        "Creature \u{2014} Human Wizard",
+        Some("{2}{R}"),
+        Some(("1", "1")),
+        "Haste\n{T}: This creature deals 1 damage to any target.",
+    );
+    let pinger_ab = pinger.activated[0].id;
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rebuke,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: pinger.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: pinger,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        10,
+    );
+
+    // Alice casts Hellish Rebuke -> resolves, granting the trigger to Bob's permanents.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Alice passes priority to Bob.
+    g = pass(&g);
+
+    // 1. Bob's pinger #3 deals 1 damage to Bob (not Alice) -> must NOT trigger Hellish Rebuke!
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateAbility {
+            source: object(&g, 3).id(),
+            ability: pinger_ab,
+            target: TargetRef::Player(BOB),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Hellish Rebuke granted trigger must NOT fire when damage is dealt to a player other than the caster"
+    );
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+    assert_eq!(life(&g, BOB), 19.into());
+
+    // Pass priority back to Bob.
+    g = pass(&g);
+
+    // 2. Bob's pinger #2 deals 1 damage to Alice (who cast Hellish Rebuke) -> triggers!
+    //    Bob sacrifices pinger #2 and loses 2 life (19 -> 17).
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateAbility {
+            source: object(&g, 2).id(),
+            ability: pinger_ab,
+            target: TargetRef::Player(ALICE),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 19.into());
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Hellish Rebuke granted trigger must fire when Bob's permanent deals damage to Alice"
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob must sacrifice the permanent that dealt damage to Alice"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        17.into(),
+        "Bob must lose 2 life from Hellish Rebuke's granted trigger"
+    );
+}
+
+#[test]
+fn wave_c49_mirror_shield_hoplite_backup_becomes_target_trigger() {
+    let vocab = test_vocab();
+    let hoplite = compile_card(
+        &vocab,
+        "Mirror-Shield Hoplite",
+        "Creature \u{2014} Human Soldier",
+        Some("{R}{W}"),
+        Some(("2", "2")),
+        "Vigilance\nWhenever a creature you control becomes the target of a backup ability, copy that ability. You may choose new targets for the copy. This ability triggers only once each turn.",
+    );
+    let backup_ally = compile_card(
+        &vocab,
+        "Sigardian Paladin Backup",
+        "Creature \u{2014} Human Knight",
+        Some("{1}{W}"),
+        Some(("1", "1")),
+        "Backup 1",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let growth = compile_card(
+        &vocab,
+        "Giant Growth",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Target creature gets +3/+3 until end of turn.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hoplite,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: backup_ally,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: growth,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Green, 1),
+        ],
+        10,
+    );
+
+    let bear_id = object(&g, 2).id();
+
+    // 1. Negative case: targeting Bear with Giant Growth must NOT trigger Mirror-Shield Hoplite.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Mirror-Shield Hoplite must NOT trigger on non-backup spell Giant Growth"
+    );
+    g = resolve_top(&g);
+
+    // 2. Cast Backup 1 creature -> enters -> Backup 1 triggers targeting Bear ->
+    //    Mirror-Shield Hoplite triggers and copies the Backup ability!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    // Choose Bear as the target of the Backup 1 trigger.
+    g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Object(bear_id)));
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Mirror-Shield Hoplite must trigger when Bear becomes the target of a backup ability"
+    );
+
+    // Resolve Hoplite's trigger (copies Backup 1 ability; decline retargeting or keep Bear).
+    g = resolve_top(&g);
+    while let Some(pending) = g.pending_decision() {
+        match pending.frame() {
+            RuleFrame::PromptChoice(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                );
+            }
+            RuleFrame::TriggerTarget { .. } => {
+                g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Object(bear_id)));
+            }
+            _ => panic!("unexpected pending frame: {:?}", pending.frame()),
+        }
+    }
+    // Resolve both the Backup copy and the original Backup trigger.
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(bear_id, spellwake_engine::effects::CounterKind::PlusOne),
+        2.into(),
+        "Bear must receive two +1/+1 counters (one from original Backup 1 and one from Hoplite's copy)"
+    );
+}
+
+#[test]
+fn wave_c49_stand_or_fall_pile_split_blocking_restriction() {
+    let vocab = test_vocab();
+    let stand_or_fall = compile_card(
+        &vocab,
+        "Stand or Fall",
+        "Enchantment",
+        Some("{3}{R}"),
+        None,
+        "At the beginning of combat on your turn, for each defending player, separate all creatures that player controls into two piles and that player chooses one. Only creatures in the chosen piles can block this turn.",
+    );
+    let attacker = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "Haste",
+    );
+    let blocker_a = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let blocker_b = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: stand_or_fall,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attacker,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: blocker_a,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: blocker_b,
+            },
+        ],
+        &[],
+        10,
+    );
+
+    let attacker_id = object(&g, 2).id();
+    let blocker_a_id = object(&g, 3).id();
+    let blocker_b_id = object(&g, 4).id();
+
+    // Advance from PrecombatMain into BeginningOfCombat -> Stand or Fall triggers!
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Stand or Fall must trigger at beginning of combat on Alice's turn"
+    );
+
+    // Resolve Stand or Fall: Alice separates Bob's creatures into Pile 1 = [A], Pile 2 = [B].
+    g = resolve_top(&g);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Partition(vec![
+            vec![blocker_a_id],
+            vec![blocker_b_id],
+        ])),
+    );
+    // Bob chooses Pile 1 (index 0) -> only Blocker A can block; Blocker B cannot block!
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    assert!(g.pending_decision().is_none());
+
+    // Advance to Declare Attackers and attack Bob with Hill Giant.
+    g = pass(&g);
+    g = pass(&g);
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: attacker_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Advance to Declare Blockers.
+    g = pass(&g);
+    g = pass(&g);
+
+    // Attempting to block with Blocker B (unchosen pile) must be rejected!
+    let dec = g
+        .pending_decision()
+        .expect("declare blockers decision")
+        .id();
+    let illegal_block = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::Reply {
+            decision: dec,
+            choice: DecisionReply::DeclareBlockers(vec![
+                spellwake_engine::combat::BlockDeclaration {
+                    blocker: blocker_b_id,
+                    attacker: attacker_id,
+                },
+            ]),
+        },
+    });
+    assert!(
+        illegal_block.is_err(),
+        "Stand or Fall must prevent creatures in the unchosen pile from blocking"
+    );
+
+    // Blocking with Blocker A (chosen pile) must succeed!
+    let legal_block = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::Reply {
+            decision: dec,
+            choice: DecisionReply::DeclareBlockers(vec![
+                spellwake_engine::combat::BlockDeclaration {
+                    blocker: blocker_a_id,
+                    attacker: attacker_id,
+                },
+            ]),
+        },
+    });
+    assert!(
+        legal_block.is_ok(),
+        "Stand or Fall must allow creatures in the chosen pile to block: {:?}",
+        legal_block.err()
+    );
+}

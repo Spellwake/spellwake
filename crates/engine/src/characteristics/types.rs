@@ -2756,7 +2756,38 @@ impl ResolvedPartsSpec {
                         enchantment_subtypes: enchantment_subtypes.clone(),
                     },
                     ResolvedPartSpec::GrantTrigger(trigger) => {
-                        ResolvedPart::GrantTrigger(trigger.clone())
+                        fn bind_grantor(event: &mut crate::program::TriggerEvent, grantor: SeatId) {
+                            match event {
+                                crate::program::TriggerEvent::DealsDamage { recipient, .. }
+                                | crate::program::TriggerEvent::DealsNoncombatDamage {
+                                    recipient,
+                                    ..
+                                }
+                                | crate::program::TriggerEvent::DealsExcessDamage {
+                                    recipient,
+                                    ..
+                                } => {
+                                    if matches!(
+                                        recipient,
+                                        crate::program::DamageTriggerRecipient::Grantor(None)
+                                    ) {
+                                        *recipient =
+                                            crate::program::DamageTriggerRecipient::Grantor(Some(
+                                                grantor,
+                                            ));
+                                    }
+                                }
+                                crate::program::TriggerEvent::AnyOf(events) => {
+                                    for sub in events {
+                                        bind_grantor(sub, grantor);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        let mut bound = trigger.clone();
+                        bind_grantor(&mut bound.condition.event, resolving_controller);
+                        ResolvedPart::GrantTrigger(bound)
                     }
                     ResolvedPartSpec::GrantActivated(ability) => {
                         ResolvedPart::GrantActivated(ability.clone())

@@ -4840,7 +4840,8 @@ impl EffectWindow {
                     crate::program::TargetSourceKind::SpellOnly
                     | crate::program::TargetSourceKind::AuraSpell => is_spell,
                     crate::program::TargetSourceKind::InstantOrSorcery => instant_or_sorcery,
-                    crate::program::TargetSourceKind::AbilityOnly => !is_spell,
+                    crate::program::TargetSourceKind::AbilityOnly
+                    | crate::program::TargetSourceKind::BackupAbility => !is_spell,
                 }
             }
             crate::program::TriggerEvent::AnyOf(events) => events.iter().any(|sub| {

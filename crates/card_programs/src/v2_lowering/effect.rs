@@ -2954,6 +2954,92 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 3a2b2. Fuse `[ForEach(EachDefendingPlayer, [SeparateIntoPiles(2, creatures controlled by ThatPlayer), PromptChoice(ThatPlayer, ChooseObject(OneOfThem(1)))]), RestrictionNote(OnlyChosenPilesCanBlockThisTurn)]`
+        //        (e.g. Stand or Fall).
+        if let v2::Effect::ForEach {
+            over: v2::ForEachDomain::Player(v2::PlayerRef::EachDefendingPlayer),
+            body: fe_body,
+        } = &effects[i]
+            && let [
+                v2::Effect::ZoneOp {
+                    actor: split_actor,
+                    op:
+                        v2::ZoneOpKind::SeparateIntoPiles {
+                            pile_count: 2,
+                            face_down_piles: 0,
+                        },
+                    subject: split_subject,
+                    from,
+                    to: None,
+                    modifiers,
+                    except: None,
+                    count: None,
+                },
+                v2::Effect::PromptChoice {
+                    chooser: v2::PlayerRef::ThatPlayer,
+                    kind:
+                        v2::ChoiceKind::ChooseObject(v2::SubjectRef::OneOfThem(v2::ValueExpr::Const(1))),
+                },
+            ] = fe_body.as_slice()
+            && from.is_empty()
+            && matches!(
+                effects.get(i + 1),
+                Some(v2::Effect::RestrictionNote(
+                    v2::EffectRestrictionNote::OnlyChosenPilesCanBlockThisTurn
+                ))
+            )
+            && !ctx.in_loop_player
+        {
+            let prev_loop = ctx.in_loop_player;
+            let prev_last_player = ctx.last_player_target.replace(ResolvingPlayer::LoopPlayer);
+            ctx.in_loop_player = true;
+            let sub_res = (|| -> LowerResult<ExecutableBody> {
+                let mut sub_acc = BodyAcc::new();
+                zone_op::lower_zone_op(
+                    *split_actor,
+                    &v2::ZoneOpKind::SeparateIntoPiles {
+                        pile_count: 2,
+                        face_down_piles: 0,
+                    },
+                    split_subject,
+                    from,
+                    None,
+                    modifiers,
+                    None,
+                    None,
+                    &mut sub_acc,
+                    ctx,
+                )?;
+                let (_chosen_slot, other_slot) = zone_op::emit_choose_pile(
+                    PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+                    &mut sub_acc,
+                    ctx,
+                )?;
+                sub_acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::resolved_parts(
+                        ObjectQuery::Bound(other_slot),
+                        spellwake_engine::characteristics::ResolvedPartsSpec(vec![
+                            spellwake_engine::characteristics::ResolvedPartSpec::BlockingRestriction(
+                                spellwake_engine::characteristics::BlockingRestriction::CannotBlock,
+                            ),
+                        ]),
+                        ResolvedDuration::UntilEndOfTurn,
+                    ),
+                )));
+                sub_acc.into_body()
+            })();
+            ctx.in_loop_player = prev_loop;
+            ctx.last_player_target = prev_last_player;
+            let sub_body = sub_res?;
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachOpponent)),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(sub_body),
+            });
+            i += 2;
+            continue;
+        }
+
         // 3a2c. Fuse `[PromptChoice(You, ChooseObject(permanent or player target)), MutateObject(Compound([ThatPermanent, AnyPlayer|ThatPlayer]), PutCounters(Any, count))]`
         //       (e.g. Animation Module).
         if (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
@@ -13773,6 +13859,11 @@ fn lower_damage_recipients(
         v2::SubjectRef::Compound(parts) => {
             if acc.target_set && is_anaphoric_permanent_or_player(parts) {
                 return Ok(DamageTargetQuery::Targets);
+            }
+            if ctx.in_trigger && !acc.target_set && is_anaphoric_permanent_or_player(parts) {
+                return Ok(DamageTargetQuery::Relative(Box::new(
+                    spellwake_engine::program::DamageRecipientsRef::TriggeringDamageRecipient,
+                )));
             }
             if let Some(tc) = mutation::try_extract_any_target_of_player_choice(parts) {
                 if acc.target_set && !matches!(acc.target, BodyTarget::MultiTarget(_)) {
