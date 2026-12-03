@@ -3496,7 +3496,7 @@ fn try_lower_pure_mana_abilities(
                 filter,
             } if sac_cost.is_none() => {
                 if is_plain_creature_filter(filter) {
-                    sac_cost = Some(ManaSacrificeCost::ControlledCreature);
+                    sac_cost = Some(ManaSacrificeCost::ControlledCreature { tap: false });
                 } else if filter.subtypes.len() == 1
                     && !filter.subtypes_match_any
                     && filter.all_types.is_empty()
@@ -3504,7 +3504,10 @@ fn try_lower_pure_mana_abilities(
                     && filter.forbidden_types.is_empty()
                     && let Some(ct) = ctx.lookup_creature_type(&filter.subtypes[0])
                 {
-                    sac_cost = Some(ManaSacrificeCost::ControlledSubtype(ct));
+                    sac_cost = Some(ManaSacrificeCost::ControlledSubtype {
+                        subtype: ct,
+                        tap: false,
+                    });
                 } else {
                     return Ok(None);
                 }
@@ -3546,10 +3549,17 @@ fn try_lower_pure_mana_abilities(
     }
 
     // Normalize `{T}, Sacrifice ~` into `ManaSacrificeCost::Source { tap: true }`.
-    if let Some(ManaSacrificeCost::Source { tap }) = sac_cost.as_mut()
-        && tap_self
-    {
-        *tap = true;
+    if tap_self {
+        match sac_cost.as_mut() {
+            Some(
+                ManaSacrificeCost::Source { tap }
+                | ManaSacrificeCost::ControlledCreature { tap }
+                | ManaSacrificeCost::ControlledSubtype { tap, .. },
+            ) => {
+                *tap = true;
+            }
+            None => {}
+        }
     }
 
     // Must have a recognized mana-ability activation cost (tap, sacrifice, tap-artifact, charge-remove, or pure mana filter).

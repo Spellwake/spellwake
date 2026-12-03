@@ -259,7 +259,14 @@ impl EffectWindow {
             }
         }
         let mana_taps_source = !skip_source_tap
-            && !matches!(sacrifice, Some(ManaSacrificeCost::Source { tap: false }));
+            && !matches!(
+                sacrifice,
+                Some(
+                    ManaSacrificeCost::Source { tap: false }
+                        | ManaSacrificeCost::ControlledCreature { tap: false }
+                        | ManaSacrificeCost::ControlledSubtype { tap: false, .. }
+                )
+            );
         if mana_taps_source
             && (self.temporary_rules.iter().any(|active| {
                 !active.consumed
@@ -344,7 +351,8 @@ impl EffectWindow {
                         inner,
                     )
                 }
-                ManaSacrificeCost::ControlledCreature | ManaSacrificeCost::ControlledSubtype(_) => {
+                ManaSacrificeCost::ControlledCreature { tap }
+                | ManaSacrificeCost::ControlledSubtype { tap, .. } => {
                     let Some([object]) = cost_objects else {
                         return Err(EffectError::InvalidCastResource);
                     };
@@ -352,7 +360,7 @@ impl EffectWindow {
                         .get(*object)
                         .ok_or(EffectError::InvalidCastResource)?;
                     let matches = match sac_cost {
-                        ManaSacrificeCost::ControlledSubtype(subtype) => {
+                        ManaSacrificeCost::ControlledSubtype { subtype, .. } => {
                             candidate.current_creature_subtypes.contains(&subtype)
                         }
                         _ => candidate.is_creature(),
@@ -362,6 +370,9 @@ impl EffectWindow {
                         || !matches
                     {
                         return Err(EffectError::InvalidCastResource);
+                    }
+                    if tap {
+                        Self::validate_creature_tap_history(card, current)?;
                     }
                     let sacrificed = self
                         .window
@@ -376,7 +387,7 @@ impl EffectWindow {
                         sacrificed,
                         ability,
                         parent,
-                        false,
+                        tap,
                         discard_hand,
                         current.has_type(CardType::Land),
                         inner,

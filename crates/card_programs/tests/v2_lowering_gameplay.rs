@@ -72388,3 +72388,403 @@ fn wave_c38_fiery_gambit_push_your_luck_win_and_lose_abort() {
         "Losing a flip must not untap Alice's Mountain"
     );
 }
+
+// =============================================================================
+// QA Batches 0710-0752 (Wave 4) — 5 compositional rules regression tests
+// =============================================================================
+
+#[test]
+fn qa_manual_w4_lazotep_quarry_tap_and_sacrifice_mana_taps_land() {
+    let vocab = test_vocab();
+    let quarry = compile_card(
+        &vocab,
+        "Lazotep Quarry",
+        "Land \u{2014} Desert",
+        None,
+        None,
+        "{T}: Add {C}.\n{T}, Sacrifice a creature: Add one mana of any color.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: quarry,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[],
+        2,
+    );
+    let quarry_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let mana_id = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(quarry_id)
+        .unwrap()
+        .abilities
+        .mana[1];
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateManaWithCostObjects {
+            source: quarry_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id),
+            objects: vec![bear_id],
+        },
+    )
+    .into_state();
+    if let Some(decision) = g.pending_decision()
+        && matches!(decision.frame(), RuleFrame::ManaColor(_))
+    {
+        g = reply(&g, DecisionReply::ManaColor(ManaType::White));
+    }
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Sacrificed creature must move to graveyard"
+    );
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(true),
+        "Lazotep Quarry must tap when activating its {{T}}, Sacrifice a creature mana ability"
+    );
+}
+
+#[test]
+fn qa_manual_w4_sundial_of_the_infinite_ends_turn_and_advances_to_bob() {
+    let vocab = test_vocab();
+    let sundial = compile_card(
+        &vocab,
+        "Sundial of the Infinite",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{1}, {T}: End the turn. Activate only during your turn.",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: sundial,
+        }],
+        &[(ALICE, ManaType::Colourless, 1)],
+        4,
+    );
+    assert_eq!(g.execution().window().active_player(), ALICE);
+    let sundial_id = object(&g, 1).id();
+    let ab_id = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(sundial_id)
+        .unwrap()
+        .abilities
+        .activated[0];
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: sundial_id,
+            ability: ab_id,
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        g.execution().window().active_player(),
+        BOB,
+        "Resolving Sundial of the Infinite must end Alice's turn and advance to Bob's turn"
+    );
+}
+
+#[test]
+fn qa_manual_w4_slate_of_ancestry_tap_and_discard_whole_hand_draws_per_creature() {
+    let vocab = test_vocab();
+    let slate = compile_card(
+        &vocab,
+        "Slate of Ancestry",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{4}, {T}, Discard your hand: Draw a card for each creature you control.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: slate,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 4)],
+        4,
+    );
+    let slate_id = object(&g, 1).id();
+    let ab_id = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(slate_id)
+        .unwrap()
+        .abilities
+        .activated[0];
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: slate_id,
+            ability: ab_id,
+            payment: pay_mana(&[(ManaType::Colourless, 4)]),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(true),
+        "Slate of Ancestry must tap as part of activation cost"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Slate of Ancestry must discard Alice's hand as part of activation cost"
+    );
+    g = pass(&g);
+    g = pass(&g);
+    let alice_hand = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        alice_hand, 2,
+        "Slate of Ancestry must draw 1 card for each of Alice's 2 controlled creatures"
+    );
+}
+
+#[test]
+fn qa_manual_w4_god_eternal_rhonas_grants_vigilance_to_other_creatures_not_self() {
+    let vocab = test_vocab();
+    let rhonas = compile_card(
+        &vocab,
+        "God-Eternal Rhonas",
+        "Legendary Creature \u{2014} Zombie God",
+        Some("{3}{G}{G}"),
+        Some(("5", "5")),
+        "Deathtouch\nWhen God-Eternal Rhonas enters, double the power of each other creature you control until end of turn. Those creatures gain vigilance until end of turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rhonas,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 5)],
+        2,
+    );
+    let rhonas_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: rhonas_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Rhonas, then resolve its ETB trigger.
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let bear_chars = eval.get(bear_id).unwrap();
+    let rhonas_chars = eval.get(object(&g, 1).id()).unwrap();
+    assert_eq!(
+        bear_chars
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.derived.power.clone()),
+        Some(4.into()),
+        "Grizzly Bears must have its power doubled from 2 to 4"
+    );
+    assert!(
+        bear_chars
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Vigilance),
+        "Grizzly Bears must gain Vigilance from God-Eternal Rhonas"
+    );
+    assert!(
+        !rhonas_chars
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Vigilance),
+        "God-Eternal Rhonas must NOT grant Vigilance to itself"
+    );
+}
+
+#[test]
+fn qa_manual_w4_ravenous_intervening_if_only_triggers_when_x_at_least_five() {
+    let vocab = test_vocab();
+    let ravener = compile_card(
+        &vocab,
+        "Ravener",
+        "Creature \u{2014} Beast",
+        Some("{X}{G}"),
+        Some(("0", "0")),
+        "Ravenous",
+    );
+
+    // Case A: X = 3 (< 5) -> enters with 3 counters and NO Ravenous draw trigger on stack.
+    let mut g_low = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: ravener.clone(),
+        }],
+        &[(ALICE, ManaType::Green, 4)],
+        3,
+    );
+    let r_low = object(&g_low, 1).id();
+    g_low = advance(
+        &g_low,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: r_low,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 4)]),
+                chosen_x: Some(3.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_low = pass(&g_low);
+    g_low = pass(&g_low);
+    assert_eq!(
+        g_low.execution().window().entries().len(),
+        0,
+        "Ravenous with X=3 must NOT put a draw trigger on the stack (CR 702.156a intervening-if)"
+    );
+
+    // Case B: X = 5 (>= 5) -> enters with 5 counters, puts Ravenous draw trigger on stack, draws 1 card.
+    let mut g_high = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: ravener,
+        }],
+        &[(ALICE, ManaType::Green, 6)],
+        3,
+    );
+    let r_high = object(&g_high, 1).id();
+    g_high = advance(
+        &g_high,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: r_high,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 6)]),
+                chosen_x: Some(5.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_high = pass(&g_high);
+    g_high = pass(&g_high);
+    assert_eq!(
+        g_high.execution().window().entries().len(),
+        1,
+        "Ravenous with X=5 MUST put its draw trigger on the stack"
+    );
+    g_high = pass(&g_high);
+    g_high = pass(&g_high);
+    let alice_hand = g_high
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(alice_hand, 1, "Ravenous with X=5 must draw 1 card");
+}

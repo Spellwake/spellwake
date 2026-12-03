@@ -1094,7 +1094,7 @@ fn rewrite_mana_output(change: CreatureTypeTextChange, output: &mut ManaOutput) 
         ManaOutput::Modified { modifier, output } => {
             match modifier {
                 crate::mana::ManaOutputModifier::Sacrifice(
-                    crate::mana::ManaSacrificeCost::ControlledSubtype(subtype),
+                    crate::mana::ManaSacrificeCost::ControlledSubtype { subtype, .. },
                 ) => word(change, subtype),
                 crate::mana::ManaOutputModifier::RequirePermanents {
                     selector: quality, ..
