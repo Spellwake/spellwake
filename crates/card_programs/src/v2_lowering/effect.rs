@@ -10853,6 +10853,8 @@ fn can_record_optional_succeeded(actor: v2::PlayerRef, ctx: &LowerCtx<'_>) -> bo
                 | v2::PlayerRef::EachOpponent
                 | v2::PlayerRef::EachOtherPlayer
                 | v2::PlayerRef::EachOtherOpponent
+                | v2::PlayerRef::ThatPlayersOpponents
+                | v2::PlayerRef::ItsControllersOpponents
                 | v2::PlayerRef::Targeted {
                     count: v2::PlayerTargetCount::AnyNumber,
                     ..
@@ -16561,6 +16563,8 @@ fn lower_optional_core(
                 | v2::PlayerRef::EachOpponent
                 | v2::PlayerRef::EachOtherPlayer
                 | v2::PlayerRef::EachOtherOpponent
+                | v2::PlayerRef::ThatPlayersOpponents
+                | v2::PlayerRef::ItsControllersOpponents
                 | v2::PlayerRef::Targeted {
                     count: v2::PlayerTargetCount::AnyNumber,
                     ..
@@ -21889,6 +21893,7 @@ fn lower_for_each(
             let idx = ctx
                 .lookup_vote_option_label(label)
                 .ok_or(LoweringError::Unsupported("v2:for-each-vote-for"))?;
+            let uses_voter = body.iter().any(effect_mentions_the_voter);
             let inherit_outer_target = acc.target_set
                 && atoms::target_is_object_like(&acc.target)
                 && ctx.last_moved_binding.is_none()
@@ -21897,6 +21902,43 @@ fn lower_for_each(
             if inherit_outer_target {
                 sub_acc.target = acc.target.clone();
                 sub_acc.target_set = true;
+            }
+            if uses_voter {
+                let prev_loop = ctx.in_loop_player;
+                ctx.in_loop_player = true;
+                let body_res = lower_effects_into(body, &mut sub_acc, ctx);
+                ctx.in_loop_player = prev_loop;
+                body_res?;
+                if inherit_outer_target {
+                    sub_acc.target = BodyTarget::None;
+                    sub_acc.target_set = false;
+                }
+                let mut sub_body = sub_acc.into_body()?;
+                if sub_body.instructions.len() == 1
+                    && let Some(Instruction::PromptChoice(spec)) = sub_body.instructions.first_mut()
+                    && let PromptDomain::Objects {
+                        ref mut append_bindings,
+                        ..
+                    } = spec.domain
+                {
+                    *append_bindings = true;
+                    acc.push(Instruction::BindEnv {
+                        binding: spec.bind_to,
+                        value: Box::new(ExecValue::Objects(Vec::new())),
+                    });
+                    if let Some(unchosen_slot) = spec.bind_unchosen {
+                        acc.push(Instruction::BindEnv {
+                            binding: unchosen_slot,
+                            value: Box::new(ExecValue::Objects(Vec::new())),
+                        });
+                    }
+                }
+                acc.push(Instruction::ForEachPlayerQuery {
+                    selector: Box::new(PlayerSelector::VotersFor(idx)),
+                    bind_player: BindingId::LOOP_PLAYER,
+                    body: Box::new(sub_body),
+                });
+                return Ok(());
             }
             lower_effects_into(body, &mut sub_acc, ctx)?;
             if inherit_outer_target {
@@ -33736,7 +33778,8 @@ fn rewrite_player_selector_target_refs(
         | PlayerSelector::Fixed(_)
         | PlayerSelector::Group(_)
         | PlayerSelector::EachOtherOpponent
-        | PlayerSelector::AttackedByController => {}
+        | PlayerSelector::AttackedByController
+        | PlayerSelector::VotersFor(_) => {}
     }
 }
 
@@ -37807,4 +37850,31 @@ fn try_fuse_ignore_effect_exclusion(
         ));
     lower_one_effect(&fused, acc, ctx)?;
     Ok(Some(i + 2))
+}
+
+fn effect_mentions_the_voter(eff: &v2::Effect) -> bool {
+    match eff {
+        v2::Effect::PromptChoice { chooser, .. } => *chooser == v2::PlayerRef::TheVoter,
+        v2::Effect::ZoneOp { actor, .. } => *actor == v2::PlayerRef::TheVoter,
+        v2::Effect::MutatePlayer { player, .. } | v2::Effect::AdjustLife { player, .. } => {
+            *player == v2::PlayerRef::TheVoter
+        }
+        v2::Effect::CreateToken { controller, .. } => *controller == v2::PlayerRef::TheVoter,
+        v2::Effect::Optional { actor, body } => {
+            *actor == v2::PlayerRef::TheVoter || body.iter().any(effect_mentions_the_voter)
+        }
+        v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::BindVariable { body, .. }
+        | v2::Effect::ForEach { body, .. } => body.iter().any(effect_mentions_the_voter),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            then_body.iter().any(effect_mentions_the_voter)
+                || else_body.iter().any(effect_mentions_the_voter)
+        }
+        _ => false,
+    }
 }
