@@ -1431,32 +1431,59 @@ impl EffectWindow {
             {
                 return Err(EffectError::InvalidCastResource);
             }
-            let permanent = current
-                .get(source_id)
-                .filter(|p| p.zone == ObjectZone::Battlefield)
-                .ok_or(EffectError::InvalidCastResource)?;
-            let controller_matches = permanent.controller == Some(actor);
-            let mut matched: Option<(
-                crate::characteristics::StaticAbilityId,
-                bool,
-                bool,
-                ManaCost,
-            )> = None;
-            for ability in permanent
-                .printed_text
-                .continuous
-                .iter()
-                .chain(&permanent.printed_text.additional_battlefield_abilities)
-            {
-                let active = permanent.abilities.continuous == Some(ability.id())
-                    || permanent
-                        .abilities
-                        .additional_battlefield_abilities
-                        .contains(&ability.id());
-                if !active {
-                    continue;
-                }
-                let spec = match ability {
+            let has_temp_pay_life = self.temporary_rules.iter().any(|active| {
+                !active.consumed
+                    && active.source_object == Some(source_id)
+                    && active.resolved_players.contains(&actor)
+                    && matches!(
+                        &active.rule,
+                        crate::program::TemporaryRuleKind::NextSpellModifier {
+                            filter,
+                            cost_override: Some(
+                                crate::program::NextSpellCostOverride::PayLifeEqualToManaValue
+                            ),
+                            ..
+                        } if filter.is_none_or(|f| {
+                            self.matches_object_filter(
+                                f,
+                                current_spell,
+                                active.controller,
+                                active.source_object,
+                                &BTreeSet::new(),
+                                &current,
+                            )
+                        })
+                    )
+            });
+            if has_temp_pay_life {
+                None
+            } else {
+                let permanent = current
+                    .get(source_id)
+                    .filter(|p| p.zone == ObjectZone::Battlefield)
+                    .ok_or(EffectError::InvalidCastResource)?;
+                let controller_matches = permanent.controller == Some(actor);
+                let mut matched: Option<(
+                    crate::characteristics::StaticAbilityId,
+                    bool,
+                    bool,
+                    ManaCost,
+                )> = None;
+                for ability in permanent
+                    .printed_text
+                    .continuous
+                    .iter()
+                    .chain(&permanent.printed_text.additional_battlefield_abilities)
+                {
+                    let active = permanent.abilities.continuous == Some(ability.id())
+                        || permanent
+                            .abilities
+                            .additional_battlefield_abilities
+                            .contains(&ability.id());
+                    if !active {
+                        continue;
+                    }
+                    let spec = match ability {
                     crate::characteristics::StaticContinuousAbility::CostModifier {
                         modifier:
                             crate::characteristics::SpellCostModifier::FreeColorlessHandSpellOnce,
@@ -1553,17 +1580,18 @@ impl EffectWindow {
                     }
                     _ => None,
                 };
-                if let Some((once, pay_life, alt_mana)) = spec
-                    && (!once || !self.source_cast_uses.contains(&(source_id, ability.id())))
-                {
-                    matched = Some((ability.id(), once, pay_life, alt_mana));
-                    break;
+                    if let Some((once, pay_life, alt_mana)) = spec
+                        && (!once || !self.source_cast_uses.contains(&(source_id, ability.id())))
+                    {
+                        matched = Some((ability.id(), once, pay_life, alt_mana));
+                        break;
+                    }
                 }
+                let (ability_id, once, pay_life, alt_mana) =
+                    matched.ok_or(EffectError::InvalidCastResource)?;
+                alternative_life = pay_life;
+                Some((source_id, ability_id, once, alt_mana))
             }
-            let (ability_id, once, pay_life, alt_mana) =
-                matched.ok_or(EffectError::InvalidCastResource)?;
-            alternative_life = pay_life;
-            Some((source_id, ability_id, once, alt_mana))
         } else {
             None
         };
@@ -2692,114 +2720,100 @@ impl EffectWindow {
             }
             transformed_price.clone()
         } else if payment.use_alternative {
-            use crate::program::ConditionalCastCost;
-            let alternative = current_spell
-                .printed_text
-                .conditional_cost
-                .as_ref()
-                .ok_or(EffectError::InvalidCastResource)?;
-            let eligible = match alternative {
-                ConditionalCastCost::EndStep { kind, .. }
-                | ConditionalCastCost::EndStepExtra { kind, .. } => {
-                    *kind != crate::program::EndStepCast::Warp
-                        || source.zone() == ObjectZone::Hand(actor)
-                        || (from_graveyard
-                            && current_spell.printed_text.graveyard_self_cast.is_some())
-                }
-                ConditionalCastCost::Emerge { .. } => emerge_discount.is_some(),
-                ConditionalCastCost::Overload { .. }
-                | ConditionalCastCost::Cleave { .. }
-                | ConditionalCastCost::Evoke(_)
-                | ConditionalCastCost::EvokeExtra { .. } => true,
-                ConditionalCastCost::CastTransformed(_) => cast_transformed.is_some(),
-                ConditionalCastCost::Sneak { .. } => sneak_defender.is_some(),
-                ConditionalCastCost::Mutate(_) => cast_mutating,
-                ConditionalCastCost::MutateHybrid(costs) => cast_mutating && !costs.is_empty(),
-                ConditionalCastCost::Bestow { .. } => cast_bestowed,
-                ConditionalCastCost::Escape {
-                    exile,
-                    min_card_types,
-                    ..
-                } => {
-                    via_escape
-                        && if *min_card_types > 0 {
-                            escape_cards >= usize::from(*exile)
-                                && escape_distinct_card_types(&escape_card_ids)
-                                    >= usize::from(*min_card_types)
-                        } else {
-                            escape_cards == usize::from(*exile)
-                        }
-                }
-                ConditionalCastCost::Prowl(_) => self
-                    .cast_history
+            let has_temp_pay_life = current_spell.printed_text.conditional_cost.is_none()
+                && self.temporary_rules.iter().any(|active| {
+                    !active.consumed
+                        && active.resolved_players.contains(&actor)
+                        && matches!(
+                            &active.rule,
+                            crate::program::TemporaryRuleKind::NextSpellModifier {
+                                filter,
+                                cost_override: Some(
+                                    crate::program::NextSpellCostOverride::PayLifeEqualToManaValue
+                                ),
+                                ..
+                            } if filter.is_none_or(|f| {
+                                self.matches_object_filter(
+                                    f,
+                                    current_spell,
+                                    active.controller,
+                                    active.source_object,
+                                    &BTreeSet::new(),
+                                    &current,
+                                )
+                            })
+                        )
+                });
+            if has_temp_pay_life {
+                cost.clone()
+            } else {
+                use crate::program::ConditionalCastCost;
+                let alternative = current_spell
+                    .printed_text
+                    .conditional_cost
                     .as_ref()
-                    .and_then(|h| h.combat_types.get(&actor))
-                    .is_some_and(|types| {
-                        !types.is_disjoint(&current_spell.current_creature_subtypes)
-                    }),
-                ConditionalCastCost::Freerunning { .. } => self
-                    .cast_history
-                    .as_ref()
-                    .is_some_and(|h| h.freerunning.contains(&actor)),
-                ConditionalCastCost::Mayhem(_) => mayhem,
-                ConditionalCastCost::MayhemHybrid(costs) => mayhem && !costs.is_empty(),
-                ConditionalCastCost::ExileHandCards { .. } => required_hand_exiles > 0,
-                ConditionalCastCost::TapPermanents { .. } => required_taps > 0,
-                ConditionalCastCost::WebSlinging(_) => web_paid,
-                ConditionalCastCost::ControlsCommander(_) => {
-                    current.objects.values().any(|permanent| {
-                        permanent.zone == ObjectZone::Battlefield
-                            && permanent.controller == Some(actor)
-                            && self
-                                .window
-                                .cards()
-                                .get(permanent.object)
-                                .and_then(|card| card.card_id())
-                                .is_some_and(|id| self.commanders.contains_key(&id))
-                    })
-                }
-                ConditionalCastCost::Condition { condition, .. } => {
-                    let ctx = crate::characteristics::WorldEvalCtx {
-                        active_player: self.window.active_player(),
-                        step: turn.map(|t| t.position().step).or(self.current_step),
-                        participants: self.window.participants(),
-                        life: Some(&self.life),
-                        combat: self.combat.as_ref(),
-                        cards: self.window.cards(),
-                        programs: &self.programs,
-                        state: &self.characteristics,
-                        objects: &current.objects,
-                        source: spell,
-                        controller: actor,
-                        name_rules: &self.name_rules,
-                        trigger_subject: None,
-                        related_player: None,
-                        defending_player: None,
-                        mana: Some(&self.mana),
-                    };
-                    crate::characteristics::eval_world_condition(&ctx, condition)
-                }
-                ConditionalCastCost::Surge { .. } => {
-                    turn.is_some()
-                        && self
-                            .cast_history
-                            .as_ref()
-                            .is_some_and(|history| history.casters.contains(&actor))
-                }
-                ConditionalCastCost::Spectacle(_) => {
-                    turn.is_some()
-                        && self
-                            .cast_history
-                            .as_ref()
-                            .is_some_and(|history| history.lost_life.iter().any(|p| *p != actor))
-                }
-                ConditionalCastCost::Awaken { .. } | ConditionalCastCost::Impending { .. } => true,
-                ConditionalCastCost::Offering { .. } => offering_discount.is_some(),
-                ConditionalCastCost::Harmonize(_) => {
-                    from_graveyard || source.zone() == ObjectZone::Hand(actor)
-                }
-                ConditionalCastCost::Alternative { condition, .. } => {
-                    condition.as_deref().is_none_or(|cond| {
+                    .ok_or(EffectError::InvalidCastResource)?;
+                let eligible = match alternative {
+                    ConditionalCastCost::EndStep { kind, .. }
+                    | ConditionalCastCost::EndStepExtra { kind, .. } => {
+                        *kind != crate::program::EndStepCast::Warp
+                            || source.zone() == ObjectZone::Hand(actor)
+                            || (from_graveyard
+                                && current_spell.printed_text.graveyard_self_cast.is_some())
+                    }
+                    ConditionalCastCost::Emerge { .. } => emerge_discount.is_some(),
+                    ConditionalCastCost::Overload { .. }
+                    | ConditionalCastCost::Cleave { .. }
+                    | ConditionalCastCost::Evoke(_)
+                    | ConditionalCastCost::EvokeExtra { .. } => true,
+                    ConditionalCastCost::CastTransformed(_) => cast_transformed.is_some(),
+                    ConditionalCastCost::Sneak { .. } => sneak_defender.is_some(),
+                    ConditionalCastCost::Mutate(_) => cast_mutating,
+                    ConditionalCastCost::MutateHybrid(costs) => cast_mutating && !costs.is_empty(),
+                    ConditionalCastCost::Bestow { .. } => cast_bestowed,
+                    ConditionalCastCost::Escape {
+                        exile,
+                        min_card_types,
+                        ..
+                    } => {
+                        via_escape
+                            && if *min_card_types > 0 {
+                                escape_cards >= usize::from(*exile)
+                                    && escape_distinct_card_types(&escape_card_ids)
+                                        >= usize::from(*min_card_types)
+                            } else {
+                                escape_cards == usize::from(*exile)
+                            }
+                    }
+                    ConditionalCastCost::Prowl(_) => self
+                        .cast_history
+                        .as_ref()
+                        .and_then(|h| h.combat_types.get(&actor))
+                        .is_some_and(|types| {
+                            !types.is_disjoint(&current_spell.current_creature_subtypes)
+                        }),
+                    ConditionalCastCost::Freerunning { .. } => self
+                        .cast_history
+                        .as_ref()
+                        .is_some_and(|h| h.freerunning.contains(&actor)),
+                    ConditionalCastCost::Mayhem(_) => mayhem,
+                    ConditionalCastCost::MayhemHybrid(costs) => mayhem && !costs.is_empty(),
+                    ConditionalCastCost::ExileHandCards { .. } => required_hand_exiles > 0,
+                    ConditionalCastCost::TapPermanents { .. } => required_taps > 0,
+                    ConditionalCastCost::WebSlinging(_) => web_paid,
+                    ConditionalCastCost::ControlsCommander(_) => {
+                        current.objects.values().any(|permanent| {
+                            permanent.zone == ObjectZone::Battlefield
+                                && permanent.controller == Some(actor)
+                                && self
+                                    .window
+                                    .cards()
+                                    .get(permanent.object)
+                                    .and_then(|card| card.card_id())
+                                    .is_some_and(|id| self.commanders.contains_key(&id))
+                        })
+                    }
+                    ConditionalCastCost::Condition { condition, .. } => {
                         let ctx = crate::characteristics::WorldEvalCtx {
                             active_player: self.window.active_player(),
                             step: turn.map(|t| t.position().step).or(self.current_step),
@@ -2818,44 +2832,87 @@ impl EffectWindow {
                             defending_player: None,
                             mana: Some(&self.mana),
                         };
-                        crate::characteristics::eval_world_condition(&ctx, cond)
-                    })
-                }
-            };
-            if via_flashback || !eligible {
-                return Err(EffectError::InvalidCastResource);
-            }
-            if let ConditionalCastCost::EvokeExtra { mana, extra_costs }
-            | ConditionalCastCost::EndStepExtra {
-                mana, extra_costs, ..
-            }
-            | ConditionalCastCost::Alternative {
-                mana,
-                extra: extra_costs,
-                ..
-            } = alternative
-            {
-                let mut evoke_cost = mana.clone();
-                for extra in extra_costs {
-                    if let Some(sym) = evoke_hybrid_symbol(extra) {
-                        let slot = evoke_cost
-                            .required
-                            .entry(sym.first)
-                            .or_insert_with(|| 0.into());
-                        *slot = slot.plus(&1.into());
-                        evoke_hybrid_symbols.push(sym);
+                        crate::characteristics::eval_world_condition(&ctx, condition)
                     }
+                    ConditionalCastCost::Surge { .. } => {
+                        turn.is_some()
+                            && self
+                                .cast_history
+                                .as_ref()
+                                .is_some_and(|history| history.casters.contains(&actor))
+                    }
+                    ConditionalCastCost::Spectacle(_) => {
+                        turn.is_some()
+                            && self.cast_history.as_ref().is_some_and(|history| {
+                                history.lost_life.iter().any(|p| *p != actor)
+                            })
+                    }
+                    ConditionalCastCost::Awaken { .. } | ConditionalCastCost::Impending { .. } => {
+                        true
+                    }
+                    ConditionalCastCost::Offering { .. } => offering_discount.is_some(),
+                    ConditionalCastCost::Harmonize(_) => {
+                        from_graveyard || source.zone() == ObjectZone::Hand(actor)
+                    }
+                    ConditionalCastCost::Alternative { condition, .. } => {
+                        condition.as_deref().is_none_or(|cond| {
+                            let ctx = crate::characteristics::WorldEvalCtx {
+                                active_player: self.window.active_player(),
+                                step: turn.map(|t| t.position().step).or(self.current_step),
+                                participants: self.window.participants(),
+                                life: Some(&self.life),
+                                combat: self.combat.as_ref(),
+                                cards: self.window.cards(),
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &current.objects,
+                                source: spell,
+                                controller: actor,
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: None,
+                                defending_player: None,
+                                mana: Some(&self.mana),
+                            };
+                            crate::characteristics::eval_world_condition(&ctx, cond)
+                        })
+                    }
+                };
+                if via_flashback || !eligible {
+                    return Err(EffectError::InvalidCastResource);
                 }
-                evoke_cost
-            } else if let crate::program::ConditionalCastCost::Sneak {
-                mana,
-                hybrid_symbols,
-            } = alternative
-            {
-                evoke_hybrid_symbols.extend(hybrid_symbols.iter().copied());
-                mana.clone()
-            } else {
-                alternative.mana().clone()
+                if let ConditionalCastCost::EvokeExtra { mana, extra_costs }
+                | ConditionalCastCost::EndStepExtra {
+                    mana, extra_costs, ..
+                }
+                | ConditionalCastCost::Alternative {
+                    mana,
+                    extra: extra_costs,
+                    ..
+                } = alternative
+                {
+                    let mut evoke_cost = mana.clone();
+                    for extra in extra_costs {
+                        if let Some(sym) = evoke_hybrid_symbol(extra) {
+                            let slot = evoke_cost
+                                .required
+                                .entry(sym.first)
+                                .or_insert_with(|| 0.into());
+                            *slot = slot.plus(&1.into());
+                            evoke_hybrid_symbols.push(sym);
+                        }
+                    }
+                    evoke_cost
+                } else if let crate::program::ConditionalCastCost::Sneak {
+                    mana,
+                    hybrid_symbols,
+                } = alternative
+                {
+                    evoke_hybrid_symbols.extend(hybrid_symbols.iter().copied());
+                    mana.clone()
+                } else {
+                    alternative.mana().clone()
+                }
             }
         } else if let Some(sneak_mana) = &granted_graveyard_sneak {
             sneak_mana.clone()
@@ -2889,7 +2946,9 @@ impl EffectWindow {
                 continue;
             }
             if let crate::program::TemporaryRuleKind::NextSpellModifier {
-                filter, free: true, ..
+                filter,
+                cost_override: Some(override_kind),
+                ..
             } = &active.rule
                 && filter.is_none_or(|f| {
                     self.matches_object_filter(
@@ -2902,10 +2961,26 @@ impl EffectWindow {
                     )
                 })
             {
-                cost = ManaCost::free();
-                consumed_temp_rules.push(rule_idx);
-                next_spell_free_used = true;
-                break;
+                match override_kind {
+                    crate::program::NextSpellCostOverride::Free => {
+                        cost = ManaCost::free();
+                        consumed_temp_rules.push(rule_idx);
+                        next_spell_free_used = true;
+                        break;
+                    }
+                    crate::program::NextSpellCostOverride::PayLifeEqualToManaValue => {
+                        consumed_temp_rules.push(rule_idx);
+                        if payment.use_alternative
+                            || (payment.alternative_cost_source.is_some()
+                                && payment.alternative_cost_source == active.source_object)
+                        {
+                            cost = ManaCost::free();
+                            alternative_life = true;
+                            next_spell_free_used = true;
+                        }
+                        break;
+                    }
+                }
             }
         }
         if let Some(extra) = &flash_extra_mana {

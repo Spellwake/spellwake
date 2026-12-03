@@ -6546,6 +6546,7 @@ fn effect_group_wire(group: spellwake_engine::program::EffectSubject) -> Value {
         EffectSubject::TriggerSubject => json!("TriggerSubject"),
         EffectSubject::TriggeringAttackGroup => json!("TriggeringAttackGroup"),
         EffectSubject::AbilitySource => json!("AbilitySource"),
+        EffectSubject::EntryChosenPermanent => json!("EntryChosenPermanent"),
         EffectSubject::TargetObject => json!("TargetObject"),
         EffectSubject::Matching(filter) => {
             if let ObjectFilter::Clause(c) = filter {

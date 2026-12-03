@@ -12671,6 +12671,35 @@ pub(crate) fn lower_for_each_kind_of_counter_on(
         return emit_object_mutation(src_query, EngineObjectMutation::Counters(op), acc, ctx);
     }
 
+    if let v2::SubjectRef::OneOfThem(val_expr) = dest_subj
+        && value::lower_value_const(val_expr) == Some(1)
+    {
+        let pool_q = if let Some(slot) = ctx.resolve_one_of_them_binding() {
+            ObjectQuery::Bound(slot)
+        } else if let Some(slot) = ctx.last_moved_binding {
+            ObjectQuery::Bound(slot)
+        } else if ctx.bindings.has_created_tokens
+            || acc
+                .instructions
+                .iter()
+                .any(|ins| matches!(ins, Instruction::CreateTokens { .. }))
+        {
+            ObjectQuery::CreatedTokens
+        } else {
+            return Err(LoweringError::Unsupported("v2:subject:one-of-them"));
+        };
+        return emit_object_mutation(
+            pool_q,
+            EngineObjectMutation::Counters(CounterOp::EachKind(
+                EachCounterKindOp::ChooseRecipientFromObjects {
+                    from: Box::new(src_query),
+                },
+            )),
+            acc,
+            ctx,
+        );
+    }
+
     let dest_query = lower_mutation_subject_query(dest_subj, acc, ctx)?;
     emit_object_mutation(
         dest_query,

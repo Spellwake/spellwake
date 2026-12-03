@@ -2120,6 +2120,7 @@ struct ResolutionResults {
     /// Spells cast during this resolution (CR 608.2g), in cast order.
     cast_stack_entries_this_resolution: Vec<StackEntryId>,
     copied_stack_entries_this_resolution: Vec<StackEntryId>,
+    pub(crate) pending_counter_kinds: Option<Vec<CounterKind>>,
 }
 impl Default for ResolutionResults {
     fn default() -> Self {
@@ -2196,6 +2197,7 @@ impl Default for ResolutionResults {
             excess_damage_by_recipient: BTreeMap::new(),
             cast_stack_entries_this_resolution: Vec::new(),
             copied_stack_entries_this_resolution: Vec::new(),
+            pending_counter_kinds: None,
         }
     }
 }
@@ -8507,6 +8509,34 @@ impl EffectWindow {
                 }
                 reveals
             }
+            EntryTap::ChoosePermanent { .. } => {
+                let evaluated = self.evaluated_characteristics()?;
+                let filter = definition.entry_choice_filter.as_deref().copied();
+                let excluded = BTreeSet::new();
+                let eligible: Vec<ObjectId> = evaluated
+                    .objects
+                    .values()
+                    .filter(|p| {
+                        p.zone == ObjectZone::Battlefield
+                            && p.object != object
+                            && filter.is_none_or(|f| {
+                                self.matches_object_filter(
+                                    f,
+                                    p,
+                                    chooser,
+                                    Some(object),
+                                    &excluded,
+                                    &evaluated,
+                                )
+                            })
+                    })
+                    .map(|p| p.object)
+                    .collect();
+                if eligible.is_empty() {
+                    return Ok(None);
+                }
+                eligible
+            }
             EntryTap::ReadAhead { .. }
             | EntryTap::AlwaysChooseColor
             | EntryTap::AlwaysChooseColorExcept(_)
@@ -8601,6 +8631,14 @@ impl EffectWindow {
                 crate::land::EntryTap::ChooseTwoPlayers,
                 crate::land::EntryChoice::Players(players),
             ) => self.valid_distinct_players(players),
+            (
+                crate::land::EntryTap::ChoosePermanent { optional: true, .. },
+                crate::land::EntryChoice::Reveal(None),
+            ) => true,
+            (
+                crate::land::EntryTap::ChoosePermanent { .. },
+                crate::land::EntryChoice::Reveal(Some(object)),
+            ) => frame.eligible_reveals.contains(&object),
             (
                 crate::land::EntryTap::UnlessRevealHandLandType(_, _)
                 | crate::land::EntryTap::UnlessRevealHandSubtype { .. },

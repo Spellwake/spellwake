@@ -1880,6 +1880,15 @@ pub enum NextSpellCastKeyword {
     Storm,
 }
 
+/// Cost override applied by [`TemporaryRuleKind::NextSpellModifier`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NextSpellCostOverride {
+    /// Cast without paying its mana cost.
+    Free,
+    /// Optional alternative cost: pay life equal to the spell's mana value (CR 118.9).
+    PayLifeEqualToManaValue,
+}
+
 /// Event that triggers a [`TemporaryRuleKind::ExileReplacement`] rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TemporaryExileTrigger {
@@ -1961,7 +1970,7 @@ pub enum TemporaryRuleKind {
     NextSpellModifier {
         player: ResolvingPlayer,
         filter: Option<ObjectFilter>,
-        free: bool,
+        cost_override: Option<NextSpellCostOverride>,
         keyword: Option<KeywordAbility>,
         cast_keyword: Option<NextSpellCastKeyword>,
         affinity_filter: Option<ObjectFilter>,
@@ -2165,7 +2174,7 @@ impl TemporaryRuleKind {
         Self::NextSpellModifier {
             player: ResolvingPlayer::Controller,
             filter,
-            free: true,
+            cost_override: Some(NextSpellCostOverride::Free),
             keyword: None,
             cast_keyword: None,
             affinity_filter: None,
@@ -2181,7 +2190,7 @@ impl TemporaryRuleKind {
         Self::NextSpellModifier {
             player: ResolvingPlayer::Controller,
             filter: Some(filter),
-            free: false,
+            cost_override: None,
             keyword: Some(keyword),
             cast_keyword: None,
             affinity_filter: None,
@@ -2197,7 +2206,7 @@ impl TemporaryRuleKind {
         Self::NextSpellModifier {
             player: ResolvingPlayer::Controller,
             filter: Some(filter),
-            free: false,
+            cost_override: None,
             keyword: None,
             cast_keyword: Some(keyword),
             affinity_filter: None,
@@ -2217,7 +2226,7 @@ impl TemporaryRuleKind {
         Self::NextSpellModifier {
             player,
             filter: Some(spell_filter),
-            free: false,
+            cost_override: None,
             keyword: None,
             cast_keyword: None,
             affinity_filter: Some(affinity_filter),
@@ -10170,7 +10179,7 @@ impl ExecutableBody {
             TemporaryRuleKind::NextSpellModifier {
                 player,
                 filter,
-                free,
+                cost_override,
                 keyword,
                 cast_keyword,
                 affinity_filter,
@@ -10178,7 +10187,7 @@ impl ExecutableBody {
                 entry_counters,
                 entry_tapped,
             } => {
-                if !*free
+                if cost_override.is_none()
                     && keyword.is_none()
                     && cast_keyword.is_none()
                     && affinity_filter.is_none()

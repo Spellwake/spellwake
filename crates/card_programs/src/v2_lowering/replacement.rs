@@ -1102,7 +1102,7 @@ pub(crate) fn lower_temporary_replacement(
                     TemporaryRuleKind::NextSpellModifier {
                         player: ResolvingPlayer::Controller,
                         filter: None,
-                        free: false,
+                        cost_override: None,
                         keyword: None,
                         cast_keyword: None,
                         affinity_filter: None,
@@ -1133,7 +1133,7 @@ pub(crate) fn lower_temporary_replacement(
                     TemporaryRuleKind::NextSpellModifier {
                         player: ResolvingPlayer::Controller,
                         filter: None,
-                        free: false,
+                        cost_override: None,
                         keyword: None,
                         cast_keyword: None,
                         affinity_filter: None,
@@ -2624,22 +2624,34 @@ fn lower_as_enters(
                             i += 1;
                             continue;
                         }
-                        let attach_next = matches!(
-                            effects.get(i + 1),
-                            Some(v2::Effect::MutateObject {
-                                subject,
-                                mutation: v2::ObjectMutation::AttachTo(target),
-                                duration: v2::Duration::Permanent | v2::Duration::Instant,
-                            }) if is_self_or_entry_anaphora(subject)
-                                && matches!(target.as_ref(), v2::SubjectRef::Anaphora(_))
-                        );
-                        if try_lower_as_enters_choose_permanent(
-                            subj,
-                            false,
-                            attach_next,
-                            program,
-                            ctx,
-                        )? {
+                        let is_self_attach = |eff: &v2::Effect| {
+                            matches!(
+                                eff,
+                                v2::Effect::MutateObject {
+                                    subject,
+                                    mutation: v2::ObjectMutation::AttachTo(target),
+                                    duration: v2::Duration::Permanent | v2::Duration::Instant,
+                                } if is_self_or_entry_anaphora(subject)
+                                    && matches!(target.as_ref(), v2::SubjectRef::Anaphora(_))
+                            )
+                        };
+                        let attach_next = match effects.get(i + 1) {
+                            Some(eff) if is_self_attach(eff) => true,
+                            Some(v2::Effect::IfPrevious {
+                                succeeded: true,
+                                body,
+                            }) if body.len() == 1 && is_self_attach(&body[0]) => true,
+                            _ => false,
+                        };
+                        if (attach_next || i + 1 == effects.len())
+                            && try_lower_as_enters_choose_permanent(
+                                subj,
+                                false,
+                                attach_next,
+                                program,
+                                ctx,
+                            )?
+                        {
                             i += if attach_next { 2 } else { 1 };
                             continue;
                         }
@@ -3223,8 +3235,30 @@ fn try_lower_as_enters_choose_permanent(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<bool> {
-    let _ = (subj, optional, attach_to_chosen, program, ctx);
-    Ok(false)
+    if !matches!(program.kind, ProgramKind::Permanent(_))
+        || program.entry_choice_filter.is_some()
+        || program.permanent().is_some_and(|p| p.entry_tap.is_some())
+    {
+        return Ok(false);
+    }
+    let v2::SubjectRef::Group(flt) = subj else {
+        return Ok(false);
+    };
+    if !flt.zones.is_empty() || flt.any_card || flt.any_spell || flt.is_ability {
+        return Ok(false);
+    }
+    let Ok(ef) = lower_object_filter(flt, ctx) else {
+        return Ok(false);
+    };
+    set_entry_tap(
+        program,
+        EntryTap::ChoosePermanent {
+            optional,
+            attach_to_chosen,
+        },
+    )?;
+    program.entry_choice_filter = Some(Box::new(ef));
+    Ok(true)
 }
 
 fn is_self_put_onto_battlefield_body(body: &[v2::Effect]) -> bool {

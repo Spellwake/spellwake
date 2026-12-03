@@ -2746,6 +2746,9 @@ impl EffectWindow {
         {
             next.window.mark_entry_cannot_be_copied(entry);
         }
+        if let Some(chosen) = self.characteristics.entry_chosen_permanent(source) {
+            next.window.record_entry_chosen_permanent(entry, chosen);
+        }
         for key in consumed_first_each_turn {
             next.source_cast_uses.insert(key);
         }
