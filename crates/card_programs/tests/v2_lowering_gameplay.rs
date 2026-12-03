@@ -80295,3 +80295,614 @@ fn wave_b39_dynamic_protection_opal_titan_gains_triggering_spell_colors() {
         "White Swords to Plowshares must exile Opal Titan"
     );
 }
+
+#[test]
+fn wave_c42_canal_courier_attack_different_players_3p() {
+    let vocab = test_vocab();
+    let charlie = SeatId(2);
+    let canal_courier = compile_card(
+        &vocab,
+        "Canal Courier",
+        "Creature — Human Rogue",
+        Some("{5}{U}"),
+        Some(("3", "5")),
+        "When this creature enters, you become the monarch.\nWhenever this creature and another creature attack different players, this creature can't be blocked this combat.",
+    );
+    assert_eq!(
+        canal_courier.triggered.len(),
+        2,
+        "Canal Courier must lower both ETB monarch and attack-different-players triggers"
+    );
+    assert!(canal_courier.activated.is_empty());
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let filler = compile_card(&vocab, "Wastes", "Basic Land", None, None, "");
+
+    let build_3p = |vocab: &Arc<CreatureTypeVocabulary>| {
+        let mut cards = vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: canal_courier.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ];
+        let mut next_id = 100u64;
+        for seat in [ALICE, BOB, charlie] {
+            for _ in 0..5 {
+                cards.push(SeedCard {
+                    card: CardId(next_id),
+                    owner: seat,
+                    destination: ObjectDestination::LibraryBottom,
+                    program: filler.clone(),
+                });
+                next_id += 1;
+            }
+        }
+        let names = Arc::new(NameRules::literal_names());
+        let context = GameContext::new(
+            "v2-lowering-gameplay".into(),
+            vocab.rules_revision().into(),
+            "0000000000000000000000000000000000000000000000000000000000000000".into(),
+            "v2-lowering-gameplay-v1".into(),
+            "v2-lowering-gameplay".into(),
+            vocab.id(),
+            names.id(),
+        )
+        .expect("context");
+        let seed = GameSeed::with_uniform_life(
+            vec![ALICE, BOB, charlie],
+            charlie,
+            cards,
+            vec![CardId(1), CardId(2), CardId(3), CardId(4)],
+            Vec::new(),
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            Arc::clone(vocab),
+            names,
+        );
+        let mut g = GameState::initialize_scheduled(
+            GameId(1),
+            context,
+            seed,
+            TurnStart {
+                number: 1,
+                step: Step::End,
+            },
+        )
+        .expect("init 3p game")
+        .into_state();
+        while !matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            g = pass(&g);
+        }
+        g
+    };
+
+    // Case A: Canal Courier and Bear both attack BOB (same player) -> trigger must NOT fire.
+    {
+        let mut g = build_3p(&vocab);
+        let courier_id = object(&g, 1).id();
+        let bear_id = object(&g, 2).id();
+        let blocker_id = object(&g, 3).id();
+        g = reply(
+            &g,
+            DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: courier_id,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bear_id,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+            ]),
+        );
+        assert!(
+            g.execution().window().entries().is_empty(),
+            "Canal Courier must NOT trigger when both creatures attack the same player"
+        );
+        while !matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Blockers(_)
+            ))
+        ) {
+            g = pass(&g);
+        }
+        let pending = g.pending_decision().expect("expected blockers decision");
+        let block_res = g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: pending.chooser(),
+            command: GameCommand::Reply {
+                decision: pending.id(),
+                choice: DecisionReply::DeclareBlockers(vec![
+                    spellwake_engine::combat::BlockDeclaration {
+                        blocker: blocker_id,
+                        attacker: courier_id,
+                    },
+                ]),
+            },
+        });
+        assert!(
+            block_res.is_ok(),
+            "Bob must be able to block Canal Courier when it did not trigger: {block_res:?}"
+        );
+    }
+
+    // Case B: Canal Courier and Bear #2 attack BOB, while Bear #1 attacks CHARLIE (different players) -> trigger FIRES!
+    {
+        let mut g = build_3p(&vocab);
+        let courier_id = object(&g, 1).id();
+        let bear_id = object(&g, 2).id();
+        let blocker_id = object(&g, 3).id();
+        let bear2_id = object(&g, 4).id();
+        g = reply(
+            &g,
+            DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: courier_id,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bear_id,
+                    defender: charlie,
+                    defending_planeswalker: None,
+                },
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bear2_id,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+            ]),
+        );
+        assert_eq!(
+            g.execution().window().entries().len(),
+            1,
+            "Canal Courier must trigger when it and another creature attack different players"
+        );
+        // Resolve the trigger (3 players pass priority).
+        g = pass(&g);
+        g = pass(&g);
+        g = pass(&g);
+        assert!(g.execution().window().entries().is_empty());
+        while !matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Blockers(_)
+            ))
+        ) {
+            g = pass(&g);
+        }
+        let pending = g.pending_decision().expect("expected blockers decision");
+        let block_courier = g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: pending.chooser(),
+            command: GameCommand::Reply {
+                decision: pending.id(),
+                choice: DecisionReply::DeclareBlockers(vec![
+                    spellwake_engine::combat::BlockDeclaration {
+                        blocker: blocker_id,
+                        attacker: courier_id,
+                    },
+                ]),
+            },
+        });
+        assert!(
+            block_courier.is_err(),
+            "Bob must NOT be able to block Canal Courier after its unblockable trigger resolves"
+        );
+        let block_bear2 = g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: pending.chooser(),
+            command: GameCommand::Reply {
+                decision: pending.id(),
+                choice: DecisionReply::DeclareBlockers(vec![
+                    spellwake_engine::combat::BlockDeclaration {
+                        blocker: blocker_id,
+                        attacker: bear2_id,
+                    },
+                ]),
+            },
+        });
+        assert!(
+            block_bear2.is_ok(),
+            "Bob must still be able to block Bear #2: {block_bear2:?}"
+        );
+    }
+}
+
+#[test]
+fn wave_c42_zevlor_delayed_single_opponent_spell_copy_retarget_3p() {
+    let vocab = test_vocab();
+    let charlie = SeatId(2);
+    let zevlor = compile_card(
+        &vocab,
+        "Zevlor, Elturel Exile",
+        "Legendary Creature — Human Warrior",
+        Some("{1}{U}{B}{R}"),
+        Some(("4", "2")),
+        "Haste\n{2}, {T}: When you next cast an instant or sorcery spell that targets only a single opponent or a single permanent an opponent controls this turn, for each other opponent, choose that player or a permanent they control, copy that spell, and the copy targets the chosen player or permanent.",
+    );
+    assert_eq!(
+        zevlor.activated.len(),
+        1,
+        "Zevlor must lower its {{2}}, {{T}} activated ability"
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let filler = compile_card(&vocab, "Wastes", "Basic Land", None, None, "");
+
+    let run_scenario = |choose_charlie_creature: bool| {
+        let mut cards = vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: zevlor.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: charlie,
+                destination: ObjectDestination::Battlefield {
+                    controller: charlie,
+                },
+                program: hill_giant.clone(),
+            },
+        ];
+        let mut next_id = 100u64;
+        for seat in [ALICE, BOB, charlie] {
+            for _ in 0..5 {
+                cards.push(SeedCard {
+                    card: CardId(next_id),
+                    owner: seat,
+                    destination: ObjectDestination::LibraryBottom,
+                    program: filler.clone(),
+                });
+                next_id += 1;
+            }
+        }
+        let names = Arc::new(NameRules::literal_names());
+        let context = GameContext::new(
+            "v2-lowering-gameplay".into(),
+            vocab.rules_revision().into(),
+            "0000000000000000000000000000000000000000000000000000000000000000".into(),
+            "v2-lowering-gameplay-v1".into(),
+            "v2-lowering-gameplay".into(),
+            vocab.id(),
+            names.id(),
+        )
+        .expect("context");
+        let seed = GameSeed::with_uniform_life(
+            vec![ALICE, BOB, charlie],
+            ALICE,
+            cards,
+            vec![CardId(1), CardId(4)],
+            vec![FloatingMana {
+                player: ALICE,
+                mana_type: ManaType::Red,
+                amount: 6.into(),
+            }],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            Arc::clone(&vocab),
+            names,
+        );
+        let mut g = GameState::initialize_scheduled(
+            GameId(1),
+            context,
+            seed,
+            TurnStart {
+                number: 1,
+                step: Step::PrecombatMain,
+            },
+        )
+        .expect("init 3p game")
+        .into_state();
+
+        let zevlor_id = object(&g, 1).id();
+        let zevlor_ab = g
+            .execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(zevlor_id)
+            .unwrap()
+            .abilities
+            .activated[0];
+        let bolt1_id = object(&g, 2).id();
+        let bolt2_id = object(&g, 3).id();
+        let charlie_giant_id = object(&g, 4).id();
+
+        // Activate Zevlor's {2}, {T} ability and resolve it (3 players pass).
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateUntargetedAbility {
+                source: zevlor_id,
+                ability: zevlor_ab,
+                payment: pay_mana(&[(ManaType::Red, 2)]),
+            },
+        )
+        .into_state();
+        g = pass(&g);
+        g = pass(&g);
+        g = pass(&g);
+        assert!(g.execution().window().entries().is_empty());
+
+        // Cast Lightning Bolt #1 targeting Bob -> Zevlor's delayed trigger fires!
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: bolt1_id,
+                target: Some(TargetRef::Player(BOB)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state();
+        assert_eq!(
+            g.execution().window().entries().len(),
+            2,
+            "Zevlor's delayed trigger must fire on Alice's next instant/sorcery targeting a single opponent"
+        );
+
+        // Resolve Zevlor's delayed trigger (3 players pass) -> prompts Alice to choose a permanent Charlie controls (or 0 to choose Charlie).
+        g = pass(&g);
+        g = pass(&g);
+        g = pass(&g);
+        assert!(
+            matches!(
+                g.pending_decision().map(|d| d.frame()),
+                Some(RuleFrame::PromptChoice(_))
+            ),
+            "Zevlor's trigger must prompt Alice to choose Charlie or a permanent Charlie controls, got {:?}",
+            g.pending_decision().map(|d| d.frame())
+        );
+        let chosen = if choose_charlie_creature {
+            vec![charlie_giant_id]
+        } else {
+            Vec::new()
+        };
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(chosen)),
+        );
+
+        // Now stack should have the original Lightning Bolt (targeting Bob) + the copy (targeting Charlie or Charlie's Giant).
+        assert_eq!(
+            g.execution().window().entries().len(),
+            2,
+            "Zevlor must put 1 copy of Lightning Bolt onto the stack for the other opponent (Charlie)"
+        );
+        // Resolve the copy (3 passes), then the original Bolt (3 passes).
+        g = pass(&g);
+        g = pass(&g);
+        g = pass(&g);
+        g = pass(&g);
+        g = pass(&g);
+        g = pass(&g);
+
+        if choose_charlie_creature {
+            assert_eq!(
+                life(&g, BOB),
+                17.into(),
+                "Bob must take 3 damage from original Bolt"
+            );
+            assert_eq!(
+                life(&g, charlie),
+                20.into(),
+                "Charlie must stay at 20 when copy targeted Charlie's Giant"
+            );
+            assert_eq!(
+                object(&g, 4).zone(),
+                ObjectZone::Graveyard(charlie),
+                "Charlie's 3/3 Hill Giant must die to the copied Lightning Bolt"
+            );
+        } else {
+            assert_eq!(
+                life(&g, BOB),
+                17.into(),
+                "Bob must take 3 damage from original Bolt"
+            );
+            assert_eq!(
+                life(&g, charlie),
+                17.into(),
+                "Charlie must take 3 damage from the copied Bolt targeting Charlie"
+            );
+            assert_eq!(
+                object(&g, 4).zone(),
+                ObjectZone::Battlefield,
+                "Charlie's Hill Giant must remain untouched"
+            );
+        }
+
+        // Cast Lightning Bolt #2 targeting Bob -> Zevlor's one-shot delayed trigger must NOT fire again!
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: bolt2_id,
+                target: Some(TargetRef::Player(BOB)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state();
+        assert_eq!(
+            g.execution().window().entries().len(),
+            1,
+            "Zevlor's delayed trigger is one-shot and must NOT fire on a second spell"
+        );
+    };
+
+    run_scenario(true);
+    run_scenario(false);
+}
+
+#[test]
+fn wave_c42_game_of_chaos_doubling_stakes_coin_flip_loop() {
+    let vocab = test_vocab();
+    let game_of_chaos = compile_card(
+        &vocab,
+        "Game of Chaos",
+        "Sorcery",
+        Some("{R}{R}{R}"),
+        None,
+        "Flip a coin. If you win the flip, you gain 1 life and target opponent loses 1 life, and you decide whether to flip again. If you lose the flip, you lose 1 life and that opponent gains 1 life, and that player decides whether to flip again. Double the life stakes with each flip.",
+    );
+    assert!(
+        matches!(
+            game_of_chaos.kind,
+            spellwake_engine::program::ProgramKind::Spell(_)
+        ),
+        "Game of Chaos must lower as a valid Spell program"
+    );
+
+    // Entropy stream: flip 1 = 1 (Alice wins: +1/-1, Alice decides), flip 2 = 0 (Alice loses: -2/+2, Bob decides),
+    // flip 3 = 1 (Alice wins: +4/-4, Alice declines to stop).
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: game_of_chaos,
+        }],
+        &[(ALICE, ManaType::Red, 3)],
+        vec![1, 0, 1],
+    );
+    let goc_id = object(&g, 1).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: goc_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    // Begin resolving Game of Chaos -> Flip 1 (stakes = 1): Alice wins (21 vs 19), Alice decides to flip again.
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 21.into(), "Flip 1 win: Alice gains 1 life");
+    assert_eq!(life(&g, BOB), 19.into(), "Flip 1 win: Bob loses 1 life");
+    assert_eq!(
+        g.pending_decision().map(|d| d.chooser()),
+        Some(ALICE),
+        "Flip 1 winner (Alice) must decide whether to flip again"
+    );
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+
+    // Flip 2 (stakes = 2): Alice loses (19 vs 21), Bob decides to flip again.
+    assert_eq!(
+        life(&g, ALICE),
+        19.into(),
+        "Flip 2 loss: Alice loses 2 life"
+    );
+    assert_eq!(life(&g, BOB), 21.into(), "Flip 2 loss: Bob gains 2 life");
+    assert_eq!(
+        g.pending_decision().map(|d| d.chooser()),
+        Some(BOB),
+        "Flip 2 winner (Bob) must decide whether to flip again"
+    );
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+
+    // Flip 3 (stakes = 4): Alice wins (23 vs 17), Alice declines to stop.
+    assert_eq!(life(&g, ALICE), 23.into(), "Flip 3 win: Alice gains 4 life");
+    assert_eq!(life(&g, BOB), 17.into(), "Flip 3 win: Bob loses 4 life");
+    assert_eq!(
+        g.pending_decision().map(|d| d.chooser()),
+        Some(ALICE),
+        "Flip 3 winner (Alice) must decide whether to flip again"
+    );
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+
+    assert!(
+        g.pending_decision().is_none(),
+        "No pending decision after declining to flip again"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Game of Chaos must finish resolving into Alice's graveyard"
+    );
+    assert_eq!(life(&g, ALICE), 23.into());
+    assert_eq!(life(&g, BOB), 17.into());
+}

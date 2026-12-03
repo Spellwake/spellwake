@@ -193,6 +193,7 @@ pub enum StackOpKind {
         copy_controller: Option<PlayerSelector>,
         exceptions: Option<Box<crate::program::CopyExceptions>>,
         forced_target: Option<Box<crate::toolbox::ObjectQuery>>,
+        forced_target_player: Option<PlayerSelector>,
     },
     /// Copy the selected stack object for each other legal target matching `filter`
     /// (and optionally each other player when `include_players` is true).
@@ -411,6 +412,7 @@ impl StackOpSpec {
                 copy_controller,
                 exceptions: None,
                 forced_target: None,
+                forced_target_player: None,
             },
         }
     }
@@ -452,6 +454,7 @@ impl StackOpSpec {
                 copy_controller: None,
                 exceptions: None,
                 forced_target: None,
+                forced_target_player: None,
             },
         }
     }
@@ -469,6 +472,7 @@ impl StackOpSpec {
                 copy_controller: None,
                 exceptions: None,
                 forced_target: None,
+                forced_target_player: None,
             },
         }
     }
@@ -502,6 +506,7 @@ impl StackOpSpec {
                 copy_controller,
                 exceptions: None,
                 forced_target: None,
+                forced_target_player: None,
             },
         }
     }

@@ -3756,6 +3756,15 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 4z. Doubling-stakes iterative coin-flip loop (CR 705.1, e.g. Game of Chaos):
+        //     `FlipCoin`, `if WonCoinFlip { gain N, target opp loses N, you decide flip again }`,
+        //     `if LostCoinFlip { lose N, that player gains N, that player decides flip again }`,
+        //     `DoubleLifeStakesWithEachFlip`.
+        if let Some(next_i) = try_lower_doubling_stakes_coin_flip_loop(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 5. Fuse `Optional` with inline mana payment or follow-up `IfPrevious` / `ReflexiveTrigger`.
         {
             let prev_len = acc.instructions.len();
@@ -15197,6 +15206,47 @@ fn lower_prompt_choice(
                     if parts.len() == 2
                         && matches!(
                             (&parts[0], &parts[1]),
+                            (v2::SubjectRef::Player(_), v2::SubjectRef::Group(_))
+                        ) =>
+                {
+                    let (v2::SubjectRef::Player(p_ref), v2::SubjectRef::Group(flt)) =
+                        (&parts[0], &parts[1])
+                    else {
+                        unreachable!()
+                    };
+                    let _ = lower_player_selector(*p_ref, acc, ctx)?;
+                    let query = atoms::lower_subject_to_query(
+                        &v2::SubjectRef::Group(flt.clone()),
+                        acc,
+                        ctx,
+                    )?;
+                    let obj_slot = ctx.alloc_binding()?;
+                    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: chooser_sel,
+                        domain: PromptDomain::Objects {
+                            query,
+                            min: Box::new(EngineValueExpr::literal(0)),
+                            max: Box::new(EngineValueExpr::literal(1)),
+                            constraint: None,
+                            max_total_power: None,
+                            min_total_power: None,
+                            hidden: false,
+                            append_bindings: false,
+                        },
+                        category: ChoiceCategory::Generic,
+                        bind_to: obj_slot,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: false,
+                        option_branches: Vec::new(),
+                    })));
+                    ctx.last_moved_binding = Some(obj_slot);
+                    return Ok(());
+                }
+                v2::SubjectRef::Compound(parts)
+                    if parts.len() == 2
+                        && matches!(
+                            (&parts[0], &parts[1]),
                             (
                                 v2::SubjectRef::TargetPlayer {
                                     count: v2::TargetCount::Exact(1),
@@ -23674,6 +23724,248 @@ fn lower_delayed_step_owner(
     }
 }
 
+fn try_lower_doubling_stakes_coin_flip_loop(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if i + 3 >= effects.len() {
+        return Ok(None);
+    }
+    let (
+        v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::FlipCoin),
+            duration: v2::Duration::Instant,
+        },
+        v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::PlayerCheck {
+                    player: v2::PlayerRef::You,
+                    kind: v2::PlayerConditionKind::WonCoinFlip,
+                },
+            then_body: won_body,
+            else_body: won_else,
+        },
+        v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::PlayerCheck {
+                    player: v2::PlayerRef::You,
+                    kind: v2::PlayerConditionKind::LostCoinFlip,
+                },
+            then_body: lost_body,
+            else_body: lost_else,
+        },
+        v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::DoubleLifeStakesWithEachFlip),
+            duration: v2::Duration::Instant,
+        },
+    ) = (
+        &effects[i],
+        &effects[i + 1],
+        &effects[i + 2],
+        &effects[i + 3],
+    )
+    else {
+        return Ok(None);
+    };
+    if !won_else.is_empty() || !lost_else.is_empty() {
+        return Ok(None);
+    }
+    let [
+        v2::Effect::AdjustLife {
+            player: v2::PlayerRef::You,
+            amount: v2::ValueExpr::Const(won_gain),
+            op: v2::LifeOp::Gain,
+        },
+        v2::Effect::AdjustLife {
+            player: v2::PlayerRef::TargetOpponent,
+            amount: v2::ValueExpr::Const(won_lose),
+            op: v2::LifeOp::Lose,
+        },
+        v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::DecideWhetherToFlipAgain),
+            duration: v2::Duration::Instant,
+        },
+    ] = won_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::AdjustLife {
+            player: v2::PlayerRef::You,
+            amount: v2::ValueExpr::Const(lost_lose),
+            op: v2::LifeOp::Lose,
+        },
+        v2::Effect::AdjustLife {
+            player: v2::PlayerRef::ThatPlayer,
+            amount: v2::ValueExpr::Const(lost_gain),
+            op: v2::LifeOp::Gain,
+        },
+        v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::ThatPlayer,
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::DecideWhetherToFlipAgain),
+            duration: v2::Duration::Instant,
+        },
+    ] = lost_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    if *won_gain <= 0 || won_gain != won_lose || won_gain != lost_lose || won_gain != lost_gain {
+        return Ok(None);
+    }
+
+    acc.register_target(
+        BodyTarget::Player {
+            opponents_only: true,
+        },
+        v2::TargetCount::Exact(1),
+    )?;
+    ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+
+    let stakes_slot = ctx.alloc_binding()?;
+    let continue_slot = ctx.alloc_binding()?;
+    let stakes_key = StateTrackKeySpec {
+        scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+            ResolvingPlayer::Controller,
+        ))),
+        name: format!("v2:coin_flip_stakes:{}", stakes_slot.0),
+    };
+    let continue_key = StateTrackKeySpec {
+        scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+            ResolvingPlayer::Controller,
+        ))),
+        name: format!("v2:coin_flip_continue:{}", continue_slot.0),
+    };
+
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(stakes_key.clone()),
+        op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(i64::from(*won_gain)))),
+    });
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(continue_key.clone()),
+        op: StateTrackOp::Clear,
+    });
+
+    let stakes_expr = EngineValueExpr::StateTrackInt(Box::new(stakes_key.clone()));
+    let double_stakes =
+        EngineValueExpr::Add(Box::new(stakes_expr.clone()), Box::new(stakes_expr.clone()));
+
+    let loop_ins = vec![
+        // 0: reset continue flag before each flip
+        Instruction::UpdateStateTrack {
+            key: Box::new(continue_key.clone()),
+            op: StateTrackOp::Clear,
+        },
+        // 1: controller flips a coin
+        Instruction::MutatePlayer(Box::new(MutatePlayerSpec::flip_coins(
+            ResolvingPlayer::Controller,
+            spellwake_engine::program::CoinFlipMode::Single,
+            None,
+            None,
+            None,
+        ))),
+        // 2: if lost (LastCoinFlipWon < 1), jump to lost branch (9)
+        Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::EventValue(EventValueKind::LastCoinFlipWon)),
+                op: Comparison::GreaterOrEqual,
+                right: Box::new(EngineValueExpr::literal(1)),
+            }),
+            destination: 9,
+        },
+        // 3: won branch -> controller gains stakes
+        Instruction::AdjustLife(Box::new(AdjustLifeSpec::gain(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            stakes_expr.clone(),
+        ))),
+        // 4: won branch -> target opponent loses stakes
+        Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+            PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer),
+            EngineLifeOp::Lose(stakes_expr.clone()),
+        ))),
+        // 5: controller decides whether to flip again
+        Instruction::OptionalSequence {
+            chooser: ResolvingPlayer::Controller,
+            instructions: 2,
+        },
+        // 6: mark continue = 1
+        Instruction::UpdateStateTrack {
+            key: Box::new(continue_key.clone()),
+            op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+        },
+        // 7: double stakes
+        Instruction::UpdateStateTrack {
+            key: Box::new(stakes_key.clone()),
+            op: StateTrackOp::SetInt(Box::new(double_stakes.clone())),
+        },
+        // 8: jump past lost branch to end of loop body (14)
+        Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::literal(0)),
+                op: Comparison::Equal,
+                right: Box::new(EngineValueExpr::literal(1)),
+            }),
+            destination: 14,
+        },
+        // 9: lost branch -> controller loses stakes
+        Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            EngineLifeOp::Lose(stakes_expr.clone()),
+        ))),
+        // 10: lost branch -> target opponent gains stakes
+        Instruction::AdjustLife(Box::new(AdjustLifeSpec::gain(
+            PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer),
+            stakes_expr,
+        ))),
+        // 11: target opponent decides whether to flip again
+        Instruction::OptionalSequence {
+            chooser: ResolvingPlayer::TargetPlayer,
+            instructions: 2,
+        },
+        // 12: mark continue = 1
+        Instruction::UpdateStateTrack {
+            key: Box::new(continue_key.clone()),
+            op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+        },
+        // 13: double stakes
+        Instruction::UpdateStateTrack {
+            key: Box::new(stakes_key.clone()),
+            op: StateTrackOp::SetInt(Box::new(double_stakes)),
+        },
+    ];
+
+    acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+        body: ExecutableBody::new(BodyTarget::None, loop_ins),
+        count: None,
+        continue_if: Some(EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::StateTrackInt(Box::new(
+                continue_key.clone(),
+            ))),
+            op: Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+        }),
+        check_before_first: false,
+        optional_repeat_by: None,
+        reset_continue_slot: None,
+        max_iterations: 64,
+        completed_iterations: 0,
+    })));
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(stakes_key),
+        op: StateTrackOp::Clear,
+    });
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(continue_key),
+        op: StateTrackOp::Clear,
+    });
+
+    Ok(Some(i + 4))
+}
+
 fn lower_delayed_trigger(
     delayed: &v2::DelayedTriggerKind,
     body: &[v2::Effect],
@@ -24143,7 +24435,13 @@ fn lower_delayed_trigger(
             Ok(())
         }
         v2::DelayedTriggerKind::Event(trig_spec) => {
-            lower_delayed_event_trigger(trig_spec, false, None, body, explicit_expiry, acc, ctx)
+            let one_shot = trig_spec.events.iter().any(|ev| {
+                matches!(
+                    ev,
+                    v2::TriggerEvent::NextSpellCastTargetingSingleOpponent { .. }
+                )
+            });
+            lower_delayed_event_trigger(trig_spec, one_shot, None, body, explicit_expiry, acc, ctx)
         }
         v2::DelayedTriggerKind::NextAction { player, event } => {
             if matches!(

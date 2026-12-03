@@ -4171,9 +4171,39 @@ fn lower_single_trigger_event(
                 TriggerGrouping::EachOccurrence,
             ))
         }
-        v2::TriggerEvent::SubjectAndOthersAttackRelation { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:trigger-subject-and-others-attack-relation",
-        )),
+        v2::TriggerEvent::SubjectAndOthersAttackRelation {
+            subject,
+            filter,
+            min_others,
+            same_target,
+        } => {
+            let (subjects, grouping) = lower_trigger_subject_list(subject, ctx)?;
+            let other_obj = super::filter::lower_object_filter(filter, ctx)?;
+            let Some(other_filter) =
+                spellwake_engine::program::SpellTargetObjectFilter::try_from_object_filter(
+                    other_obj,
+                )
+            else {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:trigger-subject-and-others-attack-relation",
+                ));
+            };
+            let min_others = *min_others;
+            let specs = subjects
+                .into_iter()
+                .map(|subj| {
+                    EngineTriggerSpec::new(EngineTriggerEvent::Attacks {
+                        subject: subj,
+                        mode: AttackTriggerMode::WithOthersTargetRelation {
+                            min_others,
+                            same_target: *same_target,
+                            other_filter,
+                        },
+                    })
+                })
+                .collect();
+            Ok((specs, grouping))
+        }
         v2::TriggerEvent::PayOptionalCostTimes { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:trigger-pay-optional-cost-times",
         )),
@@ -4218,9 +4248,29 @@ fn lower_single_trigger_event(
                 TriggerGrouping::EachOccurrence,
             ))
         }
-        v2::TriggerEvent::NextSpellCastTargetingSingleOpponent { .. } => {
-            Err(LoweringError::Unsupported(
-                "v2:stage4c:trigger-next-spell-cast-targeting-single-opponent",
+        v2::TriggerEvent::NextSpellCastTargetingSingleOpponent { player, filter } => {
+            let caster =
+                lower_trigger_player_scope(*player, ctx.source_is_aura || ctx.source_is_equipment)?;
+            let mut spell_filter = super::filter::lower_spell_filter(filter, ctx)?;
+            let opp_perm = spellwake_engine::program::SpellTargetObjectFilter {
+                controller: ControllerFilter::Opponent,
+                ..Default::default()
+            };
+            spell_filter.target_shape =
+                spellwake_engine::program::SpellTargetShape::TargetingPlayerOrObject {
+                    player: spellwake_engine::program::PlayerRelation::Opponent,
+                    object: opp_perm,
+                    single_target_only: true,
+                };
+            Ok((
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::SpellCast {
+                    caster,
+                    filter: spell_filter,
+                    self_cast: false,
+                    include_copy: false,
+                    min_mana_value: None,
+                })],
+                TriggerGrouping::EachOccurrence,
             ))
         }
         v2::TriggerEvent::EquipmentAttachedThisWay { .. } => Err(LoweringError::Unsupported(

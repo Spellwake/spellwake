@@ -735,6 +735,7 @@ impl EffectWindow {
                                         copy_controller: None,
                                         exceptions: None,
                                         forced_target: None,
+                                        forced_target_player: None,
                                     },
                                 },
                             ))],

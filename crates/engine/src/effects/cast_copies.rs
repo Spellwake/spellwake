@@ -504,13 +504,15 @@ impl EffectWindow {
     }
 
     /// Deterministically change a target of `original` on the stack to the concrete object
-    /// resolved by `new_target_query`, respecting CR 115.7a/d (no-op if no legal replacement).
+    /// resolved by `new_target_query` (or fallback player resolved by `fallback_player`),
+    /// respecting CR 115.7a/d (no-op if no legal replacement).
     pub(super) fn resolve_fixed_retarget(
         &self,
         resolving: &StackEntry,
         original: StackEntryId,
         single_target_only: bool,
-        new_target_query: &crate::toolbox::ObjectQuery,
+        new_target_query: Option<&crate::toolbox::ObjectQuery>,
+        fallback_player: Option<&crate::toolbox::PlayerSelector>,
     ) -> Result<Option<Vec<TargetChoice>>, EffectError> {
         let Some(target_entry) = self.window.entries().iter().find(|s| s.id() == original) else {
             return Ok(None);
@@ -519,16 +521,34 @@ impl EffectWindow {
         if bound_targets.is_empty() || (single_target_only && bound_targets.len() != 1) {
             return Ok(None);
         }
-        let candidates = self.eval_object_query_at(
-            resolving.controller(),
-            Some(resolving),
-            new_target_query,
-            self.resolution_cursor(),
-        )?;
-        let Some(&new_obj_id) = candidates.first() else {
+        let mut new_ref: Option<TargetRef> = None;
+        if let Some(query) = new_target_query {
+            let candidates = self.eval_object_query_at(
+                resolving.controller(),
+                Some(resolving),
+                query,
+                self.resolution_cursor(),
+            )?;
+            if let Some(&new_obj_id) = candidates.first() {
+                new_ref = Some(TargetRef::Object(new_obj_id));
+            }
+        }
+        if new_ref.is_none()
+            && let Some(player_sel) = fallback_player
+        {
+            let players = self.eval_player_selector_at(
+                resolving.controller(),
+                Some(resolving),
+                player_sel,
+                self.resolution_cursor(),
+            )?;
+            if let Some(&seat) = players.first() {
+                new_ref = Some(TargetRef::Player(seat));
+            }
+        }
+        let Some(new_ref) = new_ref else {
             return Ok(None);
         };
-        let new_ref = TargetRef::Object(new_obj_id);
         let evaluated = self.evaluated_characteristics()?;
         let source = self.spell_or_ability_source(target_entry, &evaluated);
 
