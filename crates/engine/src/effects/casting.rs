@@ -2586,6 +2586,13 @@ impl EffectWindow {
             }
             let mut price = if ov.without_paying_mana_cost {
                 ManaCost::free()
+            } else if ov.pay_suspend_cost {
+                program
+                    .exile_action
+                    .as_ref()
+                    .and_then(crate::program::ExileAction::suspend_mana_cost)
+                    .ok_or(EffectError::InvalidCastResource)?
+                    .clone()
             } else {
                 if matches!(&program.kind, ProgramKind::Spell(s) if s.uncastable_mana_cost) {
                     return Err(EffectError::NotCastableSpell);

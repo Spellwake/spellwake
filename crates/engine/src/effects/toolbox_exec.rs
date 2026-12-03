@@ -446,6 +446,69 @@ impl EffectWindow {
                     }
                 }
             }
+            ContinuousPayload::RotateControl {
+                from_left,
+                direction_binding,
+            } => {
+                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())? {
+                    let effective_from_left = direction_binding
+                        .and_then(|slot| {
+                            self.resolution_cursor()
+                                .and_then(|cur| cur.env.get(slot))
+                                .and_then(|v| match v {
+                                    crate::toolbox::ExecValue::OptionIndex(0) => Some(true),
+                                    crate::toolbox::ExecValue::OptionIndex(1) => Some(false),
+                                    _ => None,
+                                })
+                        })
+                        .unwrap_or(*from_left);
+                    let selected = match &spec.selector {
+                        Some(query) => self.eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            query,
+                            self.resolution_cursor(),
+                        )?,
+                        None => Vec::new(),
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    // Snapshot all current controllers before applying any control change so the
+                    // rotation is simultaneous per CR 613.1b.
+                    let mut by_new_controller: BTreeMap<SeatId, BTreeSet<ObjectId>> =
+                        BTreeMap::new();
+                    for obj in selected {
+                        let Some(cur_ctrl) = evaluated
+                            .get(obj)
+                            .filter(|o| o.zone == ObjectZone::Battlefield)
+                            .and_then(|o| o.controller)
+                        else {
+                            continue;
+                        };
+                        // If each player gains control of objects controlled by the player to their
+                        // left (effective_from_left == true), each object controlled by `cur_ctrl`
+                        // moves to the player to `cur_ctrl`'s right (!effective_from_left).
+                        if let Some(new_ctrl) =
+                            self.window.seating_neighbor(cur_ctrl, !effective_from_left)
+                        {
+                            by_new_controller.entry(new_ctrl).or_default().insert(obj);
+                        }
+                    }
+                    for (new_ctrl, affected) in by_new_controller {
+                        if !affected.is_empty() {
+                            self.modify_objects_for_duration(
+                                entry,
+                                index,
+                                affected,
+                                crate::characteristics::ResolvedParts(vec![
+                                    crate::characteristics::ResolvedPart::Control(new_ctrl),
+                                ]),
+                                resolved_dur.clone(),
+                                ctx.append,
+                            )?;
+                        }
+                    }
+                }
+            }
             ContinuousPayload::CombatAction(kind) => {
                 let affected: Vec<ObjectId> =
                     locked_objects.unwrap_or_default().into_iter().collect();
@@ -2074,7 +2137,11 @@ impl EffectWindow {
                 Ok(StepOutcome::Next(Instruction::StackOp(spec)))
             }
             Instruction::StackOp(spec)
-                if !spec.requires_stack_target() && !spec.is_interactive_copy_or_retarget() =>
+                if matches!(
+                    spec.op,
+                    crate::toolbox::StackOpKind::RetargetAtRandom { .. }
+                ) || (!spec.requires_stack_target()
+                    && !spec.is_interactive_copy_or_retarget()) =>
             {
                 self.execute_non_targeted_stack_op(ctx, entry, index, &spec)
             }

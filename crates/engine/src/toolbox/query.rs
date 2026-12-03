@@ -60,6 +60,13 @@ pub enum PlayerSelector {
         base: Box<PlayerSelector>,
         designation: PlayerDesignation,
     },
+    /// Active seating neighbor of each seat produced by `base`: `left == true` selects the
+    /// player to their left (next in turn order), `left == false` selects the player to their
+    /// right (previous in turn order).
+    SeatingNeighbor {
+        base: Box<PlayerSelector>,
+        left: bool,
+    },
 }
 
 /// Game-wide player designation tested by [`PlayerSelector::WithDesignation`].
@@ -117,6 +124,7 @@ impl PlayerSelector {
             | Self::WithDesignation { base, .. } => base.uses_target(),
             Self::AttackedByController => false,
             Self::Union(sels) => sels.iter().any(Self::uses_target),
+            Self::SeatingNeighbor { base, .. } => base.uses_target(),
         }
     }
 
@@ -156,6 +164,7 @@ impl PlayerSelector {
                 }
                 Ok(())
             }
+            Self::SeatingNeighbor { base, .. } => base.validate_vocabulary(vocabulary),
         }
     }
 }

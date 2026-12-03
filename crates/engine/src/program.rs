@@ -149,6 +149,15 @@ impl ExileAction {
             Self::SuspendX { price, x_symbols } => *x_symbols > 0 && price.valid(),
         }
     }
+
+    /// Return the suspend mana cost if this exile action is a suspend ability (CR 702.62a).
+    #[must_use]
+    pub fn suspend_mana_cost(&self) -> Option<&ManaCost> {
+        match self {
+            Self::Suspend { price, .. } | Self::SuspendX { price, .. } => Some(price),
+            Self::Foretell(_) => None,
+        }
+    }
 }
 /// Permanent spell alternatives which create a delayed end-step trigger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -4420,7 +4429,8 @@ fn validate_toolbox_player_selector(
         }
         PlayerSelector::StatExtremum { base, .. }
         | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
-        | PlayerSelector::WithDesignation { base, .. } => {
+        | PlayerSelector::WithDesignation { base, .. }
+        | PlayerSelector::SeatingNeighbor { base, .. } => {
             validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
         PlayerSelector::AttackedByController => Ok(None),
@@ -8730,7 +8740,8 @@ impl ExecutableBody {
                                 },
                             )
                         }
-                        (StackTargetSelector::Targeted, StackOpKind::GainControl) => {
+                        (StackTargetSelector::Targeted, StackOpKind::GainControl)
+                        | (StackTargetSelector::Targeted, StackOpKind::RetargetAtRandom { .. }) => {
                             Some(OperandFamily::Spell)
                         }
                         (

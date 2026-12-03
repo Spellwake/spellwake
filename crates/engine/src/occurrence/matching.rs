@@ -562,7 +562,9 @@ pub(super) fn matches_evaluated_permanent(
             | crate::program::ControllerFilter::TargetOpponent
             | crate::program::ControllerFilter::ActivePlayer
             | crate::program::ControllerFilter::DefendingPlayer
-            | crate::program::ControllerFilter::FirstTargetController => false,
+            | crate::program::ControllerFilter::FirstTargetController
+            | crate::program::ControllerFilter::PlayerToLeft
+            | crate::program::ControllerFilter::PlayerToRight => false,
             crate::program::ControllerFilter::EnchantedPlayer => {
                 enchanted_player.is_some_and(|seat| candidate.controller == Some(seat))
             }
@@ -588,7 +590,9 @@ pub(super) fn matches_evaluated_permanent(
             | crate::program::ControllerFilter::TargetOpponent
             | crate::program::ControllerFilter::ActivePlayer
             | crate::program::ControllerFilter::DefendingPlayer
-            | crate::program::ControllerFilter::FirstTargetController => false,
+            | crate::program::ControllerFilter::FirstTargetController
+            | crate::program::ControllerFilter::PlayerToLeft
+            | crate::program::ControllerFilter::PlayerToRight => false,
             crate::program::ControllerFilter::EnchantedPlayer => {
                 enchanted_player == Some(candidate.owner)
             }

@@ -435,6 +435,12 @@ impl EffectWindow {
                     | ControllerFilter::OwnerOpponent => seat != controller,
                     ControllerFilter::Player(req) => seat == req,
                     ControllerFilter::ActivePlayer => seat == self.window.active_player(),
+                    ControllerFilter::PlayerToLeft => {
+                        self.window.seating_neighbor(controller, true) == Some(seat)
+                    }
+                    ControllerFilter::PlayerToRight => {
+                        self.window.seating_neighbor(controller, false) == Some(seat)
+                    }
                     _ => true,
                 }
             };
@@ -1026,6 +1032,13 @@ impl EffectWindow {
                 {
                     if Some(opp) != excluded {
                         out.push(opp);
+                    }
+                }
+            }
+            PlayerSelector::SeatingNeighbor { base, left } => {
+                for seat in self.eval_player_selector_at(controller, entry, base, cursor)? {
+                    if let Some(neighbor) = self.window.seating_neighbor(seat, *left) {
+                        out.push(neighbor);
                     }
                 }
             }

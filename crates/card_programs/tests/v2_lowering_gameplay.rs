@@ -74220,3 +74220,630 @@ fn wave_b36_elkin_lair_delayed_unplayed_exile_cleanup_live_gameplay() {
         "Because Bob played the exiled card, Elkin Lair's delayed end-step trigger must NOT put it into his graveyard"
     );
 }
+
+#[test]
+fn wave_c39_seating_neighbor_control_transfer_3p() {
+    let vocab = test_vocab();
+    let charlie = SeatId(2);
+    let purse = compile_card(
+        &vocab,
+        "Bucknard's Everfull Purse",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{1}, {T}: Roll a d4 and create a number of Treasure tokens equal to the result. The player to your right gains control of this artifact.",
+    );
+    let rope = compile_card(
+        &vocab,
+        "Hithlain Rope",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "This artifact can't be sacrificed.\n{1}, {T}: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle. The player to your right gains control of this artifact.\n{2}, {T}: Draw a card. The player to your right gains control of this artifact.",
+    );
+    let brawl = compile_card(
+        &vocab,
+        "Barroom Brawl",
+        "Sorcery",
+        Some("{2}{R}"),
+        None,
+        "Target creature you control fights target creature the opponent to your left controls. Then that player may copy this spell and may choose new targets for the copy.",
+    );
+    assert!(
+        rope.activated.len() == 2,
+        "Hithlain Rope must lower both activated abilities"
+    );
+    assert!(
+        matches!(brawl.kind, spellwake_engine::program::ProgramKind::Spell(_)),
+        "Barroom Brawl must lower as a valid Spell program"
+    );
+
+    let filler = compile_card(&vocab, "Wastes", "Basic Land", None, None, "");
+    let mut cards = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Battlefield { controller: ALICE },
+        program: purse,
+    }];
+    let mut next_id = 100u64;
+    for seat in [ALICE, BOB, charlie] {
+        for _ in 0..5 {
+            cards.push(SeedCard {
+                card: CardId(next_id),
+                owner: seat,
+                destination: ObjectDestination::LibraryBottom,
+                program: filler.clone(),
+            });
+            next_id += 1;
+        }
+    }
+    let names = Arc::new(NameRules::literal_names());
+    let ctx = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut g = GameState::initialize_scheduled(
+        GameId(1),
+        ctx,
+        GameSeed::with_uniform_life(
+            vec![ALICE, BOB, charlie],
+            ALICE,
+            cards,
+            vec![CardId(1)],
+            vec![FloatingMana {
+                player: ALICE,
+                mana_type: ManaType::Colourless,
+                amount: 1.into(),
+            }],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            Arc::clone(&vocab),
+            names,
+        ),
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("init 3-player game")
+    .into_state();
+
+    let purse_id = object(&g, 1).id();
+    let purse_ab = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(purse_id)
+        .unwrap()
+        .abilities
+        .activated[0];
+
+    // Alice activates Bucknard's Everfull Purse in [ALICE, BOB, CHARLIE] seating order.
+    // Deterministic entropy [0] rolls a 1 on d4 -> creates 1 Treasure token -> transfers control
+    // to the player to Alice's right, which is CHARLIE (NOT Bob).
+    g = g.with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![0]));
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: purse_id,
+            ability: purse_ab,
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    // All 3 players pass priority to resolve the ability.
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "stack should be empty; pending={:?}",
+        g.pending_decision().map(|d| d.frame())
+    );
+
+    let new_ctrl = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(purse_id)
+        .unwrap()
+        .controller;
+    assert_eq!(
+        new_ctrl,
+        Some(charlie),
+        "In [ALICE, BOB, CHARLIE] seating order, player to Alice's right must be Charlie"
+    );
+}
+
+#[test]
+fn wave_c39_simultaneous_directional_control_rotation_3p() {
+    let vocab = test_vocab();
+    let charlie = SeatId(2);
+    use spellwake_card_programs::custom_card::{
+        CustomCardCompileInput, CustomCardFaceRules, compile_custom_card,
+    };
+    let aminatou_input = CustomCardCompileInput {
+        layout: "normal".to_string(),
+        rarity: "mythic".to_string(),
+        faces: vec![CustomCardFaceRules {
+            name: "Aminatou, the Fateshifter".to_string(),
+            mana_cost: Some("{W}{U}{B}".to_string()),
+            type_line: "Legendary Planeswalker \u{2014} Aminatou".to_string(),
+            oracle_text: "+1: Draw a card, then put a card from your hand on top of your library.\n\u{2212}1: Exile another target permanent you own, then return it to the battlefield under your control.\n\u{2212}6: Choose left or right. Each player gains control of all nonland permanents other than Aminatou controlled by the next player in the chosen direction.\nAminatou, the Fateshifter can be your commander.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: Some("7".to_string()),
+            defense: None,
+            color_indicator: None,
+        }],
+    };
+    let aminatou = *compile_custom_card(&aminatou_input, &vocab)
+        .program
+        .expect("Aminatou, the Fateshifter should lower cleanly");
+    let inniaz = compile_card(
+        &vocab,
+        "Inniaz, the Gale Force",
+        "Legendary Creature \u{2014} Angel",
+        Some("{3}{W}{U}"),
+        Some(("4", "4")),
+        "Flying\n{2}{W/U}: Attacking creatures with flying get +1/+1 until end of turn.\nWhenever three or more creatures you control with flying attack, each player gains control of a nonland permanent of your choice controlled by the player to their right.",
+    );
+    assert!(
+        !inniaz.triggered.is_empty(),
+        "Inniaz, the Gale Force must lower its triggered control-rotation ability"
+    );
+    let bear_a = compile_card(
+        &vocab,
+        "Alice Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear_b = compile_card(
+        &vocab,
+        "Bob Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear_c = compile_card(
+        &vocab,
+        "Charlie Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let filler = compile_card(&vocab, "Wastes", "Basic Land", None, None, "");
+
+    let mut cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: aminatou,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: bear_a,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: bear_b,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: charlie,
+            destination: ObjectDestination::Battlefield {
+                controller: charlie,
+            },
+            program: bear_c,
+        },
+    ];
+    let mut next_id = 100u64;
+    for seat in [ALICE, BOB, charlie] {
+        for _ in 0..5 {
+            cards.push(SeedCard {
+                card: CardId(next_id),
+                owner: seat,
+                destination: ObjectDestination::LibraryBottom,
+                program: filler.clone(),
+            });
+            next_id += 1;
+        }
+    }
+    let names = Arc::new(NameRules::literal_names());
+    let ctx = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut g = GameState::initialize_scheduled(
+        GameId(1),
+        ctx,
+        GameSeed::with_uniform_life(
+            vec![ALICE, BOB, charlie],
+            ALICE,
+            cards,
+            vec![CardId(2), CardId(3), CardId(4)],
+            vec![
+                FloatingMana {
+                    player: ALICE,
+                    mana_type: ManaType::White,
+                    amount: 1.into(),
+                },
+                FloatingMana {
+                    player: ALICE,
+                    mana_type: ManaType::Blue,
+                    amount: 1.into(),
+                },
+                FloatingMana {
+                    player: ALICE,
+                    mana_type: ManaType::Black,
+                    amount: 1.into(),
+                },
+            ],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            Arc::clone(&vocab),
+            names,
+        ),
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("init 3-player game")
+    .into_state();
+
+    // Cast Aminatou from hand so it enters the battlefield with 7 loyalty counters.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 1),
+                    (ManaType::Blue, 1),
+                    (ManaType::Black, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+
+    let ami_id = object(&g, 1).id();
+    let ami_ult = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(ami_id)
+        .unwrap()
+        .abilities
+        .activated[2];
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: ami_id,
+            ability: ami_ult,
+            payment: None,
+        },
+    )
+    .into_state();
+    // Pass all 3 players to resolve -6 -> prompts Alice to choose Left (0) or Right (1).
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(_))
+        ),
+        "Aminatou -6 must prompt Alice to choose Left or Right"
+    );
+    // Choose Left (option 0): each player gains control of all nonland permanents other than
+    // Aminatou controlled by the player to their left:
+    // Alice gets Bob's Bear, Bob gets Charlie's Bear, Charlie gets Alice's Bear (simultaneously!).
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    assert_eq!(
+        eval.get(ami_id).unwrap().controller,
+        Some(ALICE),
+        "Aminatou must stay under Alice's control ('other than Aminatou')"
+    );
+    assert_eq!(
+        eval.get(object(&g, 3).id()).unwrap().controller,
+        Some(ALICE),
+        "Choosing Left: Alice must gain control of Bob's Bear"
+    );
+    assert_eq!(
+        eval.get(object(&g, 4).id()).unwrap().controller,
+        Some(BOB),
+        "Choosing Left: Bob must gain control of Charlie's Bear"
+    );
+    assert_eq!(
+        eval.get(object(&g, 2).id()).unwrap().controller,
+        Some(charlie),
+        "Choosing Left: Charlie must gain control of Alice's Bear simultaneously"
+    );
+}
+
+#[test]
+fn wave_c39_face_of_boe_pay_suspend_cost_instead_of_mana_cost() {
+    let vocab = test_vocab();
+    let face_of_boe = compile_card(
+        &vocab,
+        "The Face of Boe",
+        "Legendary Creature \u{2014} Human Advisor",
+        Some("{1}{U}{R}{W}"),
+        Some(("0", "4")),
+        "Haste\n{T}: You may cast a spell with suspend from your hand. If you do, pay its suspend cost rather than its mana cost. Activate only as a sorcery.",
+    );
+    let ancestral_vision = compile_card(
+        &vocab,
+        "Ancestral Vision",
+        "Sorcery",
+        None,
+        None,
+        "Suspend 4\u{2014}{U} (Rather than cast this card from your hand, pay {U} and exile it with four time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)\nTarget player draws three cards.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: face_of_boe,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ancestral_vision,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+        10,
+    );
+
+    let boe_id = object(&g, 1).id();
+    let vision_id = object(&g, 2).id();
+    let boe_ab = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(boe_id)
+        .unwrap()
+        .abilities
+        .activated[0];
+
+    // Activate The Face of Boe ({T}) during Alice's precombat main phase (sorcery speed).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: boe_id,
+            ability: boe_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Choose Ancestral Vision from hand to cast by paying its suspend cost ({U}).
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(_))
+        ),
+        "The Face of Boe must prompt Alice to optionally cast a suspend spell from hand"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![vision_id])),
+    );
+
+    // Ancestral Vision is now on the stack (cast, NOT suspended in exile!).
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Ancestral Vision must be on the stack after paying its suspend cost via The Face of Boe"
+    );
+    // Resolve Ancestral Vision -> Alice draws 3 cards!
+    g = pass(&g);
+    g = pass(&g);
+    let alice_hand_count = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        alice_hand_count, 3,
+        "Resolving Ancestral Vision cast via The Face of Boe must draw 3 cards"
+    );
+}
+
+#[test]
+fn wave_c39_chefs_kiss_retarget_at_random_excluding_controller() {
+    let vocab = test_vocab();
+    let chefs_kiss = compile_card(
+        &vocab,
+        "Chef's Kiss",
+        "Instant",
+        Some("{1}{R}{R}"),
+        None,
+        "Gain control of target spell that targets only a single permanent or player. Copy it, then reselect the targets at random for the spell and the copy. The new targets can't be you or a permanent you control.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let alice_bear = compile_card(
+        &vocab,
+        "Alice Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bob_bear = compile_card(
+        &vocab,
+        "Bob Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: chefs_kiss,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: alice_bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Colourless, 1),
+            (BOB, ManaType::Red, 1),
+        ],
+        8,
+    );
+
+    // Alice passes priority so Bob can cast Lightning Bolt targeting Alice.
+    g = pass(&g);
+    let bolt_obj_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bolt_obj_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bolt_entry_id = g.execution().window().entries()[0].id();
+
+    // Bob passes priority -> Alice casts Chef's Kiss targeting Bob's Lightning Bolt.
+    g = pass(&g);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Stack(bolt_entry_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    // Resolve Chef's Kiss!
+    g = pass(&g);
+    g = pass(&g);
+
+    // Both the original Lightning Bolt and its copy must now be on the stack controlled by Alice,
+    // and NEITHER may target Alice or Alice's Bear!
+    let entries = g.execution().window().entries();
+    assert_eq!(
+        entries.len(),
+        2,
+        "Chef's Kiss must leave both the original Lightning Bolt and its copy on the stack"
+    );
+    let alice_bear_id = object(&g, 3).id();
+    for entry in entries {
+        assert_eq!(
+            entry.controller(),
+            ALICE,
+            "Alice must control both the stolen Lightning Bolt and its copy"
+        );
+        let tgt = entry.targets().targets()[0].choice().target;
+        assert_ne!(
+            tgt,
+            TargetRef::Player(ALICE),
+            "Chef's Kiss new target must not be Alice"
+        );
+        assert_ne!(
+            tgt,
+            TargetRef::Object(alice_bear_id),
+            "Chef's Kiss new target must not be a permanent Alice controls"
+        );
+    }
+
+    // Resolve both Bolts and verify Alice took 0 damage (still at 20 life).
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "Alice must take 0 damage after Chef's Kiss redirects both Bolts away from Alice"
+    );
+}

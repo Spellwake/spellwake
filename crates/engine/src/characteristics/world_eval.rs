@@ -1261,7 +1261,9 @@ fn matches_world_clause_with_loop(
             ctx.state.attachments.get(&ctx.source),
             Some(TargetRef::Player(seat)) if p.controller == Some(*seat)
         ),
-        ControllerFilter::FirstTargetController => false,
+        ControllerFilter::FirstTargetController
+        | ControllerFilter::PlayerToLeft
+        | ControllerFilter::PlayerToRight => false,
     };
     if !controller_ok {
         return false;
@@ -1285,7 +1287,9 @@ fn matches_world_clause_with_loop(
             ctx.state.attachments.get(&ctx.source),
             Some(TargetRef::Player(seat)) if p.owner == *seat
         ),
-        ControllerFilter::FirstTargetController => false,
+        ControllerFilter::FirstTargetController
+        | ControllerFilter::PlayerToLeft
+        | ControllerFilter::PlayerToRight => false,
     };
     if !owner_ok {
         return false;

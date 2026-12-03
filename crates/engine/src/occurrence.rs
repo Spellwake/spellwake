@@ -4623,7 +4623,9 @@ fn additional_trigger_count(
             | crate::program::ControllerFilter::TargetOpponent
             | crate::program::ControllerFilter::ActivePlayer
             | crate::program::ControllerFilter::DefendingPlayer
-            | crate::program::ControllerFilter::FirstTargetController => false,
+            | crate::program::ControllerFilter::FirstTargetController
+            | crate::program::ControllerFilter::PlayerToLeft
+            | crate::program::ControllerFilter::PlayerToRight => false,
         }
     }
     fn matches_multiplier_object(

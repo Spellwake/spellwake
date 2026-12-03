@@ -739,6 +739,10 @@ pub enum ControllerFilter {
     Player(SeatId),
     /// Controlled by an opponent of the related player (or of a concrete seat once bound).
     OpponentOf(Option<SeatId>),
+    /// Controlled by the active player immediately to the left (next in turn order) of the acting player.
+    PlayerToLeft,
+    /// Controlled by the active player immediately to the right (previous in turn order) of the acting player.
+    PlayerToRight,
 }
 
 /// Dynamic anchor for Copy-preserving stat comparisons on [`PowerFilter`], [`ToughnessFilter`],
@@ -4494,7 +4498,9 @@ impl ObjectFilter {
                 | ControllerFilter::TargetOpponent
                 | ControllerFilter::ActivePlayer
                 | ControllerFilter::DefendingPlayer
-                | ControllerFilter::FirstTargetController => false,
+                | ControllerFilter::FirstTargetController
+                | ControllerFilter::PlayerToLeft
+                | ControllerFilter::PlayerToRight => false,
                 ControllerFilter::EnchantedPlayer => matches!(
                     source.attached_to,
                     Some(crate::targets::TargetRef::Player(seat))
@@ -4522,7 +4528,9 @@ impl ObjectFilter {
                 | ControllerFilter::TargetOpponent
                 | ControllerFilter::ActivePlayer
                 | ControllerFilter::DefendingPlayer
-                | ControllerFilter::FirstTargetController => false,
+                | ControllerFilter::FirstTargetController
+                | ControllerFilter::PlayerToLeft
+                | ControllerFilter::PlayerToRight => false,
                 ControllerFilter::EnchantedPlayer => matches!(
                     source.attached_to,
                     Some(crate::targets::TargetRef::Player(seat))

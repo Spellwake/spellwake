@@ -104,6 +104,16 @@ pub enum ContinuousPayload {
         power: spellwake_contracts::RulesInteger,
         toughness: spellwake_contracts::RulesInteger,
     },
+    /// CR 613.1b: Simultaneously rotate control of objects matching `spec.selector` around the
+    /// seating order so each active participant gains control of objects controlled by their
+    /// neighbor in the given direction (`from_left == true` means from the player to their left;
+    /// `from_left == false` means from the player to their right). When `direction_binding` is
+    /// `Some(slot)`, reads `ExecValue::OptionIndex` (`0` = Left, `1` = Right), falling back to
+    /// `from_left`.
+    RotateControl {
+        from_left: bool,
+        direction_binding: Option<super::BindingId>,
+    },
 }
 
 impl ContinuousPayload {
@@ -113,6 +123,7 @@ impl ContinuousPayload {
             Self::Static(_)
             | Self::ScalePt { .. }
             | Self::OrderedIndexBoost { .. }
+            | Self::RotateControl { .. }
             | Self::CombatAction(_)
             | Self::Emblem(_) => false,
             Self::ResolvedParts(parts) => parts.0.iter().any(|part| match part {
@@ -192,7 +203,7 @@ impl ContinuousPayload {
                     .map_err(|_| DefinitionError::InvalidInstruction)
             }
             Self::SkipStep { player, .. } => player.validate_vocabulary(vocabulary),
-            Self::OrderedIndexBoost { .. } => Ok(()),
+            Self::OrderedIndexBoost { .. } | Self::RotateControl { .. } => Ok(()),
             Self::Static(_)
             | Self::TemporaryRule(_)
             | Self::ResolvedParts(_)
