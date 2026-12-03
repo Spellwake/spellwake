@@ -3129,6 +3129,13 @@ fn apply_predicates_to_clause(
                                 .flags
                                 .union(ObjectFilterFlags::ATTACKED_OPPONENT_THIS_TURN);
                         }
+                        v2::PlayerRef::ThatPlayer
+                            if ctx.in_loop_player && clause.turn_history.is_none() =>
+                        {
+                            clause.turn_history = Some(
+                                spellwake_engine::program::ObjectTurnHistory::AttackedLoopPlayer,
+                            );
+                        }
                         _ => {
                             return Err(LoweringError::Unsupported(
                                 "v2:filter:pred:attacked-player-this-turn",

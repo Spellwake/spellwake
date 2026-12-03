@@ -3010,7 +3010,6 @@ impl CharacteristicState {
         self.players_who_lost_game.len()
     }
 
-    #[allow(dead_code)]
     pub(crate) fn record_attacked_by_object_this_turn(
         &mut self,
         victim: SeatId,

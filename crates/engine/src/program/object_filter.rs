@@ -1825,6 +1825,8 @@ pub enum ObjectTurnHistory {
     EnlistedThisTurn,
     /// Creature was forced to attack (goaded or must-attack) during the current turn/combat (e.g. Firkraag).
     HadToAttackThisTurn,
+    /// Creature attacked the current loop player directly this turn (CR 508.5; e.g. Angel of Destiny).
+    AttackedLoopPlayer,
 }
 
 /// Sticker kind filter predicate on an [`ObjectClause`] (Unfinity sticker kinds).

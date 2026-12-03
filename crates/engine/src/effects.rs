@@ -13502,6 +13502,32 @@ impl EffectWindow {
         }
         if matches!(
             clause.turn_history,
+            Some(crate::program::ObjectTurnHistory::AttackedLoopPlayer)
+        ) {
+            let loop_player = self.resolution_cursor().and_then(|c| {
+                c.env
+                    .players(crate::toolbox::BindingId::LOOP_PLAYER)
+                    .first()
+                    .copied()
+                    .or(c.results.loop_player)
+            });
+            let attacked_loop = loop_player.is_some_and(|seat| {
+                self.characteristics
+                    .attacked_by_objects_this_turn
+                    .get(&seat)
+                    .is_some_and(|ids| ids.contains(&id))
+                    || self.combat.as_ref().is_some_and(|c| {
+                        c.attacker(id).is_some_and(|a| {
+                            a.defending_planeswalker().is_none() && a.defender() == seat
+                        })
+                    })
+            });
+            if !attacked_loop {
+                return false;
+            }
+        }
+        if matches!(
+            clause.turn_history,
             Some(crate::program::ObjectTurnHistory::AttackingMostLifePlayer)
         ) {
             let ok = self.combat.as_ref().is_some_and(|combat| {

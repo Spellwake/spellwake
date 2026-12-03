@@ -7530,6 +7530,7 @@ pub(crate) fn matches_object_filter_state_flags(
             crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn
             | crate::program::ObjectTurnHistory::CrewedSourceThisTurn
             | crate::program::ObjectTurnHistory::AttackingMostLifePlayer
+            | crate::program::ObjectTurnHistory::AttackedLoopPlayer
             | crate::program::ObjectTurnHistory::TappedForSourceAbilitiesThisTurn => true,
         });
         if !matched {

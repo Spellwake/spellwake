@@ -65778,10 +65778,11 @@ fn wave_a30_flaming_gambit_optional_redirect_damage_to_own_creature() {
         ALICE,
         GameCommand::CastWithResources {
             spell: fg_a,
-            target: Some(TargetRef::Player(BOB)),
+            target: None,
             payment: CastingPayment {
                 mana: pay_mana(&[(ManaType::Red, 5)]),
                 chosen_x: Some(4.into()),
+                slot_targets: vec![vec![TargetRef::Player(BOB)]],
                 ..Default::default()
             },
         },
@@ -65846,10 +65847,11 @@ fn wave_a30_flaming_gambit_optional_redirect_damage_to_own_creature() {
         ALICE,
         GameCommand::CastWithResources {
             spell: fg_b,
-            target: Some(TargetRef::Player(BOB)),
+            target: None,
             payment: CastingPayment {
                 mana: pay_mana(&[(ManaType::Red, 4)]),
                 chosen_x: Some(3.into()),
+                slot_targets: vec![vec![TargetRef::Player(BOB)]],
                 ..Default::default()
             },
         },
@@ -65858,11 +65860,21 @@ fn wave_a30_flaming_gambit_optional_redirect_damage_to_own_creature() {
     g_decline = pass(&g_decline);
     g_decline = pass(&g_decline);
     if let Some(decision) = g_decline.pending_decision() {
-        assert!(matches!(decision.frame(), RuleFrame::OptionalEffect(_)));
-        g_decline = reply(
-            &g_decline,
-            DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
-        );
+        match decision.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                g_decline = reply(
+                    &g_decline,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                );
+            }
+            RuleFrame::PromptChoice(_) => {
+                g_decline = reply(
+                    &g_decline,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![])),
+                );
+            }
+            other => panic!("unexpected Flaming Gambit decline decision: {other:?}"),
+        }
     }
     assert_eq!(
         life(&g_decline, BOB),
@@ -67586,5 +67598,243 @@ fn wave_c35_per_die_result_and_table_dispatch_celebr_8000() {
     assert!(
         ch_doubles.has_keyword(KeywordAbility::DoubleStrike),
         "rolling doubles [6, 6] must grant DoubleStrike"
+    );
+}
+
+#[test]
+fn wave_a31_within_range_attacking_loop_player_life_loss() {
+    let vocab = test_vocab();
+    let within_range = compile_card(
+        &vocab,
+        "Within Range",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "When this enchantment enters, create two 1/1 red Warrior creature tokens.\nWhenever you attack, each opponent loses life equal to the number of creatures attacking them.",
+    );
+    // Program sanity audit: 2 triggers (ETB token creation + attack trigger with ForEachPlayerQuery).
+    assert_eq!(within_range.triggered.len(), 2);
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: within_range.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[],
+    );
+
+    // Advance to Alice's DeclareAttackers step (Turn 3 so seeded creatures have no summoning sickness).
+    for _ in 0..40 {
+        if matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            break;
+        }
+        g = pass(&g);
+    }
+    let atk1 = object(&g, 2).id();
+    let atk2 = object(&g, 3).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: atk1,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: atk2,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    // Resolve Within Range's "Whenever you attack" trigger before blockers/damage.
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Within Range must make Bob lose 2 life when 2 creatures attack Bob (20 -> 18)"
+    );
+}
+
+#[test]
+fn wave_a31_angel_of_destiny_attacked_loop_player_lose_game() {
+    let vocab = test_vocab();
+    let angel = compile_card(
+        &vocab,
+        "Angel of Destiny",
+        "Creature — Angel Cleric",
+        Some("{3}{W}{W}"),
+        Some(("2", "6")),
+        "Flying, double strike\nWhenever a creature you control deals combat damage to a player, you and that player each gain that much life.\nAt the beginning of your end step, if you have at least 15 life more than your starting life total, each player this creature attacked this turn loses the game.",
+    );
+    // Program sanity audit: Flying + DoubleStrike, 2 triggers (combat damage life gain + end step wincon).
+    assert_eq!(angel.triggered.len(), 2);
+
+    let gain_fifteen = compile_card(
+        &vocab,
+        "Beacon Boon",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "You gain 15 life.",
+    );
+
+    // Case A: Alice gains 15 life (20 -> 35, which is >= 15 more than starting 20), attacks Bob
+    // with Angel of Destiny, and advances to Alice's end step -> Bob loses the game!
+    let mut g_win = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: angel.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gain_fifteen.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+    );
+    let boon_id = object(&g_win, 2).id();
+    g_win = advance(
+        &g_win,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: boon_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_win = resolve_top(&g_win);
+    assert_eq!(life(&g_win, ALICE), 35.into());
+
+    // Advance to DeclareAttackers (Turn 3) and attack Bob with Angel of Destiny.
+    let angel_id = object(&g_win, 1).id();
+    for _ in 0..80 {
+        if g_win.outcome().is_some() {
+            break;
+        }
+        if let Some(pending) = g_win.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(c) => {
+                    if format!("{c:?}").contains("Attack") {
+                        g_win = reply(
+                            &g_win,
+                            DecisionReply::DeclareAttackers(vec![
+                                spellwake_engine::combat::AttackDeclaration {
+                                    attacker: angel_id,
+                                    defender: BOB,
+                                    defending_planeswalker: None,
+                                },
+                            ]),
+                        );
+                    } else {
+                        g_win = reply(&g_win, DecisionReply::DeclareBlockers(vec![]));
+                    }
+                }
+                other => panic!("unexpected decision in Angel of Destiny test: {other:?}"),
+            }
+        } else {
+            g_win = pass(&g_win);
+        }
+    }
+    assert_eq!(
+        g_win.outcome(),
+        Some(spellwake_engine::draw::GameOutcome::Winner(ALICE)),
+        "Bob must lose the game at Alice's end step after Angel of Destiny attacked Bob with Alice at >= 35 life"
+    );
+
+    // Case B: Alice has 35 life but Angel of Destiny did NOT attack Bob this turn -> Bob survives end step!
+    let mut g_no_attack = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: angel,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gain_fifteen,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+    );
+    let boon_id_b = object(&g_no_attack, 2).id();
+    g_no_attack = advance(
+        &g_no_attack,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: boon_id_b,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_no_attack = resolve_top(&g_no_attack);
+    for _ in 0..60 {
+        if g_no_attack.turn().is_some_and(|t| t.position().number >= 2) {
+            break;
+        }
+        if let Some(pending) = g_no_attack.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g_no_attack = reply(&g_no_attack, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => {
+                    panic!("unexpected decision in Angel of Destiny no-attack test: {other:?}")
+                }
+            }
+        } else {
+            g_no_attack = pass(&g_no_attack);
+        }
+    }
+    assert_eq!(
+        g_no_attack.outcome(),
+        None,
+        "Bob must NOT lose the game when Angel of Destiny did not attack Bob this turn"
     );
 }

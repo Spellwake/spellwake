@@ -4770,8 +4770,17 @@ fn filter_references_player_or_that_player(f: &v2::ObjectFilter, target: v2::Pla
             .iter()
             .any(|sb| value_expr_references_player_or_that_player(&sb.value, target))
         || f.predicates.iter().any(|p| match p {
-            v2::FilterPredicate::OfChosenPlayer(p) | v2::FilterPredicate::OfPlayerChoice(p) => {
+            v2::FilterPredicate::OfChosenPlayer(p)
+            | v2::FilterPredicate::OfPlayerChoice(p)
+            | v2::FilterPredicate::AttackedPlayerThisTurn(p) => {
                 *p == v2::PlayerRef::ThatPlayer || *p == target
+            }
+            v2::FilterPredicate::AttackingTarget(subj) => {
+                matches!(
+                    subj.as_ref(),
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them)
+                        | v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+                ) || matches!(subj.as_ref(), v2::SubjectRef::Player(p) if *p == target)
             }
             v2::FilterPredicate::AnyOf(subs) => subs
                 .iter()
