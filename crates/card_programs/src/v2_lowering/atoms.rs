@@ -2834,6 +2834,12 @@ pub(crate) fn lower_player_ref(
                 left: true,
             })
         }
+        v2::PlayerRef::FirstPlayer if ctx.bindings.first_player_binding.is_some() => Ok(
+            PlayerSelector::Bound(ctx.bindings.first_player_binding.expect("checked above")),
+        ),
+        v2::PlayerRef::SecondPlayer if ctx.bindings.second_player_binding.is_some() => Ok(
+            PlayerSelector::Bound(ctx.bindings.second_player_binding.expect("checked above")),
+        ),
         v2::PlayerRef::SearchedLibraryPlayer => {
             Ok(PlayerSelector::Bound(BindingId::SEARCHED_LIBRARY_PLAYERS))
         }

@@ -3923,6 +3923,7 @@ fn lower_player_mutation_inner(
             let chooser = atoms::lower_player_ref(player, acc, ctx)?;
             let bind_to = ctx.alloc_binding()?;
             ctx.entry_choice_labels = options.clone();
+            ctx.bindings.last_option_choice_binding = Some(bind_to);
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser,
                 domain: PromptDomain::Options {

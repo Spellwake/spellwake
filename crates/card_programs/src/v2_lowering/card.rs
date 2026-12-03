@@ -663,6 +663,9 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                 effects_read(then_body, value_reads_exiled)
                     || effects_read(else_body, value_reads_exiled)
             }
+            v2::Effect::RestartGame {
+                keep_exiled: Some(f),
+            } => f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF),
             _ => false,
         })
     }

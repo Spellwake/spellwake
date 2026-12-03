@@ -3714,6 +3714,37 @@ impl StackWindow {
             }),
         ))
     }
+    /// CR 725: Restart the game, keeping `preserved_exile` cards in exile and keeping the
+    /// resolving `entry` on the stack so follow-up instructions (CR 725.4, e.g. Karn Liberated
+    /// putting preserved cards onto the battlefield) execute before the restarted game begins.
+    pub(crate) fn restart_game(
+        &self,
+        entry: StackEntryId,
+        starting_player: SeatId,
+        preserved_exile: &BTreeSet<ObjectId>,
+    ) -> Result<Self, StackWindowError> {
+        if self.resolving().is_none_or(|actual| actual.id() != entry) {
+            return Err(StackWindowError::WrongResolution);
+        }
+        let revision = self.next_revision(self.revision)?;
+        let mut next = self.clone();
+        next.stack.retain(|item| item.id() == entry);
+        next.copies.clear();
+        next.active = starting_player;
+        next.cards.restart_game_objects(preserved_exile)?;
+        // CR 725.2 / CR 103.5: Each living player draws a fresh opening hand of 7 cards.
+        let seats = next.order.clone();
+        for seat in seats {
+            for _ in 0..7 {
+                if next.cards.draw_card_in_place(seat)?.is_none() {
+                    break;
+                }
+            }
+        }
+        next.revision = revision;
+        Ok(next)
+    }
+
     /// CR 724.1b removes every entry together, retaining card and copy incarnations in exile.
     pub(crate) fn exile_stack_to_end_turn(
         &self,

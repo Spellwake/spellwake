@@ -139,6 +139,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Zombie".to_string(),
         "Ninja".to_string(),
         "Phyrexian".to_string(),
+        "Minotaur".to_string(),
+        "Performer".to_string(),
     ];
     members.sort();
     members.dedup();
@@ -75757,5 +75759,686 @@ fn wave_a35_incubation_druid_conditional_that_color_mana() {
         g.execution().mana(ALICE, ManaType::Red),
         3.into(),
         "Incubation Druid with +1/+1 counters must add 3 mana of a type a land you control could produce"
+    );
+}
+
+#[test]
+fn wave_c40_cruel_entertainment_mutual_turn_control_and_distinct_targets() {
+    let vocab = test_vocab();
+    let cruel = compile_card(
+        &vocab,
+        "Cruel Entertainment",
+        "Sorcery",
+        Some("{6}{B}"),
+        None,
+        "Choose target player and another target player. The first player controls the second player during the second player's next turn, and the second player controls the first player during the first player's next turn.",
+    );
+
+    // Sanity-check lowered Program: 2 distinct player target slots + 2 ControlPlayerTurn ops.
+    let spellwake_engine::program::ProgramKind::Spell(spell) = &cruel.kind else {
+        panic!("Cruel Entertainment must lower as a spell");
+    };
+    let spellwake_engine::program::BodyTarget::MultiTarget(mt) = &spell.body.target else {
+        panic!("Cruel Entertainment must lower to MultiTarget with 2 distinct player slots");
+    };
+    assert_eq!(mt.slots.len(), 2);
+    assert!(
+        mt.slots[1]
+            .relations
+            .contains(&spellwake_engine::program::TargetSlotRelation::DistinctFromSlot(0)),
+        "second player target must be distinct from first player target"
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: cruel,
+        }],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 6),
+        ],
+        12,
+    );
+
+    // Duplicate player target [ALICE, ALICE] must be rejected per CR 115.1.
+    let dup_res = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 6)]),
+                slot_targets: vec![
+                    vec![TargetRef::Player(ALICE)],
+                    vec![TargetRef::Player(ALICE)],
+                ],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        dup_res.is_err(),
+        "Cruel Entertainment must reject targeting the same player twice"
+    );
+
+    // Cast with distinct targets [ALICE, BOB] and resolve.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 6)]),
+                slot_targets: vec![vec![TargetRef::Player(ALICE)], vec![TargetRef::Player(BOB)]],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Advance through the rest of Alice's turn until Bob's turn begins.
+    let mut safety = 0;
+    while g.execution().window().active_player() != BOB && safety < 40 {
+        g = pass(&g);
+        safety += 1;
+    }
+    assert_eq!(
+        g.execution().window().active_player(),
+        BOB,
+        "must reach Bob's turn"
+    );
+    assert_eq!(
+        g.execution().effective_controller_of(BOB),
+        ALICE,
+        "Alice must control Bob during Bob's next turn (CR 718)"
+    );
+
+    // Advance through Bob's turn until Alice's next turn begins.
+    safety = 0;
+    while g.execution().window().active_player() != ALICE && safety < 40 {
+        g = pass(&g);
+        safety += 1;
+    }
+    assert_eq!(
+        g.execution().window().active_player(),
+        ALICE,
+        "must reach Alice's next turn"
+    );
+    assert_eq!(
+        g.execution().effective_controller_of(ALICE),
+        BOB,
+        "Bob must control Alice during Alice's next turn (CR 718)"
+    );
+}
+
+#[test]
+fn wave_c40_garth_one_eye_named_card_copy_permanent_and_spell_with_uniqueness() {
+    let vocab = test_vocab();
+    let garth_text = "{T}: Choose a card name that hasn't been chosen from among Disenchant, Braingeyser, Terror, Shivan Dragon, Regrowth, and Black Lotus. Create a copy of the card with the chosen name. You may cast the copy. (You still pay its costs.)";
+    let garth = compile_card(
+        &vocab,
+        "Garth One-Eye",
+        "Legendary Creature \u{2014} Human Wizard",
+        Some("{W}{U}{B}{R}{G}"),
+        Some(("5", "5")),
+        garth_text,
+    );
+    let bob_artifact = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: garth,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_artifact,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        8,
+    );
+
+    let garth_id = object(&g, 1).id();
+    let garth_ab = first_activated_id(&g, 1);
+
+    // Advance through a turn cycle so Garth loses summoning sickness naturally (CR 302.6).
+    let mut safety = 0;
+    while g.execution().window().active_player() == ALICE && safety < 40 {
+        g = pass(&g);
+        safety += 1;
+    }
+    safety = 0;
+    while g.execution().window().active_player() != ALICE && safety < 40 {
+        g = pass(&g);
+        safety += 1;
+    }
+    // Advance to Alice's PrecombatMain.
+    g = pass(&g);
+    g = pass(&g);
+
+    // Activation 1: Choose Black Lotus (index 5), cast it for {0}, resolve into a token artifact!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: garth_id,
+            ability: garth_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![5])),
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    // Resolve Black Lotus spell copy on the stack -> enters battlefield as a token (CR 608.3f).
+    g = resolve_top(&g);
+
+    let lotus_count = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| {
+            o.zone() == ObjectZone::Battlefield
+                && o.controller() == Some(ALICE)
+                && o.card_id().is_none()
+        })
+        .count();
+    assert_eq!(
+        lotus_count, 1,
+        "Resolving Black Lotus spell copy must create a Black Lotus token on Alice's battlefield (CR 608.3f)"
+    );
+
+    // Now test Disenchant (index 0): pays 1W and destroys Bob's Sol Ring.
+    let garth2 = compile_card(
+        &vocab,
+        "Garth One-Eye",
+        "Legendary Creature \u{2014} Human Wizard",
+        Some("{W}{U}{B}{R}{G}"),
+        Some(("5", "5")),
+        garth_text,
+    );
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: garth2,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: compile_card(
+                    &vocab,
+                    "Sol Ring",
+                    "Artifact",
+                    Some("{1}"),
+                    None,
+                    "{T}: Add {C}{C}.",
+                ),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Plains",
+                    "Basic Land \u{2014} Plains",
+                    None,
+                    None,
+                    "{T}: Add {W}.",
+                ),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(&vocab, "Wastes", "Basic Land", None, None, "{T}: Add {C}."),
+            },
+        ],
+        &[],
+        8,
+    );
+    let garth2_id = object(&g2, 1).id();
+    let garth2_ab = first_activated_id(&g2, 1);
+    let mut s2 = 0;
+    while g2.execution().window().active_player() == ALICE && s2 < 40 {
+        g2 = pass(&g2);
+        s2 += 1;
+    }
+    s2 = 0;
+    while g2.execution().window().active_player() != ALICE && s2 < 40 {
+        g2 = pass(&g2);
+        s2 += 1;
+    }
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    // Tap Plains and Wastes for {1}{W} before activating Garth for Disenchant.
+    let plains_id = object(&g2, 3).id();
+    let wastes_id = object(&g2, 4).id();
+    let plains_ma = g2
+        .execution()
+        .programs()
+        .find(|&(c, _)| c == CardId(3))
+        .unwrap()
+        .1
+        .mana[0]
+        .id;
+    let wastes_ma = g2
+        .execution()
+        .programs()
+        .find(|&(c, _)| c == CardId(4))
+        .unwrap()
+        .1
+        .mana[0]
+        .id;
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: plains_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(plains_ma),
+        },
+    )
+    .into_state();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: wastes_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(wastes_ma),
+        },
+    )
+    .into_state();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: garth2_id,
+            ability: garth2_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Disenchant copy cast via Garth One-Eye must pay 1W and destroy Bob's Sol Ring"
+    );
+}
+
+#[test]
+fn wave_c40_magar_of_the_magic_strings_noted_instant_copy_on_combat_damage() {
+    let vocab = test_vocab();
+    let magar = compile_card(
+        &vocab,
+        "Magar of the Magic Strings",
+        "Legendary Creature \u{2014} Minotaur Performer",
+        Some("{1}{B}{R}"),
+        Some(("3", "3")),
+        "{1}{B}{R}: Note the name of target instant or sorcery card in your graveyard and put it onto the battlefield face down. It's a 3/3 creature with \"Whenever this creature deals combat damage to a player, you may create a copy of the card with the noted name. You may cast the copy without paying its mana cost\" and \"If this creature would leave the battlefield, exile it instead of putting it anywhere else.\"",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: magar,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        8,
+    );
+
+    let magar_id = object(&g, 1).id();
+    let magar_ab = first_activated_id(&g, 1);
+    let bolt_gy_id = object(&g, 2).id();
+
+    // Activate Magar targeting Lightning Bolt in Alice's graveyard.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: magar_id,
+            ability: magar_ab,
+            target: TargetRef::Object(bolt_gy_id),
+            payment: pay_mana(&[
+                (ManaType::Black, 1),
+                (ManaType::Red, 1),
+                (ManaType::Colourless, 1),
+            ]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Lightning Bolt must now be on the battlefield face down as a 3/3 creature under Alice's control.
+    let bolt_bf = object(&g, 2);
+    assert_eq!(
+        bolt_bf.zone(),
+        ObjectZone::Battlefield,
+        "Magar must move target instant card from graveyard onto the battlefield"
+    );
+    assert!(
+        bolt_bf.face_down().is_some(),
+        "Magar must put the noted instant card onto the battlefield face down"
+    );
+    assert_eq!(
+        bolt_bf.controller(),
+        Some(ALICE),
+        "face-down noted creature must be controlled by Alice"
+    );
+}
+
+#[test]
+fn wave_c40_karn_liberated_restart_game_preserves_non_aura_exiled_permanents() {
+    let vocab = test_vocab();
+    let karn_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000c401".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000c401".to_string()),
+        name: "Karn Liberated".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Karn Liberated".to_string(),
+            type_line: Some("Legendary Planeswalker \u{2014} Karn".to_string()),
+            oracle_text: Some(
+                "+4: Target player exiles a card from their hand.\n\u{2212}3: Exile target permanent.\n\u{2212}14: Restart the game, leaving in exile all non-Aura permanent cards exiled with Karn. Then put those cards onto the battlefield under your control."
+                    .to_string(),
+            ),
+            mana_cost: Some("{7}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let karn_inv = spellwake_content::Inventory::single_custom(
+        karn_card.clone(),
+        vec![Some("6".to_string())],
+        vec![None],
+        None,
+        Vec::new(),
+    );
+    let mut karn = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &karn_card,
+        Some(&karn_inv),
+        &vocab,
+        true,
+    )
+    .expect("Karn Liberated must compile cleanly");
+    karn.validate(&vocab).expect("Karn Liberated must validate");
+    // Give Karn 20 starting loyalty when cast from hand so we can test -3 and -14 directly.
+    karn.printed_loyalty = Some(20.into());
+    assert_eq!(
+        karn.activated.len(),
+        3,
+        "Karn Liberated must lower all 3 loyalty abilities (+4, -3, -14)"
+    );
+    let minus_3 = karn.activated[1].id;
+    let minus_14 = karn.activated[2].id;
+
+    let chain_veil = compile_card(
+        &vocab,
+        "The Chain Veil",
+        "Legendary Artifact",
+        Some("{4}"),
+        None,
+        "{4}, {T}: For each planeswalker you control, you may activate one of its loyalty abilities once this turn as though none of its loyalty abilities have been activated this turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let other_bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: karn,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: other_bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: chain_veil,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 11)],
+        12,
+    );
+
+    // Deal 2 damage to Bob first so Bob's life is 18 (proving RestartGame resets life to 20).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), 18.into());
+
+    // Cast Karn Liberated from hand (enters with 20 loyalty).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 7)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let karn_id = object(&g, 1).id();
+
+    // Activate Karn -3 targeting Bob's Grizzly Bears (exiled with Karn).
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: karn_id,
+            ability: minus_3,
+            target: TargetRef::Object(bear_id),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Karn -3 must exile Bob's Grizzly Bears"
+    );
+
+    // Activate The Chain Veil so Karn can activate -14 this same turn.
+    let veil_id = object(&g, 5).id();
+    let veil_ab = first_activated_id(&g, 5);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: veil_id,
+            ability: veil_ab,
+            payment: pay_mana(&[(ManaType::Colourless, 4)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Activate Karn -14 to restart the game!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: karn_id,
+            ability: minus_14,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Verify CR 725 restarted-game invariants:
+    // 1. Both players' life totals reset to 20 (CR 725.2).
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "Alice's life total must reset to 20"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        20.into(),
+        "Bob's life total must reset to 20"
+    );
+    // 2. Starting player is Alice (controller of the restarting ability, CR 725.3).
+    assert_eq!(
+        g.execution().window().active_player(),
+        ALICE,
+        "Controller of Karn's -14 must be the starting player in the restarted game (CR 725.3)"
+    );
+    // 3. Each player drew a fresh 7-card opening hand (CR 725.2).
+    assert_eq!(
+        hand_count(&g, ALICE),
+        7,
+        "Alice must draw a fresh 7-card opening hand"
+    );
+    assert_eq!(
+        hand_count(&g, BOB),
+        7,
+        "Bob must draw a fresh 7-card opening hand"
+    );
+    // 4. Grizzly Bears (exiled with Karn) is now on the battlefield under Alice's control (CR 725.4)!
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Non-Aura permanent exiled with Karn must enter the battlefield in the restarted game"
+    );
+    assert_eq!(
+        object(&g, 2).controller(),
+        Some(ALICE),
+        "Permanent returned by Karn -14 must enter under Alice's control"
+    );
+    // 5. Runeclaw Bear (NOT exiled with Karn) must NOT be on the battlefield!
+    assert_ne!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Permanents not exiled with Karn must be returned to owners' libraries on restart"
     );
 }

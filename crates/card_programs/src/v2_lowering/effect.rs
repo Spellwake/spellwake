@@ -1583,6 +1583,13 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 0e. Fuse `[CreateCopyOfCardWithName, Optional(GrantPlayPermission(TheCopy))]`
+        //     (Garth One-Eye, Magar of the Magic Strings, CR 707.12 / CR 707.13).
+        if let Some(next_i) = try_lower_create_copy_of_card_with_name_pair(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // Defer kicker target-count widening (`Choose target X` -> `If kicked, instead choose any number`)
         // to `card.rs::try_lower_multi_target_spell_fallback` so unkicked and kicked branches lower cleanly.
         if let v2::Effect::PromptChoice {
@@ -11969,7 +11976,22 @@ fn lower_one_effect(
             acc,
             ctx,
         ),
-        v2::Effect::RestartGame { .. } => Err(LoweringError::Unsupported("v2:effect-restart-game")),
+        v2::Effect::RestartGame { keep_exiled } => {
+            let engine_keep = match keep_exiled {
+                Some(f) => Some(Box::new(filter::lower_object_filter(f, ctx)?)),
+                None => None,
+            };
+            let preserved_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                EnginePlayerMutation::TurnFlow(TurnFlowOp::RestartGame {
+                    keep_exiled: engine_keep,
+                    bind_preserved: Some(preserved_slot),
+                }),
+            ))));
+            ctx.last_moved_binding = Some(preserved_slot);
+            Ok(())
+        }
         v2::Effect::AdditionalStep {
             player,
             step,
@@ -14898,6 +14920,54 @@ fn lower_prompt_choice(
         v2::ChoiceKind::Spree { .. } => Err(LoweringError::Unsupported("v2:choice-spree-inline")),
         v2::ChoiceKind::ChooseObject(subj) => {
             match subj {
+                v2::SubjectRef::Compound(parts)
+                    if parts.len() == 2
+                        && matches!(
+                            (&parts[0], &parts[1]),
+                            (
+                                v2::SubjectRef::TargetPlayer {
+                                    count: v2::TargetCount::Exact(1),
+                                    ..
+                                },
+                                v2::SubjectRef::TargetPlayer {
+                                    count: v2::TargetCount::Exact(1),
+                                    ..
+                                }
+                            )
+                        ) =>
+                {
+                    let (
+                        v2::SubjectRef::TargetPlayer {
+                            opponent_only: o0, ..
+                        },
+                        v2::SubjectRef::TargetPlayer {
+                            opponent_only: o1, ..
+                        },
+                    ) = (&parts[0], &parts[1])
+                    else {
+                        unreachable!()
+                    };
+                    let s0 = ctx.alloc_binding()?;
+                    let s1 = ctx.alloc_binding()?;
+                    acc.register_multi_slot(TargetSlotSpec::single(
+                        SingleTargetKind::Player {
+                            opponents_only: *o0,
+                        },
+                        s0,
+                    ))?;
+                    acc.register_multi_slot(
+                        TargetSlotSpec::single(
+                            SingleTargetKind::Player {
+                                opponents_only: *o1,
+                            },
+                            s1,
+                        )
+                        .with_relation(TargetSlotRelation::DistinctFromSlot(0)),
+                    )?;
+                    ctx.bindings.first_player_binding = Some(s0);
+                    ctx.bindings.second_player_binding = Some(s1);
+                    return Ok(());
+                }
                 v2::SubjectRef::Compound(parts)
                     if parts.len() == 2
                         && !matches!(parts[0], v2::SubjectRef::Player(_))
@@ -36591,5 +36661,199 @@ fn try_fuse_random_control_redistribution(
         key: tag_key,
         value: None,
     });
+    Ok(Some(consumed))
+}
+
+/// Compile a self-contained Oracle card template by name for CR 707.13 named-card copy effects
+/// (e.g. Garth One-Eye).
+fn compile_named_card_template(
+    name: &str,
+    vocab: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+) -> Option<spellwake_engine::program::Program> {
+    let (type_line, mana_cost, pt, rules_text): (&str, &str, Option<(&str, &str)>, &str) =
+        match name {
+            "Disenchant" => (
+                "Instant",
+                "{1}{W}",
+                None,
+                "Destroy target artifact or enchantment.",
+            ),
+            "Braingeyser" => ("Sorcery", "{X}{U}{U}", None, "Target player draws X cards."),
+            "Terror" => (
+                "Instant",
+                "{1}{B}",
+                None,
+                "Destroy target nonartifact, nonblack creature. It can't be regenerated.",
+            ),
+            "Shivan Dragon" => (
+                "Creature \u{2014} Dragon",
+                "{4}{R}{R}",
+                Some(("5", "5")),
+                "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+            ),
+            "Regrowth" => (
+                "Sorcery",
+                "{1}{G}",
+                None,
+                "Return target card from your graveyard to your hand.",
+            ),
+            "Black Lotus" => (
+                "Artifact",
+                "{0}",
+                None,
+                "{T}, Sacrifice this artifact: Add three mana of any one color.",
+            ),
+            _ => return None,
+        };
+    let card = spellwake_content::InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-000000000001".to_string()),
+        name: name.to_string(),
+        layout: "normal".to_string(),
+        faces: vec![spellwake_content::CatalogFace {
+            name: name.to_string(),
+            type_line: Some(type_line.to_string()),
+            oracle_text: Some(rules_text.to_string()),
+            mana_cost: Some(mana_cost.to_string()),
+            power: pt.map(|(p, _)| p.to_string()),
+            toughness: pt.map(|(_, t)| t.to_string()),
+        }],
+        legalities: std::collections::BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "named-card-copy-template",
+    };
+    crate::v2_lowering::compile_v2_with_reason(&card, vocab).ok()
+}
+
+/// Lower `[CreateCopyOfCardWithName, Optional(GrantPlayPermission(TheCopy))]` (Garth One-Eye) and
+/// `[Optional(CreateCopyOfCardWithName { noted: true }), Optional(GrantPlayPermission(TheCopy))]`
+/// (Magar of the Magic Strings).
+fn try_lower_create_copy_of_card_with_name_pair(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let (player, noted, cast_free, create_optional) = match &effects[i] {
+        v2::Effect::MutatePlayer {
+            player,
+            mutation: v2::PlayerMutation::CreateCopyOfCardWithName { noted, cast_free },
+            duration: v2::Duration::Instant,
+        } => (*player, *noted, *cast_free, false),
+        v2::Effect::Optional { body, .. } => {
+            if let [
+                v2::Effect::MutatePlayer {
+                    player,
+                    mutation: v2::PlayerMutation::CreateCopyOfCardWithName { noted, cast_free },
+                    duration: v2::Duration::Instant,
+                },
+            ] = body.as_slice()
+            {
+                (*player, *noted, *cast_free, true)
+            } else {
+                return Ok(None);
+            }
+        }
+        _ => return Ok(None),
+    };
+
+    // Check optional trailing `You may cast the copy [without paying its mana cost]`.
+    let (consumed, cast_optional, cast_free_followup) = match effects.get(i + 1) {
+        Some(v2::Effect::Optional { body, .. }) => {
+            if let [
+                v2::Effect::MutatePlayer {
+                    mutation:
+                        v2::PlayerMutation::GrantPlayPermission {
+                            cast_only: true,
+                            subject,
+                            free,
+                        },
+                    duration: v2::Duration::Instant,
+                    ..
+                },
+            ] = body.as_slice()
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheCopy)
+                )
+            {
+                (i + 2, true, *free)
+            } else {
+                (i + 1, create_optional, false)
+            }
+        }
+        Some(v2::Effect::MutatePlayer {
+            mutation:
+                v2::PlayerMutation::GrantPlayPermission {
+                    cast_only: true,
+                    subject,
+                    free,
+                },
+            duration: v2::Duration::Instant,
+            ..
+        }) if matches!(
+            subject.as_ref(),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheCopy)
+        ) =>
+        {
+            (i + 2, create_optional, *free)
+        }
+        _ => (i + 1, create_optional, false),
+    };
+
+    let caster = lower_player_selector(player, acc, ctx)?;
+    let free = cast_free || cast_free_followup;
+
+    if noted {
+        // CR 707.12: Copy the noted underlying card of the resolving source object (e.g. Magar of
+        // the Magic Strings, where the face-down permanent on the battlefield IS the noted card).
+        acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
+            ImmediateCastSpec {
+                query: ObjectQuery::Source,
+                caster,
+                optional: cast_optional,
+                without_paying_mana_cost: free,
+                allow_lands: false,
+                extra_mana_cost: None,
+                cost_reduction: None,
+                copy_card: true,
+                pay_life_equal_to_mv: false,
+                pay_suspend_cost: false,
+                exile_if_would_go_to_graveyard: false,
+                bind_succeeded: None,
+            },
+        ))));
+        ctx.cast_spell_in_body = true;
+        return Ok(Some(consumed));
+    }
+
+    let Some(choice_binding) = ctx.bindings.last_option_choice_binding else {
+        return Ok(None);
+    };
+    if ctx.entry_choice_labels.is_empty() {
+        return Ok(None);
+    }
+    let mut templates = Vec::with_capacity(ctx.entry_choice_labels.len());
+    for label in &ctx.entry_choice_labels {
+        let Some(prog) = compile_named_card_template(label, ctx.vocab) else {
+            return Ok(None);
+        };
+        templates.push((label.clone(), prog));
+    }
+    acc.push(Instruction::StackOp(Box::new(StackOpSpec {
+        target: StackTargetSelector::Source,
+        op: StackOpKind::CreateNamedCardCopy(Box::new(
+            spellwake_engine::toolbox::NamedCardCopySpec {
+                choice_binding,
+                labels: ctx.entry_choice_labels.clone(),
+                templates,
+                caster,
+                optional: cast_optional,
+                without_paying_mana_cost: free,
+            },
+        )),
+    })));
+    ctx.cast_spell_in_body = true;
     Ok(Some(consumed))
 }
