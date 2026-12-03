@@ -5803,6 +5803,30 @@ fn lower_apply_rule_mutation(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let dur = duration_default_eot(duration, ctx)?;
+    if let v2::RuleRestrictionKind::CantBeAttackedExceptBy(filter) = rule {
+        let players = match subject {
+            v2::SubjectRef::Player(p) => super::atoms::lower_affected_players(*p, acc, ctx)?,
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:rule-cant-be-attacked-except-by",
+                ));
+            }
+        };
+        let allowed_attackers = super::filter::lower_object_filter(filter, ctx)?;
+        let ability =
+            spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                id: ctx.alloc_static_id(),
+                selector: spellwake_engine::characteristics::PermanentSelector::default(),
+                rule: spellwake_engine::characteristics::CombatTargetRule::ControllerCantBeAttackedExceptBy {
+                    filter: Box::new(allowed_attackers),
+                },
+            };
+        let rule_kind = TemporaryRuleKind::temporary_static_for_players(ability, players);
+        acc.push(Instruction::ApplyContinuous(Box::new(
+            ApplyContinuousSpec::temporary_rule(rule_kind, dur),
+        )));
+        return Ok(());
+    }
     let query = lower_mutation_subject_query(subject, acc, ctx)?;
 
     let parts: Vec<ResolvedPartSpec> = match rule {
@@ -6651,9 +6675,7 @@ fn lower_apply_rule_mutation(
             ));
         }
         v2::RuleRestrictionKind::CantBeAttackedExceptBy(_) => {
-            return Err(LoweringError::Unsupported(
-                "v2:rule-cant-be-attacked-except-by",
-            ));
+            unreachable!("handled before object query")
         }
         v2::RuleRestrictionKind::RevealedAndCantBePlayed => {
             let owner_rp = ctx

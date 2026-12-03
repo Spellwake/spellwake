@@ -961,6 +961,13 @@ pub enum StaticReplacementAction {
     /// Restrict a library search to only the top `count` cards of that library
     /// (CR 701.19 / 614.1a, e.g. Aven Mindcensor).
     SearchTopN(u8),
+    /// Replace life gain with losing that much life instead (CR 614.1a / 119.3, e.g. Rain of Gore).
+    /// When `spell_or_ability_controller_only` is true, applies only when a spell or ability would
+    /// cause its own controller to gain life (excluding combat lifelink and life gained from another
+    /// player's spell or ability).
+    InvertToLifeLoss {
+        spell_or_ability_controller_only: bool,
+    },
 }
 
 /// Optional cost paid to modify a die roll result under [`StaticReplacementAction::ModifyDieRollResult`].
@@ -1699,12 +1706,16 @@ pub enum OpponentEffectProhibitionKind {
 }
 
 /// Static combat-target rule evaluated during attacker declaration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CombatTargetRule {
     /// Matching planeswalker/battle permanent cannot be attacked (The Aetherspark).
     CannotBeAttacked,
     /// Matching creature must attack the resolved player each combat if able.
     MustAttackPlayer(MustAttackPlayerTarget),
+    /// The affected player cannot be attacked except by creatures matching `filter` (CR 508.1c, e.g. Island Sanctuary).
+    ControllerCantBeAttackedExceptBy {
+        filter: Box<crate::program::ObjectFilter>,
+    },
 }
 
 /// Target player for [`CombatTargetRule::MustAttackPlayer`].
@@ -2166,7 +2177,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ForceCoinFlipWin { .. }
                     | StaticReplacementAction::CapPerTurn { .. }
                     | StaticReplacementAction::ExileTopInstead
-                    | StaticReplacementAction::SearchTopN(_) => {}
+                    | StaticReplacementAction::SearchTopN(_)
+                    | StaticReplacementAction::InvertToLifeLoss { .. } => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         for definition in definitions {
                             definition.rewrite_creature_types(change);
@@ -2665,7 +2677,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ForceCoinFlipWin { .. }
                     | StaticReplacementAction::CapPerTurn { .. }
                     | StaticReplacementAction::ExileTopInstead
-                    | StaticReplacementAction::SearchTopN(_) => {}
+                    | StaticReplacementAction::SearchTopN(_)
+                    | StaticReplacementAction::InvertToLifeLoss { .. } => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         if definitions.is_empty() {
                             return Err(CharacteristicDefinitionError::EmptyParts);
@@ -2813,8 +2826,14 @@ impl StaticContinuousAbility {
             | Self::CountersRemainOnZoneChange { .. } => {
                 return Ok(());
             }
-            Self::CombatTargetRule { selector, .. } => {
-                return selector.validate(vocabulary);
+            Self::CombatTargetRule { selector, rule, .. } => {
+                selector.validate(vocabulary)?;
+                if let CombatTargetRule::ControllerCantBeAttackedExceptBy { filter } = rule {
+                    filter
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                }
+                return Ok(());
             }
             Self::FlexibleCombatDamage {
                 selector,

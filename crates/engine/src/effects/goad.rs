@@ -727,6 +727,61 @@ impl EffectWindow {
                                 )
                         })
                     }
+                    TargetRef::Player(player) => {
+                        let Some(attacker_view) = current.get(attacker) else {
+                            return Err(EffectError::UnknownObject);
+                        };
+                        let empty_excluded = BTreeSet::new();
+                        let bf_blocks = current.objects.values().any(|rule_perm| {
+                            rule_perm.zone == ObjectZone::Battlefield
+                                && rule_perm.controller == Some(player)
+                                && rule_perm.active_battlefield_rules().any(|ab| {
+                                    matches!(
+                                        ab,
+                                        crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                            rule: crate::characteristics::CombatTargetRule::ControllerCantBeAttackedExceptBy {
+                                                filter,
+                                            },
+                                            ..
+                                        } if !self.matches_object_filter(
+                                            **filter,
+                                            attacker_view,
+                                            player,
+                                            Some(rule_perm.object),
+                                            &empty_excluded,
+                                            current,
+                                        )
+                                    )
+                                })
+                        });
+                        let temp_blocks = self.temporary_rules.iter().any(|active| {
+                            let applies_to_player = if active.resolved_players.is_empty() {
+                                active.controller == player
+                            } else {
+                                active.resolved_players.contains(&player)
+                            };
+                            applies_to_player
+                                && matches!(
+                                    self.active_temporary_static(active, current),
+                                    Some(
+                                        crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                            rule: crate::characteristics::CombatTargetRule::ControllerCantBeAttackedExceptBy {
+                                                filter,
+                                            },
+                                            ..
+                                        }
+                                    ) if !self.matches_object_filter(
+                                        **filter,
+                                        attacker_view,
+                                        active.controller,
+                                        active.source_object,
+                                        &empty_excluded,
+                                        current,
+                                    )
+                                )
+                        });
+                        bf_blocks || temp_blocks
+                    }
                     _ => false,
                 };
                 let blocked_by_temp_rule = matches!(

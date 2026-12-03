@@ -16044,18 +16044,11 @@ fn stage4b_mega_wave_b6_pillar5_lockstep_live_gameplay() {
     );
 
     // (f) Explicit fail-closed negative guards for unsupported Pillar 5 IR variants
-    for (name, type_line, oracle) in [
-        (
-            "Rain of Gore Guard",
-            "Enchantment",
-            "If a spell or ability would cause its controller to gain life, that player loses that much life instead.",
-        ),
-        (
-            "Cruel Entertainment Guard",
-            "Sorcery",
-            "Choose two target players. The first player controls the second player during the second player's next turn, and the second player controls the first player during the first player's next turn.",
-        ),
-    ] {
+    for (name, type_line, oracle) in [(
+        "Cruel Entertainment Guard",
+        "Sorcery",
+        "Choose two target players. The first player controls the second player during the second player's next turn, and the second player controls the first player during the first player's next turn.",
+    )] {
         assert!(
             try_compile_card(&vocab, name, type_line, Some("{2}"), None, oracle).is_err(),
             "Unsupported Pillar 5 card `{name}` must fail closed honestly"
@@ -98896,5 +98889,416 @@ fn wave_a46_aven_mindcensor_search_top_n_instead() {
         own_frame.domain_top_first().len(),
         6,
         "Aven Mindcensor must not restrict its own controller's library searches"
+    );
+}
+
+#[test]
+fn wave_b53_rain_of_gore_spell_or_ability_lifegain_becomes_loss() {
+    let vocab = test_vocab();
+    let rain_of_gore = compile_card(
+        &vocab,
+        "Rain of Gore",
+        "Enchantment",
+        Some("{B}{R}"),
+        None,
+        "If a spell or ability would cause its controller to gain life, that player loses that much life instead.",
+    );
+    let self_gain = compile_card(
+        &vocab,
+        "Healing Salve",
+        "Instant",
+        Some("{W}"),
+        None,
+        "You gain 3 life.",
+    );
+    let target_gain = compile_card(
+        &vocab,
+        "Beneficent Pulse",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Target player gains 4 life.",
+    );
+    let lifelinker = compile_card(
+        &vocab,
+        "Healer's Hawk",
+        "Creature — Bird",
+        Some("{W}"),
+        Some(("2", "2")),
+        "Flying\nLifelink",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: rain_of_gore,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: self_gain,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: target_gain,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: lifelinker,
+            },
+        ],
+        &[(ALICE, ManaType::White, 3)],
+    );
+
+    // 1. Alice casts a spell that causes ITS CONTROLLER (Alice) to gain 3 life -> loses 3 life instead!
+    let self_gain_id = object(&g, 2).id();
+    g = wave_b50_cast(&g, ALICE, self_gain_id, None, &[(ManaType::White, 1)]);
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        17.into(),
+        "Rain of Gore must turn a spell causing its controller to gain 3 life into losing 3 life"
+    );
+
+    // 2. Alice casts a spell that causes OPPONENT (Bob) to gain 4 life -> Bob GAINS 4 life normally!
+    let target_gain_id = object(&g, 3).id();
+    g = wave_b50_cast(
+        &g,
+        ALICE,
+        target_gain_id,
+        Some(TargetRef::Player(BOB)),
+        &[(ManaType::White, 1)],
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        24.into(),
+        "Rain of Gore must NOT invert life gain caused by another player's spell"
+    );
+
+    // 3. Alice attacks with a 2/2 Lifelink creature -> combat lifelink is NOT a spell/ability causing life gain!
+    while !matches!(
+        g.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::Combat(_))
+    ) {
+        g = pass(&g);
+    }
+    let hawk = object(&g, 4).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: hawk,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareBlockers(vec![])),
+                other => panic!("unexpected decision during combat: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(
+        life(&g, BOB),
+        22.into(),
+        "Bob must take 2 combat damage from Healer's Hawk"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        19.into(),
+        "Rain of Gore must NOT invert life gained from combat damage lifelink (17 + 2 = 19)"
+    );
+}
+
+#[test]
+fn wave_b53_island_sanctuary_optional_skip_draw_and_attack_restriction() {
+    use spellwake_engine::effects::OptionalEffectChoice;
+
+    let vocab = test_vocab();
+    let sanctuary = compile_card(
+        &vocab,
+        "Island Sanctuary",
+        "Enchantment",
+        Some("{1}{W}"),
+        None,
+        "If you would draw a card during your draw step, instead you may skip that draw. If you do, until your next turn, you can't be attacked except by creatures with flying and/or islandwalk.",
+    );
+    let ground_bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let flyer = compile_card(
+        &vocab,
+        "Wind Drake",
+        "Creature — Bird",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+    let walker = compile_card(
+        &vocab,
+        "Merfolk Spy",
+        "Creature — Merfolk Rogue",
+        Some("{U}"),
+        Some(("1", "1")),
+        "Islandwalk",
+    );
+    let draw_one = compile_card(
+        &vocab,
+        "Careful Study Lite",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: sanctuary,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: ground_bear.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: flyer,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: walker,
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: draw_one,
+        },
+    ];
+    for id in 10..=14 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: ground_bear.clone(),
+        });
+    }
+    for id in 20..=24 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: BOB,
+            destination: ObjectDestination::LibraryTop,
+            program: ground_bear.clone(),
+        });
+    }
+
+    let mut g = start_game_with_padding(vocab, seeds, &[(ALICE, ManaType::Blue, 1)], 0);
+
+    // 1. During Alice's Main Phase (NOT Draw Step), casting a draw spell must NOT offer Island Sanctuary's skip!
+    let draw_spell = object(&g, 5).id();
+    g = wave_b50_cast(&g, ALICE, draw_spell, None, &[(ManaType::Blue, 1)]);
+    g = resolve_top(&g);
+    assert!(
+        g.pending_decision().is_none(),
+        "Island Sanctuary must NOT trigger on draws outside your draw step"
+    );
+    assert_eq!(g.execution().window().cards().library(ALICE).len(), 4);
+
+    // 2. Advance past Bob's turn to Alice's next Draw Step -> Island Sanctuary prompts OptionalEffect!
+    let mut saw_sanctuary_prompt = false;
+    for _ in 0..80 {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                RuleFrame::OptionalEffect(opt) if opt.chooser() == ALICE => {
+                    assert_eq!(g.execution().window().active_player(), ALICE);
+                    assert_eq!(g.turn().expect("turn").position().step, Step::Draw);
+                    saw_sanctuary_prompt = true;
+                    break;
+                }
+                other => panic!("unexpected decision advancing to Alice's draw step: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert!(
+        saw_sanctuary_prompt,
+        "Island Sanctuary must prompt OptionalEffect during Alice's draw step"
+    );
+    let alice_lib_before = g.execution().window().cards().library(ALICE).len();
+    // Alice chooses Take -> skips draw and installs CantBeAttackedExceptBy(Flying | Islandwalk) until Alice's next turn!
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert_eq!(
+        g.execution().window().cards().library(ALICE).len(),
+        alice_lib_before,
+        "Skipping draw with Island Sanctuary must not draw a card from library"
+    );
+
+    // 3. Advance to Bob's DeclareAttackers on Bob's turn!
+    while !(g.execution().window().active_player() == BOB
+        && matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ))
+    {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing to Bob's combat: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    let bear_id = object(&g, 2).id();
+    let drake_id = object(&g, 3).id();
+    let merfolk_id = object(&g, 4).id();
+
+    // Ground creature (Grizzly Bears) MUST be rejected when attacking Alice!
+    let pending_atk = g.pending_decision().expect("expected DeclareAttackers");
+    let bear_attack_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::Reply {
+            decision: pending_atk.id(),
+            choice: DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bear_id,
+                    defender: ALICE,
+                    defending_planeswalker: None,
+                },
+            ]),
+        },
+    });
+    assert!(
+        bear_attack_err.is_err(),
+        "Ground creature without flying/islandwalk must NOT be allowed to attack Alice under Island Sanctuary"
+    );
+
+    // Creatures with Flying (Wind Drake) AND Islandwalk (Merfolk Spy) MUST be allowed to attack Alice!
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: drake_id,
+                defender: ALICE,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: merfolk_id,
+                defender: ALICE,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareBlockers(vec![])),
+                other => panic!("unexpected decision during Bob's combat: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(
+        life(&g, ALICE),
+        17.into(),
+        "Flying and islandwalk creatures must deal 3 total damage through Island Sanctuary"
+    );
+
+    // 4. Advance to Alice's next Draw Step -> Island Sanctuary expired AND Alice Declines -> draws normally!
+    for _ in 0..40 {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::OptionalEffect(opt) if opt.chooser() == ALICE => {
+                    g = reply(
+                        &g,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                    );
+                    break;
+                }
+                other => panic!("unexpected decision advancing to Alice's next draw: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(
+        g.execution().window().cards().library(ALICE).len(),
+        alice_lib_before - 1,
+        "Declining Island Sanctuary must draw normally"
+    );
+
+    // 5. On Bob's following turn, Grizzly Bears CAN now attack Alice!
+    while !(g.execution().window().active_player() == BOB
+        && matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ))
+    {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing to Bob's second combat: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    let bear_id2 = object(&g, 2).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id2,
+            defender: ALICE,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Pass through blockers & combat damage; Alice takes 2 more damage (17 -> 15).
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareBlockers(vec![])),
+                other => panic!("unexpected decision during Bob's second combat: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(
+        life(&g, ALICE),
+        15.into(),
+        "Ground creature must be able to attack Alice once Island Sanctuary's until-next-turn rule expires"
     );
 }

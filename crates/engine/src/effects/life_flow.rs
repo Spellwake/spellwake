@@ -153,6 +153,7 @@ impl EffectWindow {
         current: &crate::characteristics::EvaluatedCharacteristics,
         adjustments: &mut BTreeMap<SeatId, LifeAdjustment>,
         declined: &BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+        spell_or_ability_controller: Option<SeatId>,
     ) -> Result<super::event_replacement::LifeReplacementOutcome, EffectError> {
         let mut outcome = super::event_replacement::LifeReplacementOutcome::default();
         let frozen = self.life_total_cant_change_players(current);
@@ -338,6 +339,16 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
                         | crate::characteristics::StaticReplacementAction::ExileTopInstead
                         | crate::characteristics::StaticReplacementAction::SearchTopN(_) => {}
+                                        crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
+                                            spell_or_ability_controller_only,
+                                        } => {
+                                            if is_gain
+                                                && (!*spell_or_ability_controller_only
+                                                    || spell_or_ability_controller == Some(player))
+                                            {
+                                                lose_instead = true;
+                                            }
+                                        }
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }
@@ -571,6 +582,16 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
                         | crate::characteristics::StaticReplacementAction::ExileTopInstead
                         | crate::characteristics::StaticReplacementAction::SearchTopN(_) => {}
+                                        crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
+                                            spell_or_ability_controller_only,
+                                        } => {
+                                            if is_gain
+                                                && (!*spell_or_ability_controller_only
+                                                    || spell_or_ability_controller == Some(player))
+                                            {
+                                                lose_instead = true;
+                                            }
+                                        }
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }
@@ -886,8 +907,17 @@ impl EffectWindow {
     ) -> Result<(), EffectError> {
         let before = self.rules_snapshot(None)?;
         let mut adjustments = BTreeMap::from([(player, LifeAdjustment::Gain(amount.clone()))]);
-        let outcome =
-            self.restrict_life_gains(&before.view().evaluated, &mut adjustments, &BTreeSet::new())?;
+        let source_controller = before
+            .view()
+            .evaluated
+            .get(source)
+            .and_then(|o| o.controller);
+        let outcome = self.restrict_life_gains(
+            &before.view().evaluated,
+            &mut adjustments,
+            &BTreeSet::new(),
+            source_controller,
+        )?;
         if let Some((opt_player, opt_adj, _)) = outcome.optional {
             adjustments.insert(opt_player, opt_adj);
         }
@@ -963,8 +993,24 @@ impl EffectWindow {
             return Ok(());
         }
         let before = self.rules_snapshot(None)?;
-        let outcome =
-            self.restrict_life_gains(&before.view().evaluated, &mut adjustments, &declined)?;
+        let source_controller = self
+            .window
+            .resolving()
+            .filter(|e| e.id() == entry)
+            .map(crate::stack_window::StackEntry::controller)
+            .or_else(|| {
+                self.window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry)
+                    .map(crate::stack_window::StackEntry::controller)
+            });
+        let outcome = self.restrict_life_gains(
+            &before.view().evaluated,
+            &mut adjustments,
+            &declined,
+            source_controller,
+        )?;
         let pending_opt = if let Some((opt_player, opt_adj, candidate)) = outcome.optional {
             if self.pending_work.is_some() && self.pending_life_replacement.is_none() {
                 Some((opt_player, opt_adj, candidate))
