@@ -100707,3 +100707,454 @@ fn wave_b54_villainous_choice_additional_time_the_valeyard() {
         "Alice choosing option 0 once loses 3 life (20 -> 17)"
     );
 }
+
+// =========================================================================
+// QA Fix Wave 13:
+// 1. CR 712.14a / 306.5b: Transformed battlefield entry runs before entry replacements (loyalty/lore/defense).
+// 2. CR 701.27a / 712.6e: Modal double-faced permanents with a permanent back face can transform.
+// 3. CR 113.6b / 109.5: Graveyard-sourced static continuous abilities apply with owner as controller.
+// 4. CR 603.7b-c: Delayed trigger sacrifice of antecedent `it` targets the tagged object, not Source.
+// 5. CR 605.1a: Tap-less pay-life / discard-hand mana abilities lower as mana abilities, not stack abilities.
+// =========================================================================
+
+#[test]
+fn qa_wave13_nicol_bolas_returns_transformed_with_seven_loyalty() {
+    let vocab = test_vocab();
+    let mut front = compile_card(
+        &vocab,
+        "Nicol Bolas, the Ravager",
+        "Legendary Creature — Dragon",
+        Some("{1}{U}{B}{R}"),
+        Some(("4", "4")),
+        "Flying\nWhen Nicol Bolas, the Ravager enters, each opponent discards a card.\n{4}{U}{B}{R}: Exile Nicol Bolas, the Ravager, then return him to the battlefield transformed under his owner's control. Activate only as a sorcery.",
+    );
+    let mut back = compile_card(
+        &vocab,
+        "Nicol Bolas, the Arisen",
+        "Legendary Enchantment",
+        None,
+        None,
+        "",
+    );
+    back.card_types.clear();
+    back.card_types
+        .insert(spellwake_engine::characteristics::CardType::Planeswalker);
+    back.printed_loyalty = Some(7.into());
+    front.transform_back = Some(Box::new(back));
+
+    let mut g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: front,
+        }],
+        &[
+            (ALICE, ManaType::Colourless, 4),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+        ],
+    );
+
+    let bolas_id = object(&g, 1).id();
+    let act_id = first_activated_id(&g, 1);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: bolas_id,
+            ability: act_id,
+            payment: pay_mana(&[
+                (ManaType::Colourless, 4),
+                (ManaType::Blue, 1),
+                (ManaType::Black, 1),
+                (ManaType::Red, 1),
+            ]),
+        },
+    )
+    .into_state();
+
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    let returned = object(&g, 1);
+    assert_eq!(
+        returned.zone(),
+        ObjectZone::Battlefield,
+        "CR 712.14a / 306.5b: Nicol Bolas returning transformed must enter with 7 loyalty and stay on the battlefield (not die to 0-loyalty SBA)"
+    );
+    assert!(
+        returned.transformed(),
+        "Returned Nicol Bolas must be transformed (back face up)"
+    );
+    assert_eq!(
+        g.execution()
+            .loyalty_counters()
+            .get(&returned.id())
+            .cloned(),
+        Some(7.into()),
+        "Nicol Bolas, the Arisen must enter with 7 loyalty counters"
+    );
+}
+
+#[test]
+fn qa_wave13_peter_parker_modal_dfc_transforms_in_place() {
+    let vocab = test_vocab();
+    let mut front = compile_card(
+        &vocab,
+        "Peter Parker",
+        "Legendary Creature — Human",
+        Some("{1}{W}"),
+        Some(("0", "1")),
+        "{1}{G}{W}{U}: Transform Peter Parker. Activate only as a sorcery.",
+    );
+    let back = compile_card(
+        &vocab,
+        "Amazing Spider-Man",
+        "Legendary Creature — Human",
+        Some("{1}{G}{W}{U}"),
+        Some(("4", "4")),
+        "Vigilance, reach",
+    );
+    front.modal_back = Some(Box::new(back));
+
+    let mut g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: front,
+        }],
+        &[
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+        ],
+    );
+
+    let peter_id = object(&g, 1).id();
+    let act_id = first_activated_id(&g, 1);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: peter_id,
+            ability: act_id,
+            payment: pay_mana(&[
+                (ManaType::Colourless, 1),
+                (ManaType::Green, 1),
+                (ManaType::White, 1),
+                (ManaType::Blue, 1),
+            ]),
+        },
+    )
+    .into_state();
+
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    let transformed = object(&g, 1);
+    assert_eq!(transformed.id(), peter_id, "Must transform in place");
+    assert!(
+        transformed.transformed(),
+        "CR 701.27a / 712.6e: Modal DFC with a permanent back face must transform"
+    );
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let view = eval.get(peter_id).expect("Peter Parker view");
+    let pt = view.power_toughness.as_ref().expect("creature pt");
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (4.into(), 4.into())
+    );
+    assert!(view.has_keyword(spellwake_engine::characteristics::KeywordAbility::Vigilance));
+    assert!(view.has_keyword(spellwake_engine::characteristics::KeywordAbility::Reach));
+}
+
+#[test]
+fn qa_wave13_brawn_graveyard_static_grants_trample_with_forest() {
+    let vocab = test_vocab();
+    let brawn = compile_card(
+        &vocab,
+        "Brawn",
+        "Creature — Beast",
+        Some("{3}{G}"),
+        Some(("3", "3")),
+        "Trample\nAs long as this card is in your graveyard and you control a Forest, creatures you control have trample.",
+    );
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // 1. With Brawn in Alice's graveyard and a Forest on Alice's battlefield -> Alice's Bears has trample, Bob's does not.
+    let g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: brawn.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[],
+    );
+
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let alice_bear = eval.get(object(&g, 3).id()).expect("Alice's bear");
+    let bob_bear = eval.get(object(&g, 4).id()).expect("Bob's bear");
+    assert!(
+        alice_bear.has_keyword(spellwake_engine::characteristics::KeywordAbility::Trample),
+        "CR 113.6b: Brawn in Alice's graveyard with a Forest must grant Trample to Alice's creatures"
+    );
+    assert!(
+        !bob_bear.has_keyword(spellwake_engine::characteristics::KeywordAbility::Trample),
+        "Brawn in Alice's graveyard must NOT grant Trample to Bob's creatures"
+    );
+
+    // 2. Negative check: without a Forest, Alice's Bears does NOT have trample.
+    let g_no_forest = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: brawn,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[],
+    );
+    let eval_nf = g_no_forest
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval");
+    assert!(
+        !eval_nf
+            .get(object(&g_no_forest, 3).id())
+            .expect("bear")
+            .has_keyword(spellwake_engine::characteristics::KeywordAbility::Trample),
+        "Brawn must not grant Trample when Alice controls no Forest"
+    );
+}
+
+#[test]
+fn qa_wave13_celestial_sword_delayed_trigger_sacrifices_target_not_source() {
+    let vocab = test_vocab();
+    let sword = compile_card(
+        &vocab,
+        "Celestial Sword",
+        "Artifact",
+        Some("{6}"),
+        None,
+        "{3}, {T}: Target creature you control gets +3/+3 until end of turn. Its controller sacrifices it at the beginning of the next end step.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sword,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3)],
+    );
+
+    let sword_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let act_id = first_activated_id(&g, 1);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: sword_id,
+            ability: act_id,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let pt = eval
+        .get(bear_id)
+        .expect("buffed bear")
+        .power_toughness
+        .as_ref()
+        .expect("pt");
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (5.into(), 5.into())
+    );
+
+    // Advance to the end step so the delayed sacrifice trigger fires and resolves.
+    while !(g.turn().expect("turn").position().step == Step::End
+        && g.execution().window().entries().is_empty()
+        && object(&g, 2).zone() != ObjectZone::Battlefield)
+    {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing to end step: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+        if g.execution().window().active_player() == BOB {
+            panic!("reached Bob's turn without Celestial Sword sacrificing the targeted creature");
+        }
+    }
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "CR 603.7b-c: Targeted creature must be sacrificed at the beginning of the next end step"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Celestial Sword itself must remain on the battlefield"
+    );
+}
+
+#[test]
+fn qa_wave13_kozileks_translator_and_cascade_bluffs_mana_abilities() {
+    let vocab = test_vocab();
+    let translator = compile_card(
+        &vocab,
+        "Kozilek's Translator",
+        "Creature — Eldrazi",
+        Some("{4}{B}"),
+        Some(("3", "5")),
+        "Devoid\nPay 1 life: Add {C}. Activate only once each turn.",
+    );
+    let bluffs = compile_card(
+        &vocab,
+        "Cascade Bluffs",
+        "Land",
+        None,
+        None,
+        "{T}: Add {C}.\n{U/R}, {T}: Add {U}{U}, {U}{R}, or {R}{R}.",
+    );
+
+    assert!(
+        translator.activated.is_empty() && !translator.mana.is_empty(),
+        "CR 605.1a: Kozilek's Translator must lower as a mana ability, not a stack activated ability (activated={}, mana={})",
+        translator.activated.len(),
+        translator.mana.len()
+    );
+    assert!(
+        bluffs.activated.is_empty() && bluffs.mana.len() >= 2,
+        "CR 605.1a: Cascade Bluffs must lower all abilities as mana abilities (activated={}, mana={})",
+        bluffs.activated.len(),
+        bluffs.mana.len()
+    );
+
+    let mana_id = translator.mana[0].id;
+    let mut g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: translator,
+        }],
+        &[],
+    );
+
+    let tr_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: tr_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id),
+        },
+    )
+    .into_state();
+
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 605.3b: Mana ability must resolve immediately without using the stack"
+    );
+    assert_eq!(life(&g, ALICE), 19.into(), "Must pay 1 life");
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Colourless),
+        1.into(),
+        "Must add 1 colorless mana"
+    );
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(false),
+        "Pay-1-life mana ability must NOT tap Kozilek's Translator"
+    );
+
+    // Once-each-turn restriction must reject a second activation this turn.
+    let second = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateMana {
+            source: tr_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id),
+        },
+    });
+    assert!(
+        second.is_err(),
+        "Activate-only-once-each-turn restriction must reject a second activation of Kozilek's Translator"
+    );
+}

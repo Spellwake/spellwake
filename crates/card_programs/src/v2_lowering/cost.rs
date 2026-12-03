@@ -3845,6 +3845,8 @@ fn try_lower_pure_mana_abilities(
         && !tap_controlled_artifact
         && !remove_one_charge
         && remove_self_counters.is_none()
+        && pay_life.is_none()
+        && !discard_hand
         && !pure_mana_filter
     {
         return Ok(None);
@@ -3956,7 +3958,14 @@ fn try_lower_pure_mana_abilities(
                 out = out.skip_source_tap();
             }
         }
-        if pure_mana_filter {
+        if pure_mana_filter
+            || (!tap_self
+                && (pay_life.is_some() || discard_hand)
+                && sac_cost.is_none()
+                && !tap_controlled_artifact
+                && !remove_one_charge
+                && remove_self_counters.is_none())
+        {
             out = out.skip_source_tap();
         }
         if let Some(rule) = mana_restriction.clone() {

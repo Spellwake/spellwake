@@ -94,9 +94,16 @@ impl EffectWindow {
                 continue;
             };
             let can_flip = front.flip_back.is_some() && !current.transformed();
+            let can_transform_modal = front
+                .modal_back
+                .as_deref()
+                .is_some_and(|back| matches!(back.kind, crate::program::ProgramKind::Permanent(_)));
             if current.zone() != ObjectZone::Battlefield
                 || current.face_down().is_some()
-                || (front.reverse_face().is_none() && front.disturb.is_none() && !can_flip)
+                || (front.reverse_face().is_none()
+                    && front.disturb.is_none()
+                    && !can_transform_modal
+                    && !can_flip)
             {
                 continue;
             }
