@@ -1633,11 +1633,18 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::ChromaInActivationCosts { .. }
         | v2::ValueExpr::DieRollDistinctResults
         | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
-        | v2::ValueExpr::GreatestNotedNumber
         | v2::ValueExpr::DevotionToChosenColor
         | v2::ValueExpr::MinimumDeckSize => {
             Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
         }
+        v2::ValueExpr::GreatestNotedNumber => Ok(EngineValueExpr::StateTrackInt(Box::new(
+            spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(
+                    spellwake_engine::toolbox::ObjectQuery::Source,
+                )),
+                name: "noted_number_this_turn".to_owned(),
+            },
+        ))),
         v2::ValueExpr::ManaByPlayerThisWay { lost: true, .. } => {
             Ok(EngineValueExpr::StateTrackInt(Box::new(
                 spellwake_engine::toolbox::StateTrackKeySpec {

@@ -41,6 +41,7 @@ impl TriggerCauseMember {
             TriggerRelated::DamageSource(crate::damage::DamageSourceId::Object(id)) => Some(*id),
             TriggerRelated::DeclaredSubtypeAttackers(ids) => ids.first().copied(),
             TriggerRelated::AttackGroup { creatures, .. } => creatures.first().copied(),
+            TriggerRelated::ReflexiveTrigger { subject, .. } => *subject,
             _ => None,
         }
     }

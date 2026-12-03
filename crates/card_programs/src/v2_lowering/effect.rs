@@ -13427,22 +13427,7 @@ fn lower_deal_damage(
                 | v2::AnaphoraRef::ThatCreature
                 | v2::AnaphoraRef::ThatPermanent
                 | v2::AnaphoraRef::ThatObject,
-            ) => {
-                if acc.target_set && atoms::target_is_object_like(&acc.target) {
-                    Some(DamageTargetQuery::Targets)
-                } else if let Some((ref tag_key, ref tag_zone)) = ctx.delayed_tag_key {
-                    Some(DamageTargetQuery::Objects(ObjectQuery::Tagged {
-                        key: tag_key.clone(),
-                        value: Some(TagValue::Unit),
-                        zone: tag_zone.clone(),
-                        filter: None,
-                    }))
-                } else {
-                    Some(DamageTargetQuery::Relative(Box::new(
-                        DamageRecipientsRef::EachSourceToItself,
-                    )))
-                }
-            }
+            ) => Some(atoms::resolve_each_source_anaphora_recipient(acc, ctx)),
             v2::SubjectRef::Player(
                 v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController,
             ) => Some(DamageTargetQuery::Relative(Box::new(
@@ -32560,6 +32545,7 @@ fn try_lower_optional_immediate_cast(
         }
         return Ok(Some(()));
     }
+    acc.instructions.truncate(prev_len);
     Ok(None)
 }
 

@@ -1169,6 +1169,10 @@ impl GameState {
     pub fn conclusion(&self) -> Option<&GameConclusion> {
         self.conclusion.as_ref()
     }
+    /// Designate physical cards as commanders in a seeded game state.
+    pub fn designate_commanders(&mut self, designated: BTreeSet<crate::object_identity::CardId>) {
+        self.execution.designate_commanders(designated);
+    }
     /// Privileged native observation, not a seat-safe projection or mutable handle.
     pub fn execution(&self) -> &EffectWindow {
         &self.execution

@@ -257,6 +257,16 @@ impl EffectWindow {
                             _ => {}
                         }
                     }
+                    if matches!(
+                        rule_kind,
+                        crate::program::TemporaryRuleKind::TemporaryStatic { .. }
+                    ) && let Some(src_id) = source_object
+                        && !self.departed_reflexive_sources.contains_key(&src_id)
+                        && let Ok(snap) = self.rules_snapshot(None)
+                        && let Some(app) = snap.view().appearance(src_id)
+                    {
+                        self.departed_reflexive_sources.insert(src_id, app);
+                    }
                     self.temporary_rules.push(super::ActiveTemporaryRule {
                         id,
                         controller,

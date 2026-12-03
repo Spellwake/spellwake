@@ -1320,6 +1320,7 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::ExileTopInstead
                         | crate::characteristics::StaticReplacementAction::SearchTopN(_)
                         | crate::characteristics::StaticReplacementAction::ControlSearch
+                        | crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { .. }
                         | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
                         | crate::characteristics::StaticReplacementAction::InvertToLifeLoss { .. }
                         | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_) => {}
@@ -1467,6 +1468,7 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::ExileTopInstead
                         | crate::characteristics::StaticReplacementAction::SearchTopN(_)
                         | crate::characteristics::StaticReplacementAction::ControlSearch
+                        | crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { .. }
                         | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
                         | crate::characteristics::StaticReplacementAction::InvertToLifeLoss { .. }
                         | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_) => {}
@@ -1951,6 +1953,13 @@ impl EffectWindow {
     }
 
     fn needs_departed_ability_source(&self, object: ObjectId) -> bool {
+        if self
+            .temporary_rules
+            .iter()
+            .any(|rule| rule.source_object == Some(object))
+        {
+            return true;
+        }
         let needs_source = |op: &Instruction| {
             matches!(
             op,
@@ -1994,6 +2003,134 @@ impl EffectWindow {
     }
 
     // Phased-out sources and departed sources both need their last known characteristics.
+    fn apply_zone_change_stat_noting_replacements(
+        &mut self,
+        before: &RulesSnapshot,
+        values: &[RulesOccurrence],
+    ) -> Result<(), EffectError> {
+        let mut watchers: Vec<(
+            ObjectId,
+            SeatId,
+            crate::program::PublicZoneDestination,
+            crate::program::ObjectFilter,
+            crate::program::ObjectStatKind,
+        )> = Vec::new();
+        for perm in before.view().evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    event: crate::characteristics::ReplaceableEvent::ZoneChange { to, filter },
+                    condition,
+                    action:
+                        crate::characteristics::StaticReplacementAction::NoteStatOnZoneChange { stat },
+                    ..
+                } = ab
+                {
+                    let cond_ok = condition.as_deref().is_none_or(|cond| {
+                        self.eval_static_source_condition_at(
+                            &before.view().evaluated,
+                            cond,
+                            Some(perm.object),
+                            ctrl,
+                            None,
+                        )
+                    });
+                    if cond_ok {
+                        watchers.push((perm.object, ctrl, *to, *filter, *stat));
+                    }
+                }
+            }
+        }
+        if watchers.is_empty() {
+            return Ok(());
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        for value in values {
+            let RulesOccurrence::ZoneChange(change) = value else {
+                continue;
+            };
+            // Tokens are not cards (CR 111.6).
+            if change.after.object.card_id().is_none() {
+                continue;
+            }
+            let after_id = change.after.object.id();
+            let after_zone = change.after.object.zone();
+            for &(watcher_id, watcher_ctrl, dest, filter, stat) in &watchers {
+                let zone_ok = match dest {
+                    crate::program::PublicZoneDestination::Exile => after_zone == ObjectZone::Exile,
+                    crate::program::PublicZoneDestination::Graveyard => {
+                        matches!(after_zone, ObjectZone::Graveyard(_))
+                    }
+                    crate::program::PublicZoneDestination::Battlefield => {
+                        after_zone == ObjectZone::Battlefield
+                    }
+                    crate::program::PublicZoneDestination::Hand => {
+                        matches!(after_zone, ObjectZone::Hand(_))
+                    }
+                    crate::program::PublicZoneDestination::Library => {
+                        matches!(after_zone, ObjectZone::Library(_))
+                    }
+                    crate::program::PublicZoneDestination::Command => {
+                        after_zone == ObjectZone::Command
+                    }
+                };
+                if !zone_ok {
+                    continue;
+                }
+                if filter != crate::program::ObjectFilter::any()
+                    && !self.object_passes_filter(
+                        after_id,
+                        filter,
+                        watcher_ctrl,
+                        Some(watcher_id),
+                        &evaluated,
+                    )
+                {
+                    continue;
+                }
+                let Some(obj_chars) = evaluated.get(after_id) else {
+                    continue;
+                };
+                let noted = match stat {
+                    crate::program::ObjectStatKind::ManaValue => {
+                        obj_chars.defined.mana_value.clone()
+                    }
+                    crate::program::ObjectStatKind::Power => obj_chars
+                        .power_toughness
+                        .as_ref()
+                        .map_or_else(|| 0.into(), |pt| pt.derived.power.clone()),
+                    crate::program::ObjectStatKind::Toughness => obj_chars
+                        .power_toughness
+                        .as_ref()
+                        .map_or_else(|| 0.into(), |pt| pt.derived.toughness.clone()),
+                    _ => continue,
+                };
+                let existing = self
+                    .characteristics
+                    .object_state_track_int(watcher_id, "noted_number_this_turn");
+                let next_max = if noted > existing { noted } else { existing };
+                self.characteristics.set_object_state_track_int(
+                    watcher_id,
+                    "noted_number_this_turn".to_owned(),
+                    next_max.clone(),
+                );
+                self.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Object(
+                        watcher_id,
+                        "noted_number_this_turn".to_owned(),
+                    ),
+                    crate::toolbox::StateTrackValue::Int(next_max),
+                );
+            }
+        }
+        Ok(())
+    }
+
     fn retain_source_appearance(
         &mut self,
         appearance: &SupportedAppearance,
@@ -4628,6 +4765,7 @@ impl EffectWindow {
                 }
             }
         }
+        self.apply_zone_change_stat_noting_replacements(before, &values)?;
         for value in &values {
             if let Some(permanent) = value.departing_permanent() {
                 self.retain_source_appearance(permanent, before);

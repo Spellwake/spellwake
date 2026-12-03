@@ -536,6 +536,7 @@ pub enum TriggerRelated {
     /// A generalized CR 603.12 reflexive trigger generated during resolution.
     ReflexiveTrigger {
         chosen_x: Option<RulesInteger>,
+        subject: Option<ObjectId>,
     },
     CardDrawn {
         player: SeatId,
@@ -884,6 +885,7 @@ pub enum RulesOccurrence {
         controller: SeatId,
         body: Box<ExecutableBody>,
         chosen_x: Option<RulesInteger>,
+        subject: Option<ObjectId>,
     },
     CommanderTypeManaSpent {
         source: Box<SupportedAppearance>,
@@ -3835,6 +3837,7 @@ impl TriggerState {
                 controller,
                 body,
                 chosen_x,
+                subject,
             } = &occurrence.value
             {
                 let causes = TriggerCauseSet::new(
@@ -3845,6 +3848,7 @@ impl TriggerState {
                         related_player: Some(*controller),
                         related: TriggerRelated::ReflexiveTrigger {
                             chosen_x: chosen_x.clone(),
+                            subject: *subject,
                         },
                     }],
                 )?;

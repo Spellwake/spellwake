@@ -2338,6 +2338,18 @@ pub(super) fn parse_filter_post_modifiers(
                 push_stat_bound(flt, StatKind::Toughness, CompareOp::Eq, ValueExpr::Const(t));
                 continue;
             }
+            // `with total mana value <cmp> <val>` (preserve aggregate total semantics)
+            if ts.eat_phrase(&["total", "mana", "value"])
+                && let Ok((op, val)) = try_parse(ts, parse_stat_comparison)
+            {
+                flt.stat_bounds.push(StatBound {
+                    stat: StatKind::ManaValue,
+                    op,
+                    value: Box::new(val),
+                    total: true,
+                });
+                continue;
+            }
             // `with <stat1>[, <stat2>][,] [or <stat3>] <cmp> <val>`
             if let Some(first_stat) = parse_single_stat_kind(ts) {
                 let mut stats = vec![first_stat];
@@ -2371,6 +2383,7 @@ pub(super) fn parse_filter_post_modifiers(
                                     stat: stats[0],
                                     op: CompareOp::Eq,
                                     value: Box::new(val),
+                                    total: false,
                                 }],
                                 ..Default::default()
                             });
@@ -2380,6 +2393,7 @@ pub(super) fn parse_filter_post_modifiers(
                                         stat: stats[0],
                                         op: CompareOp::Eq,
                                         value: Box::new(ValueExpr::Const(n)),
+                                        total: false,
                                     }],
                                     ..Default::default()
                                 });
@@ -2396,6 +2410,7 @@ pub(super) fn parse_filter_post_modifiers(
                                     stat,
                                     op,
                                     value: Box::new(val.clone()),
+                                    total: false,
                                 }],
                                 ..Default::default()
                             })

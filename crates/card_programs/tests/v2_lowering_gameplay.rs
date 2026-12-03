@@ -103025,3 +103025,720 @@ fn qa_wave14_phyrexian_rebirth_binds_x_after_destroy_and_creates_2_2_token() {
         "Token must be 2/2 for the 2 creatures destroyed"
     );
 }
+
+#[test]
+fn wave_b56_judgment_of_alexander_prevents_opponent_sources_and_triggers_commander_retaliation() {
+    use spellwake_engine::combat::AttackDeclaration;
+    use std::collections::BTreeSet;
+    let vocab = test_vocab();
+    let judgment = compile_card(
+        &vocab,
+        "Judgment of Alexander",
+        "Instant",
+        Some("{2}{W}"),
+        None,
+        "Prevent all damage that would be dealt to you this turn by sources your opponents control. Whenever damage from a creature is prevented this way, each commander creature you control deals damage equal to its power to that creature.",
+    );
+    let commander_dog = compile_card(
+        &vocab,
+        "Isamaru, Hound of Konda",
+        "Legendary Creature — Dog",
+        Some("{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: judgment,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: commander_dog,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Hand,
+            program: bolt,
+        },
+    ];
+    let mut g = start_game_at(
+        vocab,
+        cards,
+        &[(ALICE, ManaType::White, 3), (BOB, ManaType::Red, 1)],
+        10,
+        Step::PrecombatMain,
+    );
+    g.designate_commanders(BTreeSet::from([CardId(2)]));
+
+    // 1. Alice casts Judgment of Alexander and it resolves.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // 2. Bob casts Lightning Bolt targeting Alice -> damage from opponent's SPELL source must be
+    //    prevented (Alice stays at 20 life), and NO reflexive trigger fires (not a creature).
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "Judgment of Alexander must prevent damage from opponent-controlled spell sources"
+    );
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Preventing non-creature spell damage must NOT emit the creature reflexive trigger"
+    );
+
+    // 3. Test combat on Bob's turn: Alice casts Judgment of Alexander, Bob attacks Alice with
+    //    Hill Giant (3/3) unblocked -> damage is prevented (Alice stays at 20), and the reflexive
+    //    trigger fires so Alice's 2/2 commander deals 2 damage to Hill Giant.
+    let vocab2 = test_vocab();
+    let judgment2 = compile_card(
+        &vocab2,
+        "Judgment of Alexander",
+        "Instant",
+        Some("{2}{W}"),
+        None,
+        "Prevent all damage that would be dealt to you this turn by sources your opponents control. Whenever damage from a creature is prevented this way, each commander creature you control deals damage equal to its power to that creature.",
+    );
+    let commander_dog2 = compile_card(
+        &vocab2,
+        "Isamaru, Hound of Konda",
+        "Legendary Creature — Dog",
+        Some("{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let attacker = compile_card(
+        &vocab2,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "Haste",
+    );
+    let names2 = Arc::new(NameRules::literal_names());
+    let mut g2 = GameState::initialize_scheduled(
+        GameId(2),
+        GameContext::new(
+            "v2-lowering-gameplay".into(),
+            vocab2.rules_revision().into(),
+            "0000000000000000000000000000000000000000000000000000000000000000".into(),
+            "v2-lowering-gameplay-v1".into(),
+            "v2-lowering-gameplay".into(),
+            vocab2.id(),
+            names2.id(),
+        )
+        .expect("context"),
+        GameSeed::with_uniform_life(
+            vec![ALICE, BOB],
+            BOB,
+            vec![
+                SeedCard {
+                    card: CardId(1),
+                    owner: ALICE,
+                    destination: ObjectDestination::Hand,
+                    program: judgment2,
+                },
+                SeedCard {
+                    card: CardId(2),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: commander_dog2,
+                },
+                SeedCard {
+                    card: CardId(3),
+                    owner: BOB,
+                    destination: ObjectDestination::Battlefield { controller: BOB },
+                    program: attacker,
+                },
+            ],
+            vec![CardId(2), CardId(3)],
+            vec![FloatingMana {
+                player: ALICE,
+                mana_type: ManaType::White,
+                amount: 3.into(),
+            }],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            vocab2,
+            names2,
+        ),
+        TurnStart {
+            number: 2,
+            step: Step::BeginningCombat,
+        },
+    )
+    .expect("init g2")
+    .into_state();
+    g2.designate_commanders(BTreeSet::from([CardId(2)]));
+
+    // Bob passes in BeginningCombat, Alice casts Judgment of Alexander and it resolves.
+    g2 = pass(&g2);
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    while g2.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g2 = pass(&g2);
+    }
+    let giant_id = object(&g2, 3).id();
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: giant_id,
+            defender: ALICE,
+            defending_planeswalker: None,
+        }]),
+    );
+    while g2.turn().expect("turn").position().step != Step::PostcombatMain {
+        if let Some(pending) = g2.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g2 = reply(&g2, DecisionReply::DeclareBlockers(vec![]));
+                }
+                other => panic!("unexpected combat decision: {other:?}"),
+            }
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+    assert_eq!(
+        life(&g2, ALICE),
+        20.into(),
+        "Combat damage from Bob's Hill Giant to Alice must be prevented"
+    );
+    assert_eq!(
+        g2.execution().battlefield_marked_damage(giant_id),
+        Some(2.into()),
+        "Alice's 2/2 commander must deal 2 damage to Hill Giant via the reflexive trigger"
+    );
+}
+
+#[test]
+fn wave_b56_bell_borca_notes_exiled_card_mv_and_resets_at_cleanup() {
+    let vocab = test_vocab();
+    let bell_borca = compile_card(
+        &vocab,
+        "Bell Borca, Spectral Sergeant",
+        "Legendary Creature — Spirit Soldier",
+        Some("{2}{R}{W}"),
+        Some(("*", "5")),
+        "Note the mana value of each card as it's put into exile.\nBell Borca's power is equal to the greatest number noted for it this turn.\nAt the beginning of your upkeep, exile the top card of your library. You may play that card this turn.",
+    );
+    let mv4_creature = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let mv2_creature = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mv6_creature = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature — Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let swords = compile_card(
+        &vocab,
+        "Swords to Plowshares",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Exile target creature. Its controller gains life equal to its power.",
+    );
+    let swords2 = compile_card(
+        &vocab,
+        "Swords to Plowshares",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Exile target creature. Its controller gains life equal to its power.",
+    );
+    let cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: bell_borca,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryTop,
+            program: mv4_creature,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: mv2_creature,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: mv6_creature,
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: swords,
+        },
+        SeedCard {
+            card: CardId(6),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: swords2,
+        },
+    ];
+    let mut g = start_game_at(
+        vocab,
+        cards,
+        &[(ALICE, ManaType::White, 2)],
+        10,
+        Step::PrecombatMain,
+    );
+    let bell_id = object(&g, 1).id();
+
+    // 1. Before any card is exiled this turn, Bell Borca's power is 0 (0/5, CR 107.2).
+    let pt0 = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(bell_id)
+        .and_then(|c| c.power_toughness.clone())
+        .expect("pt");
+    assert_eq!(pt0.derived.power, 0.into(), "Bell Borca starts at 0 power");
+    assert_eq!(pt0.derived.toughness, 5.into(), "Bell Borca toughness is 5");
+
+    // 2. Exile MV 4 Hill Giant via Bell Borca's upkeep trigger on Alice's next turn (turn 3),
+    //    or test Swords to Plowshares right now on turn 1 (MV 2 Bear -> 2/5, MV 6 Wurm -> 6/5),
+    //    then advance to turn 2 (cleanup resets to 0/5!), then turn 3 Upkeep (exiles MV 4 Hill Giant -> 4/5!).
+    //    Let's test turn 1 Swords -> cleanup reset -> turn 3 Upkeep trigger!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Object(object(&g, 3).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    let pt_after_mv2 = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(bell_id)
+        .and_then(|c| c.power_toughness.clone())
+        .expect("pt");
+    assert_eq!(
+        pt_after_mv2.derived.power,
+        2.into(),
+        "Exiling MV 2 Runeclaw Bear must set Bell Borca's power to 2"
+    );
+
+    // Exile MV 6 Craw Wurm -> greatest noted this turn rises to 6!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 6).id(),
+            target: Some(TargetRef::Object(object(&g, 4).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    let pt_after_mv6 = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(bell_id)
+        .and_then(|c| c.power_toughness.clone())
+        .expect("pt");
+    assert_eq!(
+        pt_after_mv6.derived.power,
+        6.into(),
+        "Exiling MV 6 Craw Wurm must raise Bell Borca's power to 6"
+    );
+
+    // Advance past turn 1 cleanup to turn 2 -> Bell Borca resets to 0/5 (CR 514.2)!
+    while g.turn().expect("turn").position().number == 1 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing turn 1: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    let pt_turn2 = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(bell_id)
+        .and_then(|c| c.power_toughness.clone())
+        .expect("pt");
+    assert_eq!(
+        pt_turn2.derived.power,
+        0.into(),
+        "Noted numbers must reset at cleanup so Bell Borca returns to 0/5 on turn 2"
+    );
+
+    // Advance to turn 3 Upkeep (Alice's turn) -> Bell Borca's upkeep trigger fires and exiles
+    // top card of library (MV 4 Hill Giant) -> power becomes 4!
+    while g.turn().expect("turn").position().number < 3 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing turn 2: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    while !g.execution().window().entries().is_empty() || g.pending_decision().is_some() {
+        if g.pending_decision().is_some() {
+            g = reply(
+                &g,
+                DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+            );
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Exile);
+    let pt_turn3 = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(bell_id)
+        .and_then(|c| c.power_toughness.clone())
+        .expect("pt");
+    assert_eq!(
+        pt_turn3.derived.power,
+        4.into(),
+        "Bell Borca's upkeep trigger exiling MV 4 Hill Giant must set power to 4"
+    );
+}
+
+#[test]
+fn wave_b56_primeval_spawn_self_entry_replacement_and_total_mv_budget_ltb() {
+    let vocab = test_vocab();
+    let spawn = compile_card(
+        &vocab,
+        "Primeval Spawn",
+        "Creature — Avatar",
+        Some("{5}{W}{U}{B}{R}{G}"),
+        Some(("10", "10")),
+        "If this creature would enter and it wasn't cast or no mana was spent to cast it, exile it instead.\nVigilance, trample, lifelink\nWhen this creature leaves the battlefield, exile the top ten cards of your library. You may cast any number of spells with total mana value 10 or less from among them without paying their mana costs.",
+    );
+    let zombify = compile_card(
+        &vocab,
+        "Zombify",
+        "Sorcery",
+        Some("{3}{B}"),
+        None,
+        "Return target creature card from your graveyard to the battlefield.",
+    );
+    // Part A: Entering without being cast (via Zombify) -> exiled instead (CR 614.1c).
+    let mut g_reanim = start_game_at(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: spawn.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: zombify,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4)],
+        10,
+        Step::PrecombatMain,
+    );
+    g_reanim = advance(
+        &g_reanim,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_reanim, 2).id(),
+            target: Some(TargetRef::Object(object(&g_reanim, 1).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_reanim = pass(&g_reanim);
+    g_reanim = pass(&g_reanim);
+    assert_eq!(
+        object(&g_reanim, 1).zone(),
+        ObjectZone::Exile,
+        "Primeval Spawn entering without being cast must be exiled instead (CR 614.1c)"
+    );
+
+    // Part B: Cast with mana spent -> enters battlefield normally; then Murder triggers LTB,
+    // exiling top 10 cards and enforcing total mana value <= 10 on the free-cast selection.
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let mv6 = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature — Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let mv5 = compile_card(
+        &vocab,
+        "Air Elemental",
+        "Creature — Elemental",
+        Some("{3}{U}{U}"),
+        Some(("4", "4")),
+        "Flying",
+    );
+    let mv4 = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let mut g = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: spawn,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mv6,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mv5,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mv4,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Green, 6),
+            (BOB, ManaType::Black, 3),
+        ],
+        12,
+        Step::PrecombatMain,
+    );
+
+    // 1. Alice casts Primeval Spawn paying {5}{W}{U}{B}{R}{G} -> enters battlefield normally!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 1),
+                    (ManaType::Blue, 1),
+                    (ManaType::Black, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Green, 6),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Primeval Spawn cast with mana spent must enter the battlefield"
+    );
+
+    // 2. Bob casts Murder targeting Primeval Spawn -> Primeval Spawn dies, LTB trigger fires!
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(object(&g, 1).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Murder + LTB trigger until decision
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    // Optional wrapper ("You may cast...") -> Take
+    while matches!(
+        g.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::OptionalEffect(_))
+    ) {
+        g = reply(
+            &g,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    let id_mv6 = object(&g, 3).id();
+    let id_mv5 = object(&g, 4).id();
+    let id_mv4 = object(&g, 5).id();
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Exile);
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Exile);
+
+    // 3. Negative assertion: selecting MV 6 + MV 5 (total 11 > 10) must be REJECTED!
+    let pending_id = g.pending_decision().expect("prompt choice").id();
+    let over_budget = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending_id,
+            choice: DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![id_mv6, id_mv5])),
+        },
+    });
+    assert!(
+        over_budget.is_err(),
+        "Selecting spells with total mana value 11 (> 10) must be rejected"
+    );
+
+    // 4. Positive assertion: selecting MV 6 + MV 4 (total 10 <= 10) succeeds and casts both free!
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![id_mv6, id_mv4])),
+    );
+    // Resolve both free-cast creature spells on the stack
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "MV 6 Craw Wurm chosen within total MV 10 budget must resolve onto the battlefield"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Battlefield,
+        "MV 4 Hill Giant chosen within total MV 10 budget must resolve onto the battlefield"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Exile,
+        "Unchosen MV 5 Air Elemental must remain in exile"
+    );
+}

@@ -900,6 +900,11 @@ impl CharacteristicState {
         self.object_state_track_ints.insert((object, name), value);
     }
 
+    pub(crate) fn clear_object_state_track_key(&mut self, name: &str) {
+        self.object_state_track_ints
+            .retain(|(_, key_name), _| key_name != name);
+    }
+
     pub(crate) fn add_object_state_track_int(
         &mut self,
         object: ObjectId,

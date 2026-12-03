@@ -3508,6 +3508,7 @@ fn parse_static_core_inner(
                             stat: crate::ast::StatKind::ManaValue,
                             op,
                             value: Box::new(val),
+                            total: false,
                         });
                         return Ok(StaticAbility::CantCastSpellsMatching {
                             player,

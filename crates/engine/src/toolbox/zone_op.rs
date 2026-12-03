@@ -38,6 +38,8 @@ pub enum SelectionConstraint {
     DistinctCardTypes,
     /// Selected objects must collectively have at least this many distinct card types among them.
     MinDistinctCardTypes(u8),
+    /// Selected objects' combined mana value must be at most this limit (CR 608.2g, e.g. Primeval Spawn).
+    MaxTotalManaValue(u16),
 }
 
 /// How objects are selected from a [`ZoneOpSpec::source`] query.

@@ -95,7 +95,13 @@ impl EffectWindow {
         if ids.is_empty() {
             return Ok(true);
         }
-        if ids.len() == 1 && !matches!(constraint, SelectionConstraint::MinDistinctCardTypes(_)) {
+        if ids.len() == 1
+            && !matches!(
+                constraint,
+                SelectionConstraint::MinDistinctCardTypes(_)
+                    | SelectionConstraint::MaxTotalManaValue(_)
+            )
+        {
             return Ok(true);
         }
         let evaluated = self.evaluated_characteristics()?;
@@ -185,6 +191,12 @@ impl EffectWindow {
                     all_types.extend(obj.current_types.iter().copied());
                 }
                 all_types.len() >= usize::from(min_types)
+            }
+            SelectionConstraint::MaxTotalManaValue(max_mv) => {
+                let total = objects.iter().fold(RulesInteger::from(0), |acc, obj| {
+                    acc.plus(&obj.defined.mana_value)
+                });
+                total <= RulesInteger::from(i64::from(max_mv))
             }
         })
     }

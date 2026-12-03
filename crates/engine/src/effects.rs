@@ -3850,7 +3850,7 @@ impl EffectWindow {
             .members()
             .iter()
             .find_map(|member| match &member.related {
-                crate::occurrence::TriggerRelated::ReflexiveTrigger { chosen_x } => {
+                crate::occurrence::TriggerRelated::ReflexiveTrigger { chosen_x, .. } => {
                     chosen_x.clone()
                 }
                 _ => None,

@@ -706,6 +706,10 @@ pub struct StatBound {
     pub stat: StatKind,
     pub op: CompareOp,
     pub value: Box<ValueExpr>,
+    /// True when the bound constrains the *combined total* across multiple chosen objects
+    /// (e.g. "with total mana value 10 or less") rather than each object individually.
+    #[serde(default)]
+    pub total: bool,
 }
 
 /// Structured relational predicate on `ObjectFilter`.
