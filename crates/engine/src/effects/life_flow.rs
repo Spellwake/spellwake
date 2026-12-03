@@ -339,6 +339,8 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
                         | crate::characteristics::StaticReplacementAction::ExileTopInstead
                         | crate::characteristics::StaticReplacementAction::SearchTopN(_)
+                        | crate::characteristics::StaticReplacementAction::ControlSearch
+                        | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
                         | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_) => {}
                                         crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
                                             spell_or_ability_controller_only,
@@ -583,6 +585,8 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
                         | crate::characteristics::StaticReplacementAction::ExileTopInstead
                         | crate::characteristics::StaticReplacementAction::SearchTopN(_)
+                        | crate::characteristics::StaticReplacementAction::ControlSearch
+                        | crate::characteristics::StaticReplacementAction::ExileSearchedCards { .. }
                         | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_) => {}
                                         crate::characteristics::StaticReplacementAction::InvertToLifeLoss {
                                             spell_or_ability_controller_only,

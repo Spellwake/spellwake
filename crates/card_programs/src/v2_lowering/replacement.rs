@@ -5707,7 +5707,7 @@ fn lower_replacement_to_static_ability_inner(
             })
         }
         v2::Replacement::RedirectDamageToPlayer { from, to, optional } => {
-            if *optional || *to != v2::PlayerRef::You {
+            if *to != v2::PlayerRef::You {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-redirect-damage-to-player",
                 ));
@@ -5720,6 +5720,7 @@ fn lower_replacement_to_static_ability_inner(
                     from: from_rec,
                     to: DamageRedirectTarget::Controller,
                     combat_only: false,
+                    optional: *optional,
                 },
             })
         }
@@ -6503,6 +6504,7 @@ fn lower_damage_replacement_rule(
                 from: from_rec,
                 to: to_tgt,
                 combat_only: false,
+                optional: false,
             })
         }
         v2::DamageReplacement::DoubleCombatToPlayer { source, target } => {
@@ -7059,9 +7061,21 @@ fn lower_player_replacement_static(
         v2::PlayerReplacementKind::RollDiceIgnoreOne { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-roll-dice-ignore-one",
         )),
-        v2::PlayerReplacementKind::SearchLibraryExileInstead { .. } => Err(
-            LoweringError::Unsupported("v2:replacement-search-library-exile-instead"),
-        ),
+        v2::PlayerReplacementKind::SearchLibraryExileInstead {
+            play_while_exiled,
+            spend_as_any_color,
+        } => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::SearchLibrary { player: affected },
+                condition: None,
+                action: StaticReplacementAction::ExileSearchedCards {
+                    play_while_exiled: *play_while_exiled,
+                    spend_as_any_color: *spend_as_any_color,
+                },
+            })
+        }
         v2::PlayerReplacementKind::PayLifeExileTopInstead => {
             let affected = lower_world_affected_players(player, ctx)?;
             Ok(StaticContinuousAbility::EventReplacement {
@@ -8797,6 +8811,7 @@ fn try_lower_damage_event_instead(
                     from,
                     to,
                     combat_only: damage_kind == StaticDamageKind::CombatOnly,
+                    optional: false,
                 },
             },
             static_cond,

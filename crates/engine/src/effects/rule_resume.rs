@@ -1190,6 +1190,11 @@ impl EffectWindow {
             {
                 self.resume_life_replacement(expected, bound, actor, reply)
             }
+            EffectDecision::OptionalEffect(bound)
+                if self.pending_optional_damage_redirect().is_some() =>
+            {
+                self.resume_optional_damage_redirect(expected, bound, actor, reply)
+            }
             EffectDecision::OptionalEffect(_)
                 if matches!(self.pending_work, Some(PendingWork::LibraryTop(_))) =>
             {

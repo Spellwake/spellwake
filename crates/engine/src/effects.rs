@@ -2361,6 +2361,7 @@ struct DamageWork {
     followups: VecDeque<damage_flow::DamageFollowup>,
     results_committed: bool,
     followup_zone: Option<Box<damage_flow::DamageZoneFollowup>>,
+    pending_optional_redirect: Option<damage_flow::PendingOptionalRedirect>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DamageParent {

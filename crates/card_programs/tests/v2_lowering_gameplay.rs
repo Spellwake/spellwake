@@ -101158,3 +101158,428 @@ fn qa_wave13_kozileks_translator_and_cascade_bluffs_mana_abilities() {
         "Activate-only-once-each-turn restriction must reject a second activation of Kozilek's Translator"
     );
 }
+
+#[test]
+fn blood_of_the_martyr_optional_temporary_damage_redirection() {
+    let vocab = test_vocab();
+    let martyr = compile_card(
+        &vocab,
+        "Blood of the Martyr",
+        "Instant",
+        Some("{W}{W}{W}"),
+        None,
+        "Until end of turn, if damage would be dealt to any creature, you may have that damage dealt to you instead.",
+    );
+
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: martyr,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[(ALICE, ManaType::White, 3), (BOB, ManaType::Red, 2)],
+    );
+
+    // 1. Alice casts and resolves Blood of the Martyr.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert!(g.pending_decision().is_none());
+
+    // 2. Positive case (Take): Bob casts Shock targeting Alice's Runeclaw Bear.
+    //    Alice chooses Take -> damage is redirected to Alice (20 -> 18) and Bear survives.
+    let bear_id = object(&g, 2).id();
+    g = pass(&g); // Alice passes priority to Bob
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    let dec = g
+        .pending_decision()
+        .expect("expected OptionalEffect prompt for Blood of the Martyr");
+    match dec.frame() {
+        RuleFrame::OptionalEffect(frame) => {
+            assert_eq!(frame.chooser(), ALICE);
+        }
+        other => panic!("expected OptionalEffect frame, got {other:?}"),
+    }
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        18.into(),
+        "Taking Blood of the Martyr redirect must deal 2 damage to Alice (20 -> 18)"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Runeclaw Bear must survive when its damage is redirected to Alice"
+    );
+
+    // 3. Negative case (Decline): Bob casts a 2nd Shock targeting Alice's Runeclaw Bear.
+    //    Alice chooses Decline -> damage hits Bear (lethal, Bear dies) and Alice stays at 18 life.
+    let bear_id2 = object(&g, 2).id();
+    g = pass(&g); // Alice passes priority to Bob
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(bear_id2)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    let dec2 = g
+        .pending_decision()
+        .expect("expected OptionalEffect prompt on 2nd Shock");
+    assert!(matches!(dec2.frame(), RuleFrame::OptionalEffect(_)));
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        18.into(),
+        "Declining Blood of the Martyr redirect must leave Alice at 18 life"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Declining redirect must allow 2 lethal damage to destroy Runeclaw Bear"
+    );
+}
+
+#[test]
+fn opposition_agent_control_search_exile_and_play_any_color() {
+    let vocab = test_vocab();
+    let agent = compile_card(
+        &vocab,
+        "Opposition Agent",
+        "Creature — Human Rogue",
+        Some("{2}{B}"),
+        Some(("3", "2")),
+        "Flash\n\
+         You control your opponents while they're searching their libraries.\n\
+         While an opponent is searching their library, they exile each card they find. You may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast them.",
+    );
+
+    let tutor = compile_card(
+        &vocab,
+        "Demonic Tutor",
+        "Sorcery",
+        Some("{1}{B}"),
+        None,
+        "Search your library for a card, put that card into your hand, then shuffle.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let swamp = compile_card(
+        &vocab,
+        "Black Mana Source",
+        "Land",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+
+    // Bob controls Opposition Agent + 4 Swamps; Alice casts Demonic Tutor with Runeclaw Bear in library.
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: agent,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tutor.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: tutor,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryBottom,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swamp.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Black, 2)],
+        2,
+    )
+    .with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![0; 64]));
+
+    // 1. Alice casts Demonic Tutor -> Opposition Agent gives BOB control of the search!
+    let bear_in_alice_lib = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    let frame = match g.pending_decision().expect("search decision").frame() {
+        RuleFrame::LibraryTop(frame) => frame.clone(),
+        other => panic!("expected LibraryTop search frame, got {other:?}"),
+    };
+    assert_eq!(
+        frame.chooser(),
+        BOB,
+        "Opposition Agent must give Bob control while opponent Alice searches her library"
+    );
+
+    // 2. Bob picks Alice's Runeclaw Bear -> it is EXILED instead of going to Alice's hand!
+    g = reply(
+        &g,
+        DecisionReply::LibraryTop(LibraryTopReply::Search {
+            selected: Some(bear_in_alice_lib),
+        }),
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Exile,
+        "Opposition Agent must exile the searched card instead of putting it into Alice's hand"
+    );
+
+    // 3. Advance to Bob's PrecombatMain; Bob casts Alice's exiled Runeclaw Bear ({1}{G})
+    //    using ONLY Black mana (spend mana as though it were mana of any color)!
+    while !(g.execution().window().active_player() == BOB
+        && g.turn().expect("turn").position().step == Step::PrecombatMain)
+    {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing to Bob's main: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    for card_num in 6..=9 {
+        let land_id = object(&g, card_num).id();
+        g = advance(
+            &g,
+            BOB,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(swamp.mana[0].id),
+            },
+        )
+        .into_state();
+    }
+    let exiled_bear = object(&g, 3).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: exiled_bear,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Bob must be able to cast the exiled card using any color of mana"
+    );
+    assert_eq!(
+        g.execution()
+            .window()
+            .cards()
+            .get(object(&g, 3).id())
+            .and_then(|o| o.controller()),
+        Some(BOB),
+        "Exiled Runeclaw Bear cast by Bob must enter under Bob's control"
+    );
+
+    // 4. Negative check: Bob (Opposition Agent's controller) casts his own Demonic Tutor ->
+    //    Bob searches normally and the found card goes to Bob's HAND (not exiled).
+    let bob_hand_before = hand_count(&g, BOB);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    let bob_frame = match g.pending_decision().expect("Bob search decision").frame() {
+        RuleFrame::LibraryTop(frame) => frame.clone(),
+        other => panic!("expected LibraryTop search frame for Bob, got {other:?}"),
+    };
+    assert_eq!(bob_frame.chooser(), BOB);
+    let bob_pick = bob_frame.eligible_results()[0];
+    let bob_pick_card = g
+        .execution()
+        .window()
+        .cards()
+        .get(bob_pick)
+        .and_then(|o| o.card_id())
+        .expect("picked card id");
+    g = reply(
+        &g,
+        DecisionReply::LibraryTop(LibraryTopReply::Search {
+            selected: Some(bob_pick),
+        }),
+    );
+    let picked_after_id = g
+        .execution()
+        .window()
+        .cards()
+        .current_identity(bob_pick_card)
+        .expect("picked card after search");
+    assert_eq!(
+        g.execution()
+            .window()
+            .cards()
+            .get(picked_after_id)
+            .expect("picked object")
+            .zone(),
+        ObjectZone::Hand(BOB),
+        "Opposition Agent must NOT exile its own controller's searched cards"
+    );
+    assert_eq!(
+        hand_count(&g, BOB),
+        bob_hand_before,
+        "Casting Demonic Tutor (-1) and putting the searched card into hand (+1) keeps hand size equal"
+    );
+}

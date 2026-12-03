@@ -24,10 +24,17 @@ pub(super) enum DamageProgressStep {
     ManaChoice(ManaColorChoice),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PendingOptionalRedirect {
+    pub(super) application: DamageApplication,
+    pub(super) chooser: SeatId,
+}
+
 pub(super) enum DamagePending {
     Damage(DamageDecision),
     Zone(ZoneReplacementFrame),
     GraveyardOrder(PileChoiceFrame),
+    Optional(Box<OptionalEffectFrame>),
 }
 
 impl DamagePending {
@@ -36,6 +43,7 @@ impl DamagePending {
             Self::Damage(frame) => EffectDecision::Damage(frame),
             Self::Zone(frame) => EffectDecision::ZoneReplacement(frame),
             Self::GraveyardOrder(frame) => EffectDecision::RevealedPiles(frame),
+            Self::Optional(frame) => EffectDecision::OptionalEffect(*frame),
         }
     }
 }
@@ -141,6 +149,7 @@ impl EffectWindow {
             followups: VecDeque::new(),
             results_committed: false,
             followup_zone: None,
+            pending_optional_redirect: None,
         }));
         journal.append(append);
         Ok(())
@@ -1180,6 +1189,7 @@ impl EffectWindow {
             followups: VecDeque::new(),
             results_committed: false,
             followup_zone: None,
+            pending_optional_redirect: None,
         }));
         journal.append(append);
         Ok(())
@@ -1469,7 +1479,13 @@ impl EffectWindow {
                     | DamageEffectId::TemporaryPrevention(_)
                     | DamageEffectId::DoubleDamageFromEquippedCreature(_)
                     | DamageEffectId::DoubleDamageToEquippedCreature(_) => {
-                        next.apply_static_damage_modification(application, &mut append)?
+                        if let Some(pending) = next.optional_redirect_prompt_for(application)? {
+                            if let Some(PendingWork::Damage(work)) = &mut next.pending_work {
+                                work.pending_optional_redirect = Some(pending);
+                            }
+                        } else {
+                            next.apply_static_damage_modification(application, &mut append)?
+                        }
                     }
                     DamageEffectId::EmblemCap { .. } => {
                         next.apply_emblem_cap(application, &mut append)?
@@ -1507,12 +1523,78 @@ impl EffectWindow {
         }
         next.progress_rules(journal, vec![], vec![], DrawJournal::default(), append)
     }
+    pub(super) fn pending_optional_damage_redirect(&self) -> Option<PendingOptionalRedirect> {
+        match &self.pending_work {
+            Some(PendingWork::Damage(work)) => work.pending_optional_redirect.clone(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn resume_optional_damage_redirect(
+        &self,
+        expected: u64,
+        bound: &OptionalEffectFrame,
+        actor: SeatId,
+        reply: DecisionReply,
+    ) -> Result<RuleProgress, EffectError> {
+        let Some(pending) = self.pending_optional_damage_redirect() else {
+            return Err(EffectError::WrongOptionalEffectFrame);
+        };
+        if bound.revision() != self.revision || bound.chooser() != pending.chooser {
+            return Err(EffectError::WrongOptionalEffectFrame);
+        }
+        if actor != pending.chooser {
+            return Err(EffectError::WrongChooser);
+        }
+        let DecisionReply::OptionalEffect(choice) = reply else {
+            return Err(EffectError::WrongDecisionKind);
+        };
+        if !bound.options().contains(&choice) {
+            return Err(EffectError::IllegalOptionalEffect);
+        }
+        let revision = self.next_revision(expected)?;
+        let mut next = self.clone();
+        next.revision = revision;
+        if let Some(PendingWork::Damage(work)) = &mut next.pending_work {
+            work.pending_optional_redirect = None;
+        }
+        let mut append = RulesJournal::default();
+        match choice {
+            OptionalEffectChoice::Take => {
+                next.apply_static_damage_modification(pending.application, &mut append)?;
+            }
+            OptionalEffectChoice::Decline => {
+                let Some(PendingWork::Damage(work)) = &mut next.pending_work else {
+                    return Err(EffectError::WrongDamageFrame);
+                };
+                work.batch
+                    .consume_declined_application(pending.application)?;
+            }
+            _ => return Err(EffectError::IllegalOptionalEffect),
+        }
+        next.progress_rules(
+            DamageJournal::default(),
+            vec![],
+            vec![],
+            DrawJournal::default(),
+            append,
+        )
+    }
+
     pub(super) fn progress_damage(
         &mut self,
         journal: &mut DamageJournal,
         append: &mut RulesJournal,
     ) -> Result<DamageProgressStep, EffectError> {
         loop {
+            if let Some(pending) = self.pending_optional_damage_redirect() {
+                return Ok(DamageProgressStep::Pending(DamagePending::Optional(
+                    Box::new(OptionalEffectFrame::event_replacement(
+                        self.revision,
+                        pending.chooser,
+                    )),
+                )));
+            }
             if matches!(&self.pending_work, Some(PendingWork::Damage(work)) if work.results_committed)
             {
                 return self.progress_damage_followups(journal, append);
@@ -1589,6 +1671,18 @@ impl EffectWindow {
                 | DamageEffectId::TemporaryPrevention(_)
                 | DamageEffectId::DoubleDamageFromEquippedCreature(_)
                 | DamageEffectId::DoubleDamageToEquippedCreature(_) => {
+                    if let Some(pending) = self.optional_redirect_prompt_for(application)? {
+                        let chooser = pending.chooser;
+                        if let Some(PendingWork::Damage(work)) = &mut self.pending_work {
+                            work.pending_optional_redirect = Some(pending);
+                        }
+                        return Ok(DamageProgressStep::Pending(DamagePending::Optional(
+                            Box::new(OptionalEffectFrame::event_replacement(
+                                self.revision,
+                                chooser,
+                            )),
+                        )));
+                    }
                     self.apply_static_damage_modification(application, append)?
                 }
                 DamageEffectId::EmblemCap { .. } => self.apply_emblem_cap(application, append)?,

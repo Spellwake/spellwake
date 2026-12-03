@@ -804,6 +804,24 @@ impl ActiveDamageBatch {
         Ok(())
     }
 
+    /// Record that an optional damage replacement effect was declined for this event (CR 614.5).
+    pub(crate) fn consume_declined_application(
+        &mut self,
+        application: DamageApplication,
+    ) -> Result<(), DamageError> {
+        if self.phase != DamageBatchPhase::Selecting || self.consumed_shields.contains(&application)
+        {
+            return Err(DamageError::InapplicableEffect);
+        }
+        let stage = self
+            .stage
+            .checked_add(1)
+            .ok_or(DamageError::StageExhausted)?;
+        self.consumed_shields.insert(application);
+        self.stage = stage;
+        Ok(())
+    }
+
     /// Redirect up to `amount` damage from one component to `new_target` (CR 614.9, 614.5).
     /// When `amount < component.remaining`, splits the redirected portion into a fresh component
     /// using `split_id` and marks both original and split components consumed for `application.effect`.

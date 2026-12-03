@@ -723,6 +723,7 @@ pub enum StaticDamageRule {
         from: StaticDamageRecipient,
         to: DamageRedirectTarget,
         combat_only: bool,
+        optional: bool,
     },
     /// Damage isn't removed from this permanent during cleanup steps (Ancient Adamantoise).
     DamageNotRemovedDuringCleanup,
@@ -968,6 +969,16 @@ pub enum StaticReplacementAction {
     /// Restrict a library search to only the top `count` cards of that library
     /// (CR 701.19 / 614.1a, e.g. Aven Mindcensor).
     SearchTopN(u8),
+    /// Control the affected player while they are searching their library (CR 718.5).
+    ControlSearch,
+    /// While the affected player is searching their library, exile each card they find instead;
+    /// optionally allow the replacement's controller to play those cards for as long as they
+    /// remain exiled and spend mana as though it were mana of any color to cast them
+    /// (CR 701.19, 614.1a, Opposition Agent).
+    ExileSearchedCards {
+        play_while_exiled: bool,
+        spend_as_any_color: bool,
+    },
     /// Replace life gain with losing that much life instead (CR 614.1a / 119.3, e.g. Rain of Gore).
     /// When `spell_or_ability_controller_only` is true, applies only when a spell or ability would
     /// cause its own controller to gain life (excluding combat lifelink and life gained from another
@@ -2190,6 +2201,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::CapPerTurn { .. }
                     | StaticReplacementAction::ExileTopInstead
                     | StaticReplacementAction::SearchTopN(_)
+                    | StaticReplacementAction::ControlSearch
+                    | StaticReplacementAction::ExileSearchedCards { .. }
                     | StaticReplacementAction::InvertToLifeLoss { .. }
                     | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
@@ -2691,6 +2704,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::CapPerTurn { .. }
                     | StaticReplacementAction::ExileTopInstead
                     | StaticReplacementAction::SearchTopN(_)
+                    | StaticReplacementAction::ControlSearch
+                    | StaticReplacementAction::ExileSearchedCards { .. }
                     | StaticReplacementAction::InvertToLifeLoss { .. }
                     | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {

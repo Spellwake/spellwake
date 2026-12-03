@@ -9846,8 +9846,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     from,
                     to,
                     combat_only,
+                    optional,
                 } => {
-                    json!({"tag":"RedirectDamage","id":id.0,"source":format!("{source:?}"),"from":format!("{from:?}"),"to":format!("{to:?}"),"combat_only":combat_only})
+                    json!({"tag":"RedirectDamage","id":id.0,"source":format!("{source:?}"),"from":format!("{from:?}"),"to":format!("{to:?}"),"combat_only":combat_only,"optional":optional})
                 }
                 StaticDamageRule::ConditionalModifyDamage {
                     condition,
