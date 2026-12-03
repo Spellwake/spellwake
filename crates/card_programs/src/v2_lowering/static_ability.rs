@@ -1308,6 +1308,89 @@ pub(crate) fn lower_static_into_program(
             res
         }
         v2::StaticAbility::GrantAbility {
+            subject: v2::SubjectRef::SelfObject,
+            ability: face,
+            condition,
+        } if face.keywords.is_empty()
+            && face.abilities.is_empty()
+            && face.statics.is_empty()
+            && face.replacements.is_empty()
+            && matches!(
+                face.spell_effects.as_slice(),
+                [v2::Effect::MutatePlayer {
+                    mutation: v2::PlayerMutation::RerollDiceWithCost { .. },
+                    ..
+                }]
+            ) =>
+        {
+            let v2::Effect::MutatePlayer {
+                player,
+                mutation:
+                    v2::PlayerMutation::RerollDiceWithCost {
+                        cost,
+                        once_each_turn,
+                        your_turn_only,
+                    },
+                ..
+            } = &face.spell_effects[0]
+            else {
+                unreachable!()
+            };
+            let lowered_cost = match cost.as_ref() {
+                v2::Cost::Mana(mc) => {
+                    let (cost_mc, x_cnt, hybrids, snow_cnt) = lower_v2_mana_cost(mc)?;
+                    if x_cnt > 0 || !hybrids.is_empty() || snow_cnt > 0 {
+                        return Err(LoweringError::Unsupported("v2:granted:spell-effects"));
+                    }
+                    spellwake_engine::characteristics::DieRollModifyCost::PayMana(cost_mc)
+                }
+                v2::Cost::PayLife(v2::ValueExpr::Const(n)) if *n > 0 => {
+                    spellwake_engine::characteristics::DieRollModifyCost::PayLife(
+                        u8::try_from(*n)
+                            .map_err(|_| LoweringError::Unsupported("v2:granted:spell-effects"))?,
+                    )
+                }
+                _ => return Err(LoweringError::Unsupported("v2:granted:spell-effects")),
+            };
+            let affected = match player {
+                v2::PlayerRef::You => AffectedPlayers::One(ResolvingPlayer::Controller),
+                v2::PlayerRef::EachOpponent => AffectedPlayers::EachOpponent,
+                v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => AffectedPlayers::EachPlayer,
+                _ => return Err(LoweringError::Unsupported("v2:granted:spell-effects")),
+            };
+            let mut cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            if *your_turn_only {
+                let turn_cond = spellwake_engine::toolbox::ConditionExpr::controllers_turn();
+                cond = Some(match cond {
+                    Some(existing) => {
+                        spellwake_engine::toolbox::ConditionExpr::and(existing, turn_cond)
+                    }
+                    None => turn_cond,
+                });
+            }
+            let id = ctx.alloc_static_id();
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id,
+                    event: spellwake_engine::characteristics::ReplaceableEvent::RollDice {
+                        player: affected,
+                    },
+                    condition: None,
+                    action: spellwake_engine::characteristics::StaticReplacementAction::ModifyDieRollResult {
+                        cost: lowered_cost,
+                        delta: 0,
+                        once_each_turn: *once_each_turn,
+                        reroll: true,
+                    },
+                },
+                cond,
+            )
+        }
+        v2::StaticAbility::GrantAbility {
             subject,
             ability: face,
             condition,
@@ -3715,6 +3798,7 @@ pub(crate) fn lower_static_into_program(
                         cost: lowered_cost,
                         delta: u8::try_from(*delta).map_err(|_| LoweringError::Unsupported("v2:static-after-die-roll-modify-result"))?,
                         once_each_turn: *once_each_turn,
+                        reroll: false,
                     },
                 },
                 None,
@@ -4098,9 +4182,28 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::HasAbilitiesOfStickers { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:static-has-abilities-of-stickers",
         )),
-        v2::StaticAbility::LandsOfFirstChosenTypeAreSecond => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-lands-of-first-chosen-type-are-second",
-        )),
+        v2::StaticAbility::LandsOfFirstChosenTypeAreSecond => {
+            let mut selector = PermanentSelector::default();
+            selector.required_supertypes.insert(Supertype::Basic);
+            selector.required_types.insert(CardType::Land);
+            selector.matches_source_entry_type = true;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector,
+                    parts: StaticParts(vec![StaticPart::Type(StaticTypeChange {
+                        land_subtypes: SubtypeOperation::Set(
+                            StaticLandSubtypeOperand::SourceEntrySecondBasicLandType,
+                        ),
+                        supertypes: TypeOperation::Keep,
+                        types: TypeOperation::Keep,
+                        subtypes: SubtypeOperation::Keep,
+                    })]),
+                },
+                None,
+            )
+        }
         v2::StaticAbility::AssignCombatDamageFlexible {
             subject,
             target_filter,

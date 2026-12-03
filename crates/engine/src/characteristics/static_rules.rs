@@ -895,12 +895,14 @@ pub enum StaticReplacementAction {
     EnterUnderRuleController,
     /// Instead of being destroyed, remove all damage marked on the permanent (Pyramids).
     RemoveAllMarkedDamage,
-    /// After rolling a die, optionally pay `cost` to increase or decrease the result by `delta`
-    /// (CR 706.5: Xenosquirrels, Night Shift of the Living Dead).
+    /// After rolling a die, optionally pay `cost` to increase/decrease the result by `delta`
+    /// or reroll the rolled dice when `reroll` is true (CR 706.5 / 706.6: Xenosquirrels,
+    /// Night Shift of the Living Dead, Monitor Monitor).
     ModifyDieRollResult {
         cost: DieRollModifyCost,
         delta: u8,
         once_each_turn: bool,
+        reroll: bool,
     },
     /// Instead of countering the spell, exile it and let the replacement controller play that card without paying its mana cost (Guile).
     ExileAndPlayWithoutPaying,
@@ -916,6 +918,8 @@ pub enum DieRollModifyCost {
         kind: crate::effects::CounterKind,
         count: u8,
     },
+    /// Pay a mana cost from the roller's mana pool (Monitor Monitor).
+    PayMana(crate::mana::ManaCost),
 }
 
 /// Static draw replacement, draw limit, or hand-size rule.

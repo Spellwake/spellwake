@@ -9658,6 +9658,26 @@ impl EffectWindow {
                 | crate::land::EntryChoice::OptionIndex(_)) => {
                     if let crate::land::EntryChoice::OptionIndex(idx) = reveal {
                         self.characteristics.entry_option_choices.insert(new, idx);
+                        if self
+                            .window
+                            .cards()
+                            .get(new)
+                            .and_then(|c| c.card_id())
+                            .and_then(|cid| self.programs.get(&cid))
+                            .and_then(|p| p.permanent())
+                            .and_then(|perm| perm.entry_tap)
+                            .is_some_and(|tap| {
+                                matches!(
+                                    tap,
+                                    crate::land::EntryTap::ChooseOptions(opts)
+                                        if opts == crate::land::BASIC_LAND_TYPE_PAIR_LABELS.as_slice()
+                                )
+                            })
+                            && let Some((first, _second)) =
+                                crate::land::decode_basic_land_type_pair(idx)
+                        {
+                            self.characteristics.entry_land_types.insert(new, first);
+                        }
                     } else if let crate::land::EntryChoice::Opponent(seat) = reveal {
                         self.characteristics.entry_player_choices.insert(new, seat);
                     } else if let crate::land::EntryChoice::CardName(index) = reveal

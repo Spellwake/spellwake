@@ -123,6 +123,70 @@ impl EffectWindow {
         Ok(())
     }
 
+    /// Build an automatic unrestricted mana payment for `cost` from `payer`'s pool, if affordable.
+    fn auto_build_unrestricted_mana_payment(
+        &self,
+        payer: SeatId,
+        cost: &crate::mana::ManaCost,
+    ) -> Option<crate::mana::ManaPayment> {
+        let mut used_by_type: BTreeMap<crate::mana::ManaType, RulesInteger> = BTreeMap::new();
+        let mut auto_spend: Vec<crate::mana::ManaSpend> = Vec::new();
+        for (&mana_type, req) in &cost.required {
+            if !req.is_positive() {
+                continue;
+            }
+            let avail = self.unrestricted_mana(payer, mana_type);
+            if avail < *req {
+                return None;
+            }
+            used_by_type.insert(mana_type, req.clone());
+            auto_spend.push(crate::mana::ManaSpend {
+                mana_type,
+                amount: req.clone(),
+            });
+        }
+        let mut gen_needed = cost.generic.clone();
+        for mana_type in [
+            crate::mana::ManaType::Colourless,
+            crate::mana::ManaType::White,
+            crate::mana::ManaType::Blue,
+            crate::mana::ManaType::Black,
+            crate::mana::ManaType::Red,
+            crate::mana::ManaType::Green,
+        ] {
+            if !gen_needed.is_positive() {
+                break;
+            }
+            let already = used_by_type
+                .get(&mana_type)
+                .cloned()
+                .unwrap_or_else(|| 0.into());
+            let avail = self
+                .unrestricted_mana(payer, mana_type)
+                .minus(&already)
+                .max(0.into());
+            if avail.is_positive() {
+                let take = avail.min(gen_needed.clone());
+                gen_needed = gen_needed.minus(&take);
+                if let Some(existing) = auto_spend.iter_mut().find(|s| s.mana_type == mana_type) {
+                    existing.amount = existing.amount.plus(&take);
+                } else {
+                    auto_spend.push(crate::mana::ManaSpend {
+                        mana_type,
+                        amount: take,
+                    });
+                }
+            }
+        }
+        if gen_needed.is_positive() {
+            return None;
+        }
+        Some(crate::mana::ManaPayment {
+            from_lots: Default::default(),
+            spend: auto_spend,
+        })
+    }
+
     pub(super) fn suspend_for_random_resolution(
         &mut self,
         chooser: SeatId,
@@ -2938,7 +3002,9 @@ impl EffectWindow {
                             let modifiers =
                                 self.collect_die_roll_result_modifiers(&evaluated, roller);
                             let mut next_mod = None;
-                            'find_mod: for (src_id, mod_cost, delta, once_each_turn) in modifiers {
+                            'find_mod: for (src_id, mod_cost, delta, once_each_turn, reroll) in
+                                modifiers
+                            {
                                 if once_each_turn
                                     && self.state_tracks.int_or_zero(
                                         &crate::toolbox::StateTrackKey::Object(
@@ -2965,11 +3031,20 @@ impl EffectWindow {
                                         self.counters_of_kind(src_id, *kind)
                                             >= RulesInteger::from(i64::from(*cnt))
                                     }
+                                    crate::characteristics::DieRollModifyCost::PayMana(mc) => {
+                                        self.auto_build_unrestricted_mana_payment(roller, mc)
+                                            .is_some()
+                                    }
                                 };
                                 if !can_pay {
                                     continue;
                                 }
-                                for die_idx in 0..cursor_snap.results.last_die_rolls.len() {
+                                let indices = if reroll {
+                                    0..usize::from(!cursor_snap.results.last_die_rolls.is_empty())
+                                } else {
+                                    0..cursor_snap.results.last_die_rolls.len()
+                                };
+                                for die_idx in indices {
                                     if !cursor_snap
                                         .results
                                         .die_roll_mod_done
@@ -2981,28 +3056,43 @@ impl EffectWindow {
                                             mod_cost,
                                             delta,
                                             once_each_turn,
+                                            reroll,
                                         ));
                                         break 'find_mod;
                                     }
                                 }
                             }
-                            if let Some((src_id, die_idx, mod_cost, delta, once_each_turn)) =
-                                next_mod
+                            if let Some((
+                                src_id,
+                                die_idx,
+                                mod_cost,
+                                delta,
+                                once_each_turn,
+                                reroll,
+                            )) = next_mod
                             {
                                 let cur_val = cursor_snap.results.last_die_rolls[die_idx];
                                 let chosen = self
                                     .resolution_cursor_mut()
                                     .and_then(|c| c.chosen_option_index.take());
                                 let Some(choice) = chosen else {
-                                    let inc_val = cur_val.saturating_add(u16::from(delta));
-                                    let mut labels = vec![
-                                        format!("Keep {cur_val}"),
-                                        format!("Increase to {inc_val}"),
-                                    ];
-                                    if cur_val > 0 {
-                                        let dec_val = cur_val.saturating_sub(u16::from(delta));
-                                        labels.push(format!("Decrease to {dec_val}"));
-                                    }
+                                    let labels = if reroll {
+                                        vec![
+                                            format!("Keep {cur_val}"),
+                                            "Pay cost and reroll".to_owned(),
+                                        ]
+                                    } else {
+                                        let inc_val = cur_val.saturating_add(u16::from(delta));
+                                        let mut ls = vec![
+                                            format!("Keep {cur_val}"),
+                                            format!("Increase to {inc_val}"),
+                                        ];
+                                        if cur_val > 0 {
+                                            let dec_val = cur_val.saturating_sub(u16::from(delta));
+                                            ls.push(format!("Decrease to {dec_val}"));
+                                        }
+                                        ls
+                                    };
                                     return Ok(StepOutcome::Pending(self.option_frame(
                                         entry.id(),
                                         index,
@@ -3016,7 +3106,7 @@ impl EffectWindow {
                                             cur.results.die_roll_mod_done.push((src_id, die_idx));
                                         }
                                     }
-                                    1 | 2 => {
+                                    1 | 2 if !reroll || choice == 1 => {
                                         let cause = EventCause::Instruction {
                                             entry: entry.id(),
                                             instruction: index,
@@ -3049,6 +3139,56 @@ impl EffectWindow {
                                                     ctx.append,
                                                 )?;
                                             }
+                                            crate::characteristics::DieRollModifyCost::PayMana(
+                                                mc,
+                                            ) => {
+                                                let auto_payment = self
+                                                    .auto_build_unrestricted_mana_payment(
+                                                        roller, &mc,
+                                                    )
+                                                    .ok_or(EffectError::InsufficientMana)?;
+                                                let spend = self.prepare_mana_payment(
+                                                    &mc,
+                                                    Some(&auto_payment),
+                                                    roller,
+                                                )?;
+                                                let receipt = crate::mana::ManaPaymentRecord {
+                                                    from_lots: Default::default(),
+                                                    source: entry.id(),
+                                                    payer: roller,
+                                                    cost: mc,
+                                                    spend,
+                                                    restricted_mana: Vec::new(),
+                                                };
+                                                self.debit_mana_at_cut(
+                                                    &receipt,
+                                                    false,
+                                                    None,
+                                                    ctx.append,
+                                                )?;
+                                            }
+                                        }
+                                        if once_each_turn {
+                                            self.state_tracks.set(
+                                                crate::toolbox::StateTrackKey::Object(
+                                                    src_id,
+                                                    "die_roll_mod_turn".to_owned(),
+                                                ),
+                                                crate::toolbox::StateTrackValue::Int(
+                                                    RulesInteger::from(
+                                                        self.current_turn_number as i64,
+                                                    ),
+                                                ),
+                                            );
+                                        }
+                                        if reroll {
+                                            if let Some(cur) = self.resolution_cursor_mut() {
+                                                cur.results.die_roll_ready = false;
+                                                cur.results.last_die_rolls.clear();
+                                                cur.results.die_roll_mod_done.clear();
+                                            }
+                                            self.suspend_for_random_resolution(roller)?;
+                                            return Ok(StepOutcome::Continue);
                                         }
                                         let updated = if choice == 1 {
                                             cur_val.saturating_add(u16::from(delta))
@@ -3066,19 +3206,6 @@ impl EffectWindow {
                                                     .die_roll_mod_done
                                                     .push((src_id, die_idx));
                                             }
-                                        }
-                                        if once_each_turn {
-                                            self.state_tracks.set(
-                                                crate::toolbox::StateTrackKey::Object(
-                                                    src_id,
-                                                    "die_roll_mod_turn".to_owned(),
-                                                ),
-                                                crate::toolbox::StateTrackValue::Int(
-                                                    RulesInteger::from(
-                                                        self.current_turn_number as i64,
-                                                    ),
-                                                ),
-                                            );
                                         }
                                     }
                                     _ => {

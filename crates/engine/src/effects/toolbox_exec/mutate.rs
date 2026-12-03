@@ -2274,6 +2274,21 @@ impl EffectWindow {
                     succeeded = true;
                 }
             }
+            ObjectMutation::Combat(ObjectCombatOp::PutBlockingTarget(attacker_query)) => {
+                let attackers = self.eval_object_query_at(
+                    entry.controller(),
+                    Some(entry),
+                    attacker_query,
+                    self.resolution_cursor(),
+                )?;
+                if let Some(&attacker_id) = attackers.first() {
+                    for &blocker_id in &selected {
+                        self.put_blocking(blocker_id, attacker_id)?;
+                        mutated.push(blocker_id);
+                    }
+                    succeeded = !mutated.is_empty();
+                }
+            }
             ObjectMutation::StateMarker(ObjectStateMarkerOp::BecomeSaddled) => {
                 for &id in &selected {
                     if self

@@ -1028,6 +1028,9 @@ pub enum ExtraLifeCost {
     HalfRoundedUp,
     /// Pay life equal to a dynamically evaluated `ValueExpr`.
     Expr(Box<crate::program::ValueExpr>),
+    /// CR 903.8: Rather than pay {2} for each previous time this spell was cast from the
+    /// command zone this game, pay `life` life that many times (e.g. Liesa, Shroud of Dusk).
+    CommanderTaxInstead { life: u8, optional: bool },
 }
 
 /// Target revealed as an activation cost (`ExtraActivationCost::RevealSource`).

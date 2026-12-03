@@ -2314,6 +2314,64 @@ pub(crate) fn lower_object_mutation(
             )));
             Ok(())
         }
+        v2::ObjectMutation::MustBlockThisTurn(Some(target_subj))
+            if matches!(duration, v2::Duration::UntilEndOfCombat)
+                && matches!(
+                    target_subj.as_ref(),
+                    v2::SubjectRef::Group(flt)
+                        if flt.combat == Some(ast::CombatState::Attacking)
+                            && flt.predicates.iter().any(|p| matches!(
+                                p,
+                                v2::FilterPredicate::OfPlayerChoice(_)
+                            ))
+                ) =>
+        {
+            let v2::SubjectRef::Group(flt) = target_subj.as_ref() else {
+                unreachable!()
+            };
+            let chooser_ref = flt
+                .predicates
+                .iter()
+                .find_map(|p| match p {
+                    v2::FilterPredicate::OfPlayerChoice(p) => Some(*p),
+                    _ => None,
+                })
+                .unwrap_or(v2::PlayerRef::You);
+            let chooser = atoms::lower_player_ref(chooser_ref, acc, ctx)?;
+            let mut stripped = flt.clone();
+            stripped
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::OfPlayerChoice(_)));
+            let attacker_filter = filter::lower_object_filter(&stripped, ctx)?;
+            let blocker_query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser,
+                domain: PromptDomain::Objects {
+                    query: ObjectQuery::zone(QueryZone::Battlefield, attacker_filter),
+                    min: Box::new(EngineValueExpr::literal(1)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    max_total_power: None,
+                    min_total_power: None,
+                    hidden: false,
+                    append_bindings: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                blocker_query,
+                EngineObjectMutation::Combat(ObjectCombatOp::PutBlockingTarget(Box::new(
+                    ObjectQuery::Bound(slot),
+                ))),
+            ))));
+            Ok(())
+        }
         v2::ObjectMutation::MustBlockThisTurn(blocker_target) => {
             let dur = duration_default_eot(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
