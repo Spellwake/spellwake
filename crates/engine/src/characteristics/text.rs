@@ -354,9 +354,17 @@ pub(crate) fn rewrite_object_query(
                 | crate::toolbox::QuerySlice::UntilTotalManaValue(expr) => {
                     expr.rewrite_creature_type(change.from, change.to);
                 }
-                crate::toolbox::QuerySlice::UntilMatch { filter, count, .. } => {
+                crate::toolbox::QuerySlice::UntilMatch {
+                    filter,
+                    count,
+                    max_cards,
+                    ..
+                } => {
                     filter.rewrite_creature_type(change.from, change.to);
                     count.rewrite_creature_type(change.from, change.to);
+                    if let Some(max_expr) = max_cards {
+                        max_expr.rewrite_creature_type(change.from, change.to);
+                    }
                 }
                 crate::toolbox::QuerySlice::All => {}
             }

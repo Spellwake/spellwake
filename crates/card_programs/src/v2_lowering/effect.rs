@@ -19697,7 +19697,7 @@ fn lower_unless_effect(
     let mut body_acc = acc.clone();
     body_acc.instructions.clear();
     lower_effects_into(body, &mut body_acc, ctx)?;
-    if !acc.target_set && body_acc.target_set {
+    if body_acc.target_set && (!acc.target_set || acc.target != body_acc.target) {
         acc.target = body_acc.target;
         acc.target_set = true;
         acc.target_bounds = body_acc.target_bounds;
@@ -19860,14 +19860,43 @@ fn lower_unless_effect(
         return Ok(());
     }
 
+    // When `unless` ends with bare `RepeatProcess` (e.g. "unless you pay {3} and repeat this
+    // process"), split the trailing repeat marker so it only triggers if the preceding cost is paid.
+    let (unless_cost_slice, repeat_on_pay_slot) = if unless.len() >= 2
+        && let Some(keep_going) = current_repeat_continue_slot()
+        && matches!(
+            unless.last(),
+            Some(v2::Effect::RepeatProcess {
+                until: None,
+                count: None,
+                any_number: false,
+                for_filters,
+            }) if for_filters.is_empty()
+        ) {
+        (&unless[..unless.len() - 1], Some(keep_going))
+    } else {
+        (unless, None)
+    };
+
     let prev_succeeded = ctx.last_succeeded_binding;
     let mut unless_acc = acc.clone();
     unless_acc.instructions.clear();
-    lower_effects_into(unless, &mut unless_acc, ctx)?;
+    lower_effects_into(unless_cost_slice, &mut unless_acc, ctx)?;
     if unless_acc.instructions.is_empty() {
         return Err(LoweringError::Unsupported("v2:effect-unless-effect"));
     }
-    validate_optional_slice(&unless_acc.instructions)?;
+    let self_prompting_mana_unless = matches!(
+        unless_cost_slice,
+        [v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::PayCost(v2::Cost::Mana(_) | v2::Cost::ScaledMana { .. }),
+            ..
+        }]
+    ) && ctx.last_succeeded_binding != prev_succeeded
+        && ctx.last_succeeded_binding.is_some();
+
+    if !self_prompting_mana_unless {
+        validate_optional_slice(&unless_acc.instructions)?;
+    }
     if !acc.target_set && unless_acc.target_set {
         acc.target = unless_acc.target;
         acc.target_set = true;
@@ -19886,39 +19915,70 @@ fn lower_unless_effect(
         (ctx.alloc_binding()?, true)
     };
 
-    acc.push(Instruction::BindEnv {
-        binding: paid_slot,
-        value: Box::new(ExecValue::Bool(false)),
-    });
-    acc.push(Instruction::OptionalSequence {
-        chooser: payer_rp,
-        instructions: if append_true_bind {
-            cost_len + 1
-        } else {
-            cost_len
-        },
-    });
-    splice_untargeted_instructions(acc, unless_acc.instructions);
-    if append_true_bind {
+    if self_prompting_mana_unless {
+        splice_untargeted_instructions(acc, unless_acc.instructions);
+    } else {
         acc.push(Instruction::BindEnv {
             binding: paid_slot,
-            value: Box::new(ExecValue::Bool(true)),
+            value: Box::new(ExecValue::Bool(false)),
         });
+        acc.push(Instruction::OptionalSequence {
+            chooser: payer_rp,
+            instructions: if append_true_bind {
+                cost_len + 1
+            } else {
+                cost_len
+            },
+        });
+        splice_untargeted_instructions(acc, unless_acc.instructions);
+        if append_true_bind {
+            acc.push(Instruction::BindEnv {
+                binding: paid_slot,
+                value: Box::new(ExecValue::Bool(true)),
+            });
+        }
     }
 
-    let branch_idx = acc.instructions.len();
-    acc.push(Instruction::BranchCondition {
-        condition: Box::new(EngineConditionExpr::Not(Box::new(
-            EngineConditionExpr::BoundBool(paid_slot),
-        ))),
-        destination: 0,
-    });
-    splice_untargeted_instructions(acc, body_acc.instructions);
-    let after_body = acc.instructions.len();
-    if let Some(Instruction::BranchCondition { destination, .. }) =
-        acc.instructions.get_mut(branch_idx)
-    {
-        *destination = after_body;
+    if let Some(keep_going) = repeat_on_pay_slot {
+        let skip_repeat_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::BoundBool(paid_slot)),
+            destination: 0,
+        });
+        acc.push(Instruction::BindEnv {
+            binding: keep_going,
+            value: Box::new(ExecValue::Bool(true)),
+        });
+        let jump_after_body_idx = acc.instructions.len();
+        acc.push(Instruction::Jump { destination: 0 });
+        let body_start = acc.instructions.len();
+        splice_untargeted_instructions(acc, body_acc.instructions);
+        let after_body = acc.instructions.len();
+        if let Some(Instruction::BranchCondition { destination, .. }) =
+            acc.instructions.get_mut(skip_repeat_idx)
+        {
+            *destination = body_start;
+        }
+        if let Some(Instruction::Jump { destination }) =
+            acc.instructions.get_mut(jump_after_body_idx)
+        {
+            *destination = after_body;
+        }
+    } else {
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Not(Box::new(
+                EngineConditionExpr::BoundBool(paid_slot),
+            ))),
+            destination: 0,
+        });
+        splice_untargeted_instructions(acc, body_acc.instructions);
+        let after_body = acc.instructions.len();
+        if let Some(Instruction::BranchCondition { destination, .. }) =
+            acc.instructions.get_mut(branch_idx)
+        {
+            *destination = after_body;
+        }
     }
     ctx.last_succeeded_binding = Some(paid_slot);
     Ok(())
@@ -27122,11 +27182,14 @@ fn lower_repeat_sub_body(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ExecutableBody> {
-    if process.is_empty() || slice_has_object_target(process) {
+    if process.is_empty() {
         return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
     }
     let inherit_outer_player_target =
         acc.target_set && matches!(acc.target, BodyTarget::Player { .. });
+    if acc.target_set && !inherit_outer_player_target && slice_has_object_target(process) {
+        return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+    }
     let prev_player_target = ctx.last_player_target;
     let prev_has_obj = ctx.has_object_target;
     let prev_has_spell = ctx.has_spell_target;
@@ -27150,17 +27213,19 @@ fn lower_repeat_sub_body(
         sub_acc.target = BodyTarget::None;
         sub_acc.target_set = false;
     } else if sub_acc.target_set {
-        if matches!(sub_acc.target, BodyTarget::Player { .. })
-            && sub_acc.target_bounds.is_none()
-            && !sub_acc.up_to_one
-            && !sub_acc.x_target_count
-            && !sub_acc.up_to_x_target_count
-        {
-            acc.register_target(sub_acc.target, v2::TargetCount::Exact(1))?;
-            sync_ctx_target_flags(acc, ctx);
-            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
-            sub_acc.target = BodyTarget::None;
+        if !acc.target_set {
+            acc.target = std::mem::replace(&mut sub_acc.target, BodyTarget::None);
+            acc.target_set = true;
+            acc.target_bounds = sub_acc.target_bounds.take();
+            acc.up_to_one = std::mem::take(&mut sub_acc.up_to_one);
+            acc.x_target_count = std::mem::take(&mut sub_acc.x_target_count);
+            acc.up_to_x_target_count = std::mem::take(&mut sub_acc.up_to_x_target_count);
+            acc.resolves_if_target_illegal |= sub_acc.resolves_if_target_illegal;
             sub_acc.target_set = false;
+            sync_ctx_target_flags(acc, ctx);
+            if matches!(acc.target, BodyTarget::Player { .. }) {
+                ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+            }
         } else {
             return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
         }
@@ -31528,8 +31593,13 @@ fn rewrite_object_query_target_refs(q: &mut ObjectQuery, slot: BindingId, is_pla
                 | QuerySlice::UntilTotalManaValue(v) => {
                     rewrite_value_expr_target_refs(v, slot, is_player_slot);
                 }
-                QuerySlice::UntilMatch { count, .. } => {
+                QuerySlice::UntilMatch {
+                    count, max_cards, ..
+                } => {
                     rewrite_value_expr_target_refs(count, slot, is_player_slot);
+                    if let Some(max_expr) = max_cards {
+                        rewrite_value_expr_target_refs(max_expr, slot, is_player_slot);
+                    }
                 }
                 QuerySlice::All => {}
             }

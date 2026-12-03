@@ -1690,6 +1690,77 @@ fn normalize_effects_v2(
             }
         }
 
+        // Fuse `[PromptChoice(Modal(Exact(1), modes)), ScopedDuration(dur, [ModifyBasePTFromModalChoice, ...])]`
+        // (e.g. Wild Shape) by applying the shared TargetObject subject and duration to each mode's
+        // `Anaphora(It)` characteristic mutation.
+        if let v2::Effect::PromptChoice {
+            chooser,
+            kind:
+                v2::ChoiceKind::Modal {
+                    count: v2::ChoiceCount::Exact(1),
+                    modes,
+                },
+        } = &current
+            && let Some(v2::Effect::ScopedDuration { duration, body }) = effects.get(i + 1)
+            && let Some(v2::Effect::MutateObject {
+                subject: target_subject @ v2::SubjectRef::TargetObject { .. },
+                mutation: v2::ObjectMutation::ModifyBasePTFromModalChoice,
+                ..
+            }) = body.first()
+            && !modes.is_empty()
+            && body[1..].iter().all(|eff| {
+                matches!(
+                    eff,
+                    v2::Effect::MutateObject {
+                        subject,
+                        mutation: v2::ObjectMutation::BecomeChosen(
+                            v2::CharacteristicKind::CreatureType,
+                        ) | v2::ObjectMutation::GainThatAbility,
+                        ..
+                    } if subject == target_subject
+                )
+            })
+            && modes.iter().all(|mode| {
+                !mode.body.is_empty()
+                    && mode.body.iter().all(|eff| {
+                        matches!(
+                            eff,
+                            v2::Effect::MutateObject {
+                                subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                                ..
+                            }
+                        )
+                    })
+            })
+        {
+            let rewritten_modes: Vec<v2::ModalMode> = modes
+                .iter()
+                .map(|mode| v2::ModalMode {
+                    body: mode
+                        .body
+                        .iter()
+                        .map(|eff| match eff {
+                            v2::Effect::MutateObject { mutation, .. } => v2::Effect::MutateObject {
+                                subject: target_subject.clone(),
+                                mutation: mutation.clone(),
+                                duration: duration.clone(),
+                            },
+                            other => other.clone(),
+                        })
+                        .collect(),
+                })
+                .collect();
+            out.push(v2::Effect::PromptChoice {
+                chooser: *chooser,
+                kind: v2::ChoiceKind::Modal {
+                    count: v2::ChoiceCount::Exact(1),
+                    modes: rewritten_modes,
+                },
+            });
+            i += 2;
+            continue;
+        }
+
         out.push(current);
         i += 1;
     }

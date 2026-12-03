@@ -897,9 +897,17 @@ fn collect_object_query_bindings(query: &ObjectQuery, out: &mut BTreeSet<Binding
                 | QuerySlice::Bottom(v)
                 | QuerySlice::AllButBottom(v)
                 | QuerySlice::UntilTotalManaValue(v) => collect_value_expr_bindings(v, out),
-                QuerySlice::UntilMatch { filter, count, .. } => {
+                QuerySlice::UntilMatch {
+                    filter,
+                    count,
+                    max_cards,
+                    ..
+                } => {
                     collect_object_filter_bindings(filter, out);
                     collect_value_expr_bindings(count, out);
+                    if let Some(max_expr) = max_cards {
+                        collect_value_expr_bindings(max_expr, out);
+                    }
                 }
                 QuerySlice::All => {}
             }
