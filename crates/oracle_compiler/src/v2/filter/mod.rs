@@ -60,6 +60,7 @@ pub(super) fn push_stat_bound(
         stat,
         op,
         value: Box::new(value),
+        total: false,
     });
 }
 

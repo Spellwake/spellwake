@@ -4955,6 +4955,96 @@ pub(crate) fn lower_grant_play_permission(
     let ps = atoms::lower_player_ref(player, acc, ctx)?;
     if *duration == v2::Duration::Instant
         && !any_color
+        && let v2::SubjectRef::Counted {
+            filter: cnt_flt,
+            count,
+        } = subject
+        && (count.any_number || count.up_to)
+        && cnt_flt
+            .predicates
+            .iter()
+            .any(|p| matches!(p, v2::FilterPredicate::AmongPriorCards))
+        && cnt_flt.zones.is_empty()
+        && let Some(total_mv_limit) = cnt_flt.stat_bounds.iter().find_map(|sb| {
+            (sb.total && sb.stat == ast::StatKind::ManaValue && sb.op == ast::CompareOp::Le)
+                .then(|| value::lower_value_const(&sb.value).and_then(|n| u16::try_from(n).ok()))
+                .flatten()
+        })
+    {
+        let mut cleaned = cnt_flt.as_ref().clone();
+        cleaned
+            .predicates
+            .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+        if cast_only || cleaned.any_spell {
+            cleaned.forbidden_types.0 |= ast::CardTypeMask::LAND.0;
+        }
+        let base_pool = if let Some(slot) = ctx.last_moved_binding {
+            ObjectQuery::Bound(slot)
+        } else {
+            ObjectQuery::LastMoved
+        };
+        let ef = filter::lower_object_filter(&cleaned, ctx)?;
+        let pool_query = ObjectQuery::Filtered {
+            source: Box::new(base_pool),
+            filter: Box::new(ef),
+        };
+        let max_expr = if count.any_number {
+            EngineValueExpr::QueryCount(Box::new(pool_query.clone()))
+        } else if let Some(n) = value::lower_value_const(&count.count).filter(|&v| v >= 1) {
+            EngineValueExpr::literal(RulesInteger::from(i64::from(n)))
+        } else {
+            EngineValueExpr::QueryCount(Box::new(pool_query.clone()))
+        };
+        let chosen_slot = ctx.alloc_binding()?;
+        let item_slot = ctx.alloc_binding()?;
+        acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: ps.clone(),
+            domain: PromptDomain::Objects {
+                query: pool_query,
+                min: Box::new(EngineValueExpr::literal(RulesInteger::from(0))),
+                max: Box::new(max_expr),
+                constraint: Some(
+                    spellwake_engine::toolbox::SelectionConstraint::MaxTotalManaValue(
+                        total_mv_limit,
+                    ),
+                ),
+                max_total_power: None,
+                min_total_power: None,
+                hidden: false,
+                append_bindings: false,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: chosen_slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: false,
+            option_branches: Vec::new(),
+        })));
+        let cast_ins =
+            Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(ImmediateCastSpec {
+                query: ObjectQuery::Bound(item_slot),
+                caster: ps,
+                optional: false,
+                without_paying_mana_cost: free,
+                allow_lands: !cast_only,
+                extra_mana_cost: None,
+                cost_reduction: None,
+                copy_card: false,
+                pay_life_equal_to_mv: false,
+                pay_suspend_cost: false,
+                exile_if_would_go_to_graveyard: false,
+                bind_succeeded: None,
+            })));
+        acc.push(Instruction::ForEach {
+            query: Box::new(ObjectQuery::Bound(chosen_slot)),
+            bind_item: item_slot,
+            body: Box::new(ExecutableBody::new(BodyTarget::None, vec![cast_ins])),
+        });
+        ctx.cast_spell_in_body = true;
+        return Ok(());
+    }
+    if *duration == v2::Duration::Instant
+        && !any_color
         && let Some((exile_query, max_n, up_to)) =
             try_lower_exile_among_prior_cast_subject(subject, cast_only, acc, ctx)?
     {

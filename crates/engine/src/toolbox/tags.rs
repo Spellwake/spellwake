@@ -208,6 +208,12 @@ impl StateTrackStore {
             |key, _| !matches!(key, StateTrackKey::Player(_, name) if name.starts_with(prefix)),
         );
     }
+
+    /// Remove all per-object track entries with exact `name`.
+    pub fn clear_object_key(&mut self, name: &str) {
+        self.tracks
+            .retain(|key, _| !matches!(key, StateTrackKey::Object(_, k) if k == name));
+    }
 }
 
 /// Category of supplemental side-deck.

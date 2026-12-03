@@ -1928,9 +1928,56 @@ fn lower_replacement_with_condition(
         v2::Replacement::EntersWithFewerCounters { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-enters-with-fewer-counters",
         )),
-        v2::Replacement::NoteStatOnZoneChange { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-note-stat-on-zone-change",
-        )),
+        v2::Replacement::NoteStatOnZoneChange { stat, zone, filter } => {
+            let dest = match zone {
+                v2::ZoneKind::Exile => PublicZoneDestination::Exile,
+                v2::ZoneKind::Graveyard => PublicZoneDestination::Graveyard,
+                v2::ZoneKind::Battlefield => PublicZoneDestination::Battlefield,
+                v2::ZoneKind::Hand => PublicZoneDestination::Hand,
+                v2::ZoneKind::Library => PublicZoneDestination::Library,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-note-stat-on-zone-change",
+                    ));
+                }
+            };
+            let engine_stat = match stat {
+                spellwake_oracle_compiler::ast::StatKind::ManaValue => {
+                    spellwake_engine::program::ObjectStatKind::ManaValue
+                }
+                spellwake_oracle_compiler::ast::StatKind::Power => {
+                    spellwake_engine::program::ObjectStatKind::Power
+                }
+                spellwake_oracle_compiler::ast::StatKind::Toughness => {
+                    spellwake_engine::program::ObjectStatKind::Toughness
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-note-stat-on-zone-change",
+                    ));
+                }
+            };
+            let mut stripped = filter.clone();
+            stripped.any_card = false;
+            let ef = if stripped.is_empty() {
+                ObjectFilter::any()
+            } else {
+                lower_object_filter(&stripped, ctx)?
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::ZoneChange {
+                        to: dest,
+                        filter: ef,
+                    },
+                    condition: None,
+                    action: StaticReplacementAction::NoteStatOnZoneChange { stat: engine_stat },
+                },
+                None,
+            )
+        }
         v2::Replacement::PlaneswalkInstead(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:replacement-planeswalk-instead",
         )),
@@ -7847,6 +7894,48 @@ fn lower_event_instead_into_program(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let is_permanent = matches!(program.kind, ProgramKind::Permanent(_));
+    if is_permanent
+        && matches!(
+            condition,
+            Some(v2::ConditionExpr::SubjectCheck {
+                kind: v2::SubjectConditionKind::NotCastOrNoManaSpent,
+                ..
+            })
+        )
+        && matches!(
+            event,
+            v2::TriggerEvent::ZoneChange {
+                from: None,
+                to: Some(v2::ZoneKind::Battlefield),
+                subject: v2::SubjectRef::SelfObject,
+                ..
+            }
+        )
+        && matches!(
+            instead,
+            [v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Exile { .. },
+                subject: v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                ..
+            }]
+        )
+    {
+        program.zone_replacements.push(ZoneReplacementAbility {
+            id: ctx.alloc_replacement_id(),
+            actions: ZoneActionPredicate::OneOf(BTreeSet::from([
+                ZoneActionKind::EffectEnterBattlefield,
+            ])),
+            objects: ZoneObjectKind::Card,
+            subject: ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent,
+            destination: PublicZoneDestination::Battlefield,
+            replace_with: PublicZoneDestination::Exile,
+            choice: ZoneReplacementChoice::Mandatory,
+            from_zone: None,
+            exclude_from_zone: None,
+            cast_from_exile: false,
+        });
+        return Ok(());
+    }
     if condition.is_some_and(is_not_cast_subject_condition)
         && let Some((ability, extra)) =
             try_lower_not_cast_enters_zone_replacement(event, instead, is_permanent, false, ctx)?
@@ -10311,6 +10400,7 @@ pub(super) fn lower_damage_source_filter(
     };
     let mut stripped = flt.clone();
     stripped.controller = None;
+    stripped.any_permanent = false;
     let src_flt = if stripped.is_empty() {
         None
     } else {

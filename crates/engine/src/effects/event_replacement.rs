@@ -1653,6 +1653,7 @@ impl EffectWindow {
             | StaticReplacementAction::ExileTopInstead
             | StaticReplacementAction::SearchTopN(_)
             | StaticReplacementAction::ControlSearch
+            | StaticReplacementAction::NoteStatOnZoneChange { .. }
             | StaticReplacementAction::ExileSearchedCards { .. }
             | StaticReplacementAction::InvertToLifeLoss { .. }
             | StaticReplacementAction::RemoveAllCountersInstead(_) => Ok(false),
@@ -1853,6 +1854,7 @@ impl EffectWindow {
                 | StaticReplacementAction::ExileTopInstead
                 | StaticReplacementAction::SearchTopN(_)
                 | StaticReplacementAction::ControlSearch
+                | StaticReplacementAction::NoteStatOnZoneChange { .. }
                 | StaticReplacementAction::ExileSearchedCards { .. }
                 | StaticReplacementAction::InvertToLifeLoss { .. }
                 | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
@@ -2065,6 +2067,7 @@ impl EffectWindow {
                 | StaticReplacementAction::ExileTopInstead
                 | StaticReplacementAction::SearchTopN(_)
                 | StaticReplacementAction::ControlSearch
+                | StaticReplacementAction::NoteStatOnZoneChange { .. }
                 | StaticReplacementAction::ExileSearchedCards { .. }
                 | StaticReplacementAction::InvertToLifeLoss { .. }
                 | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
@@ -2952,6 +2955,7 @@ impl EffectWindow {
                 | StaticReplacementAction::ExileTopInstead
                 | StaticReplacementAction::SearchTopN(_)
                 | StaticReplacementAction::ControlSearch
+                | StaticReplacementAction::NoteStatOnZoneChange { .. }
                 | StaticReplacementAction::ExileSearchedCards { .. }
                 | StaticReplacementAction::InvertToLifeLoss { .. } => {}
                 StaticReplacementAction::RemoveAllCountersInstead(kind) => {
@@ -5575,15 +5579,20 @@ impl EffectWindow {
                                 .and_then(|subj| snapshot.view().appearance(subj))
                         });
                     if let Some(appearance) = appearance {
+                        let mut refl_body = body.clone();
+                        if let Some(subj) = inline_env.subject {
+                            disambiguate_inline_delayed_tags_in_body(&mut refl_body, subj);
+                        }
                         self.emit_from(cause.clone(), &snapshot, None, append, |_, _, _| {
                             Ok(vec![crate::occurrence::RulesOccurrence::ReflexiveTrigger {
                                 source: Box::new(appearance.clone()),
                                 controller: rep.controller,
-                                body: body.clone(),
+                                body: refl_body.clone(),
                                 chosen_x: inline_env
                                     .last_action_count
                                     .map(RulesInteger::from_usize)
                                     .or_else(|| event_amount.cloned()),
+                                subject: inline_env.subject,
                             }])
                         })?;
                     }
@@ -7559,7 +7568,9 @@ fn disambiguate_inline_delayed_tag(
         return key.clone();
     };
     match key {
-        crate::toolbox::TagKey::Label(label) if label.starts_with("v2:delayed:") => {
+        crate::toolbox::TagKey::Label(label)
+            if label.starts_with("v2:delayed:") || label.starts_with("v2:reflexive:") =>
+        {
             crate::toolbox::TagKey::Label(format!("{label}:{subj:?}"))
         }
         other => other.clone(),
@@ -7617,6 +7628,18 @@ fn disambiguate_inline_delayed_tags_in_body(
             }
             Instruction::ForEachPlayerQuery { body, .. } => {
                 disambiguate_inline_delayed_tags_in_body(body, subject);
+            }
+            Instruction::DealDamage(spec) => {
+                if let crate::toolbox::DamageSourceQuery::Objects(q) = &mut spec.source {
+                    disambiguate_inline_delayed_tags_in_query(q, subject);
+                }
+                match &mut spec.recipients {
+                    crate::toolbox::DamageTargetQuery::Objects(q)
+                    | crate::toolbox::DamageTargetQuery::Both { objects: q, .. } => {
+                        disambiguate_inline_delayed_tags_in_query(q, subject);
+                    }
+                    _ => {}
+                }
             }
             _ => {}
         }

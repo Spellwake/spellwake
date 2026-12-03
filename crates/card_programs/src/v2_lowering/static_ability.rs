@@ -9480,6 +9480,7 @@ fn lower_grant_ability_into_program(
                 stat: spellwake_oracle_compiler::ast::StatKind::ManaValue,
                 op: spellwake_oracle_compiler::ast::CompareOp::Ge,
                 value,
+                ..
             },
         ] = f.stat_bounds.as_slice()
         && let v2::ValueExpr::Const(min_mv) = value.as_ref()
@@ -13153,6 +13154,7 @@ fn lower_bind_variable_into_program(
                 stat: spellwake_oracle_compiler::ast::StatKind::ManaValue,
                 op: spellwake_oracle_compiler::ast::CompareOp::Le,
                 value: Box::new(expr.clone()),
+                total: false,
             }],
             any_card: true,
             ..Default::default()

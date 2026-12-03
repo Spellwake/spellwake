@@ -2225,6 +2225,7 @@ impl EffectWindow {
                         controller: entry.controller(),
                         body: body.clone(),
                         chosen_x: entry.chosen_x().cloned(),
+                        subject: None,
                     }])
                 },
             )?;
@@ -3467,6 +3468,14 @@ impl EffectWindow {
                             source_object
                                 .and_then(|src| self.characteristics.named_cards.get(&src).cloned())
                         });
+                    if matches!(other, TemporaryRuleKind::TemporaryStatic { .. })
+                        && let Some(src_id) = source_object
+                        && !self.departed_reflexive_sources.contains_key(&src_id)
+                        && let Ok(snap) = self.rules_snapshot(None)
+                        && let Some(app) = snap.view().appearance(src_id)
+                    {
+                        self.departed_reflexive_sources.insert(src_id, app);
+                    }
                     let id = self.next_temp_rule_id;
                     self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
                     self.temporary_rules.push(super::ActiveTemporaryRule {

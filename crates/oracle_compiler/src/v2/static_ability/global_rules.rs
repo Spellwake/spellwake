@@ -483,6 +483,7 @@ fn parse_companion_deck_predicate(
                     stat: StatKind::ManaValue,
                     op,
                     value: Box::new(ValueExpr::Const(n)),
+                    total: false,
                 }],
                 ..Default::default()
             }),
@@ -3066,6 +3067,7 @@ fn try_parse_extended_keyword_line(
                         stat: StatKind::ManaValue,
                         op,
                         value: Box::new(ValueExpr::Const(n)),
+                        total: false,
                     }],
                     ..Default::default()
                 }))),

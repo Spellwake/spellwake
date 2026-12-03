@@ -965,6 +965,7 @@ fn v2_fails_closed_on_unparsed_trailing_tokens_and_unknown_grammar() {
             stat: StatKind::Power,
             op: CompareOp::Le,
             value: Box::new(ValueExpr::Const(1)),
+            total: false,
         },
         TokenSpec::CopyOf {
             source: Box::new(SubjectRef::SelfObject),

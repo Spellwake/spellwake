@@ -7017,3 +7017,28 @@ pub(crate) fn is_multi_player_optional_actor(actor: v2::PlayerRef) -> bool {
             | v2::PlayerRef::ThoseOpponents
     )
 }
+
+/// Resolve an anaphoric damage recipient (`ThatCreature` / `ThatPermanent`) inside a multi-source
+/// `DealDamage` clause: prefer the targeted object or delayed/reflexive tag before falling back
+/// to `EachSourceToItself`.
+pub(super) fn resolve_each_source_anaphora_recipient(
+    acc: &BodyAcc,
+    ctx: &LowerCtx<'_>,
+) -> spellwake_engine::toolbox::DamageTargetQuery {
+    if acc.target_set && target_is_object_like(&acc.target) {
+        spellwake_engine::toolbox::DamageTargetQuery::Targets
+    } else if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
+        spellwake_engine::toolbox::DamageTargetQuery::Objects(
+            spellwake_engine::toolbox::ObjectQuery::Tagged {
+                key: tag_key.clone(),
+                value: Some(spellwake_engine::toolbox::TagValue::Unit),
+                zone: tag_zone.clone(),
+                filter: None,
+            },
+        )
+    } else {
+        spellwake_engine::toolbox::DamageTargetQuery::Relative(Box::new(
+            spellwake_engine::program::DamageRecipientsRef::EachSourceToItself,
+        ))
+    }
+}

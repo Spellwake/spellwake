@@ -4737,6 +4737,7 @@ impl EffectWindow {
                             }
                             crate::occurrence::TriggerRelated::ReflexiveTrigger {
                                 chosen_x: Some(x),
+                                ..
                             } => {
                                 return Ok(x.clone());
                             }

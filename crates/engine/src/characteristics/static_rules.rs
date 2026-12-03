@@ -865,6 +865,12 @@ pub enum ReplaceableEvent {
     VillainousChoice {
         player: crate::program::AffectedPlayers,
     },
+    /// Zone-change observation/replacement for cards moving to `to` matching `filter`
+    /// (CR 614.1a, e.g. Bell Borca, Spectral Sergeant).
+    ZoneChange {
+        to: crate::program::PublicZoneDestination,
+        filter: crate::program::ObjectFilter,
+    },
 }
 
 /// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).
@@ -978,6 +984,11 @@ pub enum StaticReplacementAction {
     ExileSearchedCards {
         play_while_exiled: bool,
         spend_as_any_color: bool,
+    },
+    /// Note a card's numeric stat on the rule's source permanent for the current turn as the card
+    /// enters the watched zone (CR 614.1a, e.g. Bell Borca, Spectral Sergeant).
+    NoteStatOnZoneChange {
+        stat: crate::program::ObjectStatKind,
     },
     /// Replace life gain with losing that much life instead (CR 614.1a / 119.3, e.g. Rain of Gore).
     /// When `spell_or_ability_controller_only` is true, applies only when a spell or ability would
@@ -2202,6 +2213,7 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ExileTopInstead
                     | StaticReplacementAction::SearchTopN(_)
                     | StaticReplacementAction::ControlSearch
+                    | StaticReplacementAction::NoteStatOnZoneChange { .. }
                     | StaticReplacementAction::ExileSearchedCards { .. }
                     | StaticReplacementAction::InvertToLifeLoss { .. }
                     | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
@@ -2567,11 +2579,12 @@ impl StaticContinuousAbility {
                                 }
                                 if let DamagePreventFollowup::InlineBody(body) = followup {
                                     let rep_spec = crate::program::TriggerSpec::new(
-                                        crate::program::TriggerEvent::StepBegan {
-                                            step: crate::turn::Step::Upkeep,
-                                            player: crate::program::TriggerPlayerScope::Relation(
-                                                crate::program::PlayerRelation::AnyParticipant,
-                                            ),
+                                        crate::program::TriggerEvent::PutIntoGraveyard {
+                                            subject: crate::program::ObjectFilter::any(),
+                                            player: crate::program::PlayerRelation::AnyParticipant,
+                                            exclude_battlefield: false,
+                                            from_library: false,
+                                            own_turn_only: false,
                                         },
                                     );
                                     body.validate_in(
@@ -2705,6 +2718,7 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ExileTopInstead
                     | StaticReplacementAction::SearchTopN(_)
                     | StaticReplacementAction::ControlSearch
+                    | StaticReplacementAction::NoteStatOnZoneChange { .. }
                     | StaticReplacementAction::ExileSearchedCards { .. }
                     | StaticReplacementAction::InvertToLifeLoss { .. }
                     | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
