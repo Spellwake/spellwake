@@ -3658,7 +3658,13 @@ fn build_source_and_selection(
             effect::register_filter_player_targets(&f_clean, acc, ctx)?;
             let ef = atoms::lower_object_filter_resolving_attached_target(&f_clean, acc, ctx)?;
             let prior_source_binding = if from_prior && f_clean.zones.is_empty() {
-                ctx.last_moved_binding
+                if f.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+                    && ctx.last_unchosen_binding.is_some()
+                {
+                    ctx.last_unchosen_binding
+                } else {
+                    ctx.last_moved_binding
+                }
             } else {
                 None
             };

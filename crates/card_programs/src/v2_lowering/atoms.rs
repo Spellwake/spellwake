@@ -2317,6 +2317,8 @@ pub(crate) fn lower_resolving_player(
         v2::PlayerRef::ThatPlayer => {
             if ctx.in_loop_player {
                 Ok(ResolvingPlayer::LoopPlayer)
+            } else if let Some(PlayerSelector::Resolving(rp)) = &ctx.bindings.that_player_selector {
+                Ok(*rp)
             } else if acc.target_set {
                 match &acc.target {
                     BodyTarget::Player { .. } => Ok(ResolvingPlayer::TargetPlayer),

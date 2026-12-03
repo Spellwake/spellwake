@@ -201,6 +201,13 @@ impl StateTrackStore {
     pub fn clear(&mut self, key: &StateTrackKey) -> Option<StateTrackValue> {
         self.tracks.remove(key)
     }
+
+    /// Remove all per-player track entries whose name starts with `prefix`.
+    pub fn clear_player_key_prefix(&mut self, prefix: &str) {
+        self.tracks.retain(
+            |key, _| !matches!(key, StateTrackKey::Player(_, name) if name.starts_with(prefix)),
+        );
+    }
 }
 
 /// Category of supplemental side-deck.

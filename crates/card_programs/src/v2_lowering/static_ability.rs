@@ -16205,13 +16205,39 @@ fn lower_play_from_zone_permission(
                 if matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default) =>
             {
                 if let Some(c) = raw_cond {
-                    let rc = lower_resolution_condition(c, ctx)?;
+                    let rc = match c {
+                        v2::ConditionExpr::PlayerCheck {
+                            player: v2::PlayerRef::You,
+                            kind:
+                                v2::PlayerConditionKind::RolledDieResult {
+                                    op: spellwake_oracle_compiler::ast::CompareOp::Eq,
+                                    value,
+                                },
+                        } => ResolutionCondition {
+                            left: EngineValueExpr::StateTrackInt(Box::new(
+                                spellwake_engine::toolbox::StateTrackKeySpec {
+                                    scope: spellwake_engine::toolbox::StateTrackScope::Player(
+                                        Box::new(
+                                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                                ResolvingPlayer::Controller,
+                                            ),
+                                        ),
+                                    ),
+                                    name: format!("rolled_die_this_turn:{value}"),
+                                },
+                            )),
+                            comparison: Comparison::GreaterOrEqual,
+                            right: EngineValueExpr::literal(1_i64),
+                        },
+                        _ => lower_resolution_condition(c, ctx)?,
+                    };
                     return push_static_ability(
                         program,
                         StaticContinuousAbility::CastPermission {
                             id: ctx.alloc_static_id(),
                             permission: CastPermissionRule::GraveyardSelfConditional {
                                 condition: Box::new(rc),
+                                exile_if_graveyard: false,
                             },
                         },
                         None,

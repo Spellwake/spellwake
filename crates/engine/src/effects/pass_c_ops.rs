@@ -2857,6 +2857,24 @@ impl EffectWindow {
                             ),
                             crate::toolbox::StateTrackValue::Int(final_result_int.clone()),
                         );
+                        for &raw_die in &rolls {
+                            self.state_tracks.set(
+                                crate::toolbox::StateTrackKey::Player(
+                                    roller,
+                                    format!("rolled_die_this_turn:{raw_die}"),
+                                ),
+                                crate::toolbox::StateTrackValue::Int(1.into()),
+                            );
+                        }
+                        if let Some(final_val) = final_result_int.to_usize() {
+                            self.state_tracks.set(
+                                crate::toolbox::StateTrackKey::Player(
+                                    roller,
+                                    format!("rolled_die_this_turn:{final_val}"),
+                                ),
+                                crate::toolbox::StateTrackValue::Int(1.into()),
+                            );
+                        }
                         if let Some(cur) = self.resolution_cursor_mut() {
                             cur.results.die_roll_ready = false;
                             cur.results.last_die_rolls.clear();

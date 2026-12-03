@@ -1517,11 +1517,20 @@ impl ValueExpr {
             | Self::CountOtherSharingSourceSubtype
             | Self::CountAttackingController => true,
             Self::DomainCount(p) => world_player(*p),
-            Self::StateTrackInt(spec) => matches!(
-                &spec.scope,
-                crate::toolbox::StateTrackScope::Object(q)
-                    if matches!(q.as_ref(), crate::toolbox::ObjectQuery::Source)
-            ),
+            Self::StateTrackInt(spec) => {
+                matches!(
+                    &spec.scope,
+                    crate::toolbox::StateTrackScope::Object(q)
+                        if matches!(q.as_ref(), crate::toolbox::ObjectQuery::Source)
+                ) || matches!(
+                    &spec.scope,
+                    crate::toolbox::StateTrackScope::Player(p)
+                        if matches!(
+                            p.as_ref(),
+                            crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                        )
+                )
+            }
             Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }
@@ -1849,11 +1858,20 @@ impl ValueExpr {
             | Self::CountOtherSharingSourceSubtype
             | Self::CountAttackingController => true,
             Self::DomainCount(p) => trig_player(*p),
-            Self::StateTrackInt(spec) => matches!(
-                &spec.scope,
-                crate::toolbox::StateTrackScope::Object(q)
-                    if matches!(q.as_ref(), crate::toolbox::ObjectQuery::Source)
-            ),
+            Self::StateTrackInt(spec) => {
+                matches!(
+                    &spec.scope,
+                    crate::toolbox::StateTrackScope::Object(q)
+                        if matches!(q.as_ref(), crate::toolbox::ObjectQuery::Source)
+                ) || matches!(
+                    &spec.scope,
+                    crate::toolbox::StateTrackScope::Player(p)
+                        if matches!(
+                            p.as_ref(),
+                            crate::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                        )
+                )
+            }
             Self::BoundInt(_)
             | Self::BoundCount { .. }
             | Self::BoundStat { .. }

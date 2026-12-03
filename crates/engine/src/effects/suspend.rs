@@ -811,6 +811,7 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: Some(card.id()),
                 names: Some(&current_spell.current_names),
+                related_player: None,
             };
             let domains = self.multi_target_slot_domains(
                 multi_spec,

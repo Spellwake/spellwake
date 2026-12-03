@@ -51,7 +51,7 @@ fn single_target_kind_is_at_random(kind: SingleTargetKind) -> bool {
     }
 }
 
-fn extract_related_player_from_causes(
+pub(super) fn extract_related_player_from_causes(
     causes: &crate::occurrence::TriggerCauseSet,
 ) -> Option<SeatId> {
     use crate::occurrence::TriggerRelated;
@@ -634,6 +634,7 @@ impl EffectWindow {
         &self,
         chooser: TargetChooser,
         actor: SeatId,
+        source_ctx: TargetSourceContext<'_>,
         trigger_entry: Option<StackEntryId>,
         prior_slot_target: Option<TargetRef>,
         evaluated: &EvaluatedCharacteristics,
@@ -643,7 +644,9 @@ impl EffectWindow {
                 .apnap_affected_seats(actor, AffectedPlayers::EachOpponent)?
                 .into_iter()
                 .next()),
-            TargetChooser::RelatedPlayer => Ok(self.active_trigger_related_player(trigger_entry)),
+            TargetChooser::RelatedPlayer => Ok(source_ctx
+                .related_player
+                .or_else(|| self.active_trigger_related_player(trigger_entry))),
             TargetChooser::ControllerOfSlot(_) => match prior_slot_target {
                 Some(TargetRef::Player(seat)) => Ok(Some(seat)),
                 Some(TargetRef::Object(id)) => Ok(evaluated
@@ -708,11 +711,19 @@ impl EffectWindow {
                     })
                 }
                 PlayerTargetFilter::ExcludeRelated => {
-                    self.active_trigger_related_player(trigger_entry) != Some(seat)
+                    source_ctx
+                        .related_player
+                        .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        != Some(seat)
                 }
                 PlayerTargetFilter::MoreLifeThanRelated => {
-                    let related = self
-                        .active_trigger_related_player(trigger_entry)
+                    let related = source_ctx
+                        .related_player
+                        .or_else(|| {
+                            source_ctx
+                                .related_player
+                                .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        })
                         .unwrap_or(actor);
                     self.combat_rules
                         .opponents(self.window.participants(), related)
@@ -723,8 +734,13 @@ impl EffectWindow {
                             .is_some_and(|(seat_life, rel_life)| seat_life > rel_life)
                 }
                 PlayerTargetFilter::MoreLandsThanRelated => {
-                    let related = self
-                        .active_trigger_related_player(trigger_entry)
+                    let related = source_ctx
+                        .related_player
+                        .or_else(|| {
+                            source_ctx
+                                .related_player
+                                .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        })
                         .unwrap_or(actor);
                     let count_lands = |player: SeatId| {
                         self.window
@@ -749,8 +765,13 @@ impl EffectWindow {
                         && count_lands(seat) > count_lands(related)
                 }
                 PlayerTargetFilter::MoreCreaturesThanRelated => {
-                    let related = self
-                        .active_trigger_related_player(trigger_entry)
+                    let related = source_ctx
+                        .related_player
+                        .or_else(|| {
+                            source_ctx
+                                .related_player
+                                .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        })
                         .unwrap_or(actor);
                     let count_creatures = |player: SeatId| {
                         self.window
@@ -775,8 +796,13 @@ impl EffectWindow {
                         && count_creatures(seat) > count_creatures(related)
                 }
                 PlayerTargetFilter::MoreCardsInHandThanRelated => {
-                    let related = self
-                        .active_trigger_related_player(trigger_entry)
+                    let related = source_ctx
+                        .related_player
+                        .or_else(|| {
+                            source_ctx
+                                .related_player
+                                .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        })
                         .unwrap_or(actor);
                     let hand_count = |player: SeatId| {
                         self.window
@@ -791,8 +817,13 @@ impl EffectWindow {
                         && hand_count(seat) > hand_count(related)
                 }
                 PlayerTargetFilter::FewerCreaturesInGyThanRelated => {
-                    let related = self
-                        .active_trigger_related_player(trigger_entry)
+                    let related = source_ctx
+                        .related_player
+                        .or_else(|| {
+                            source_ctx
+                                .related_player
+                                .or_else(|| self.active_trigger_related_player(trigger_entry))
+                        })
                         .unwrap_or(actor);
                     let gy_creatures = |player: SeatId| {
                         self.window
@@ -1428,6 +1459,7 @@ impl EffectWindow {
                 Some(chooser) => self.resolve_slot_chooser(
                     chooser,
                     actor,
+                    source_ctx,
                     excluding_stack_entry,
                     prior_target,
                     evaluated,
@@ -1571,6 +1603,7 @@ impl EffectWindow {
                 Some(chooser) => self.resolve_slot_chooser(
                     chooser,
                     actor,
+                    source_ctx,
                     excluding_stack_entry,
                     prior_target,
                     evaluated,
@@ -1798,6 +1831,7 @@ impl EffectWindow {
         let source_ctx = TargetSourceContext {
             id: entry_source,
             names: trigger_source_names,
+            related_player: None,
         };
         let clause_by_id: BTreeMap<TargetClauseId, &ExpandedSlotClause> = payload
             .slot_clauses

@@ -8478,7 +8478,7 @@ pub fn decode_for_owner(
                     ConditionalCostWire::Blitz{cost}=>ConditionalCastCost::EndStep{kind:spellwake_engine::program::EndStepCast::Blitz,mana:cost.native()?},
                     ConditionalCostWire::Warp{cost}=>ConditionalCastCost::EndStep{kind:spellwake_engine::program::EndStepCast::Warp,mana:cost.native()?},
                     ConditionalCostWire::Overload{cost,each}=>ConditionalCastCost::Overload {mana:cost.native()?,x_symbols:0,each:Box::new(each.native(vocabulary)?)},
-                    ConditionalCostWire::Cleave{cost,unbracketed}=>ConditionalCastCost::Cleave{mana:cost.native()?,unbracketed:Box::new(unbracketed.native(vocabulary)?)},
+                    ConditionalCostWire::Cleave{cost,unbracketed}=>ConditionalCastCost::Cleave{mana:cost.native()?,x_symbols:0,unbracketed:Box::new(unbracketed.native(vocabulary)?)},
                     ConditionalCostWire::Prowl{cost}=>ConditionalCastCost::Prowl(cost.native()?),
                     ConditionalCostWire::Freerunning{cost}=>ConditionalCastCost::Freerunning{mana:cost.native()?,x_symbols:0,extra_costs:Vec::new()},
                     ConditionalCostWire::Mayhem{cost}=>ConditionalCastCost::Mayhem(cost.native()?),
@@ -9540,7 +9540,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"GraveyardMatching","id":id.0,"lands_allowed":lands_allowed,"filter":format!("{filter:?}"),"once_each_turn":once_each_turn})
                 }
-                CastPermissionRule::GraveyardSelfConditional { condition } => {
+                CastPermissionRule::GraveyardSelfConditional { condition, .. } => {
                     json!({"tag":"GraveyardSelfConditional","id":id.0,"condition":format!("{condition:?}")})
                 }
                 CastPermissionRule::ExileSelfConditional { condition } => {
@@ -13909,7 +13909,9 @@ pub fn printed_text(value: &PrintedText) -> Value {
             ConditionalCastCost::Overload { mana, each, .. } => {
                 json!({"tag":"Overload","cost":cost(mana),"each":body(each)})
             }
-            ConditionalCastCost::Cleave { mana, unbracketed } => {
+            ConditionalCastCost::Cleave {
+                mana, unbracketed, ..
+            } => {
                 json!({"tag":"Cleave","cost":cost(mana),"unbracketed":body(unbracketed)})
             }
             ConditionalCastCost::Prowl(price) => json!({"tag":"Prowl","cost":cost(price)}),
@@ -14314,7 +14316,9 @@ pub fn view(value: &Program) -> Value {
             ConditionalCastCost::Overload { mana, each, .. } => {
                 json!({"tag":"Overload","cost":cost(mana),"each":body(each)})
             }
-            ConditionalCastCost::Cleave { mana, unbracketed } => {
+            ConditionalCastCost::Cleave {
+                mana, unbracketed, ..
+            } => {
                 json!({"tag":"Cleave","cost":cost(mana),"unbracketed":body(unbracketed)})
             }
             ConditionalCastCost::Prowl(price) => json!({"tag":"Prowl","cost":cost(price)}),

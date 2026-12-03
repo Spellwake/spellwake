@@ -748,6 +748,8 @@ impl EffectWindow {
             .effects()
             .any(|effect| effect.duration.expires_at_cleanup(active, number));
         self.floating_mana.end_turn_effects();
+        self.state_tracks
+            .clear_player_key_prefix("rolled_die_this_turn:");
         self.damage_state.prevention_disallowed_this_turn = false;
         self.damage_state.turn_preventions.clear();
         self.damage_state.expire_reflecting_shields();
@@ -1485,6 +1487,11 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: source.map(|s| s.object.id()),
                 names: source.map(|s| &s.current_names),
+                related_player: self
+                    .triggers
+                    .waiting()
+                    .get(&placement.instance)
+                    .and_then(|w| multi_target::extract_related_player_from_causes(&w.causes)),
             };
             let Some(domains) = self.multi_target_slot_domains(
                 multi_spec,
@@ -1559,6 +1566,18 @@ impl EffectWindow {
         } else {
             None
         };
+        let chooser = if let BodyTarget::MultiTarget(multi_spec) = &body.target
+            && multi_spec.slots.len() == 1
+            && multi_spec.slots[0].chooser.is_some()
+            && let Some(slot_chooser) = target_slots
+                .as_ref()
+                .and_then(|slots| slots.first())
+                .and_then(|s| s.per_player_seat)
+        {
+            slot_chooser
+        } else {
+            placement.controller
+        };
         Ok(Some(TriggerTargetChoice {
             modal,
             target_slots,
@@ -1581,7 +1600,7 @@ impl EffectWindow {
             boundary: process.boundary,
             event: process.event,
             wave: placement.wave,
-            chooser: placement.controller,
+            chooser,
             instance: placement.instance,
             entry: placement.entry,
             domain,
@@ -1635,6 +1654,7 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: source.map(|s| s.object.id()),
                 names: source.map(|s| &s.current_names),
+                related_player: None,
             };
             let captured = self.validate_and_capture_multi_targets(
                 multi_spec,
@@ -1717,6 +1737,7 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: source.map(|s| s.object.id()),
                 names: source.map(|s| &s.current_names),
+                related_player: None,
             };
             let mode_choice = crate::mana::CastMode {
                 mode: 0,
@@ -1800,6 +1821,7 @@ impl EffectWindow {
         let source_ctx = TargetSourceContext {
             id: source.map(|s| s.object.id()),
             names: source.map(|s| &s.current_names),
+            related_player: None,
         };
         let mut choices = Vec::new();
         for (ordinal, target) in targets.into_iter().enumerate() {
@@ -2368,6 +2390,7 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: Some(waiting.source.object.id()),
                 names: Some(&waiting.source.current_names),
+                related_player: multi_target::extract_related_player_from_causes(&waiting.causes),
             };
             self.multi_target_slot_domains(
                 multi_spec,

@@ -15315,10 +15315,19 @@ fn lower_prompt_choice(
                         && let Some(ptf) = atoms::extract_oath_player_target_filter(condition) =>
                 {
                     let slot = ctx.alloc_binding()?;
-                    acc.register_multi_slot(TargetSlotSpec::single(
-                        SingleTargetKind::PlayerFiltered(ptf),
-                        slot,
-                    ))?;
+                    let mut slot_spec =
+                        TargetSlotSpec::single(SingleTargetKind::PlayerFiltered(ptf), slot);
+                    if chooser == v2::PlayerRef::ThatPlayer
+                        && ctx.in_trigger
+                        && ctx.trigger_has_participant
+                    {
+                        slot_spec.chooser =
+                            Some(spellwake_engine::program::TargetChooser::RelatedPlayer);
+                        ctx.bindings.that_player_selector = Some(PlayerSelector::Resolving(
+                            ResolvingPlayer::UniqueRelatedPlayer,
+                        ));
+                    }
+                    acc.register_multi_slot(slot_spec)?;
                     ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
                     return Ok(());
                 }

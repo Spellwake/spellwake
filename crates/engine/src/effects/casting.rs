@@ -627,12 +627,22 @@ impl EffectWindow {
                                 permission:
                                     crate::characteristics::CastPermissionRule::GraveyardSelfConditional {
                                         condition,
+                                        ..
                                     },
                                 ..
                             } = ab
                             else {
                                 return false;
                             };
+                            if matches!(condition.left, crate::program::ValueExpr::StateTrackInt(_))
+                                || matches!(condition.right, crate::program::ValueExpr::StateTrackInt(_))
+                            {
+                                return self
+                                    .resolve_value_expr_at(actor, &condition.left, None)
+                                    .ok()
+                                    .zip(self.resolve_value_expr_at(actor, &condition.right, None).ok())
+                                    .is_some_and(|(lhs, rhs)| condition.comparison.evaluate(&lhs, &rhs));
+                            }
                             let ctx = crate::characteristics::WorldEvalCtx {
                                 active_player: self.window.active_player(),
                                 step: turn.map(|t| t.position().step).or(self.current_step),
@@ -2313,6 +2323,7 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: Some(spell),
                 names: Some(&current_spell.current_names),
+                related_player: None,
             };
             let captured = self.validate_and_capture_multi_targets(
                 multi_spec,
@@ -2918,6 +2929,7 @@ impl EffectWindow {
             && let Some(
                 crate::program::ConditionalCastCost::EndStepExtra { x_symbols, .. }
                 | crate::program::ConditionalCastCost::Overload { x_symbols, .. }
+                | crate::program::ConditionalCastCost::Cleave { x_symbols, .. }
                 | crate::program::ConditionalCastCost::Bestow { x_symbols, .. }
                 | crate::program::ConditionalCastCost::Freerunning { x_symbols, .. },
             ) = &current_spell.printed_text.conditional_cost
@@ -4755,7 +4767,26 @@ impl EffectWindow {
                         exile_if_graveyard: true,
                         ..
                     })
-                )))
+                ))
+            || (from_graveyard
+                && current_spell
+                    .printed_text
+                    .continuous
+                    .iter()
+                    .chain(&current_spell.printed_text.additional_battlefield_abilities)
+                    .any(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::CastPermission {
+                                permission:
+                                    crate::characteristics::CastPermissionRule::GraveyardSelfConditional {
+                                        exile_if_graveyard: true,
+                                        ..
+                                    },
+                                ..
+                            }
+                        )
+                    })))
             && let StackPayload::Instructions(bound) = &mut payload
         {
             bound.exile_if_graveyard = true;

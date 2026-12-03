@@ -79337,3 +79337,466 @@ fn wave_c41_chancellor_of_the_annex_opening_hand_first_spell_of_game() {
         "Bob's 2nd spell of the game must resolve onto the battlefield"
     );
 }
+
+#[test]
+fn wave_a37_cleave_variable_x_lantern_flare() {
+    let vocab = test_vocab();
+    let lantern_flare = compile_card(
+        &vocab,
+        "Lantern Flare",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "Cleave {X}{R}{W} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nLantern Flare deals X damage to target creature or planeswalker and you gain X life. [X is the number of creatures you control.]",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("4", "4")),
+        "",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lantern_flare.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lantern_flare,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: beast,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 5),
+        ],
+    );
+
+    // 1) Normal cast ({1}{W}): X is the number of creatures Alice controls (1).
+    let giant_id = object(&g, 4).id();
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Object(giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        21.into(),
+        "normal cast gains 1 life for 1 creature controlled"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "1 damage does not kill 4/4"
+    );
+
+    // 2) Cleave cast ({X}{R}{W} with X = 4): bracketed clause removed, deals 4 damage and gains 4 life.
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 4),
+                    (ManaType::Red, 1),
+                    (ManaType::White, 1),
+                ]),
+                use_alternative: true,
+                chosen_x: Some(4.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        25.into(),
+        "cleave X=4 gains 4 life regardless of creature count"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "4 damage kills 4/4 Hill Giant"
+    );
+}
+
+#[test]
+fn wave_a37_conditional_graveyard_self_cast_eelectrocute() {
+    let vocab = test_vocab();
+    let eelectrocute = compile_card(
+        &vocab,
+        "Eelectrocute",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "Eelectrocute deals 2 damage to any target.\nYou may cast this card from your graveyard as long as you've rolled a 6 this turn. If you cast it this way and it would be put into your graveyard, exile it instead.",
+    );
+    let roller = compile_card(
+        &vocab,
+        "D6 Roller",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Roll a d6.",
+    );
+
+    // Part 1: Cast from hand goes to graveyard; cannot cast from graveyard before rolling a 6.
+    let g = start_game(
+        vocab.clone(),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: eelectrocute.clone(),
+        }],
+        &[(ALICE, ManaType::Red, 2), (ALICE, ManaType::Colourless, 4)],
+    );
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), 18.into());
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "cast from hand goes to graveyard"
+    );
+
+    let gy_spell = object(&g, 1).id();
+    let err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: gy_spell,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        err.is_err(),
+        "cannot cast Eelectrocute from graveyard without rolling a 6 this turn"
+    );
+
+    // Part 2: Roll a 6 (entropy word 5 -> 5 % 6 + 1 == 6), then cast Eelectrocute from graveyard -> exiles on resolution.
+    let g = start_game_with_entropy(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: eelectrocute,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roller,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (ALICE, ManaType::Colourless, 2)],
+        vec![5, 0],
+    );
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "graveyard cast Eelectrocute deals 2 damage"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Exile,
+        "Eelectrocute cast from graveyard must be exiled instead of going to graveyard"
+    );
+}
+
+#[test]
+fn wave_a37_oath_of_ghouls_trigger_relative_player_targeting() {
+    let vocab = test_vocab();
+    let oath = compile_card(
+        &vocab,
+        "Oath of Ghouls",
+        "Enchantment",
+        Some("{1}{B}"),
+        None,
+        "At the beginning of each player's upkeep, that player chooses target player whose graveyard has fewer creature cards in it than their graveyard does and is their opponent. The first player may return a creature card from their graveyard to their hand.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Start at Alice's End step -> next upkeep is Bob's Upkeep (Turn 2).
+    // Alice controls Oath of Ghouls. Bob has 2 creatures in GY, Alice has 1 creature in GY.
+    let g = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: oath,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+        ],
+        &[],
+        4,
+        Step::End,
+    );
+
+    // Advance from Alice's End step into Bob's Upkeep.
+    let mut g = g;
+    for _ in 0..10 {
+        if g.pending_decision().is_some() || !g.execution().window().entries().is_empty() {
+            break;
+        }
+        g = pass(&g);
+    }
+    let pending = g
+        .pending_decision()
+        .expect("Oath of Ghouls trigger target decision");
+    assert_eq!(
+        pending.chooser(),
+        BOB,
+        "Bob (upkeep player, RelatedPlayer) chooses the target"
+    );
+    let g = reply(
+        &g,
+        DecisionReply::TriggerSlotTargets {
+            slot_targets: vec![vec![TargetRef::Player(ALICE)]],
+            target_division: Vec::new(),
+        },
+    );
+    let g = resolve_top(&g);
+    let g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    let g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![object(&g, 2).id()])),
+    );
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Hand(BOB),
+        "Bob returns a creature card from Bob's graveyard to Bob's hand"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Alice's graveyard is untouched"
+    );
+}
+
+#[test]
+fn wave_a37_oath_of_druids_trigger_relative_player_targeting() {
+    let vocab = test_vocab();
+    let oath = compile_card(
+        &vocab,
+        "Oath of Druids",
+        "Enchantment",
+        Some("{1}{G}"),
+        None,
+        "At the beginning of each player's upkeep, that player chooses target player who controls more creatures than they do and is their opponent. The first player may reveal cards from the top of their library until they reveal a creature card. If the first player does, that player puts that card onto the battlefield and all other cards revealed this way into their graveyard.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    // Start at Alice's End step -> next upkeep is Bob's Upkeep (Turn 2).
+    // Alice controls Oath of Druids and 1 creature (CardId 2); Bob controls 0 creatures.
+    // Bob's library top: Lightning Bolt (CardId 4), then Grizzly Bears (CardId 3).
+    let g = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: oath,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bolt,
+            },
+        ],
+        &[],
+        4,
+        Step::End,
+    );
+
+    let mut g = g;
+    for _ in 0..10 {
+        if g.pending_decision().is_some() || !g.execution().window().entries().is_empty() {
+            break;
+        }
+        g = pass(&g);
+    }
+    let pending = g
+        .pending_decision()
+        .expect("Oath of Druids trigger target decision");
+    assert_eq!(
+        pending.chooser(),
+        BOB,
+        "Bob (upkeep player, RelatedPlayer) chooses the target"
+    );
+    let g = reply(
+        &g,
+        DecisionReply::TriggerSlotTargets {
+            slot_targets: vec![vec![TargetRef::Player(ALICE)]],
+            target_division: Vec::new(),
+        },
+    );
+    let g = resolve_top(&g);
+    let g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Bob's revealed creature enters the battlefield"
+    );
+    assert_eq!(
+        object(&g, 3).controller(),
+        Some(BOB),
+        "Bob controls the creature put onto the battlefield"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "noncreature revealed card goes to Bob's graveyard"
+    );
+}
