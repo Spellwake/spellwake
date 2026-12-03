@@ -5685,18 +5685,17 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
-                PlayerTriggerAction::CommittedCrime => {
-                    if let RulesOccurrence::PermanentTargeted {
+                PlayerTriggerAction::CommittedCrime => match value {
+                    RulesOccurrence::PermanentTargeted {
                         object,
                         controller: actor,
                         ..
-                    } = value
-                        && player_matches(*relation, controller, *actor, after)
+                    } if player_matches(*relation, controller, *actor, after)
                         && after
                             .evaluated
                             .get(*object)
                             .and_then(|o| o.controller)
-                            .is_some_and(|owner| owner != *actor)
+                            .is_some_and(|owner| owner != *actor) =>
                     {
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
@@ -5704,7 +5703,22 @@ pub(super) fn match_trigger_event(
                             related: TriggerRelated::ManaSource(*object),
                         });
                     }
-                }
+                    RulesOccurrence::PlayerTargeted {
+                        player,
+                        entry,
+                        controller: actor,
+                        ..
+                    } if *player != *actor
+                        && player_matches(*relation, controller, *actor, after) =>
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(*actor),
+                            related: TriggerRelated::TargetingEntry(*entry),
+                        });
+                    }
+                    _ => {}
+                },
                 PlayerTriggerAction::DrewCardExceptFirstInDrawStep => {
                     if let RulesOccurrence::ZoneChange(change) = value
                         && let ZoneReason::Draw { player } = change.reason

@@ -66415,3 +66415,549 @@ fn wave_b31_flaming_gambit_optional_damage_redirect() {
         "Bob's Bear must remain undamaged on the battlefield"
     );
 }
+
+// =============================================================================
+// QA Batches 0132-0165 (Wave 3) — 5 compositional rules regression tests
+// =============================================================================
+
+#[test]
+fn qa_manual_w3_permission_grants_resolve_without_optional_prompt() {
+    let vocab = test_vocab();
+
+    // Case A: Urban Evolution — draws 3 and grants +1 land play with NO Take/Decline prompt.
+    let urban = compile_card(
+        &vocab,
+        "Urban Evolution",
+        "Sorcery",
+        Some("{3}{G}{U}"),
+        None,
+        "Draw three cards. You may play an additional land this turn.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: urban,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 4), (ALICE, ManaType::Blue, 1)],
+        5,
+    );
+    let urban_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: urban_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 4), (ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_none(),
+        "Urban Evolution must resolve without an OptionalEffect Take/Decline prompt"
+    );
+    let f1 = object(&g, 2).id();
+    let f2 = object(&g, 3).id();
+    g = advance(&g, ALICE, GameCommand::PlayLand { land: f1 }).into_state();
+    g = advance(&g, ALICE, GameCommand::PlayLand { land: f2 }).into_state();
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+
+    // Case B: Shadow of the Enemy — exiles graveyard creatures and grants cast permission with NO prompt.
+    let shadow = compile_card(
+        &vocab,
+        "Shadow of the Enemy",
+        "Sorcery",
+        Some("{3}{B}{B}{B}"),
+        None,
+        "Exile all creature cards from target player's graveyard. You may cast spells from among those cards for as long as they remain exiled, and mana of any type can be spent to cast them.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shadow,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 6)],
+        2,
+    );
+    let shadow_id = object(&g2, 1).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shadow_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 6)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    assert!(
+        g2.pending_decision().is_none(),
+        "Shadow of the Enemy must resolve without an OptionalEffect Take/Decline prompt"
+    );
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Exile,
+        "Bob's graveyard creature must be exiled by Shadow of the Enemy"
+    );
+}
+
+#[test]
+fn qa_manual_w3_indivisible_optional_exact_count_bull_elephant_and_sphinxs_approach() {
+    let vocab = test_vocab();
+
+    // Case A: Bull Elephant with only 1 Forest — cannot return 2 Forests, so must sacrifice Bull Elephant.
+    let elephant = compile_card(
+        &vocab,
+        "Bull Elephant",
+        "Creature \u{2014} Elephant",
+        Some("{3}{G}"),
+        Some(("4", "4")),
+        "When this creature enters, sacrifice it unless you return two Forests you control to their owner's hand.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: elephant,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 4)],
+        2,
+    );
+    let elephant_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: elephant_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Bull Elephant, then resolve its ETB trigger.
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    if let Some(decision) = g.pending_decision() {
+        if let RuleFrame::OptionalEffect(frame) = decision.frame() {
+            assert!(
+                !frame.options().contains(&OptionalEffectChoice::Take),
+                "Bull Elephant with only 1 Forest must NOT offer Take"
+            );
+            g = reply(
+                &g,
+                DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+            );
+        } else {
+            panic!(
+                "unexpected decision for Bull Elephant: {:?}",
+                decision.frame()
+            );
+        }
+    }
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Bull Elephant must be sacrificed when fewer than 2 Forests are controlled"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "The single Forest must remain on the battlefield"
+    );
+
+    // Case B: Sphinx's Approach with only 1 copy in graveyard — cannot exile 4 copies.
+    let approach = compile_card(
+        &vocab,
+        "Sphinx's Approach",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards. Then you may exile this spell and four cards named Sphinx's Approach from your graveyard. If you do, search your library for a Sphinx creature card, put it onto the battlefield, then shuffle.\nA deck can have any number of cards named Sphinx's Approach.",
+    );
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: approach.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: approach,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3)],
+        4,
+    );
+    let approach_id = object(&g2, 1).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: approach_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    if let Some(decision) = g2.pending_decision() {
+        if let RuleFrame::OptionalEffect(frame) = decision.frame() {
+            assert!(
+                !frame.options().contains(&OptionalEffectChoice::Take),
+                "Sphinx's Approach with only 1 graveyard copy must NOT offer Take"
+            );
+            g2 = reply(
+                &g2,
+                DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+            );
+        } else {
+            panic!(
+                "unexpected decision for Sphinx's Approach: {:?}",
+                decision.frame()
+            );
+        }
+    }
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Single graveyard copy of Sphinx's Approach must remain in graveyard"
+    );
+}
+
+#[test]
+fn qa_manual_w3_untap_anaphora_preserves_already_untapped_word_of_seizing_and_out_of_time() {
+    let vocab = test_vocab();
+
+    // Case A: Word of Seizing targeting an already-untapped creature still grants haste.
+    let seize = compile_card(
+        &vocab,
+        "Word of Seizing",
+        "Instant",
+        Some("{3}{R}{R}"),
+        None,
+        "Split second\nUntap target permanent and gain control of it until end of turn. It gains haste until end of turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: seize,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 5)],
+        2,
+    );
+    let seize_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: seize_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    assert!(
+        eval.get(bear_id)
+            .unwrap()
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Haste),
+        "Word of Seizing must grant Haste even when target was already untapped"
+    );
+
+    // Case B: Out of Time phases out already-untapped creatures.
+    let out_of_time = compile_card(
+        &vocab,
+        "Out of Time",
+        "Enchantment",
+        Some("{1}{W}{W}"),
+        None,
+        "When this enchantment enters, untap all creatures, then those creatures phase out until this enchantment leaves the battlefield. Put a time counter on this enchantment for each creature that phased out this way.\nVanishing",
+    );
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: out_of_time,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::White, 3)],
+        2,
+    );
+    let oot_id = object(&g2, 1).id();
+    let bob_bear_id = object(&g2, 2).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: oot_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    assert!(
+        g2.execution()
+            .window()
+            .cards()
+            .phased_out_under(bob_bear_id)
+            .is_some(),
+        "Out of Time must phase out already-untapped creatures"
+    );
+}
+
+#[test]
+fn qa_manual_w3_goose_mother_rounds_half_x_food_tokens_up() {
+    let vocab = test_vocab();
+    let goose = compile_card(
+        &vocab,
+        "The Goose Mother",
+        "Legendary Creature \u{2014} Bird",
+        Some("{X}{G}{U}"),
+        Some(("2", "2")),
+        "Flying\nThe Goose Mother enters with X +1/+1 counters on it.\nWhen The Goose Mother enters, create half X Food tokens, rounded up.\nWhenever The Goose Mother attacks, you may sacrifice a Food. If you do, draw a card.",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: goose.clone(),
+        }],
+        &[(ALICE, ManaType::Green, 4), (ALICE, ManaType::Blue, 1)],
+        2,
+    );
+    let goose_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: goose_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 4), (ManaType::Blue, 1)]),
+                chosen_x: Some(3.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve The Goose Mother and its ETB trigger.
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    if let Some(decision) = g.pending_decision()
+        && let RuleFrame::TimestampOrder(frame) = decision.frame()
+    {
+        let order: Vec<_> = frame.members().iter().map(|m| m.member).collect();
+        g = reply(&g, DecisionReply::TimestampOrder(order));
+    }
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let food_count = eval
+        .objects
+        .values()
+        .filter(|o| {
+            o.zone == ObjectZone::Battlefield
+                && o.controller == Some(ALICE)
+                && o.current_artifact_subtypes
+                    .contains(&spellwake_engine::program::ArtifactSubtype::Food)
+        })
+        .count();
+    assert_eq!(
+        food_count, 2,
+        "The Goose Mother with X=3 must create half of 3 rounded up = 2 Food tokens"
+    );
+}
+
+#[test]
+fn qa_manual_w3_blood_hustler_commits_crime_on_targeted_ability() {
+    let vocab = test_vocab();
+    let hustler = compile_card(
+        &vocab,
+        "Blood Hustler",
+        "Creature \u{2014} Vampire Rogue",
+        Some("{1}{B}"),
+        Some(("1", "1")),
+        "Whenever you commit a crime, put a +1/+1 counter on this creature. This ability triggers only once each turn.\n{3}{B}: Target opponent loses 1 life and you gain 1 life.",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: hustler,
+        }],
+        &[(ALICE, ManaType::Black, 4)],
+        2,
+    );
+    let hustler_id = object(&g, 1).id();
+    let ab_id = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(hustler_id)
+        .unwrap()
+        .abilities
+        .activated[0];
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: hustler_id,
+            ability: ab_id,
+            target: TargetRef::Player(BOB),
+            payment: pay_mana(&[(ManaType::Black, 4)]),
+        },
+    )
+    .into_state();
+    // Stack should have BOTH the drain ability and Blood Hustler's crime trigger above it!
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Targeting an opponent with Blood Hustler's activated ability must put the crime trigger on the stack"
+    );
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let hs = eval.get(hustler_id).unwrap();
+    assert_eq!(
+        hs.plus_one_counters,
+        1.into(),
+        "Blood Hustler must receive a +1/+1 counter"
+    );
+    assert_eq!(life(&g, ALICE), 21.into());
+    assert_eq!(life(&g, BOB), 19.into());
+}

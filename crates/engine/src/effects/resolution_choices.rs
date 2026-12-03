@@ -1171,6 +1171,38 @@ impl EffectWindow {
         Ok(())
     }
 
+    fn optional_query_has_required_count(
+        &self,
+        controller: SeatId,
+        entry: &crate::stack_window::StackEntry,
+        query: &crate::toolbox::ObjectQuery,
+    ) -> Result<bool, EffectError> {
+        match query {
+            crate::toolbox::ObjectQuery::Take { source, count } => {
+                let requested = self.resolve_value_expr(controller, count)?;
+                if !requested.is_positive() {
+                    return Ok(true);
+                }
+                let candidates = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    source,
+                    self.resolution_cursor(),
+                )?;
+                Ok(RulesInteger::from_usize(candidates.len()) >= requested)
+            }
+            crate::toolbox::ObjectQuery::Union(parts) => {
+                for part in parts {
+                    if !self.optional_query_has_required_count(controller, entry, part)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            _ => Ok(true),
+        }
+    }
+
     /// Availability is distinct from the driver's targeted-operation dispatch.
     fn optional_effect_available(
         &self,
@@ -1637,8 +1669,46 @@ impl EffectWindow {
                                 .count();
                             RulesInteger::from_usize(hand_count) >= requested
                         }))
+                } else if let crate::toolbox::ZoneSelection::Prompt { min, .. } = &spec.selection
+                    && !matches!(
+                        &spec.source,
+                        crate::toolbox::ObjectQuery::ZoneScan {
+                            zone: crate::toolbox::QueryZone::OutsideTheGame(_),
+                            ..
+                        }
+                    )
+                {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let controller = entry.controller();
+                    let requested = self.resolve_value_expr(controller, min)?;
+                    if !requested.is_positive() {
+                        return Ok(true);
+                    }
+                    let mut candidates = self.eval_object_query_at(
+                        controller,
+                        Some(entry),
+                        &spec.source,
+                        self.resolution_cursor(),
+                    )?;
+                    if matches!(
+                        spec.destination,
+                        crate::toolbox::ZoneDest::Graveyard {
+                            semantics: crate::toolbox::GraveyardSemantics::Sacrifice
+                        }
+                    ) {
+                        let evaluated = self.evaluated_characteristics()?;
+                        candidates.retain(|id| !evaluated.sacrifice_prohibited(*id));
+                    }
+                    Ok(RulesInteger::from_usize(candidates.len()) >= requested)
                 } else {
-                    Ok(true)
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    self.optional_query_has_required_count(entry.controller(), entry, &spec.source)
                 }
             }
             Instruction::DealDamage(spec) => match &spec.recipients {

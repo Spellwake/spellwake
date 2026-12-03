@@ -15387,6 +15387,42 @@ fn lower_option_branches_with_dynamic(
     Ok(())
 }
 
+fn is_pure_permission_grant_effect(eff: &v2::Effect, inside_scoped: bool) -> bool {
+    match eff {
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::AdditionalLandPlay(_),
+            ..
+        } => true,
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::GrantPlayPermission { .. },
+            duration,
+            ..
+        } => inside_scoped || !matches!(duration, v2::Duration::Instant),
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::ManaRule(_),
+            ..
+        } => inside_scoped,
+        v2::Effect::ScopedDuration { body, .. } => is_pure_permission_grant_body(body, true),
+        _ => false,
+    }
+}
+
+fn is_pure_permission_grant_body(body: &[v2::Effect], inside_scoped: bool) -> bool {
+    !body.is_empty()
+        && body
+            .iter()
+            .all(|eff| is_pure_permission_grant_effect(eff, inside_scoped))
+        && body.iter().any(|eff| {
+            !matches!(
+                eff,
+                v2::Effect::MutatePlayer {
+                    mutation: v2::PlayerMutation::ManaRule(_),
+                    ..
+                }
+            )
+        })
+}
+
 fn lower_optional(
     actor: v2::PlayerRef,
     body: &[v2::Effect],
@@ -15407,6 +15443,9 @@ fn lower_optional_core(
 ) -> LowerResult<()> {
     if body.is_empty() {
         return Err(LoweringError::Unsupported("v2:optional-empty-body"));
+    }
+    if actor == v2::PlayerRef::You && is_pure_permission_grant_body(body, false) {
+        return lower_effects_into(body, acc, ctx);
     }
     if actor == v2::PlayerRef::You
         && let [
