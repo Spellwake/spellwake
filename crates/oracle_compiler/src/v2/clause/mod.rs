@@ -2098,11 +2098,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                         out.extend(body);
                         return Ok(out);
                     }
-                    return Ok(vec![Effect::BindVariable {
-                        var: VarName::X,
-                        expr: x_expr,
-                        body,
-                    }]);
+                    return Ok(wrap_bind_var_x_preserving_prior_action(x_expr, body));
                 }
             }
             if expr_ts.eat_comma() && !expr_ts.is_eof() {
@@ -2125,11 +2121,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                         out.extend(body);
                         return Ok(out);
                     }
-                    return Ok(vec![Effect::BindVariable {
-                        var: VarName::X,
-                        expr: x_expr,
-                        body,
-                    }]);
+                    return Ok(wrap_bind_var_x_preserving_prior_action(x_expr, body));
                 }
             }
         }
@@ -5628,4 +5620,65 @@ pub(super) fn eat_possessive_next_turn_owner(ts: &mut TokenStream<'_>) -> Option
     TABLE
         .iter()
         .find_map(|&(phrase, player)| ts.eat_phrase(phrase).then_some(player))
+}
+
+fn filter_depends_on_prior_action(filter: &ObjectFilter) -> bool {
+    filter.predicates.iter().any(|p| {
+        matches!(
+            p,
+            crate::v2::ir::FilterPredicate::AffectedByPriorAction(_)
+                | crate::v2::ir::FilterPredicate::AmongPriorCards
+                | crate::v2::ir::FilterPredicate::PutIntoHandThisWay { .. }
+        )
+    })
+}
+
+fn value_expr_depends_on_prior_action(expr: &ValueExpr) -> bool {
+    match expr {
+        ValueExpr::PriorActionCount(_)
+        | ValueExpr::ManaPaidThisWay
+        | ValueExpr::PriorDifference
+        | ValueExpr::CountersChangedThisWay { .. }
+        | ValueExpr::OpponentsDealtDamageThisWay { .. }
+        | ValueExpr::ManaByPlayerThisWay { .. }
+        | ValueExpr::ManaColorsSpentThisWay(_) => true,
+        ValueExpr::Count(filter) => filter_depends_on_prior_action(filter),
+        ValueExpr::Add(a, b)
+        | ValueExpr::Sub(a, b)
+        | ValueExpr::Mul(a, b)
+        | ValueExpr::Min(a, b) => {
+            value_expr_depends_on_prior_action(a) || value_expr_depends_on_prior_action(b)
+        }
+        ValueExpr::Div { expr, .. } => value_expr_depends_on_prior_action(expr),
+        _ => false,
+    }
+}
+
+/// CR 608.2c: When `, where X is <prior-action count>` trails a multi-effect sentence like
+/// `"Destroy all creatures, then create an X/X token, where X is the number of creatures
+/// destroyed this way"`, keep leading effects that do not reference `X` BEFORE `BindVariable`
+/// so `X` is evaluated after the preceding action has executed.
+fn wrap_bind_var_x_preserving_prior_action(
+    x_expr: ValueExpr,
+    mut body: Vec<Effect>,
+) -> Vec<Effect> {
+    if value_expr_depends_on_prior_action(&x_expr)
+        && let Some(first_x) = body
+            .iter()
+            .position(|eff| effects_reference_var_x(std::slice::from_ref(eff)))
+        && first_x > 0
+    {
+        let bound_tail = body.split_off(first_x);
+        body.push(Effect::BindVariable {
+            var: VarName::X,
+            expr: x_expr,
+            body: bound_tail,
+        });
+        return body;
+    }
+    vec![Effect::BindVariable {
+        var: VarName::X,
+        expr: x_expr,
+        body,
+    }]
 }

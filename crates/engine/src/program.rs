@@ -1504,6 +1504,7 @@ impl LibrarySearch {
     pub fn is_battlefield_batch(&self) -> bool {
         matches!(self.destination, SearchDestination::Battlefield { .. })
             && (matches!(self.count, SearchCount::UpTo(n) if n > 1)
+                || matches!(self.count, SearchCount::Exact(n) if n.get() > 1)
                 || matches!(self.count, SearchCount::UpToExpr(_))
                 || self.conjunctive_slots.len() > 1)
     }
@@ -1513,6 +1514,7 @@ impl LibrarySearch {
     pub fn is_exile_batch(&self) -> bool {
         matches!(self.destination, SearchDestination::Exile { .. })
             && (matches!(self.count, SearchCount::UpTo(n) if n > 1)
+                || matches!(self.count, SearchCount::Exact(n) if n.get() > 1)
                 || matches!(self.count, SearchCount::UpToExpr(_))
                 || self.conjunctive_slots.len() > 1)
     }

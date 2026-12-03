@@ -2576,6 +2576,20 @@ fn parse_zone_verb_frame_inner(
             }
             SubjectRef::Group(Box::new(flt))
         };
+        // CR 701.19b: searching for cards with no stated quality ("a card", "two cards")
+        // cannot fail to find unless the text explicitly says "up to" or "any number".
+        let unrestricted_card_search = !up_to
+            && !any_number
+            && !searched_pile
+            && matches!(
+                &search_subj,
+                SubjectRef::Group(f)
+                    if **f == ObjectFilter {
+                        any_card: true,
+                        ..Default::default()
+                    }
+            );
+        let exact = exact || unrestricted_card_search;
         let count_spec = Some(CountSpec {
             count,
             up_to: up_to || (!exact && !any_number),

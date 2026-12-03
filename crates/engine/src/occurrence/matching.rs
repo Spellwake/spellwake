@@ -958,6 +958,72 @@ pub(super) fn matches_evaluated_permanent(
         {
             return false;
         }
+        if c.flags.contains(ObjectFilterFlags::ENCHANTED)
+            && !after.evaluated.objects.values().any(|att| {
+                att.zone == ObjectZone::Battlefield
+                    && att.attached_to == Some(crate::targets::TargetRef::Object(candidate.object))
+                    && matches!(
+                        att.attachment_kind,
+                        Some(crate::attachment::AttachmentKind::Aura(_))
+                    )
+            })
+        {
+            return false;
+        }
+        if c.flags.contains(ObjectFilterFlags::NOT_ENCHANTED)
+            && after.evaluated.objects.values().any(|att| {
+                att.zone == ObjectZone::Battlefield
+                    && att.attached_to == Some(crate::targets::TargetRef::Object(candidate.object))
+                    && matches!(
+                        att.attachment_kind,
+                        Some(crate::attachment::AttachmentKind::Aura(_))
+                    )
+            })
+        {
+            return false;
+        }
+        if c.flags.contains(ObjectFilterFlags::EQUIPPED)
+            && !after.evaluated.objects.values().any(|att| {
+                att.zone == ObjectZone::Battlefield
+                    && att.attached_to == Some(crate::targets::TargetRef::Object(candidate.object))
+                    && matches!(
+                        att.attachment_kind,
+                        Some(crate::attachment::AttachmentKind::Equipment)
+                    )
+            })
+        {
+            return false;
+        }
+        if c.flags.contains(ObjectFilterFlags::NOT_EQUIPPED)
+            && after.evaluated.objects.values().any(|att| {
+                att.zone == ObjectZone::Battlefield
+                    && att.attached_to == Some(crate::targets::TargetRef::Object(candidate.object))
+                    && matches!(
+                        att.attachment_kind,
+                        Some(crate::attachment::AttachmentKind::Equipment)
+                    )
+            })
+        {
+            return false;
+        }
+        if c.flags.contains(ObjectFilterFlags::MODIFIED) {
+            let modified = candidate.has_any_counter
+                || after.evaluated.objects.values().any(|att| {
+                    att.zone == ObjectZone::Battlefield
+                        && att.attached_to
+                            == Some(crate::targets::TargetRef::Object(candidate.object))
+                        && (matches!(
+                            att.attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Equipment)
+                        ) || (matches!(
+                            att.attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Aura(_))
+                        ) && att.controller == candidate.controller))
+                });
+            if !modified {
+                return false;
+            }
+        }
         c.matches_static_characteristics(candidate, &BTreeSet::new(), || {
             Some(candidate.defined.mana_value.clone())
         })
@@ -1019,6 +1085,81 @@ impl AppearanceFilterExt for ObjectFilter {
                     o.zone == cand_zone && o.controller == cand_ctrl
                 }
             };
+            if clause.flags.contains(ObjectFilterFlags::ENCHANTED)
+                && !stat_view.evaluated.objects.values().any(|att| {
+                    att.zone == ObjectZone::Battlefield
+                        && att.attached_to
+                            == Some(crate::targets::TargetRef::Object(object.object.id()))
+                        && matches!(
+                            att.attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Aura(_))
+                        )
+                })
+            {
+                return false;
+            }
+            if clause.flags.contains(ObjectFilterFlags::NOT_ENCHANTED)
+                && stat_view.evaluated.objects.values().any(|att| {
+                    att.zone == ObjectZone::Battlefield
+                        && att.attached_to
+                            == Some(crate::targets::TargetRef::Object(object.object.id()))
+                        && matches!(
+                            att.attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Aura(_))
+                        )
+                })
+            {
+                return false;
+            }
+            if clause.flags.contains(ObjectFilterFlags::EQUIPPED)
+                && !stat_view.evaluated.objects.values().any(|att| {
+                    att.zone == ObjectZone::Battlefield
+                        && att.attached_to
+                            == Some(crate::targets::TargetRef::Object(object.object.id()))
+                        && matches!(
+                            att.attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Equipment)
+                        )
+                })
+            {
+                return false;
+            }
+            if clause.flags.contains(ObjectFilterFlags::NOT_EQUIPPED)
+                && stat_view.evaluated.objects.values().any(|att| {
+                    att.zone == ObjectZone::Battlefield
+                        && att.attached_to
+                            == Some(crate::targets::TargetRef::Object(object.object.id()))
+                        && matches!(
+                            att.attachment_kind,
+                            Some(crate::attachment::AttachmentKind::Equipment)
+                        )
+                })
+            {
+                return false;
+            }
+            if clause.flags.contains(ObjectFilterFlags::MODIFIED) {
+                let has_counter = stat_view
+                    .evaluated
+                    .objects
+                    .get(&object.object.id())
+                    .is_some_and(|v| v.has_any_counter);
+                let modified = has_counter
+                    || stat_view.evaluated.objects.values().any(|att| {
+                        att.zone == ObjectZone::Battlefield
+                            && att.attached_to
+                                == Some(crate::targets::TargetRef::Object(object.object.id()))
+                            && (matches!(
+                                att.attachment_kind,
+                                Some(crate::attachment::AttachmentKind::Equipment)
+                            ) || (matches!(
+                                att.attachment_kind,
+                                Some(crate::attachment::AttachmentKind::Aura(_))
+                            ) && att.controller == object.object.controller()))
+                    });
+                if !modified {
+                    return false;
+                }
+            }
             if clause.flags.contains(ObjectFilterFlags::GREATEST_POWER) {
                 let Some(pt) = object.current_power_toughness.as_ref() else {
                     return false;
