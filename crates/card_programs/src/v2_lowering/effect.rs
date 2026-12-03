@@ -3306,6 +3306,13 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 4d-2. Fuse `[LookTop, Optional(Move AmongPriorCards), Move(TheRest), MutatePlayer(DoTheSameWith(Counted(Library, N))), BranchCondition(TwoCreaturesPutOntoBattlefieldThisWay, [Fight])?]`
+        //       (e.g. Guild Feud).
+        if let Some(next_i) = try_fuse_do_the_same_with_sequence(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 4e-2. Fuse `[Unless { body, payer, cost: Some(Mana(base)), condition: None }, CostReducedBy { delta, scale }]`
         //       (e.g. Draco upkeep: "sacrifice this creature unless you pay {10}. This cost is reduced by {2} for each basic land type among lands you control.")
         if let v2::Effect::Unless {
@@ -37649,4 +37656,200 @@ fn try_lower_create_copy_of_card_with_name_pair(
     })));
     ctx.cast_spell_in_body = true;
     Ok(Some(consumed))
+}
+
+/// Fuse anaphoric top-of-library sequence replay:
+/// `[LookTop, Optional(Move AmongPriorCards -> dest), Move(TheRest -> rest_dest), MutatePlayer(actor2, DoTheSameWith(Counted(Library(owner2), N))), BranchCondition(TwoCreaturesPutOntoBattlefieldThisWay, [Fight])?]`
+/// (e.g., Guild Feud).
+fn try_fuse_do_the_same_with_sequence(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let (
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::LookTop { reveal },
+            ..
+        },
+        Some(v2::Effect::Optional { body: opt_body, .. }),
+        Some(v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Move,
+            subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest),
+            to: Some(rest_dest),
+            modifiers: rest_mods,
+            except: None,
+            count: None,
+            ..
+        }),
+        Some(v2::Effect::MutatePlayer {
+            player: second_actor,
+            mutation: v2::PlayerMutation::DoTheSameWith(second_subj),
+            duration: v2::Duration::Instant,
+        }),
+    ) = (
+        &effects[i],
+        effects.get(i + 1),
+        effects.get(i + 2),
+        effects.get(i + 3),
+    )
+    else {
+        return Ok(None);
+    };
+
+    let v2::SubjectRef::Counted {
+        filter: second_filter,
+        count: second_count,
+    } = second_subj.as_ref()
+    else {
+        return Ok(None);
+    };
+
+    if opt_body.len() != 1
+        || !matches!(
+            &opt_body[0],
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Move,
+                ..
+            }
+        )
+    {
+        return Ok(None);
+    }
+
+    let Some(second_zone_ref) = second_filter.zones.first().copied() else {
+        return Ok(None);
+    };
+    if second_filter.zones.len() != 1 || second_zone_ref.zone != v2::ZoneKind::Library {
+        return Ok(None);
+    }
+
+    // Side 1: lower the original 3-step LookTop -> Optional(Move) -> Move(TheRest) sequence.
+    lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
+    let opt_a_pos = acc.instructions.len();
+    lower_step_with_target_dispatch(&effects[i + 1], acc, ctx)?;
+    let bf_a = ctx.last_moved_binding;
+    if let Some(slot) = bf_a {
+        acc.instructions.insert(
+            opt_a_pos,
+            Instruction::BindEnv {
+                binding: slot,
+                value: Box::new(ExecValue::Objects(Vec::new())),
+            },
+        );
+    }
+    lower_step_with_target_dispatch(&effects[i + 2], acc, ctx)?;
+
+    // Side 2: replay the same 3-step sequence for `second_actor` and `second_zone_ref`.
+    let saved_that_player = ctx.bindings.that_player_selector.clone();
+    let second_player_sel = lower_player_selector(*second_actor, acc, ctx)?;
+    ctx.bindings.that_player_selector = Some(second_player_sel);
+
+    let look_b = v2::Effect::ZoneOp {
+        actor: *second_actor,
+        op: v2::ZoneOpKind::LookTop { reveal: *reveal },
+        subject: v2::SubjectRef::Player(*second_actor),
+        from: vec![second_zone_ref],
+        to: None,
+        modifiers: v2::EntryModifiers::default(),
+        except: None,
+        count: Some(second_count.clone()),
+    };
+    let mut move_b = opt_body[0].clone();
+    if let v2::Effect::ZoneOp { actor, .. } = &mut move_b {
+        *actor = *second_actor;
+    }
+    let opt_b = v2::Effect::Optional {
+        actor: *second_actor,
+        body: vec![move_b],
+    };
+    let mut rest_dest_b = rest_dest.clone();
+    if rest_dest_b.owner == v2::ZoneOwner::ThatPlayer {
+        rest_dest_b.owner = second_zone_ref.owner;
+    }
+    let rest_b = v2::Effect::ZoneOp {
+        actor: *second_actor,
+        op: v2::ZoneOpKind::Move,
+        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest),
+        from: Vec::new(),
+        to: Some(rest_dest_b),
+        modifiers: rest_mods.clone(),
+        except: None,
+        count: None,
+    };
+
+    let side2_res = (|| -> LowerResult<Option<BindingId>> {
+        lower_step_with_target_dispatch(&look_b, acc, ctx)?;
+        let opt_b_pos = acc.instructions.len();
+        lower_step_with_target_dispatch(&opt_b, acc, ctx)?;
+        let bf_b = ctx.last_moved_binding;
+        if let Some(slot) = bf_b {
+            acc.instructions.insert(
+                opt_b_pos,
+                Instruction::BindEnv {
+                    binding: slot,
+                    value: Box::new(ExecValue::Objects(Vec::new())),
+                },
+            );
+        }
+        lower_step_with_target_dispatch(&rest_b, acc, ctx)?;
+        Ok(bf_b)
+    })();
+    ctx.bindings.that_player_selector = saved_that_player;
+    let bf_b = side2_res?;
+
+    // Optional trailing branch: "If two creatures are put onto the battlefield this way,
+    // those creatures fight each other."
+    if let Some(v2::Effect::BranchCondition {
+        condition: v2::ConditionExpr::Flag(v2::ConditionFlag::TwoCreaturesPutOntoBattlefieldThisWay),
+        then_body,
+        else_body,
+    }) = effects.get(i + 4)
+        && else_body.is_empty()
+        && then_body.len() == 1
+        && matches!(
+            &then_body[0],
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThoseCreatures
+                        | v2::AnaphoraRef::Them
+                        | v2::AnaphoraRef::ThosePermanents
+                ),
+                mutation: v2::ObjectMutation::Fight(_),
+                duration: v2::Duration::Instant,
+            }
+        )
+        && let (Some(slot_a), Some(slot_b)) = (bf_a, bf_b)
+    {
+        let both_present = EngineConditionExpr::And(vec![
+            EngineConditionExpr::Resolution(Box::new(ResolutionCondition {
+                left: EngineValueExpr::BoundCount {
+                    binding: slot_a,
+                    filter: None,
+                },
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(1),
+            })),
+            EngineConditionExpr::Resolution(Box::new(ResolutionCondition {
+                left: EngineValueExpr::BoundCount {
+                    binding: slot_b,
+                    filter: None,
+                },
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(1),
+            })),
+        ]);
+        let after_fight = acc.instructions.len() + 2;
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(both_present),
+            destination: after_fight,
+        });
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::fight(
+            ObjectQuery::Bound(slot_a),
+            ObjectQuery::Bound(slot_b),
+        ))));
+        return Ok(Some(i + 5));
+    }
+
+    Ok(Some(i + 4))
 }

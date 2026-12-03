@@ -4191,9 +4191,28 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::BalanceKeepFewest { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-balance-keep-fewest",
         )),
-        v2::PlayerMutation::ChooseWhichCreaturesAttack => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-choose-which-creatures-attack",
-        )),
+        v2::PlayerMutation::ChooseWhichCreaturesAttack => {
+            if player == v2::PlayerRef::You
+                && matches!(
+                    duration,
+                    v2::Duration::Instant
+                        | v2::Duration::UntilEndOfCombat
+                        | v2::Duration::DuringThatCombat
+                        | v2::Duration::UntilEndOfTurn
+                )
+            {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::block_declarations(
+                        spellwake_engine::program::BlockDeclarationRule::ControllerChoosesAttackers,
+                    ),
+                )));
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-choose-which-creatures-attack",
+                ))
+            }
+        }
         v2::PlayerMutation::LookAtDraftPackOrNextCard(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-look-at-draft-pack-or-next-card",
         )),

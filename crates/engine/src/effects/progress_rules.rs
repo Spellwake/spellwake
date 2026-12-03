@@ -1512,42 +1512,79 @@ impl EffectWindow {
                 }
                 let effective_override_pt = override_pt.or_else(|| {
                     let transform = mod_ext.pt_transform?;
-                    let base_pt = self
-                        .rules_snapshot(None)
-                        .ok()
-                        .and_then(|s| s.view().appearance(donor))
-                        .and_then(|a| a.current_power_toughness)
-                        .or_else(|| {
-                            self.departed_reflexive_sources
-                                .get(&donor)
-                                .and_then(|a| a.current_power_toughness.clone())
-                        })
-                        .or_else(|| {
-                            program
-                                .permanent()
-                                .and_then(|p| p.printed_pt.as_ref())
-                                .and_then(|pt| match (&pt.power, &pt.toughness) {
-                                    (
-                                        crate::characteristics::PrintedStat::Number(p),
-                                        crate::characteristics::PrintedStat::Number(t),
-                                    ) => Some(crate::characteristics::PowerToughness {
-                                        power: p.clone(),
-                                        toughness: t.clone(),
-                                    }),
-                                    _ => None,
-                                })
-                        })?;
-                    let half = |v: &RulesInteger| -> RulesInteger {
-                        match transform {
-                            crate::toolbox::CopyPtTransform::HalfRoundUp => {
-                                v.nonnegative_half_rounded_up()
+                    match transform {
+                        crate::toolbox::CopyPtTransform::TotalOfBinding(binding_id) => {
+                            let bound_ids = self
+                                .eval_object_query_at(
+                                    entry.controller(),
+                                    Some(entry),
+                                    &crate::toolbox::ObjectQuery::Bound(binding_id),
+                                    self.resolution_cursor(),
+                                )
+                                .ok()?;
+                            let snapshot = self.rules_snapshot(None).ok();
+                            let mut total_power = RulesInteger::from(0);
+                            let mut total_toughness = RulesInteger::from(0);
+                            for id in bound_ids {
+                                let pt = snapshot
+                                    .as_ref()
+                                    .and_then(|s| s.view().appearance(id))
+                                    .and_then(|a| a.current_power_toughness)
+                                    .or_else(|| {
+                                        self.departed_reflexive_sources
+                                            .get(&id)
+                                            .and_then(|a| a.current_power_toughness.clone())
+                                    });
+                                if let Some(pt) = pt {
+                                    total_power = total_power.plus(&pt.power);
+                                    total_toughness = total_toughness.plus(&pt.toughness);
+                                }
                             }
-                            crate::toolbox::CopyPtTransform::HalfRoundDown => {
-                                v.nonnegative_half_rounded_down()
-                            }
+                            Some((total_power, total_toughness))
                         }
-                    };
-                    Some((half(&base_pt.power), half(&base_pt.toughness)))
+                        crate::toolbox::CopyPtTransform::HalfRoundUp
+                        | crate::toolbox::CopyPtTransform::HalfRoundDown => {
+                            let base_pt = self
+                                .rules_snapshot(None)
+                                .ok()
+                                .and_then(|s| s.view().appearance(donor))
+                                .and_then(|a| a.current_power_toughness)
+                                .or_else(|| {
+                                    self.departed_reflexive_sources
+                                        .get(&donor)
+                                        .and_then(|a| a.current_power_toughness.clone())
+                                })
+                                .or_else(|| {
+                                    program
+                                        .permanent()
+                                        .and_then(|p| p.printed_pt.as_ref())
+                                        .and_then(|pt| match (&pt.power, &pt.toughness) {
+                                            (
+                                                crate::characteristics::PrintedStat::Number(p),
+                                                crate::characteristics::PrintedStat::Number(t),
+                                            ) => Some(crate::characteristics::PowerToughness {
+                                                power: p.clone(),
+                                                toughness: t.clone(),
+                                            }),
+                                            _ => None,
+                                        })
+                                })?;
+                            let half = |v: &RulesInteger| -> RulesInteger {
+                                match transform {
+                                    crate::toolbox::CopyPtTransform::HalfRoundUp => {
+                                        v.nonnegative_half_rounded_up()
+                                    }
+                                    crate::toolbox::CopyPtTransform::HalfRoundDown => {
+                                        v.nonnegative_half_rounded_down()
+                                    }
+                                    crate::toolbox::CopyPtTransform::TotalOfBinding(_) => {
+                                        unreachable!()
+                                    }
+                                }
+                            };
+                            Some((half(&base_pt.power), half(&base_pt.toughness)))
+                        }
+                    }
                 });
                 if let Some((p, t)) = effective_override_pt
                     && let crate::program::ProgramKind::Permanent(perm) = &mut program.kind
@@ -1576,7 +1613,11 @@ impl EffectWindow {
                         .retain(|ab| !is_pt_cda(ab));
                 }
                 if let Some(colors) = override_colors {
-                    program.color_indicator = Some(colors.clone());
+                    program.color_indicator = if colors.is_empty() {
+                        None
+                    } else {
+                        Some(colors.clone())
+                    };
                     program.effect_defined_colors = Some(colors);
                 } else if !extra_colors.is_empty() {
                     let mut merged = program.defined_colors();

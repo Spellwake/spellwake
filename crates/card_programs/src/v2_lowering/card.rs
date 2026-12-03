@@ -5155,7 +5155,7 @@ fn lower_cast_timing_restrictions(
                 CastTimingRestriction::DuringStep(Step::EndCombat)
             }
             v2::ActivationRestriction::BeforeAttackers => {
-                CastTimingRestriction::DuringCombatBeforeBlockers
+                CastTimingRestriction::BeforeAttackersDeclared
             }
             v2::ActivationRestriction::DuringCombatStep(step) => match step {
                 v2::CombatStepKind::DeclareAttackers => {

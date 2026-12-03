@@ -1416,6 +1416,10 @@ pub struct EffectWindow {
     must_block_this_turn: BTreeMap<ObjectId, usize>,
     must_be_blocked_this_turn: BTreeMap<ObjectId, usize>,
     creatures_required_to_attack: BTreeMap<ObjectId, usize>,
+    /// Turn-scoped player override for choosing which creatures attack (e.g. Master Warcraft, CR 508.1).
+    turn_attacking_chooser: Option<SeatId>,
+    /// Turn-scoped player override for choosing which creatures block and how (e.g. Master Warcraft, CR 509.1).
+    turn_blocking_chooser: Option<SeatId>,
     flash_through_cleanup: BTreeSet<SeatId>,
     /// `(player, source_object, static_id)` entries for `IgnorableStatic` abilities paid to ignore until cleanup (CR 116.2e).
     ignored_statics_this_turn:
@@ -2680,6 +2684,8 @@ impl EffectWindow {
             must_block_this_turn: BTreeMap::new(),
             must_be_blocked_this_turn: BTreeMap::new(),
             creatures_required_to_attack: BTreeMap::new(),
+            turn_attacking_chooser: None,
+            turn_blocking_chooser: None,
             flash_through_cleanup: BTreeSet::new(),
             ignored_statics_this_turn: BTreeSet::new(),
             ability_resolutions_this_turn: BTreeMap::new(),

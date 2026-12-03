@@ -24,13 +24,15 @@ use spellwake_contracts::{
 };
 use std::collections::BTreeSet;
 
-/// Rounding direction for dynamic P/T copy transforms (e.g., Saw in Half, CR 707.9).
+/// Dynamic P/T transform for a created token copy (CR 707.9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CopyPtTransform {
     /// Half of the copied object's power and toughness, rounded up each time.
     HalfRoundUp,
     /// Half of the copied object's power and toughness, rounded down each time.
     HalfRoundDown,
+    /// Total power and total toughness of all objects currently in the given binding (e.g., Benthic Anomaly).
+    TotalOfBinding(crate::toolbox::BindingId),
 }
 
 /// Compositional copy-exception modifications applied to a created token copy (CR 707.9).
