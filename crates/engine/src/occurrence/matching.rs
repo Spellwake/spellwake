@@ -113,6 +113,39 @@ fn target_source_matches(
                     })
             )
         }),
+        TargetSourceKind::BackupAbility => stack_entry.is_some_and(|item| {
+            let crate::stack_window::StackKind::TriggeredAbility { source: src } = item.kind()
+            else {
+                return false;
+            };
+            let Some(trig_id) = item.triggered_ability_id() else {
+                return false;
+            };
+            let is_backup_body = |body: &crate::program::ExecutableBody| {
+                body.instructions.iter().any(|ins| {
+                    matches!(
+                        ins,
+                        crate::effects::Instruction::MutateObject(m)
+                            if matches!(
+                                m.op,
+                                crate::toolbox::ObjectMutation::ResolveGrowth(
+                                    crate::program::GrowthKeyword::Backup { .. }
+                                )
+                            )
+                    )
+                })
+            };
+            src.card_id()
+                .and_then(|cid| after.programs.get(&cid))
+                .and_then(|p| p.triggered.iter().find(|t| t.id == trig_id))
+                .is_some_and(|t| is_backup_body(&t.body))
+                || after.evaluated.get(src.id()).is_some_and(|view| {
+                    view.granted_triggers
+                        .values()
+                        .flatten()
+                        .any(|t| t.id == trig_id && is_backup_body(&t.body))
+                })
+        }),
     };
     if !kind_ok {
         return false;
@@ -1378,6 +1411,10 @@ pub(super) fn match_trigger_event(
                 DamageTriggerRecipient::SourceOwner => matches!(
                     damage.target,
                     DamageRecipient::Player(p) if damage_source_owner(damage, after) == Some(p)
+                ),
+                DamageTriggerRecipient::Grantor(seat) => matches!(
+                    damage.target,
+                    DamageRecipient::Player(p) if seat == Some(p)
                 ),
                 DamageTriggerRecipient::AnyPlayer
                 | DamageTriggerRecipient::Opponent
@@ -3337,7 +3374,7 @@ pub(super) fn match_trigger_event(
                 TargetSourceKind::Any => true,
                 TargetSourceKind::SpellOnly => *spell,
                 TargetSourceKind::InstantOrSorcery => *instant_or_sorcery,
-                TargetSourceKind::AbilityOnly => !*spell,
+                TargetSourceKind::AbilityOnly | TargetSourceKind::BackupAbility => !*spell,
                 TargetSourceKind::AuraSpell => *spell,
             };
             if !kind_ok {
@@ -4090,6 +4127,33 @@ pub(super) fn match_trigger_event(
                         source.attached_to == Some(crate::targets::TargetRef::Object(dealer))
                     } else if *source_filter == ObjectFilter::any().controlled() {
                         damage.source.controller() == controller
+                    } else if matches!(
+                        source_filter,
+                        ObjectFilter::Clause(c)
+                            if matches!(
+                                c.source_relation,
+                                crate::program::SourceRelation::OtherThanTriggerSource
+                                    | crate::program::SourceRelation::OtherThanAbilitySource
+                                    | crate::program::SourceRelation::OtherThanBound(_)
+                            ) && (ObjectFilter::Clause(crate::program::ObjectClause {
+                                source_relation: crate::program::SourceRelation::Any,
+                                ..*c
+                            }) == ObjectFilter::any().controlled()
+                                || ObjectFilter::Clause(crate::program::ObjectClause {
+                                    source_relation: crate::program::SourceRelation::Any,
+                                    any_types: crate::program::CardTypeMask::EMPTY,
+                                    ..*c
+                                }) == ObjectFilter::any().controlled()
+                                    && c.any_types == crate::program::CardTypeMask::PERMANENT)
+                    ) {
+                        let excluded = match source_filter {
+                            ObjectFilter::Clause(c) => match c.source_relation {
+                                crate::program::SourceRelation::OtherThanBound(oid) => oid,
+                                _ => source.object.id(),
+                            },
+                            _ => source.object.id(),
+                        };
+                        dealer != excluded && damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
                         damage.source.controller() != controller
                     } else if *source_filter == ObjectFilter::any() {
@@ -4109,7 +4173,26 @@ pub(super) fn match_trigger_event(
                 }
                 crate::damage::DamageSourceId::SpellCopy(_)
                 | crate::damage::DamageSourceId::Emblem(_) => {
-                    let ok = if *source_filter == ObjectFilter::any().controlled() {
+                    let ok = if *source_filter == ObjectFilter::any().controlled()
+                        || matches!(
+                            source_filter,
+                            ObjectFilter::Clause(c)
+                                if matches!(
+                                    c.source_relation,
+                                    crate::program::SourceRelation::OtherThanTriggerSource
+                                        | crate::program::SourceRelation::OtherThanAbilitySource
+                                        | crate::program::SourceRelation::OtherThanBound(_)
+                                ) && (ObjectFilter::Clause(crate::program::ObjectClause {
+                                    source_relation: crate::program::SourceRelation::Any,
+                                    ..*c
+                                }) == ObjectFilter::any().controlled()
+                                    || ObjectFilter::Clause(crate::program::ObjectClause {
+                                        source_relation: crate::program::SourceRelation::Any,
+                                        any_types: crate::program::CardTypeMask::EMPTY,
+                                        ..*c
+                                    }) == ObjectFilter::any().controlled()
+                                        && c.any_types == crate::program::CardTypeMask::PERMANENT)
+                        ) {
                         damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
                         damage.source.controller() != controller
@@ -4596,6 +4679,22 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
+                DamageTriggerRecipient::Grantor(seat) => {
+                    if let DamageRecipient::Player(player) = damage.target
+                        && seat == Some(player)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(player),
+                            related: TriggerRelated::CombatDamageToPlayer {
+                                source: dealer,
+                                amount: damage.amount.clone(),
+                                player,
+                                attempt: damage.attempt,
+                            },
+                        });
+                    }
+                }
             }
         }
         TriggerEvent::DealsNoncombatDamage {
@@ -4616,6 +4715,33 @@ pub(super) fn match_trigger_event(
                         source.attached_to == Some(crate::targets::TargetRef::Object(dealer))
                     } else if *source_filter == ObjectFilter::any().controlled() {
                         damage.source.controller() == controller
+                    } else if matches!(
+                        source_filter,
+                        ObjectFilter::Clause(c)
+                            if matches!(
+                                c.source_relation,
+                                crate::program::SourceRelation::OtherThanTriggerSource
+                                    | crate::program::SourceRelation::OtherThanAbilitySource
+                                    | crate::program::SourceRelation::OtherThanBound(_)
+                            ) && (ObjectFilter::Clause(crate::program::ObjectClause {
+                                source_relation: crate::program::SourceRelation::Any,
+                                ..*c
+                            }) == ObjectFilter::any().controlled()
+                                || ObjectFilter::Clause(crate::program::ObjectClause {
+                                    source_relation: crate::program::SourceRelation::Any,
+                                    any_types: crate::program::CardTypeMask::EMPTY,
+                                    ..*c
+                                }) == ObjectFilter::any().controlled()
+                                    && c.any_types == crate::program::CardTypeMask::PERMANENT)
+                    ) {
+                        let excluded = match source_filter {
+                            ObjectFilter::Clause(c) => match c.source_relation {
+                                crate::program::SourceRelation::OtherThanBound(oid) => oid,
+                                _ => source.object.id(),
+                            },
+                            _ => source.object.id(),
+                        };
+                        dealer != excluded && damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
                         damage.source.controller() != controller
                     } else if *source_filter == ObjectFilter::any() {
@@ -4635,7 +4761,26 @@ pub(super) fn match_trigger_event(
                 }
                 crate::damage::DamageSourceId::SpellCopy(_)
                 | crate::damage::DamageSourceId::Emblem(_) => {
-                    let ok = if *source_filter == ObjectFilter::any().controlled() {
+                    let ok = if *source_filter == ObjectFilter::any().controlled()
+                        || matches!(
+                            source_filter,
+                            ObjectFilter::Clause(c)
+                                if matches!(
+                                    c.source_relation,
+                                    crate::program::SourceRelation::OtherThanTriggerSource
+                                        | crate::program::SourceRelation::OtherThanAbilitySource
+                                        | crate::program::SourceRelation::OtherThanBound(_)
+                                ) && (ObjectFilter::Clause(crate::program::ObjectClause {
+                                    source_relation: crate::program::SourceRelation::Any,
+                                    ..*c
+                                }) == ObjectFilter::any().controlled()
+                                    || ObjectFilter::Clause(crate::program::ObjectClause {
+                                        source_relation: crate::program::SourceRelation::Any,
+                                        any_types: crate::program::CardTypeMask::EMPTY,
+                                        ..*c
+                                    }) == ObjectFilter::any().controlled()
+                                        && c.any_types == crate::program::CardTypeMask::PERMANENT)
+                        ) {
                         damage.source.controller() == controller
                     } else if *source_filter == ObjectFilter::any().opposing() {
                         damage.source.controller() != controller
@@ -4741,6 +4886,10 @@ pub(super) fn match_trigger_event(
                 DamageTriggerRecipient::SourceOwner => matches!(
                     damage.target,
                     DamageRecipient::Player(p) if damage_source_owner(damage, after) == Some(p)
+                ),
+                DamageTriggerRecipient::Grantor(seat) => matches!(
+                    damage.target,
+                    DamageRecipient::Player(p) if seat == Some(p)
                 ),
             };
             if rec_ok {
@@ -6555,6 +6704,10 @@ pub(super) fn match_trigger_event(
                 DamageTriggerRecipient::SourceOwner => matches!(
                     damage.target,
                     DamageRecipient::Player(p) if damage_source_owner(damage, after) == Some(p)
+                ),
+                DamageTriggerRecipient::Grantor(seat) => matches!(
+                    damage.target,
+                    DamageRecipient::Player(p) if seat == Some(p)
                 ),
             };
             if rec_ok {

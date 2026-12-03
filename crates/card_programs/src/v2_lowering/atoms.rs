@@ -2711,6 +2711,9 @@ pub(crate) fn lower_resolving_player(
             ))?;
             Ok(ResolvingPlayer::TargetPlayer)
         }
+        v2::PlayerRef::OtherChosenPlayer if ctx.in_trigger && ctx.trigger_has_participant => {
+            Ok(ResolvingPlayer::UniqueRelatedPlayer)
+        }
         v2::PlayerRef::OtherChosenPlayer
         | v2::PlayerRef::NotedPlayer
         | v2::PlayerRef::AnyOtherPlayer
@@ -3269,6 +3272,9 @@ pub(crate) fn lower_world_resolving_player(
             } else {
                 Err(LoweringError::Unsupported("v2:stage4c:player-ref"))
             }
+        }
+        v2::PlayerRef::OtherChosenPlayer if ctx.in_trigger && ctx.trigger_has_participant => {
+            Ok(ResolvingPlayer::UniqueRelatedPlayer)
         }
         v2::PlayerRef::OtherChosenPlayer
         | v2::PlayerRef::NotedPlayer

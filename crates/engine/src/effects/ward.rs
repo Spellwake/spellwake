@@ -85,7 +85,8 @@ impl EffectWindow {
                                                 return false;
                                             }
                                         }
-                                        crate::program::TargetSourceKind::AbilityOnly => {
+                                        crate::program::TargetSourceKind::AbilityOnly
+                                        | crate::program::TargetSourceKind::BackupAbility => {
                                             if is_spell {
                                                 return false;
                                             }

@@ -1257,6 +1257,44 @@ impl EffectWindow {
                         })
                         .unwrap_or_default(),
                 ),
+                DamageRecipientsRef::TriggeringDamageRecipient => Some(
+                    self.execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .map(|t| {
+                            t.causes
+                                .members()
+                                .iter()
+                                .filter_map(|m| {
+                                    match &m.related {
+                                    crate::occurrence::TriggerRelated::DamageDealtToPermanent {
+                                        recipient,
+                                        ..
+                                    } => current.get(*recipient).and_then(|v| v.damage_recipient()),
+                                    crate::occurrence::TriggerRelated::CombatDamageToPlaneswalker {
+                                        planeswalker,
+                                        ..
+                                    } => current
+                                        .get(*planeswalker)
+                                        .and_then(|v| v.damage_recipient()),
+                                    crate::occurrence::TriggerRelated::CombatDamageToPlayer {
+                                        player,
+                                        ..
+                                    }
+                                    | crate::occurrence::TriggerRelated::DamageToOpponent {
+                                        player,
+                                        ..
+                                    }
+                                    | crate::occurrence::TriggerRelated::SubtypeCombatDamage {
+                                        player,
+                                        ..
+                                    } => Some(DamageRecipient::Player(*player)),
+                                    _ => None,
+                                }
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                ),
                 DamageRecipientsRef::AttachedHost => Some(match entry.kind() {
                     StackKind::ActivatedAbility { source }
                     | StackKind::TriggeredAbility { source } => match self.attached_to(source.id())

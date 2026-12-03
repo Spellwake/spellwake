@@ -232,6 +232,9 @@ pub enum DamageTriggerRecipient {
     ControllerOrMatchingPermanent(ObjectFilter),
     /// The owner of the damage source (for example, "deals combat damage to its owner").
     SourceOwner,
+    /// The player who cast/controlled the spell or ability that granted this triggered ability.
+    /// Lowered as `Grantor(None)` and bound to `Grantor(Some(controller))` when materialized.
+    Grantor(Option<crate::priority::SeatId>),
 }
 
 /// Counter-change trigger kind.
@@ -520,6 +523,8 @@ pub enum TargetSourceKind {
     AbilityOnly,
     /// An Aura spell.
     AuraSpell,
+    /// A backup triggered ability (CR 702.165).
+    BackupAbility,
 }
 
 /// Core orthogonal trigger event replacing the flat 135-variant `OrdinaryCondition` enum.

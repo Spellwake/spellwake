@@ -1835,6 +1835,7 @@ fn is_player_damage_recipient(recipient: DamageTriggerRecipient) -> bool {
             | DamageTriggerRecipient::PlayerOrBattle
             | DamageTriggerRecipient::OpponentOrBattle
             | DamageTriggerRecipient::PlayerPlaneswalkerOrBattle
+            | DamageTriggerRecipient::Grantor(_)
     )
 }
 
@@ -4734,6 +4735,15 @@ fn lower_dealt_damage_trigger(
         return Ok((out, grouping));
     }
     if let v2::SubjectRef::Player(player) = subject {
+        if *player == v2::PlayerRef::ChosenPlayer && !combat_only && source_filter.is_none() {
+            return Ok((
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::DealtDamage {
+                    subject: ObjectFilter::any(),
+                    linked_player: true,
+                })],
+                TriggerGrouping::EachOccurrence,
+            ));
+        }
         let (recipient, recipient_cond) = match player {
             v2::PlayerRef::You => (DamageTriggerRecipient::Controller, None),
             v2::PlayerRef::AnyOpponent
@@ -5236,7 +5246,7 @@ fn lower_deals_damage_trigger(
     };
     let (recipient, recipient_cond) = match target {
         None => (DamageTriggerRecipient::Any, None),
-        Some(tgt) => match lower_damage_trigger_recipient(tgt) {
+        Some(tgt) => match lower_damage_trigger_recipient(tgt, ctx.in_granted_ability) {
             Ok(rec) => (rec, None),
             Err(err) => {
                 if combat_only
@@ -5289,7 +5299,7 @@ fn lower_deals_damage_trigger(
                         )
                     } else if let Ok(recs) = parts
                         .iter()
-                        .map(lower_damage_trigger_recipient)
+                        .map(|p| lower_damage_trigger_recipient(p, ctx.in_granted_ability))
                         .collect::<LowerResult<Vec<_>>>()
                     {
                         let mut specs = Vec::with_capacity(sources.len() * recs.len());
@@ -5322,6 +5332,11 @@ fn lower_deals_damage_trigger(
         && is_player_damage_recipient(recipient)
     {
         TriggerGrouping::OneOrMoreByPlayer
+    } else if raw_grouping == TriggerGrouping::OneOrMoreTogether
+        && !combat_only
+        && recipient == DamageTriggerRecipient::Any
+    {
+        TriggerGrouping::EachOccurrence
     } else {
         raw_grouping
     };
@@ -5366,7 +5381,7 @@ fn lower_deals_excess_damage_trigger(
     };
     let (recipient, recipient_cond) = match target {
         None => (DamageTriggerRecipient::Any, None),
-        Some(tgt) => match lower_damage_trigger_recipient(tgt) {
+        Some(tgt) => match lower_damage_trigger_recipient(tgt, ctx.in_granted_ability) {
             Ok(rec) if !is_player_damage_recipient(rec) => (rec, None),
             Ok(_) => {
                 return Err(LoweringError::Unsupported("v2:trigger-deals-excess-damage"));
@@ -5417,7 +5432,10 @@ fn lower_deals_excess_damage_trigger(
     Ok((specs, grouping))
 }
 
-fn lower_damage_trigger_recipient(target: &v2::SubjectRef) -> LowerResult<DamageTriggerRecipient> {
+fn lower_damage_trigger_recipient(
+    target: &v2::SubjectRef,
+    in_granted_ability: bool,
+) -> LowerResult<DamageTriggerRecipient> {
     match target {
         v2::SubjectRef::SelfObject => Ok(DamageTriggerRecipient::SelfObject),
         v2::SubjectRef::Player(p) => match p {
@@ -5430,6 +5448,9 @@ fn lower_damage_trigger_recipient(target: &v2::SubjectRef) -> LowerResult<Damage
             }
             v2::PlayerRef::EnchantedPlayer => Ok(DamageTriggerRecipient::EnchantedPlayer),
             v2::PlayerRef::ItsOwner => Ok(DamageTriggerRecipient::SourceOwner),
+            v2::PlayerRef::ThatPlayer if in_granted_ability => {
+                Ok(DamageTriggerRecipient::Grantor(None))
+            }
             _ => Err(LoweringError::Unsupported(
                 "v2:trigger-deals-damage-recipient-player",
             )),
@@ -5456,13 +5477,38 @@ fn lower_damage_trigger_recipient(target: &v2::SubjectRef) -> LowerResult<Damage
             }
         }
         v2::SubjectRef::Compound(parts) => {
+            if parts.len() == 2 {
+                let is_any_perm = |s: &v2::SubjectRef| {
+                    matches!(
+                        s,
+                        v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)
+                            if f.any_permanent
+                                && is_simple_type_only_filter(f)
+                                && f.all_types.is_empty()
+                                && f.any_types.is_empty()
+                    )
+                };
+                let is_any_player = |s: &v2::SubjectRef| {
+                    matches!(
+                        s,
+                        v2::SubjectRef::Player(
+                            v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer
+                        )
+                    )
+                };
+                if (is_any_perm(&parts[0]) && is_any_player(&parts[1]))
+                    || (is_any_player(&parts[0]) && is_any_perm(&parts[1]))
+                {
+                    return Ok(DamageTriggerRecipient::Any);
+                }
+            }
             let mut has_any_player = false;
             let mut has_opponent = false;
             let mut has_controller = false;
             let mut has_pw = false;
             let mut has_battle = false;
             for part in parts {
-                match lower_damage_trigger_recipient(part)? {
+                match lower_damage_trigger_recipient(part, in_granted_ability)? {
                     DamageTriggerRecipient::AnyPlayer => has_any_player = true,
                     DamageTriggerRecipient::Opponent => has_opponent = true,
                     DamageTriggerRecipient::Controller => has_controller = true,
@@ -5865,6 +5911,20 @@ fn lower_becomes_target_trigger_ex(
         && cleaned.flags.is_empty()
     {
         (TargetSourceKind::AuraSpell, None)
+    } else if cleaned.is_ability
+        && !cleaned.any_spell
+        && cleaned.all_types.is_empty()
+        && cleaned.any_types.is_empty()
+        && cleaned.forbidden_types.is_empty()
+        && cleaned.subtypes.is_empty()
+        && cleaned.any_colors.is_empty()
+        && cleaned.flags.is_empty()
+        && cleaned.predicates.as_slice()
+            == [v2::FilterPredicate::HasNamedAbility(
+                v2::KeywordKind::Backup,
+            )]
+    {
+        (TargetSourceKind::BackupAbility, None)
     } else {
         let kind = if cleaned.any_spell && !cleaned.is_ability {
             TargetSourceKind::SpellOnly

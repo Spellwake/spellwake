@@ -60,6 +60,8 @@ pub(crate) struct LowerCtx<'a> {
     pub trigger_has_object_subject: bool,
     pub intervening_died_card_filter: Option<spellwake_engine::program::ObjectFilter>,
     pub trigger_is_spell_cast: bool,
+    /// True while lowering an ability granted to another permanent by a spell or ability.
+    pub in_granted_ability: bool,
     pub trigger_is_stack_entry: bool,
     pub trigger_life_paid_to_activate: bool,
     pub trigger_damage_event: Option<EventValueKind>,
@@ -272,6 +274,7 @@ impl<'a> LowerCtx<'a> {
             trigger_has_object_subject: true,
             intervening_died_card_filter: None,
             trigger_is_spell_cast: false,
+            in_granted_ability: false,
             trigger_is_stack_entry: false,
             trigger_life_paid_to_activate: false,
             trigger_damage_event: None,
@@ -433,6 +436,7 @@ impl<'a> LowerCtx<'a> {
         inner.next_binding_slot = self.next_binding_slot;
         inner.has_only_single_ability = self.has_only_single_ability;
         inner.self_antecedent = self_antecedent;
+        inner.in_granted_ability = true;
         let res = f(&mut inner);
         self.next_mana_id = inner.next_mana_id;
         self.next_activated_id = inner.next_activated_id;

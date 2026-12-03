@@ -1845,6 +1845,8 @@ pub enum DamageRecipientsRef {
     EachSourceToItself,
     /// Each damage source deals damage to its controller.
     EachSourceController,
+    /// The permanent or player that was dealt damage in the triggering damage event.
+    TriggeringDamageRecipient,
 }
 
 /// Damage amount specification for `Instruction::DealDamage`.
