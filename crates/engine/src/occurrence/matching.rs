@@ -2197,6 +2197,57 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
+                AttackTriggerMode::WithOthersTargetRelation {
+                    min_others,
+                    same_target,
+                    other_filter,
+                } => {
+                    let other_obj_filter = other_filter.to_object_filter();
+                    for attack in selected {
+                        if attack.defending_planeswalker.is_some() {
+                            continue;
+                        }
+                        let subject_matches = if *subject == ObjectFilter::self_object() {
+                            attack.attacker == source.object.id()
+                        } else {
+                            after.evaluated.get(attack.attacker).is_some_and(|p| {
+                                matches_evaluated_permanent(*subject, source, controller, p, after)
+                            })
+                        };
+                        if !subject_matches {
+                            continue;
+                        }
+                        let mut matching_others = 0usize;
+                        for other in selected {
+                            if other.attacker == attack.attacker
+                                || other.defending_planeswalker.is_some()
+                            {
+                                continue;
+                            }
+                            if (other.defender == attack.defender) != same_target {
+                                continue;
+                            }
+                            if after.evaluated.get(other.attacker).is_some_and(|p| {
+                                matches_evaluated_permanent(
+                                    other_obj_filter,
+                                    source,
+                                    controller,
+                                    p,
+                                    after,
+                                )
+                            }) {
+                                matching_others += 1;
+                            }
+                        }
+                        if matching_others >= usize::from(min_others) {
+                            members.push(TriggerCauseMember {
+                                occurrence: occurrence.id,
+                                related_player: Some(attack.defender),
+                                related: TriggerRelated::Combatant(attack.attacker),
+                            });
+                        }
+                    }
+                }
                 AttackTriggerMode::FirstThisTurn { highest_life } => {
                     let Some(attack) = selected
                         .iter()
@@ -3347,9 +3398,30 @@ pub(super) fn match_trigger_event(
                     }
                 };
                 if matched {
+                    let related_player = match filter.target_shape {
+                        SpellTargetShape::TargetingPlayerOrObject {
+                            player: crate::program::PlayerRelation::Opponent,
+                            single_target_only: true,
+                            ..
+                        } => after
+                            .window
+                            .entries()
+                            .iter()
+                            .find(|entry| entry.id() == cast.entry())
+                            .and_then(|entry| entry.targets().targets().first())
+                            .and_then(|target| match target.choice().target {
+                                crate::targets::TargetRef::Player(seat) => Some(seat),
+                                crate::targets::TargetRef::Object(obj_id) => {
+                                    after.evaluated.get(obj_id).and_then(|p| p.controller)
+                                }
+                                crate::targets::TargetRef::Stack(_) => None,
+                            })
+                            .unwrap_or_else(|| cast.controller()),
+                        _ => cast.controller(),
+                    };
                     members.push(TriggerCauseMember {
                         occurrence: occurrence.id,
-                        related_player: Some(cast.controller()),
+                        related_player: Some(related_player),
                         related: TriggerRelated::SpellCast(cast.clone()),
                     });
                 }

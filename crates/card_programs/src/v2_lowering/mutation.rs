@@ -2443,19 +2443,43 @@ pub(crate) fn lower_object_mutation(
                 subject,
                 v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheCopy | v2::AnaphoraRef::TheCopies)
             ) {
-                let dest_query = lower_mutation_subject_query(dest, acc, ctx)?;
+                let (dest_obj_query, dest_player_sel): (
+                    Option<ObjectQuery>,
+                    Option<PlayerSelector>,
+                ) = match dest.as_ref() {
+                    v2::SubjectRef::Player(p_ref) => {
+                        (None, Some(atoms::lower_player_ref(*p_ref, acc, ctx)?))
+                    }
+                    v2::SubjectRef::Compound(parts)
+                        if parts.len() == 2 && matches!(&parts[0], v2::SubjectRef::Player(_)) =>
+                    {
+                        let v2::SubjectRef::Player(p_ref) = &parts[0] else {
+                            unreachable!()
+                        };
+                        let p_sel = if *p_ref == v2::PlayerRef::ChosenPlayer && ctx.in_loop_player {
+                            PlayerSelector::Bound(BindingId::LOOP_PLAYER)
+                        } else {
+                            atoms::lower_player_ref(*p_ref, acc, ctx)?
+                        };
+                        let o_query = lower_mutation_subject_query(&parts[1], acc, ctx)?;
+                        (Some(o_query), Some(p_sel))
+                    }
+                    _ => (Some(lower_mutation_subject_query(dest, acc, ctx)?), None),
+                };
                 for ins in acc.instructions.iter_mut().rev().take(4) {
                     if let Instruction::StackOp(spec) = ins
                         && let StackOpKind::Copy {
                             may_choose_new_targets,
                             interactive_retarget,
                             forced_target,
+                            forced_target_player,
                             ..
                         } = &mut spec.op
                     {
                         *may_choose_new_targets = false;
                         *interactive_retarget = false;
-                        *forced_target = Some(Box::new(dest_query));
+                        *forced_target = dest_obj_query.map(Box::new);
+                        *forced_target_player = dest_player_sel;
                         return Ok(());
                     }
                 }

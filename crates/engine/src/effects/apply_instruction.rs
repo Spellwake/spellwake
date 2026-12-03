@@ -321,7 +321,8 @@ impl EffectWindow {
                                 &entry,
                                 original,
                                 *single_target_only,
-                                query,
+                                Some(query),
+                                None,
                             )?
                             else {
                                 return Ok(());

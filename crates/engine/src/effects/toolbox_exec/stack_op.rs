@@ -51,8 +51,13 @@ impl EffectWindow {
                     });
                 let mut changed = false;
                 if let Some(original) = target_id
-                    && let Some(changes) =
-                        self.resolve_fixed_retarget(entry, original, *single_target_only, query)?
+                    && let Some(changes) = self.resolve_fixed_retarget(
+                        entry,
+                        original,
+                        *single_target_only,
+                        Some(query),
+                        None,
+                    )?
                 {
                     let before_targets: Vec<TargetChoice> = self
                         .window
@@ -235,8 +240,13 @@ impl EffectWindow {
                 if let Some(original) = target_id
                     && let Some(query) = new_target.as_deref()
                     && !matches!(query, crate::toolbox::ObjectQuery::ZoneScan { .. })
-                    && let Some(changes) =
-                        self.resolve_fixed_retarget(entry, original, *single_target_only, query)?
+                    && let Some(changes) = self.resolve_fixed_retarget(
+                        entry,
+                        original,
+                        *single_target_only,
+                        Some(query),
+                        None,
+                    )?
                 {
                     let before_targets: Vec<TargetChoice> = self
                         .window
@@ -429,6 +439,7 @@ impl EffectWindow {
                     copy_controller,
                     exceptions,
                     forced_target,
+                    forced_target_player,
                 },
             ) => {
                 if *interactive_retarget
@@ -587,12 +598,19 @@ impl EffectWindow {
                         };
                         'copy_seats: for copy_seat in copy_controllers {
                             for _ in 0..copies {
-                                let changes = if let Some(query) = forced_target.as_deref() {
-                                    self.resolve_fixed_retarget(entry, target_id, false, query)?
+                                let changes =
+                                    if forced_target.is_some() || forced_target_player.is_some() {
+                                        self.resolve_fixed_retarget(
+                                            entry,
+                                            target_id,
+                                            false,
+                                            forced_target.as_deref(),
+                                            forced_target_player.as_ref(),
+                                        )?
                                         .unwrap_or_default()
-                                } else {
-                                    vec![]
-                                };
+                                    } else {
+                                        vec![]
+                                    };
                                 let before = self.rules_snapshot(None)?;
                                 let occ = if is_spell {
                                     let Ok(mut copy_src) =
@@ -658,6 +676,7 @@ impl EffectWindow {
                     copy_controller,
                     exceptions,
                     forced_target,
+                    forced_target_player,
                     ..
                 },
             ) => {
@@ -759,12 +778,19 @@ impl EffectWindow {
                         }
                         'seat_loop: for &copy_seat in &copy_controllers {
                             for _ in 0..copies {
-                                let changes = if let Some(query) = forced_target.as_deref() {
-                                    self.resolve_fixed_retarget(entry, target_id, false, query)?
+                                let changes =
+                                    if forced_target.is_some() || forced_target_player.is_some() {
+                                        self.resolve_fixed_retarget(
+                                            entry,
+                                            target_id,
+                                            false,
+                                            forced_target.as_deref(),
+                                            forced_target_player.as_ref(),
+                                        )?
                                         .unwrap_or_default()
-                                } else {
-                                    vec![]
-                                };
+                                    } else {
+                                        vec![]
+                                    };
                                 let before = self.rules_snapshot(None)?;
                                 let occ = if is_spell {
                                     let Ok(mut copy_src) =

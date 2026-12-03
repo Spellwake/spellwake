@@ -161,6 +161,14 @@ pub enum AttackTriggerMode {
     AtMonarch,
     /// A matching creature attacks the player who currently has the initiative.
     AtInitiative,
+    /// Subject attacks a player alongside at least `min_others` other attackers matching
+    /// `other_filter` that attack either the same player (`same_target == true`) or different
+    /// players (`same_target == false`).
+    WithOthersTargetRelation {
+        min_others: u8,
+        same_target: bool,
+        other_filter: super::SpellTargetObjectFilter,
+    },
 }
 
 /// Block-declaration matching mode.
@@ -858,8 +866,14 @@ impl TriggerEvent {
             Self::SpellCast { filter, .. } => filter.rewrite_creature_type(from, to),
             Self::Attacks { subject, mode } => {
                 subject.rewrite_creature_type(from, to);
-                if let AttackTriggerMode::GroupSubtype(kind) = mode {
-                    word(kind);
+                match mode {
+                    AttackTriggerMode::GroupSubtype(kind) => word(kind),
+                    AttackTriggerMode::WithOthersTargetRelation { other_filter, .. } => {
+                        if let Some(kind) = &mut other_filter.subtype {
+                            word(kind);
+                        }
+                    }
+                    _ => {}
                 }
             }
             Self::BlocksOrBlocked { subject, kind } => {
@@ -1022,8 +1036,14 @@ impl TriggerEvent {
             Self::SpellCast { filter, .. } => filter.validate_vocabulary(vocabulary),
             Self::Attacks { subject, mode } => {
                 subject.validate_vocabulary(vocabulary)?;
-                if let AttackTriggerMode::GroupSubtype(kind) = *mode {
-                    check(kind)?;
+                match *mode {
+                    AttackTriggerMode::GroupSubtype(kind) => check(kind)?,
+                    AttackTriggerMode::WithOthersTargetRelation { other_filter, .. } => {
+                        if let Some(kind) = other_filter.subtype {
+                            check(kind)?;
+                        }
+                    }
+                    _ => {}
                 }
                 Ok(())
             }
