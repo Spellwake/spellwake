@@ -399,6 +399,8 @@ impl EffectWindow {
                                 .max(0.into())
                         }
                     }
+                    // Handled directly during command-zone casting in `casting.rs` (CR 903.8).
+                    ExtraLifeCost::CommanderTaxInstead { .. } => 0.into(),
                 };
                 if life.is_positive() {
                     let evaluated = self.evaluated_characteristics()?;

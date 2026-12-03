@@ -1577,9 +1577,25 @@ fn lower_replacement_with_condition(
             program.zone_replacements.push(ability);
             Ok(())
         }
-        v2::Replacement::CommanderTaxLifeInstead { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-commander-tax-life-instead",
-        )),
+        v2::Replacement::CommanderTaxLifeInstead { life, optional } => {
+            if condition.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-commander-tax-life-instead",
+                ));
+            }
+            let life_u8 = u8::try_from(*life).map_err(|_| {
+                LoweringError::Unsupported("v2:replacement-commander-tax-life-instead")
+            })?;
+            program.extra_cast_costs.push(
+                spellwake_engine::activated::ExtraActivationCost::PayLife(
+                    spellwake_engine::activated::ExtraLifeCost::CommanderTaxInstead {
+                        life: life_u8,
+                        optional: *optional,
+                    },
+                ),
+            );
+            Ok(())
+        }
         v2::Replacement::LandTappedManaOverride { .. }
         | v2::Replacement::PermanentTappedManaMultiply { .. }
         | v2::Replacement::ColoredManaOverride { .. }
@@ -2325,6 +2341,9 @@ fn lower_as_enters(
                         v2::CharacteristicKind::NumberInRange { min: 1, max: 3 } => {
                             EntryTap::ChooseOptions(&["1", "2", "3"])
                         }
+                        v2::CharacteristicKind::BasicLandTypes(2) => EntryTap::ChooseOptions(
+                            &spellwake_engine::land::BASIC_LAND_TYPE_PAIR_LABELS,
+                        ),
                         v2::CharacteristicKind::BasicLandTypes(_)
                         | v2::CharacteristicKind::Number
                         | v2::CharacteristicKind::NonbasicLandCardName

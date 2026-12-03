@@ -89518,3 +89518,748 @@ fn wave_c46_teferi_timeless_voyager_phases_out_and_locks_phase_in() {
         "Bob's Grizzly Bears must phase back in on Bob's untap step after Alice's next turn ends"
     );
 }
+
+#[test]
+fn wave_b46_commander_tax_life_instead_liesa_live_gameplay() {
+    use spellwake_engine::game::{GameContext, GameId, OpeningSetup};
+    use spellwake_engine::mana::ManaAbilityRef;
+    use spellwake_engine::opening::MulliganChoice;
+    use spellwake_engine::setup::GameSeed;
+    use spellwake_engine::shuffle::EntropyTape;
+
+    let vocab = test_vocab();
+    let liesa = compile_card(
+        &vocab,
+        "Liesa, Shroud of Dusk",
+        "Legendary Creature — Angel",
+        Some("{2}{W}{W}{B}"),
+        Some(("5", "5")),
+        "Rather than pay {2} for each previous time you've cast this spell from the command zone this game, pay 2 life that many times.\nFlying, lifelink\nWhenever a player casts a spell, they lose 2 life.",
+    );
+    let bob_cmdr = compile_card(
+        &vocab,
+        "Isamaru, Hound of Konda",
+        "Legendary Creature — Dog",
+        Some("{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let plains = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+
+    let mut cards = Vec::with_capacity(200);
+    cards.push(SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Command,
+        program: liesa,
+    });
+    for i in 0..99u64 {
+        if i % 3 == 0 {
+            cards.push(SeedCard {
+                card: CardId(2 + i),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: compile_card(
+                    &vocab,
+                    &format!("Test Murder {i}"),
+                    "Instant",
+                    Some("{1}{B}{B}"),
+                    None,
+                    "Destroy target creature.",
+                ),
+            });
+        } else {
+            cards.push(SeedCard {
+                card: CardId(1000 + i),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: compile_card(
+                    &vocab,
+                    &format!("Test Rock {i}"),
+                    "Artifact",
+                    Some("{0}"),
+                    None,
+                    "{T}: Add {W}{W}{B}{B}{C}{C}.",
+                ),
+            });
+        }
+    }
+    cards.push(SeedCard {
+        card: CardId(101),
+        owner: BOB,
+        destination: ObjectDestination::Command,
+        program: bob_cmdr,
+    });
+    for i in 0..99u64 {
+        cards.push(SeedCard {
+            card: CardId(400 + i),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: plains.clone(),
+        });
+    }
+
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "wave-b46-liesa".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "wave-b46-liesa-v1".into(),
+        "wave-b46-liesa".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        ALICE,
+        cards,
+        vec![],
+        vec![],
+        40.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    let setup = OpeningSetup {
+        seed,
+        entropy: EntropyTape::new(vec![0; 20_000]),
+    };
+    let mut g = GameState::initialize_commander_opening(GameId(90461), context, setup)
+        .expect("commander opening")
+        .into_state();
+    while g.pending_decision().is_some() {
+        g = reply(&g, DecisionReply::Mulligan(MulliganChoice::Keep));
+    }
+    while g.turn().expect("turn").position().step != Step::PrecombatMain {
+        g = resolve_top(&g);
+    }
+
+    let hand_rocks: Vec<CardId> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .filter_map(|c| c.card_id())
+        .filter(|cid| cid.0 >= 1000 && cid.0 < 1100)
+        .take(3)
+        .collect();
+    assert_eq!(
+        hand_rocks.len(),
+        3,
+        "Alice must have at least 3 mana rocks in hand"
+    );
+    let murder_cid = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .filter_map(|c| c.card_id())
+        .find(|cid| cid.0 >= 2 && cid.0 < 101)
+        .expect("Alice must have a Murder in hand");
+
+    // Cast all three 0-cost mana rocks in PrecombatMain.
+    for &rock_cid in &hand_rocks {
+        let rid = object(&g, rock_cid.0).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: rid,
+                target: None,
+                payment: CastingPayment::default(),
+            },
+        )
+        .into_state();
+        g = resolve_top(&g);
+    }
+
+    // Tap rock 0 for {W}{W}{B}{B}{C}{C} and cast Liesa from command zone (Cast 1: 0 life tax).
+    let rock3_id = object(&g, hand_rocks[0].0).id();
+    let rock_mana_id = g
+        .execution()
+        .programs()
+        .find(|&(c, _)| c == hand_rocks[0])
+        .expect("rock prog")
+        .1
+        .mana[0]
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: rock3_id,
+            ability: ManaAbilityRef::Printed(rock_mana_id),
+        },
+    )
+    .into_state();
+    let liesa_cmd_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: liesa_cmd_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 2),
+                    (ManaType::Black, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Liesa must enter the battlefield on first command-zone cast"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        40.into(),
+        "First command-zone cast of Liesa must cost 0 life"
+    );
+
+    // Tap rock 4 and cast Murder targeting Liesa -> Liesa's trigger deals 2 life loss (40 -> 38),
+    // Murder destroys Liesa, Alice returns Liesa to command zone.
+    let rock4_id = object(&g, hand_rocks[1].0).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: rock4_id,
+            ability: ManaAbilityRef::Printed(rock_mana_id),
+        },
+    )
+    .into_state();
+    let murder_id = object(&g, murder_cid.0).id();
+    let liesa_bf_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: murder_id,
+            target: Some(TargetRef::Object(liesa_bf_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !g.execution().window().entries().is_empty() || g.pending_decision().is_some() {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Checks(_) => {
+                    g = reply(
+                        &g,
+                        DecisionReply::ReturnCommanders(vec![object(&g, 1).id()]),
+                    );
+                }
+                other => panic!("Unexpected decision destroying Liesa: {other:?}"),
+            }
+        } else {
+            g = resolve_top(&g);
+        }
+    }
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Command,
+        "Liesa must return to the command zone"
+    );
+    assert_eq!(life(&g, ALICE), 38.into());
+
+    // Tap rock 5 and recast Liesa from command zone (Cast 2):
+    // Pays ONLY {2}{W}{W}{B} (NO {2} generic commander tax!) plus 2 life (38 -> 36)!
+    let rock5_id = object(&g, hand_rocks[2].0).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: rock5_id,
+            ability: ManaAbilityRef::Printed(rock_mana_id),
+        },
+    )
+    .into_state();
+    let liesa_cmd2_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: liesa_cmd2_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 2),
+                    (ManaType::Black, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Liesa must recast from command zone paying 2 life instead of generic commander tax"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        36.into(),
+        "Second command-zone cast of Liesa must pay 2 life (38 -> 36)"
+    );
+}
+
+#[test]
+fn wave_b46_paid_die_roll_reroll_monitor_monitor_live_gameplay() {
+    let vocab = test_vocab();
+    let monitor = compile_card(
+        &vocab,
+        "Monitor Monitor",
+        "Creature — Human",
+        Some("{3}{U}"),
+        Some(("2", "5")),
+        "When this creature enters, open an Attraction.\nOnce each turn, you may pay {1} to reroll one or more dice you rolled.",
+    );
+    let roll_spell = compile_card(
+        &vocab,
+        "Test Roll",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Roll a d20. You gain 1 life.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: monitor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roll_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: roll_spell,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2), (ALICE, ManaType::Colourless, 2)],
+    )
+    .with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![
+        2, 18, 5, 14, 7, 19, 3, 11,
+    ]));
+
+    let spell1 = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell1,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    g = resolve_top(&g);
+    let mut saw_reroll_prompt = false;
+    while let Some(dec) = g.pending_decision() {
+        match dec.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::OptionIndex(opt) => {
+                assert!(
+                    opt.labels().iter().any(|l| l.contains("reroll")),
+                    "Monitor Monitor must offer a reroll option, got {:?}",
+                    opt.labels()
+                );
+                saw_reroll_prompt = true;
+                g = reply(&g, DecisionReply::OptionIndex(1));
+            }
+            other => panic!("Unexpected decision during first roll: {other:?}"),
+        }
+    }
+    assert!(saw_reroll_prompt, "Monitor Monitor must prompt to reroll");
+    assert_eq!(
+        g.execution().unrestricted_mana(ALICE, ManaType::Colourless),
+        1.into(),
+        "Paying generic 1 to reroll must debit 1 mana from Alice's pool (2 -> 1)"
+    );
+    assert_eq!(life(&g, ALICE), 21.into());
+
+    // Cast spell 2 in the SAME turn: Monitor Monitor is once-each-turn, so it must NOT prompt again!
+    let spell2 = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    while let Some(dec) = g.pending_decision() {
+        match dec.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::OptionIndex(opt) => {
+                panic!(
+                    "Monitor Monitor must NOT offer reroll twice in the same turn, got {:?}",
+                    opt.labels()
+                );
+            }
+            other => panic!("Unexpected decision during second roll: {other:?}"),
+        }
+    }
+    assert_eq!(life(&g, ALICE), 22.into());
+    assert_eq!(
+        g.execution().unrestricted_mana(ALICE, ManaType::Colourless),
+        1.into(),
+        "No additional mana may be debited on the second roll"
+    );
+}
+
+#[test]
+fn wave_b46_dual_basic_land_type_illusionary_terrain_live_gameplay() {
+    let vocab = test_vocab();
+    let terrain = compile_card(
+        &vocab,
+        "Illusionary Terrain",
+        "Enchantment",
+        Some("{U}{U}"),
+        None,
+        "Cumulative upkeep {2}\nAs this enchantment enters, choose two basic land types.\nBasic lands of the first chosen type are the second chosen type.",
+    );
+    let mountain = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+    let island = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+    let nonbasic_mountain = compile_card(
+        &vocab,
+        "Madblind Mountain",
+        "Land — Mountain",
+        None,
+        None,
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: terrain,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: nonbasic_mountain,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2)],
+    );
+
+    let terrain_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: terrain_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let dec = g
+        .pending_decision()
+        .expect("Illusionary Terrain must prompt for two basic land types as it enters");
+    assert_eq!(dec.chooser(), ALICE);
+    let pair_idx = spellwake_engine::land::BASIC_LAND_TYPE_PAIR_LABELS
+        .iter()
+        .position(|&l| l == "Mountain -> Island")
+        .expect("Mountain -> Island label");
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::OptionIndex(
+            u8::try_from(pair_idx).expect("u8"),
+        )),
+    );
+
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    let alice_mtn = eval.get(object(&g, 2).id()).expect("Alice Mountain");
+    let bob_mtn = eval.get(object(&g, 4).id()).expect("Bob Mountain");
+    let alice_isl = eval.get(object(&g, 3).id()).expect("Alice Island");
+    let bob_nonbasic = eval.get(object(&g, 5).id()).expect("Bob nonbasic Mountain");
+
+    assert_eq!(
+        alice_mtn.current_land_subtypes,
+        std::collections::BTreeSet::from([spellwake_engine::land::LandType::Island]),
+        "Alice's basic Mountain must become an Island"
+    );
+    assert_eq!(
+        alice_mtn.intrinsic_mana,
+        std::collections::BTreeSet::from([spellwake_engine::land::BasicLandType::Island]),
+        "Alice's basic Mountain must now produce Blue intrinsic mana (CR 305.7)"
+    );
+    assert_eq!(
+        bob_mtn.current_land_subtypes,
+        std::collections::BTreeSet::from([spellwake_engine::land::LandType::Island]),
+        "Bob's basic Mountain must become an Island"
+    );
+    assert_eq!(
+        alice_isl.current_land_subtypes,
+        std::collections::BTreeSet::from([spellwake_engine::land::LandType::Island]),
+        "Alice's basic Island must remain an Island"
+    );
+    assert_eq!(
+        bob_nonbasic.current_land_subtypes,
+        std::collections::BTreeSet::from([spellwake_engine::land::LandType::Mountain]),
+        "Nonbasic Mountain must NOT be affected by Illusionary Terrain"
+    );
+}
+
+#[test]
+fn wave_b46_combat_blocker_redirect_false_orders_live_gameplay() {
+    let vocab = test_vocab();
+    let false_orders = compile_card(
+        &vocab,
+        "False Orders",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Cast this spell only during the declare blockers step.\nRemove target creature defending player controls from combat. Creatures it was blocking that had become blocked by only that creature this combat become unblocked. You may have it block an attacking creature of your choice.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let mountain = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: false_orders,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+        ],
+        &[],
+    );
+
+    let atk_a = object(&g, 2).id();
+    let atk_b = object(&g, 3).id();
+    let blocker_x = object(&g, 4).id();
+    let mtn_id = object(&g, 5).id();
+
+    // Advance to Declare Attackers and attack with both A and B.
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = resolve_top(&g);
+    }
+    if let Some(dec) = g.pending_decision() {
+        assert_eq!(dec.chooser(), ALICE);
+        g = reply(
+            &g,
+            DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: atk_a,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: atk_b,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+            ]),
+        );
+    }
+    // Advance to Declare Blockers: Bob blocks A with X.
+    while g.turn().expect("turn").position().step != Step::DeclareBlockers {
+        g = resolve_top(&g);
+    }
+    if let Some(dec) = g.pending_decision() {
+        assert_eq!(dec.chooser(), BOB);
+        g = reply(
+            &g,
+            DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+                blocker: blocker_x,
+                attacker: atk_a,
+            }]),
+        );
+    }
+
+    // Tap Mountain for {R} and cast False Orders targeting blocker X during Declare Blockers!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: mtn_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Mountain,
+            ),
+        },
+    )
+    .into_state();
+    let fo_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: fo_id,
+            target: Some(TargetRef::Object(blocker_x)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Accept the optional redirect and choose Attacker B!
+    while let Some(dec) = g.pending_decision() {
+        match dec.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::PromptChoice(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::PromptChoice(
+                        spellwake_engine::toolbox::PromptChoiceReply::Objects(vec![atk_b]),
+                    ),
+                );
+            }
+            other => panic!("Unexpected decision resolving False Orders: {other:?}"),
+        }
+    }
+
+    // Verify combat state before combat damage: A is Unblocked, B is Blocked by X!
+    let combat = g.execution().combat().expect("active combat");
+    assert_eq!(
+        combat.attacker(atk_a).expect("atk_a").block_status(),
+        spellwake_engine::combat::BlockStatus::Unblocked,
+        "Attacker A must become unblocked after its sole blocker X was removed"
+    );
+    assert_eq!(
+        combat.attacker(atk_b).expect("atk_b").block_status(),
+        spellwake_engine::combat::BlockStatus::Blocked,
+        "Attacker B must now be blocked by X"
+    );
+
+    // Resolve combat damage: A deals 2 to Bob (20 -> 18), while B and X trade!
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        g = resolve_top(&g);
+    }
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Unblocked Attacker A must deal 2 combat damage to Bob"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Unblocked Attacker A must survive"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Redirected-blocked Attacker B must die in combat with X"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Blocker X must die in combat with Attacker B"
+    );
+}

@@ -970,6 +970,9 @@ pub enum StaticLandSubtypeOperand {
     SourceCurrentLandSubtypes,
     /// Basic land type chosen via [`crate::land::EntryTap::ChooseBasicLandType`] as the source entered.
     SourceEntryBasicLandType,
+    /// Second basic land type chosen via [`crate::land::EntryTap::ChooseOptions`] with
+    /// [`crate::land::BASIC_LAND_TYPE_PAIR_LABELS`] as the source entered (e.g. Illusionary Terrain).
+    SourceEntrySecondBasicLandType,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaticTypeChange {

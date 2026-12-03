@@ -1927,6 +1927,7 @@ impl EffectWindow {
         crate::characteristics::DieRollModifyCost,
         u8,
         bool,
+        bool,
     )> {
         let mut out = Vec::new();
         for perm in evaluated
@@ -1946,6 +1947,7 @@ impl EffectWindow {
                             cost,
                             delta,
                             once_each_turn,
+                            reroll,
                         },
                     ..
                 } = ab
@@ -1977,7 +1979,7 @@ impl EffectWindow {
                 {
                     continue;
                 }
-                out.push((perm.object, cost.clone(), *delta, *once_each_turn));
+                out.push((perm.object, cost.clone(), *delta, *once_each_turn, *reroll));
             }
         }
         out

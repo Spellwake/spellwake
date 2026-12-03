@@ -3269,6 +3269,14 @@ fn static_land_subtype(
             };
             chosen.into_iter().collect()
         }
+        StaticLandSubtypeOperand::SourceEntrySecondBasicLandType => state
+            .entry_option_choices
+            .get(&source)
+            .copied()
+            .and_then(crate::land::decode_basic_land_type_pair)
+            .map(|(_, second)| second)
+            .into_iter()
+            .collect(),
     }
 }
 /// Evaluate live per-object `WhileTarget*` duration predicates against the current

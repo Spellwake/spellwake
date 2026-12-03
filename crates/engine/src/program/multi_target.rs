@@ -1051,6 +1051,9 @@ fn collect_object_mutation_bindings(
         ObjectMutation::Combat(crate::toolbox::ObjectCombatOp::ChangeAttackDefender(defender)) => {
             collect_player_selector_bindings(defender, out);
         }
+        ObjectMutation::Combat(crate::toolbox::ObjectCombatOp::PutBlockingTarget(attacker)) => {
+            collect_object_query_bindings(attacker, out);
+        }
         ObjectMutation::Control(ControlOp::Exchange { other }) => {
             collect_object_query_bindings(other, out);
         }

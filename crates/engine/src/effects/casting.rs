@@ -3144,10 +3144,23 @@ impl EffectWindow {
         if RulesInteger::from_usize(exile_count) != expected_exiles {
             return Err(EffectError::InvalidCastResource);
         }
+        let commander_tax_life = program.extra_cast_costs.iter().find_map(|c| match c {
+            crate::activated::ExtraActivationCost::PayLife(
+                crate::activated::ExtraLifeCost::CommanderTaxInstead { life, optional },
+            ) => Some((*life, *optional)),
+            _ => None,
+        });
+        let mut commander_tax_life_due: Option<RulesInteger> = None;
         if let Some(record) = commander.and_then(|card| self.commander_record(card)) {
-            cost.generic = cost
-                .generic
-                .plus(&record.command_zone_casts().times(&2.into()));
+            let prev_casts = record.command_zone_casts();
+            if let Some((life_per_cast, _optional)) = commander_tax_life {
+                if prev_casts.is_positive() {
+                    commander_tax_life_due =
+                        Some(prev_casts.times(&i64::from(life_per_cast).into()));
+                }
+            } else {
+                cost.generic = cost.generic.plus(&prev_casts.times(&2.into()));
+            }
         }
         let mut bought_back = false;
         let mut collected_evidence = program
@@ -4588,6 +4601,9 @@ impl EffectWindow {
             None => None,
             _ => return Err(EffectError::InconsistentProgram),
         };
+        if let Some(tax_life) = commander_tax_life_due {
+            life_payment = Some(life_payment.unwrap_or_else(|| 0.into()).plus(&tax_life));
+        }
         let target_count = i64::try_from(
             payment
                 .fixed_targets

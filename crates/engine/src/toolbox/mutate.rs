@@ -278,6 +278,9 @@ pub enum ObjectCombatOp {
     },
     /// Redirect selected attacking creatures so they are now attacking the resolved player.
     ChangeAttackDefender(PlayerSelector),
+    /// Put selected battlefield creatures into combat blocking the resolved attacking creature
+    /// (CR 509.1 / 509.5, e.g. False Orders, Balduvian Warlord).
+    PutBlockingTarget(Box<ObjectQuery>),
 }
 
 /// Graveyard-activated keyword ability granted until end of turn with cost equal to the card's
@@ -487,6 +490,7 @@ impl ObjectMutation {
                         .is_some_and(ObjectQuery::uses_target)
             }
             Self::Combat(ObjectCombatOp::ChangeAttackDefender(defender)) => defender.uses_target(),
+            Self::Combat(ObjectCombatOp::PutBlockingTarget(attacker)) => attacker.uses_target(),
             Self::StateMarker(ObjectStateMarkerOp::RememberPermanentTarget) => true,
             Self::Counters(CounterOp::Move { to, amount, .. }) => {
                 to.uses_target() || amount.as_ref().is_some_and(ValueExpr::uses_target)

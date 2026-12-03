@@ -8823,6 +8823,9 @@ fn static_land_operand(value: &StaticLandSubtypeOperand) -> Value {
         StaticLandSubtypeOperand::SourceEntryBasicLandType => {
             json!({"tag":"SourceEntryBasicLandType"})
         }
+        StaticLandSubtypeOperand::SourceEntrySecondBasicLandType => {
+            json!({"tag":"SourceEntrySecondBasicLandType"})
+        }
     }
 }
 fn static_operand(value: &StaticSubtypeOperand) -> Value {
