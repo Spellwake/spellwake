@@ -2917,7 +2917,9 @@ impl StaticContinuousAbility {
                         lose_instead,
                         ..
                     } => {
-                        if *multiply == 0 || (!*lose_instead && *add == 0 && *multiply == 1) {
+                        if (*multiply == 0 && (*add != 0 || *lose_instead))
+                            || (!*lose_instead && *add == 0 && *multiply == 1)
+                        {
                             return Err(CharacteristicDefinitionError::EmptyParts);
                         }
                     }

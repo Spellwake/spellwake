@@ -223,12 +223,16 @@ impl EffectWindow {
                                 crate::program::PlayerRelation::AnyParticipant => true,
                             };
                             if applies {
-                                total_add = total_add.saturating_add(i64::from(*add));
-                                if *multiply > 1 {
-                                    factors.push(*multiply);
-                                }
-                                if *invert {
-                                    lose_instead = true;
+                                if *multiply == 0 {
+                                    skip_event = true;
+                                } else {
+                                    total_add = total_add.saturating_add(i64::from(*add));
+                                    if *multiply > 1 {
+                                        factors.push(*multiply);
+                                    }
+                                    if *invert {
+                                        lose_instead = true;
+                                    }
                                 }
                             }
                         }
@@ -380,12 +384,16 @@ impl EffectWindow {
                                 crate::program::PlayerRelation::AnyParticipant => true,
                             };
                             if applies {
-                                total_add = total_add.saturating_add(i64::from(*add));
-                                if *multiply > 1 {
-                                    factors.push(*multiply);
-                                }
-                                if *invert {
-                                    lose_instead = true;
+                                if *multiply == 0 {
+                                    skip_event = true;
+                                } else {
+                                    total_add = total_add.saturating_add(i64::from(*add));
+                                    if *multiply > 1 {
+                                        factors.push(*multiply);
+                                    }
+                                    if *invert {
+                                        lose_instead = true;
+                                    }
                                 }
                             }
                         }

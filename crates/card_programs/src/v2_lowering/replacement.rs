@@ -6227,7 +6227,11 @@ fn lower_player_replacement_static(
             }
             let add_u8 = u8::try_from(*add)
                 .map_err(|_| LoweringError::Unsupported("v2:replacement-life-gain-overflow"))?;
-            let multiply = if *factor == 0 { 1 } else { *factor };
+            let multiply = if *factor == 0 && add_u8 > 0 {
+                1
+            } else {
+                *factor
+            };
             if add_u8 == 0 && multiply == 1 {
                 return Err(LoweringError::Unsupported("v2:replacement-life-gain-noop"));
             }

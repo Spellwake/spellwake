@@ -22779,6 +22779,31 @@ fn lower_bind_variable(
                 )));
                 return lower_effects_into(&body[1..], acc, ctx);
             }
+            // When `v2` wraps `"you get {E}, then ... +X/+X, where X is the amount of {E} you have"`
+            // with `BindVariable` around the counter-gaining step, grant the counters first so `X`
+            // reflects the updated counter total per CR 608.2h.
+            if let v2::ValueExpr::PlayerCounterCount { kind, .. } = expr
+                && let Some(
+                    first @ v2::Effect::MutatePlayer {
+                        mutation:
+                            v2::PlayerMutation::GainCounters {
+                                kind: gain_kind,
+                                count,
+                            },
+                        ..
+                    },
+                ) = body.first()
+                && gain_kind == kind
+                && !value_expr_mentions_var(count, var)
+            {
+                lower_step_with_target_dispatch(first, acc, ctx)?;
+                register_value_expr_player_targets(expr, acc, ctx)?;
+                let val = value::lower_value_expr(expr, ctx)?;
+                acc.push(Instruction::MutatePlayer(Box::new(
+                    MutatePlayerSpec::bind_resolution_x(val),
+                )));
+                return lower_effects_into(&body[1..], acc, ctx);
+            }
             // Pre-register a single direct target from `body` when `expr` references that target
             // via anaphora (e.g. Fatal Frenzy: "Until end of turn, target creature you control
             // gains trample and gets +X/+0, where X is its power.", or Rethink: "Counter target

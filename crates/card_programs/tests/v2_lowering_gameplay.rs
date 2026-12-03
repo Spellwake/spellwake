@@ -97,6 +97,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Robot".to_string(),
         "Clown".to_string(),
         "Horror".to_string(),
+        "Rhino".to_string(),
         "Rogue".to_string(),
         "Shaman".to_string(),
         "Shapeshifter".to_string(),
@@ -72787,4 +72788,620 @@ fn qa_manual_w4_ravenous_intervening_if_only_triggers_when_x_at_least_five() {
         .filter(|o| o.zone() == ObjectZone::Hand(ALICE))
         .count();
     assert_eq!(alice_hand, 1, "Ravenous with X=5 must draw 1 card");
+}
+
+#[test]
+fn wave_a34_sulfuric_vortex_zero_factor_life_gain_replacement() {
+    let vocab = test_vocab();
+    let vortex = compile_card(
+        &vocab,
+        "Sulfuric Vortex",
+        "Enchantment",
+        Some("{1}{R}{R}"),
+        None,
+        "At the beginning of each player's upkeep, this enchantment deals 2 damage to that player.\nIf a player would gain life, that player gains no life instead.",
+    );
+    let pridemate = compile_card(
+        &vocab,
+        "Ajani's Pridemate",
+        "Creature — Cat Soldier",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "Whenever you gain life, put a +1/+1 counter on this creature.",
+    );
+    let heal = compile_card(
+        &vocab,
+        "Healing Salve Lite",
+        "Instant",
+        Some("{W}"),
+        None,
+        "You gain 4 life.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: vortex,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pridemate,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: heal.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: heal,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1), (BOB, ManaType::White, 1)],
+    );
+
+    // Alice tries to gain 4 life: Sulfuric Vortex replaces it with 0 life gained
+    // and Ajani's Pridemate must NOT trigger (CR 119.7 + CR 614.6).
+    let heal_a = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: heal_a,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 20.into(), "Alice must gain no life");
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Ajani's Pridemate must not trigger when life gain is replaced with 0"
+    );
+    let pm_id = object(&g, 2).id();
+    assert_eq!(
+        g.execution()
+            .power_toughness_counters(pm_id)
+            .map(|c| c.plus_one),
+        Some(0.into()),
+        "Ajani's Pridemate must have 0 +1/+1 counters"
+    );
+
+    // Pass priority to Bob so Bob tries to gain 4 life too.
+    g = pass(&g);
+    let heal_b = object(&g, 4).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: heal_b,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), 20.into(), "Bob must gain no life");
+
+    // Advance to Bob's upkeep and resolve Sulfuric Vortex's 2-damage trigger.
+    for _ in 0..40 {
+        if g.execution().window().active_player() == BOB
+            && g.turn().expect("turn").position().step == Step::Upkeep
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected decision advancing to Bob's upkeep: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(g.execution().window().active_player(), BOB);
+    assert_eq!(g.turn().expect("turn").position().step, Step::Upkeep);
+    assert!(
+        !g.execution().window().entries().is_empty(),
+        "Sulfuric Vortex must trigger on Bob's upkeep"
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Sulfuric Vortex must deal 2 damage to Bob at Bob's upkeep"
+    );
+}
+
+#[test]
+fn wave_a34_rocket_launcher_controlled_continuously_restriction() {
+    let vocab = test_vocab();
+    let launcher = compile_card(
+        &vocab,
+        "Rocket Launcher",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{2}: This artifact deals 1 damage to any target. Destroy this artifact at the beginning of the next end step. Activate only if you've controlled this artifact continuously since the beginning of your most recent turn.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: launcher,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 6)],
+    );
+
+    // Turn 1 (Alice): Cast Rocket Launcher.
+    let rl_hand = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: rl_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let rl_id = object(&g, 1).id();
+    let ab_id = first_activated_id(&g, 1);
+
+    // Turn 1 (Alice): Must NOT be able to activate on the turn it entered.
+    let err_t1 = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateAbility {
+            source: rl_id,
+            ability: ab_id,
+            target: TargetRef::Player(BOB),
+            payment: pay_mana(&[(ManaType::Red, 2)]),
+        },
+    });
+    assert!(
+        err_t1.is_err(),
+        "Rocket Launcher must not activate on Turn 1 before continuous control"
+    );
+
+    // Advance to Turn 2 (Bob's PrecombatMain), tap 2 Mountains for {R}{R} when Alice gets priority,
+    // and verify Alice STILL cannot activate because it has not been controlled since Alice's most recent turn.
+    for _ in 0..40 {
+        if g.execution().window().active_player() == BOB
+            && g.turn().expect("turn").position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected decision advancing to Bob's turn: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(g.execution().window().active_player(), BOB);
+    g = pass(&g); // Bob passes priority to Alice
+    let m1 = object(&g, 2).id();
+    let m2 = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: m1,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: m2,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    let err_t2 = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateAbility {
+            source: rl_id,
+            ability: ab_id,
+            target: TargetRef::Player(BOB),
+            payment: pay_mana(&[(ManaType::Red, 2)]),
+        },
+    });
+    assert!(
+        err_t2.is_err(),
+        "Rocket Launcher must still not activate on Bob's turn before Alice's next turn starts"
+    );
+
+    // Advance to Turn 3 (Alice's PrecombatMain). Now Alice has controlled Rocket Launcher
+    // continuously since the beginning of her most recent turn.
+    for _ in 0..40 {
+        if g.execution().window().active_player() == ALICE
+            && g.turn().expect("turn").position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected decision advancing to Alice's turn 3: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(g.execution().window().active_player(), ALICE);
+    let m1 = object(&g, 2).id();
+    let m2 = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: m1,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: m2,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: rl_id,
+            ability: ab_id,
+            target: TargetRef::Player(BOB),
+            payment: pay_mana(&[(ManaType::Red, 2)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        19.into(),
+        "Rocket Launcher must deal 1 damage to Bob"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Rocket Launcher stays on battlefield until the end step"
+    );
+
+    // Advance to the end step and resolve the delayed destroy trigger.
+    for _ in 0..30 {
+        if g.turn().expect("turn").position().step == Step::End {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected decision advancing to end step: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(g.turn().expect("turn").position().step, Step::End);
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Rocket Launcher must be destroyed at the beginning of the next end step"
+    );
+}
+
+#[test]
+fn wave_a34_razorfield_ripper_reconfigure_or_energy_cost_and_trigger() {
+    let vocab = test_vocab();
+    let ripper = compile_card(
+        &vocab,
+        "Razorfield Ripper",
+        "Artifact Creature — Equipment Rhino",
+        Some("{2}{W}"),
+        Some(("3", "3")),
+        "Whenever this creature or equipped creature attacks, you get {E} (an energy counter), then it gets +X/+X until end of turn, where X is the amount of {E} you have.\nReconfigure—Pay {2} or {E}{E}{E}. (Pay {2} or {E}{E}{E}: Attach to target creature you control; or unattach from a creature. Reconfigure only as a sorcery. While attached, this isn't a creature.)",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Hasty Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let energy_spell = compile_card(
+        &vocab,
+        "Attune Lite",
+        "Sorcery",
+        Some("{G}"),
+        None,
+        "You get {E}{E}{E}.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    // Razorfield Ripper has 4 Reconfigure activated abilities:
+    // 0: attach {2}, 1: unattach {2}, 2: attach {E}{E}{E}, 3: unattach {E}{E}{E}
+    assert_eq!(ripper.activated.len(), 4);
+    let unattach_mana_id = ripper.activated[1].id;
+    let attach_energy_id = ripper.activated[2].id;
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ripper,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: energy_spell,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+    );
+
+    // Give Alice {E}{E}{E} via Attune Lite.
+    let sp_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: sp_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Activate Reconfigure (attach) paying {E}{E}{E} targeting Grizzly Bears.
+    let ripper_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: ripper_id,
+            ability: attach_energy_id,
+            target: TargetRef::Object(bear_id),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().attached_to(ripper_id),
+        Some(TargetRef::Object(bear_id)),
+        "Razorfield Ripper must be attached to Grizzly Bears"
+    );
+
+    // Advance to DeclareAttackers and attack with Grizzly Bears.
+    for _ in 0..20 {
+        if let Some(pending) = g.pending_decision()
+            && matches!(pending.frame(), RuleFrame::Combat(_))
+        {
+            break;
+        }
+        g = pass(&g);
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Resolve Razorfield Ripper's attack trigger: Alice gets {E} (0 -> 1), then Bear gets +1/+1 -> 3/3!
+    g = resolve_top(&g);
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let bear_pt = eval
+        .objects
+        .get(&bear_id)
+        .expect("bear chars")
+        .power_toughness
+        .as_ref()
+        .expect("bear pt");
+    assert_eq!(
+        (
+            bear_pt.derived.power.clone(),
+            bear_pt.derived.toughness.clone()
+        ),
+        (3.into(), 3.into()),
+        "Equipped Bear must get +1/+1 (3 energy spent on Reconfigure -> 0, then +1 on attack -> 1, CR 608.2h)"
+    );
+
+    // Advance to PostcombatMain, tap 2 Plains, and unattach Razorfield Ripper paying {2}.
+    for _ in 0..30 {
+        if g.turn().expect("turn").position().step == Step::PostcombatMain {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+                }
+                other => panic!("unexpected decision advancing to PostcombatMain: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    let p1 = object(&g, 4).id();
+    let p2 = object(&g, 5).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: p1,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: p2,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: ripper_id,
+            ability: unattach_mana_id,
+            payment: pay_mana(&[(ManaType::White, 2)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().attached_to(ripper_id),
+        None,
+        "Razorfield Ripper must unattach when paying {{2}}"
+    );
 }

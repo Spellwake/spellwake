@@ -2451,9 +2451,20 @@ pub(crate) fn lower_activation_restrictions(
             v2::ActivationRestriction::OnlyIf(cond) => lower_condition_restriction(cond, ctx)?,
             v2::ActivationRestriction::AsInstant => EngineActivationRestriction::Instant,
             v2::ActivationRestriction::ControlledContinuously => {
-                return Err(LoweringError::Unsupported(
-                    "v2:restriction:controlled-continuously",
-                ));
+                let clause = ObjectClause {
+                    flags: ObjectFilterFlags::CONTROLLED_CONTINUOUSLY_SINCE_TURN_START,
+                    ..ObjectClause::default()
+                };
+                EngineActivationRestriction::Condition(Box::new(
+                    spellwake_engine::toolbox::ConditionExpr::Compare {
+                        left: Box::new(EngineValueExpr::object_matches(
+                            spellwake_engine::program::MatchObjectRef::AbilitySource,
+                            ObjectFilter::from_clause(clause),
+                        )),
+                        op: Comparison::Equal,
+                        right: Box::new(EngineValueExpr::literal(1)),
+                    },
+                ))
             }
             v2::ActivationRestriction::Or(_, _) => {
                 return Err(LoweringError::Unsupported("v2:stage4c:restriction:or"));
