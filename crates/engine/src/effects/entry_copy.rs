@@ -30,6 +30,7 @@ pub(super) struct EntryCopyPool {
     snapshots: BTreeMap<ObjectId, ObjectCharacteristics>,
     entrant_names: BTreeMap<ObjectId, spellwake_contracts::names::ObjectNames>,
     entrant_programs: BTreeMap<ObjectId, Arc<Program>>,
+    entrant_prototype: BTreeSet<ObjectId>,
     world: Option<Arc<CopyWorldSnapshot>>,
     all_battlefield: Vec<ObjectId>,
     all_graveyard: Vec<ObjectId>,
@@ -82,6 +83,9 @@ impl EntryCopyPool {
                 pool.entrant_names.insert(object.id(), face.names.clone());
                 pool.entrant_programs
                     .insert(object.id(), Arc::new(face.clone()));
+            }
+            if object.prototype() {
+                pool.entrant_prototype.insert(object.id());
             }
             let Some(card) = current.get(object.id()) else {
                 continue;
@@ -331,14 +335,24 @@ impl EntryCopyPool {
         }
     }
 
-    pub(super) fn select(
+    pub(super) fn select_for_token(
         &self,
         rule: &EntryCopyRule,
         controller: SeatId,
         donor: ObjectId,
         previous: Option<&EntryCopyResult>,
+        token_program: &Program,
+        was_embalmed: bool,
     ) -> Result<EntryCopyResult, EffectError> {
-        self.select_for_entrant(rule, controller, donor, previous, None)
+        self.select_inner(
+            rule,
+            controller,
+            donor,
+            previous,
+            None,
+            Some(token_program),
+            was_embalmed,
+        )
     }
 
     pub(super) fn select_for_entrant(
@@ -348,6 +362,20 @@ impl EntryCopyPool {
         donor: ObjectId,
         previous: Option<&EntryCopyResult>,
         entrant: Option<ObjectId>,
+    ) -> Result<EntryCopyResult, EffectError> {
+        self.select_inner(rule, controller, donor, previous, entrant, None, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn select_inner(
+        &self,
+        rule: &EntryCopyRule,
+        controller: SeatId,
+        donor: ObjectId,
+        previous: Option<&EntryCopyResult>,
+        entrant: Option<ObjectId>,
+        token_program: Option<&Program>,
+        was_embalmed: bool,
     ) -> Result<EntryCopyResult, EffectError> {
         if !self.domain(rule, controller).contains(&donor) {
             return Err(EffectError::IllegalTarget);
@@ -491,6 +519,20 @@ impl EntryCopyPool {
             }
             def.printed_keywords
                 .extend(spec.extra_keywords.iter().copied());
+            let own_program = token_program
+                .or_else(|| entrant.and_then(|id| self.entrant_programs.get(&id).map(Arc::as_ref)));
+            if spec.keep_own_colors
+                && spec.override_colors.is_none()
+                && let Some(own) = own_program
+            {
+                let own_colors = own.defined_colors();
+                def.color_indicator = if own_colors.is_empty() {
+                    None
+                } else {
+                    Some(own_colors.clone())
+                };
+                def.effect_defined_colors = Some(own_colors);
+            }
             if let Some(colors) = &spec.override_colors {
                 def.color_indicator = Some(colors.clone());
                 def.effect_defined_colors = Some(colors.clone());
@@ -499,16 +541,41 @@ impl EntryCopyPool {
                 colors.extend(spec.extra_colors.iter().copied());
                 def.effect_defined_colors = Some(colors);
             }
-            if let Some((power, toughness)) = &spec.override_pt
-                && let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind
-            {
-                permanent.printed_pt = Some(
+            if spec.no_mana_cost {
+                if let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind {
+                    permanent.casting_cost = None;
+                }
+                def.x_mana_symbols = 0;
+                def.hybrid_symbols.clear();
+            }
+            let effective_override_pt = if let Some((power, toughness)) = &spec.override_pt {
+                Some(
                     crate::characteristics::PowerToughness {
                         power: power.clone(),
                         toughness: toughness.clone(),
                     }
                     .into(),
-                );
+                )
+            } else if spec.keep_own_pt
+                && let Some(own) = own_program
+            {
+                let is_proto = entrant.is_some_and(|id| self.entrant_prototype.contains(&id));
+                if is_proto {
+                    own.prototype
+                        .as_deref()
+                        .and_then(|proto| proto.permanent())
+                        .and_then(|p| p.printed_pt.clone())
+                        .or_else(|| own.permanent().and_then(|p| p.printed_pt.clone()))
+                } else {
+                    own.permanent().and_then(|p| p.printed_pt.clone())
+                }
+            } else {
+                None
+            };
+            if let Some(printed_pt) = effective_override_pt
+                && let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind
+            {
+                permanent.printed_pt = Some(printed_pt);
                 let is_pt_cda = |ab: &crate::characteristics::StaticContinuousAbility| {
                     matches!(
                         ab,
@@ -752,6 +819,81 @@ impl EntryCopyPool {
                             def.triggered.push(trigger);
                         }
                     }
+                }
+            }
+            for cond_mod in &spec.conditional_exceptions {
+                let embalm_ok = !cond_mod.require_embalmed || was_embalmed;
+                if !embalm_ok {
+                    continue;
+                }
+                let world_ok = match &cond_mod.condition {
+                    None => true,
+                    Some(cond) => self.world.as_ref().is_some_and(|world| {
+                        let donor_controller =
+                            self.snapshots.get(&donor).and_then(|snap| snap.controller);
+                        let eval_source = if condition_uses_entrant_source(cond) {
+                            entrant.unwrap_or(donor)
+                        } else {
+                            donor
+                        };
+                        let ctx = crate::characteristics::WorldEvalCtx {
+                            active_player: world.active_player,
+                            step: world.step,
+                            participants: &world.participants,
+                            life: Some(&world.life),
+                            combat: world.combat.as_ref(),
+                            cards: &world.cards,
+                            programs: &world.programs,
+                            state: &world.state,
+                            objects: &world.objects,
+                            source: eval_source,
+                            controller,
+                            name_rules: &world.name_rules,
+                            trigger_subject: Some(donor),
+                            related_player: donor_controller,
+                            defending_player: None,
+                            mana: None,
+                        };
+                        crate::characteristics::eval_world_condition(&ctx, cond)
+                    }),
+                };
+                if !world_ok {
+                    continue;
+                }
+                if cond_mod.no_mana_cost {
+                    if let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind {
+                        permanent.casting_cost = None;
+                    }
+                    def.x_mana_symbols = 0;
+                    def.hybrid_symbols.clear();
+                }
+                if let Some(colors) = &cond_mod.override_colors {
+                    def.color_indicator = if colors.is_empty() {
+                        None
+                    } else {
+                        Some(colors.clone())
+                    };
+                    def.effect_defined_colors = Some(colors.clone());
+                } else if !cond_mod.extra_colors.is_empty() {
+                    let mut colors = def.defined_colors();
+                    colors.extend(cond_mod.extra_colors.iter().copied());
+                    def.effect_defined_colors = Some(colors);
+                }
+                def.supertypes
+                    .extend(cond_mod.extra_supertypes.iter().copied());
+                def.card_types.extend(cond_mod.extra_types.iter().copied());
+                def.creature_subtypes
+                    .extend(cond_mod.extra_creature_subtypes.iter().copied());
+                if let Some((power, toughness)) = &cond_mod.override_pt
+                    && let crate::program::ProgramKind::Permanent(permanent) = &mut def.kind
+                {
+                    permanent.printed_pt = Some(
+                        crate::characteristics::PowerToughness {
+                            power: power.clone(),
+                            toughness: toughness.clone(),
+                        }
+                        .into(),
+                    );
                 }
             }
         }

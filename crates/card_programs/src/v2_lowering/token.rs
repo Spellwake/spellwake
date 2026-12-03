@@ -604,9 +604,7 @@ pub(crate) fn lower_copy_exceptions(
                 }
             }
             v2::CopyException::DontCopyColor => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:copy-exception-dont-copy-color",
-                ));
+                out.keep_colors = true;
             }
             v2::CopyException::KeepSelfPowerToughness => {
                 return Err(LoweringError::Unsupported(

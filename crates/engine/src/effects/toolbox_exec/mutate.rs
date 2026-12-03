@@ -1986,8 +1986,10 @@ impl EffectWindow {
                                             extra_supertypes: BTreeSet::new(),
                                             override_name: None,
                                             attach_to: None,
-                                            mod_ext: crate::toolbox::TokenCopyModification::default(
-                                            ),
+                                            mod_ext: crate::toolbox::TokenCopyModification {
+                                                from_embalm: true,
+                                                ..crate::toolbox::TokenCopyModification::default()
+                                            },
                                         }),
                                     ),
                                 ))],

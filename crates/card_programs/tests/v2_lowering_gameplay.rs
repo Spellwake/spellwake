@@ -105260,3 +105260,631 @@ fn wave_c52_nephalia_academy_replaces_opponent_caused_discard_to_library_top() {
         "Previous top card must remain second from top"
     );
 }
+
+#[test]
+fn wave_b58_entry_copy_keep_own_colors_vesuvan_doppelganger() {
+    use spellwake_engine::characteristics::{Color, PowerToughness};
+    use spellwake_engine::effects::ZoneReplacementReply;
+
+    let vocab = test_vocab();
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let doppelganger = compile_card(
+        &vocab,
+        "Vesuvan Doppelganger",
+        "Creature — Shapeshifter",
+        Some("{3}{U}{U}"),
+        Some(("0", "0")),
+        "You may have this creature enter as a copy of any creature on the battlefield, except it doesn't copy that creature's color and it has \"At the beginning of your upkeep, you may have this creature become a copy of target creature, except it doesn't copy that creature's color and it has this ability.\"",
+    );
+
+    let mut game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: doppelganger,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 5)],
+    );
+
+    let giant_id = object(&game, 1).id();
+    let dop_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: dop_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+    game = advance(&game, BOB, GameCommand::Pass).into_state();
+    assert!(
+        game.pending_decision().is_some(),
+        "Vesuvan Doppelganger should prompt for EntryCopy donor"
+    );
+    game = reply(
+        &game,
+        DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(Some(giant_id))),
+    );
+
+    let entered_id = object(&game, 2).id();
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Battlefield);
+    let eval = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    let view = eval.get(entered_id).expect("doppelganger characteristics");
+    assert_eq!(
+        view.power_toughness.as_ref().map(|pt| pt.derived.clone()),
+        Some(PowerToughness {
+            power: 3.into(),
+            toughness: 3.into(),
+        }),
+        "Vesuvan Doppelganger must copy Hill Giant's 3/3 P/T"
+    );
+    assert!(
+        view.current_colors.contains(&Color::Blue),
+        "Vesuvan Doppelganger must keep its own Blue color (CR 707.9b)"
+    );
+    assert!(
+        !view.current_colors.contains(&Color::Red),
+        "Vesuvan Doppelganger must NOT copy Hill Giant's Red color (CR 707.9b)"
+    );
+}
+
+#[test]
+fn wave_b58_entry_copy_keep_own_pt_prototype_and_embalm_conditional() {
+    use spellwake_engine::characteristics::{Color, PowerToughness};
+    use spellwake_engine::effects::ZoneReplacementReply;
+    use spellwake_engine::program::CardType;
+    use std::collections::BTreeSet;
+
+    // Part 1: Hulking Metamorph cast via Prototype keeps its 3/3 prototype P/T when copying a non-creature Artifact (CR 707.9b / 718.3b).
+    let vocab = test_vocab();
+    let relic = compile_card(
+        &vocab,
+        "Darksteel Relic",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "Indestructible",
+    );
+    let metamorph_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-000000000001".to_string()),
+        name: "Hulking Metamorph".to_string(),
+        layout: "prototype".to_string(),
+        faces: vec![CatalogFace {
+            name: "Hulking Metamorph".to_string(),
+            type_line: Some("Artifact Creature — Shapeshifter".to_string()),
+            oracle_text: Some(
+                "Prototype {2}{U}{U} — 3/3 (You may cast this spell with different mana cost, color, and size. It keeps its abilities and types.)\nYou may have this creature enter as a copy of an artifact or creature you control, except it's an artifact creature in addition to its other types, and its power and toughness are equal to this creature's power and toughness."
+                    .to_string(),
+            ),
+            mana_cost: Some("{9}".to_string()),
+            power: Some("7".to_string()),
+            toughness: Some("7".to_string()),
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let metamorph =
+        compile_v2_with_reason(&metamorph_card, &vocab).expect("Hulking Metamorph lowers");
+
+    let mut game = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: metamorph,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4)],
+    );
+
+    let relic_id = object(&game, 1).id();
+    let meta_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: meta_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                prototype: true,
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+    game = advance(&game, BOB, GameCommand::Pass).into_state();
+    assert!(
+        game.pending_decision().is_some(),
+        "Hulking Metamorph should prompt for EntryCopy donor"
+    );
+    game = reply(
+        &game,
+        DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(Some(relic_id))),
+    );
+
+    let entered_meta = object(&game, 2).id();
+    let eval = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    let view = eval.get(entered_meta).expect("metamorph characteristics");
+    assert!(
+        view.current_types.contains(&CardType::Artifact)
+            && view.current_types.contains(&CardType::Creature),
+        "Hulking Metamorph must be an Artifact Creature"
+    );
+    assert_eq!(
+        view.power_toughness.as_ref().map(|pt| pt.derived.clone()),
+        Some(PowerToughness {
+            power: 3.into(),
+            toughness: 3.into(),
+        }),
+        "Prototyped Hulking Metamorph must keep its 3/3 prototype P/T (CR 707.9b / 718.3b)"
+    );
+
+    // Part 2: Vizier of Many Faces embalmed from graveyard copies Hill Giant as a white Zombie with no mana cost (CR 702.128 / 707.9).
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let vizier = compile_card(
+        &vocab,
+        "Vizier of Many Faces",
+        "Creature — Shapeshifter Cleric",
+        Some("{2}{U}{U}"),
+        Some(("0", "0")),
+        "You may have this creature enter as a copy of any creature on the battlefield, except if this creature was embalmed, the token has no mana cost, it's white, and it's a Zombie in addition to its other types.\nEmbalm {3}{U}{U}",
+    );
+    let embalm_id = vizier.activated[0].id;
+    let zombie_id = vocab.resolve_label("Zombie").expect("Zombie subtype");
+
+    let mut game2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: vizier,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 5)],
+    );
+
+    let giant_id2 = object(&game2, 1).id();
+    let vizier_gy = object(&game2, 2).id();
+    game2 = advance(
+        &game2,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: vizier_gy,
+            ability: embalm_id,
+            payment: pay_mana(&[(ManaType::Blue, 5)]),
+        },
+    )
+    .into_state();
+    game2 = advance(&game2, ALICE, GameCommand::Pass).into_state();
+    game2 = advance(&game2, BOB, GameCommand::Pass).into_state();
+    assert!(
+        game2.pending_decision().is_some(),
+        "Embalmed Vizier of Many Faces token should prompt for EntryCopy donor"
+    );
+    game2 = reply(
+        &game2,
+        DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(Some(giant_id2))),
+    );
+
+    let eval2 = game2
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    let token_view = eval2
+        .objects
+        .values()
+        .find(|obj| {
+            obj.zone == ObjectZone::Battlefield
+                && obj.object != giant_id2
+                && obj.controller == Some(ALICE)
+        })
+        .expect("embalmed Vizier token on battlefield");
+    assert_eq!(
+        token_view
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.derived.clone()),
+        Some(PowerToughness {
+            power: 3.into(),
+            toughness: 3.into(),
+        }),
+        "Embalmed Vizier token must copy Hill Giant's 3/3 P/T"
+    );
+    assert_eq!(
+        token_view.current_colors,
+        BTreeSet::from([Color::White]),
+        "Embalmed Vizier token must be white (not red)"
+    );
+    assert!(
+        token_view.current_creature_subtypes.contains(&zombie_id),
+        "Embalmed Vizier token must be a Zombie in addition to its other types"
+    );
+    assert_eq!(
+        token_view.defined.mana_value,
+        0.into(),
+        "Embalmed Vizier token must have no mana cost (MV 0)"
+    );
+}
+
+#[test]
+fn wave_b58_martyrdom_grantor_only_activation_and_redirect() {
+    let vocab = test_vocab();
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let martyrdom = compile_card(
+        &vocab,
+        "Martyrdom",
+        "Instant",
+        Some("{1}{W}{W}"),
+        None,
+        "Until end of turn, target creature you control gains \"{0}: The next 1 damage that would be dealt to target creature, planeswalker, or player this turn is dealt to this creature instead.\" Only you may activate this ability.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let threaten = compile_card(
+        &vocab,
+        "Act of Treason",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn.",
+    );
+
+    let mut game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: martyrdom,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: threaten,
+            },
+        ],
+        &[(ALICE, ManaType::White, 3), (BOB, ManaType::Red, 4)],
+    );
+
+    let bear_id = object(&game, 1).id();
+    let martyrdom_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: martyrdom_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let eval = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    let bear_view = eval.get(bear_id).expect("bear view");
+    let (&grant_key, _) = bear_view
+        .granted_activated
+        .iter()
+        .next()
+        .expect("Martyrdom must grant an activated ability to the target creature");
+
+    // 1. Alice activates the granted {0} redirect ability targeting herself.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateGranted {
+            source: bear_id,
+            effect: grant_key,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // 2. Bob casts Lightning Bolt targeting Alice; 1 damage redirects to Bear, Alice takes 2.
+    game = pass(&game);
+    let bolt_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        18.into(),
+        "Martyrdom redirect shield must redirect 1 of 3 Bolt damage away from Alice"
+    );
+
+    // 3. Bob steals control of Grizzly Bears; per CR 109.5 / Martyrdom ruling, ONLY Alice (grantor)
+    //    may activate the granted ability, NOT Bob (new controller).
+    game = pass(&game);
+    let threaten_id = object(&game, 4).id();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: threaten_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).controller(), Some(BOB));
+
+    let bob_prio = pass(&game);
+    let bob_try = bob_prio.advance(GameInput {
+        basis: bob_prio.basis().clone(),
+        actor: BOB,
+        command: GameCommand::ActivateGranted {
+            source: bear_id,
+            effect: grant_key,
+            target: Some(TargetRef::Player(BOB)),
+            payment: None,
+        },
+    });
+    assert!(
+        bob_try.is_err(),
+        "New controller Bob must NOT be allowed to activate Martyrdom's grantor-only ability"
+    );
+
+    let alice_ok = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateGranted {
+            source: bear_id,
+            effect: grant_key,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: None,
+        },
+    });
+    assert!(
+        alice_ok.is_ok(),
+        "Grantor Alice must STILL be able to activate Martyrdom's ability after losing control of the creature"
+    );
+}
+
+#[test]
+fn wave_b58_arcee_spell_target_creature_or_vehicle_and_convert() {
+    let vocab = test_vocab();
+    let arcee_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-000000000002".to_string()),
+        name: "Arcee, Sharpshooter // Arcee, Acrobatic Coupe".to_string(),
+        layout: "transform".to_string(),
+        faces: vec![
+            CatalogFace {
+                name: "Arcee, Sharpshooter".to_string(),
+                type_line: Some("Legendary Artifact Creature — Robot".to_string()),
+                oracle_text: Some(
+                    "More Than Meets the Eye {R}{W} (You may cast this card converted for {R}{W}.)\nFirst strike\n{1}, Remove one or more +1/+1 counters from Arcee: It deals that much damage to target creature. Convert Arcee."
+                        .to_string(),
+                ),
+                mana_cost: Some("{1}{R}{W}".to_string()),
+                power: Some("2".to_string()),
+                toughness: Some("2".to_string()),
+            },
+            CatalogFace {
+                name: "Arcee, Acrobatic Coupe".to_string(),
+                type_line: Some("Legendary Artifact — Vehicle".to_string()),
+                oracle_text: Some(
+                    "Living metal (During your turn, this Vehicle is also a creature.)\nWhenever you cast a spell that targets one or more creatures or Vehicles you control, put that many +1/+1 counters on Arcee. Convert Arcee."
+                        .to_string(),
+                ),
+                mana_cost: None,
+                power: Some("2".to_string()),
+                toughness: Some("2".to_string()),
+            },
+        ],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let arcee_prog = compile_v2_with_reason(&arcee_card, &vocab).expect("Arcee lowers");
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let double_buff = compile_card(
+        &vocab,
+        "Double Tap Buff",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Up to two target creatures each get +1/+1 until end of turn.",
+    );
+
+    let mut game = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: arcee_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: double_buff,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::White, 2)],
+    );
+
+    // 1. Cast Arcee converted via More Than Meets the Eye {R}{W} so it enters as Arcee, Acrobatic Coupe.
+    let arcee_hand = object(&game, 1).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: arcee_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::White, 1)]),
+                use_alternative: true,
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        object(&game, 1).transformed(),
+        "Arcee cast via More Than Meets the Eye must enter converted as Arcee, Acrobatic Coupe"
+    );
+
+    // 2. Cast Double Tap Buff targeting both Arcee (Vehicle/creature) and Grizzly Bears (creature).
+    let arcee_id = object(&game, 1).id();
+    let bear_id = object(&game, 2).id();
+    let buff_id = object(&game, 3).id();
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: buff_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                permanent_targets: vec![TargetRef::Object(arcee_id), TargetRef::Object(bear_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Arcee's trigger (top of stack), then the buff spell.
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+
+    let arcee_view = game
+        .execution()
+        .current_characteristics(arcee_id)
+        .expect("eval")
+        .expect("arcee view");
+    assert_eq!(
+        arcee_view.plus_one_counters,
+        2.into(),
+        "Arcee, Acrobatic Coupe must put 2 +1/+1 counters when a spell targets 2 creatures/Vehicles you control"
+    );
+    assert!(
+        !object(&game, 1).transformed(),
+        "Arcee, Acrobatic Coupe must convert back to Arcee, Sharpshooter after putting counters"
+    );
+}

@@ -396,6 +396,14 @@ pub struct SubtypeList {
 }
 
 impl SubtypeList {
+    /// Construct a single-element canonical subtype list in a `const` context.
+    #[must_use]
+    pub const fn single(item: SingleSubtype) -> Self {
+        let mut items = [SingleSubtype::Aura; MAX_INLINE_SUBTYPES];
+        items[0] = item;
+        Self { len: 1, items }
+    }
+
     /// Construct a canonical list from `slice`, returning `None` if empty or longer than [`MAX_INLINE_SUBTYPES`].
     #[must_use]
     pub fn from_slice(slice: &[SingleSubtype]) -> Option<Self> {

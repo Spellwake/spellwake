@@ -982,6 +982,41 @@ impl EffectWindow {
                     return Err(EffectError::ActivationConditionNotMet);
                 }
                 let allowed = match only_rp {
+                    crate::program::ResolvingPlayer::Controller => match granting_effect {
+                        Some(crate::characteristics::EffectInstanceKey::Resolved(effect_id)) => {
+                            self.characteristics
+                                .effect_creator_controller(effect_id)
+                                .is_some_and(|grantor| grantor == actor)
+                        }
+                        Some(crate::characteristics::EffectInstanceKey::TemporaryStatic(id)) => {
+                            self.temporary_rules
+                                .iter()
+                                .find(|rule| rule.id == id)
+                                .is_some_and(|rule| rule.controller == actor)
+                        }
+                        Some(crate::characteristics::EffectInstanceKey::Static {
+                            source: grantor,
+                            ..
+                        }) => {
+                            self.window
+                                .cards()
+                                .get(grantor)
+                                .and_then(GameObject::controller)
+                                == Some(actor)
+                        }
+                        Some(
+                            crate::characteristics::EffectInstanceKey::Emblem(emblem_id)
+                            | crate::characteristics::EffectInstanceKey::EmblemStatic {
+                                emblem: emblem_id,
+                                ..
+                            },
+                        ) => self
+                            .characteristics
+                            .emblems
+                            .get(&emblem_id)
+                            .is_some_and(|emblem| emblem.controller == actor),
+                        _ => card.controller() == Some(actor),
+                    },
                     crate::program::ResolvingPlayer::SourceOwner => card.owner() == actor,
                     crate::program::ResolvingPlayer::AttachedHostController => {
                         self.characteristics

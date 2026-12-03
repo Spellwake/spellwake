@@ -50,6 +50,8 @@ pub struct TokenCopyModification {
     pub override_starting_loyalty: Option<RulesInteger>,
     /// Optional dynamic P/T transform relative to the copied object's P/T (e.g., Saw in Half).
     pub pt_transform: Option<CopyPtTransform>,
+    /// True when this token copy was created by an embalm ability (CR 702.128a).
+    pub from_embalm: bool,
 }
 
 /// Configuration for creating token copies of selected object(s).

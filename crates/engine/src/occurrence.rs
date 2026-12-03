@@ -283,6 +283,8 @@ pub struct CastOccurrence {
     entry: StackEntryId,
     controller: SeatId,
     spell: SupportedAppearance,
+    /// Number of distinct targeted objects matching the triggering spell filter (e.g. Arcee, Acrobatic Coupe).
+    pub(crate) matched_target_count: usize,
 }
 impl CastOccurrence {
     /// Mana value of the resulting stack spell when the cast completed.
@@ -2056,6 +2058,7 @@ impl RulesView<'_> {
             entry,
             controller,
             spell,
+            matched_target_count: 0,
         })
     }
     pub(crate) fn mana_pool(&self, player: SeatId) -> Option<BTreeMap<ManaType, RulesInteger>> {

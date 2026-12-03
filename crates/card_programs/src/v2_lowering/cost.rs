@@ -2528,6 +2528,9 @@ pub(crate) fn lower_activation_restrictions(
                 v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
                     EngineActivationRestriction::OnlyOpponents
                 }
+                v2::PlayerRef::You => EngineActivationRestriction::OnlyPlayer(
+                    spellwake_engine::program::ResolvingPlayer::Controller,
+                ),
                 v2::PlayerRef::ItsOwner => EngineActivationRestriction::OnlyPlayer(
                     spellwake_engine::program::ResolvingPlayer::SourceOwner,
                 ),

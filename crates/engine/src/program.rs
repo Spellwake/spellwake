@@ -2723,6 +2723,20 @@ pub struct ConditionalEntryCopyGrant {
     pub activated: Vec<crate::activated::ActivatedAbility>,
 }
 
+/// Conditional copy-exception modifiers applied when an entry-copy condition holds (CR 707.9).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConditionalEntryCopyModifier {
+    pub condition: Option<ResolutionCondition>,
+    pub require_embalmed: bool,
+    pub no_mana_cost: bool,
+    pub override_colors: Option<BTreeSet<Color>>,
+    pub extra_colors: BTreeSet<Color>,
+    pub extra_types: BTreeSet<CardType>,
+    pub extra_creature_subtypes: BTreeSet<CreatureTypeId>,
+    pub extra_supertypes: BTreeSet<Supertype>,
+    pub override_pt: Option<(RulesInteger, RulesInteger)>,
+}
+
 /// Extended clone replacement rule supporting multiple abilities, conditional counters,
 /// conditional keyword/ability grants, P/T overrides, type/color overrides, and name retention
 /// (CR 707.9).
@@ -2765,6 +2779,14 @@ pub struct EntryCopySpecExt {
     pub extra_counter_abilities: Vec<EntryCounterAbility>,
     /// Optional world-evaluable condition gating this entry-copy replacement (CR 614.1c / 614.12, e.g. Protean Raider).
     pub condition: Option<Box<ResolutionCondition>>,
+    /// When true, the permanent does not copy the donor's color and keeps its own colors (CR 707.9b, e.g. Vesuvan Doppelganger).
+    pub keep_own_colors: bool,
+    /// When true, the permanent keeps its own power and toughness, including prototype P/T if cast prototyped (CR 707.9b / 718.3b, e.g. Hulking Metamorph).
+    pub keep_own_pt: bool,
+    /// When true, the copied permanent has no mana cost (CR 707.9b).
+    pub no_mana_cost: bool,
+    /// Conditional copy-exception modifiers applied when their condition holds (CR 707.9, e.g. Vizier of Many Faces).
+    pub conditional_exceptions: Vec<ConditionalEntryCopyModifier>,
 }
 
 impl EntryCopySpecExt {
@@ -2801,6 +2823,10 @@ impl EntryCopySpecExt {
             keep_own_other_abilities: false,
             extra_counter_abilities: Vec::new(),
             condition: None,
+            keep_own_colors: false,
+            keep_own_pt: false,
+            no_mana_cost: false,
+            conditional_exceptions: Vec::new(),
         }
     }
 
@@ -3311,6 +3337,7 @@ impl RepeatLoopSpec {
 pub struct CopyExceptions {
     pub nonlegendary: bool,
     pub keep_name: bool,
+    pub keep_colors: bool,
     pub keep_abilities: bool,
     pub keep_types: bool,
     pub override_pt: Option<crate::characteristics::PowerToughness>,

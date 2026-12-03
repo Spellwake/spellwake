@@ -3003,6 +3003,8 @@ pub struct ResolvedContinuousEffect {
     pub related_player: Option<SeatId>,
     /// Optional trigger-bound subject object for `ResolvedDuration::WhileCondition`.
     pub trigger_subject: Option<ObjectId>,
+    /// Controller of the resolving spell or ability that created this continuous effect (CR 109.5).
+    pub creator_controller: Option<SeatId>,
 }
 /// Duration-scoped battlefield static ability installed by a resolving spell or ability (CR 611.2a).
 #[derive(Debug, Clone, PartialEq, Eq)]

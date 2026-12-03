@@ -3721,10 +3721,18 @@ pub(super) fn match_trigger_event(
                             .unwrap_or_else(|| cast.controller()),
                         _ => cast.controller(),
                     };
+                    let mut cast_cause = cast.clone();
+                    if let SpellTargetShape::TargetingObject(obj_filter)
+                    | SpellTargetShape::TargetingOnlyObject(obj_filter) = filter.target_shape
+                    {
+                        cast_cause.matched_target_count = count_matching_spell_object_targets(
+                            obj_filter, source, controller, cast, after,
+                        );
+                    }
                     members.push(TriggerCauseMember {
                         occurrence: occurrence.id,
                         related_player: Some(related_player),
-                        related: TriggerRelated::SpellCast(cast.clone()),
+                        related: TriggerRelated::SpellCast(cast_cause),
                     });
                 }
             }
@@ -7105,6 +7113,52 @@ pub(super) fn match_trigger_event(
     Ok(())
 }
 
+fn count_matching_spell_object_targets(
+    obj_filter: crate::program::SpellTargetObjectFilter,
+    source: &SupportedAppearance,
+    controller: SeatId,
+    cast: &CastOccurrence,
+    after: &RulesView<'_>,
+) -> usize {
+    let full_filter = obj_filter.to_object_filter();
+    let ctx = crate::characteristics::WorldEvalCtx {
+        active_player: after.window.active_player(),
+        step: after.step,
+        participants: after.window.participants(),
+        life: Some(after.life),
+        combat: after.combat,
+        cards: after.cards,
+        programs: after.programs,
+        state: after.characteristics,
+        objects: &after.evaluated.objects,
+        source: source.object.id(),
+        controller,
+        name_rules: after.name_rules,
+        trigger_subject: Some(cast.spell().object.id()),
+        related_player: Some(cast.controller()),
+        defending_player: None,
+        mana: None,
+    };
+    let mut matched = BTreeSet::new();
+    if let Some(entry) = after
+        .window
+        .entries()
+        .iter()
+        .find(|entry| entry.id() == cast.entry())
+    {
+        for target in entry.targets().targets() {
+            if let crate::targets::TargetRef::Object(obj_id) = target.choice().target
+                && after.evaluated.get(obj_id).is_some_and(|p| {
+                    crate::characteristics::matches_world_object_filter(&ctx, full_filter, p)
+                })
+            {
+                matched.insert(obj_id);
+            }
+        }
+    }
+    matched.len()
+}
+
 fn matches_cast_spell_filter(
     filter: SpellFilter,
     source: &SupportedAppearance,
@@ -7301,45 +7355,7 @@ fn matches_cast_spell_filter(
                     })
             }),
         SpellTargetShape::TargetingObject(obj_filter) => {
-            let full_filter = obj_filter.to_object_filter();
-            let ctx = crate::characteristics::WorldEvalCtx {
-                active_player: after.window.active_player(),
-                step: after.step,
-                participants: after.window.participants(),
-                life: Some(after.life),
-                combat: after.combat,
-                cards: after.cards,
-                programs: after.programs,
-                state: after.characteristics,
-                objects: &after.evaluated.objects,
-                source: source.object.id(),
-                controller,
-                name_rules: after.name_rules,
-                trigger_subject: Some(cast.spell().object.id()),
-                related_player: Some(cast.controller()),
-                defending_player: None,
-                mana: None,
-            };
-            after
-                .window
-                .entries()
-                .iter()
-                .find(|entry| entry.id() == cast.entry())
-                .is_some_and(|entry| {
-                    entry.targets().targets().iter().any(|target| {
-                        matches!(
-                            target.choice().target,
-                            crate::targets::TargetRef::Object(obj_id)
-                                if after.evaluated.get(obj_id).is_some_and(|p| {
-                                    crate::characteristics::matches_world_object_filter(
-                                        &ctx,
-                                        full_filter,
-                                        p,
-                                    )
-                                })
-                        )
-                    })
-                })
+            count_matching_spell_object_targets(obj_filter, source, controller, cast, after) > 0
         }
     };
     if !target_shape_ok {

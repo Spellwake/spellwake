@@ -1508,6 +1508,7 @@ impl CharacteristicState {
             condition_object,
             related_player: None,
             trigger_subject: None,
+            creator_controller: None,
         };
         self.resolved.insert(id, effect.clone());
         self.next_effect = next_effect;
@@ -1524,6 +1525,22 @@ impl CharacteristicState {
             effect.related_player = related_player;
             effect.trigger_subject = trigger_subject;
         }
+    }
+
+    pub(crate) fn set_effect_creator_controller(
+        &mut self,
+        id: ContinuousEffectId,
+        controller: SeatId,
+    ) {
+        if let Some(effect) = self.resolved.get_mut(&id) {
+            effect.creator_controller = Some(controller);
+        }
+    }
+
+    pub(crate) fn effect_creator_controller(&self, id: ContinuousEffectId) -> Option<SeatId> {
+        self.resolved
+            .get(&id)
+            .and_then(|effect| effect.creator_controller)
     }
     pub(crate) fn take_plus_one_counter(
         &mut self,
