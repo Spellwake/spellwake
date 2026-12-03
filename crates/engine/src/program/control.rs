@@ -84,6 +84,31 @@ impl ResolutionCondition {
         self.left.is_world_evaluable() && self.right.is_world_evaluable()
     }
 
+    /// True if both sides can be evaluated during battlefield entry using world state plus the spell's chosen X.
+    #[must_use]
+    pub fn is_entry_world_evaluable(&self) -> bool {
+        self.left.is_entry_world_evaluable() && self.right.is_entry_world_evaluable()
+    }
+
+    /// Validate that both sides are entry-world-evaluable and reference only known creature types.
+    pub fn validate_entry_world(
+        &self,
+        vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        self.left.validate_entry_world_condition(vocabulary)?;
+        self.right.validate_entry_world_condition(vocabulary)
+    }
+
+    /// Return a copy of this condition with any `ChosenX` value expression replaced by `chosen_x`.
+    #[must_use]
+    pub fn substitute_chosen_x(&self, chosen_x: &spellwake_contracts::RulesInteger) -> Self {
+        Self {
+            left: self.left.substitute_chosen_x(chosen_x),
+            comparison: self.comparison,
+            right: self.right.substitute_chosen_x(chosen_x),
+        }
+    }
+
     /// True if both sides can be evaluated at trigger time using a world snapshot plus trigger event context.
     #[must_use]
     pub fn is_trigger_world_evaluable(&self) -> bool {

@@ -2717,6 +2717,8 @@ pub struct EntryCopySpecExt {
     pub keep_own_other_abilities: bool,
     /// Dynamic or X-counted entry counter abilities applied as part of the copy exception (e.g. Altered Ego).
     pub extra_counter_abilities: Vec<EntryCounterAbility>,
+    /// Optional world-evaluable condition gating this entry-copy replacement (CR 614.1c / 614.12, e.g. Protean Raider).
+    pub condition: Option<Box<ResolutionCondition>>,
 }
 
 impl EntryCopySpecExt {
@@ -2752,6 +2754,7 @@ impl EntryCopySpecExt {
             until_end_of_turn: false,
             keep_own_other_abilities: false,
             extra_counter_abilities: Vec::new(),
+            condition: None,
         }
     }
 
@@ -13503,7 +13506,15 @@ impl Program {
             }
         }
         if let Some(cond) = &self.entry_tap_unless {
-            if self.permanent().is_none() || !cond.is_world_evaluable() {
+            if self.permanent().is_none() || !cond.is_entry_world_evaluable() {
+                return Err(DefinitionError::InvalidInstruction);
+            }
+            cond.validate_entry_world(vocabulary)?;
+        }
+        if let Some(EntryCopyRule::MatchingExt(spec)) = &self.entry_copy
+            && let Some(cond) = &spec.condition
+        {
+            if !cond.is_world_evaluable() {
                 return Err(DefinitionError::InvalidInstruction);
             }
             cond.validate_world(vocabulary)?;

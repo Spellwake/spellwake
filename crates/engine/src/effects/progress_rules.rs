@@ -2635,6 +2635,50 @@ impl EffectWindow {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
+                if let crate::toolbox::StackOpKind::Copy {
+                    ability_mode: false,
+                    ref copy_controller,
+                    ref exceptions,
+                    ..
+                } = spec.op
+                    && copy_controller.is_none()
+                    && matches!(
+                        source.kind(),
+                        crate::stack_window::StackKind::CardSpell(_)
+                            | crate::stack_window::StackKind::SpellCopy { .. }
+                    )
+                {
+                    if self.copy_run(entry.id()).is_some() {
+                        if self.progress_copy_run(&entry, index, ctx.append)? {
+                            return Ok(StepOutcome::Pending(EffectDecision::CopyTargets(
+                                self.copy_resolution_frame()?,
+                            )));
+                        }
+                        return Ok(StepOutcome::Continue);
+                    }
+                    let copier =
+                        if matches!(spec.target, crate::toolbox::StackTargetSelector::Bound(_)) {
+                            source.controller()
+                        } else {
+                            entry.controller()
+                        };
+                    let effective_copies = self.copy_spell_count(copier, 1)?;
+                    if effective_copies == 0 {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                    if effective_copies > 1 {
+                        let mut copy_src = self.capture_copy_source(original, 0.into())?;
+                        copy_src.copy_exceptions = exceptions.clone();
+                        self.start_copy_run(entry.id(), copy_src, effective_copies)?;
+                        if self.progress_copy_run(&entry, index, ctx.append)? {
+                            return Ok(StepOutcome::Pending(EffectDecision::CopyTargets(
+                                self.copy_resolution_frame()?,
+                            )));
+                        }
+                        return Ok(StepOutcome::Continue);
+                    }
+                }
                 if source.targets().targets().is_empty() {
                     #[cfg(test)]
                     let copying_entry = entry.id();

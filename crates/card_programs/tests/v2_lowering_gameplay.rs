@@ -90263,3 +90263,748 @@ fn wave_b46_combat_blocker_redirect_false_orders_live_gameplay() {
         "Blocker X must die in combat with Attacker B"
     );
 }
+
+#[test]
+fn wave_b47_fixed_damage_replacement_equal_treatment_live_gameplay() {
+    let vocab = test_vocab();
+    let equal_treatment = compile_card(
+        &vocab,
+        "Equal Treatment",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "If any source would deal 1 or more damage to a permanent or player this turn, it deals 2 damage to that permanent or player instead.\nDraw a card.",
+    );
+    let ping = compile_card(
+        &vocab,
+        "Spark Ping",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Spark Ping deals 1 damage to any target.",
+    );
+    let big_burn = compile_card(
+        &vocab,
+        "Lava Blast",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Lava Blast deals 5 damage to any target.",
+    );
+
+    // Inspect lowered Program: must have SetTo(2) temporary damage rule and draw 1 card.
+    let prog_dbg = format!("{:?}", equal_treatment.kind);
+    assert!(
+        prog_dbg.contains("SetTo(2)"),
+        "Equal Treatment must lower to StaticDamageOp::SetTo(2), got:\n{prog_dbg}"
+    );
+    assert!(
+        prog_dbg.contains("Draw"),
+        "Equal Treatment must include Draw a card, got:\n{prog_dbg}"
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: equal_treatment,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ping,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: big_burn,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Red, 2),
+        ],
+    );
+
+    let hand_before = hand_count(&g, ALICE);
+    let et_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: et_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    // Cast Equal Treatment (-1 card in hand) and draw 1 card (+1 card in hand) -> same hand size.
+    assert_eq!(
+        hand_count(&g, ALICE),
+        hand_before,
+        "Equal Treatment must draw a card on resolution"
+    );
+
+    // Cast 1-damage ping at Bob -> replaced with 2 damage (20 -> 18).
+    let ping_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ping_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Equal Treatment must turn 1 damage into 2 damage"
+    );
+
+    // Cast 5-damage burn at Bob -> replaced with 2 damage (18 -> 16).
+    let burn_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: burn_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Equal Treatment must turn 5 damage into 2 damage"
+    );
+}
+
+#[test]
+fn wave_b47_spell_copy_bonus_twinning_staff_live_gameplay() {
+    let vocab = test_vocab();
+    let staff = compile_card(
+        &vocab,
+        "Twinning Staff",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "If you would copy a spell one or more times, instead copy it that many times plus an additional time. You may choose new targets for the additional copy.\n{7}, {T}: Copy target instant or sorcery spell you control. You may choose new targets for the copy.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let staff_dbg = format!("{:?}", staff.continuous);
+    assert!(
+        staff_dbg.contains("CopySpell"),
+        "Twinning Staff must lower its static replacement to ReplaceableEvent::CopySpell, got:\n{staff_dbg}"
+    );
+    assert_eq!(
+        staff.activated.len(),
+        1,
+        "Twinning Staff must have its {{7}}, {{T}} activated ability"
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: staff,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 7)],
+    );
+
+    let staff_ability_id = first_activated_id(&g, 1);
+
+    // Cast Lightning Bolt targeting Bob.
+    let bolt_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bolt_entry = g
+        .execution()
+        .window()
+        .entries()
+        .last()
+        .expect("bolt on stack")
+        .id();
+
+    // Activate Twinning Staff targeting Lightning Bolt on the stack.
+    let staff_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: staff_id,
+            ability: staff_ability_id,
+            target: TargetRef::Stack(bolt_entry),
+            payment: pay_mana(&[(ManaType::Colourless, 7)]),
+        },
+    )
+    .into_state();
+
+    // Resolve Twinning Staff's ability; retain targets for both copies (1 base + 1 bonus = 2 copies!).
+    g = resolve_top(&g);
+    let mut copy_decisions = 0usize;
+    while let Some(dec) = g.pending_decision() {
+        match dec.frame() {
+            RuleFrame::CopyTargets(_) => {
+                copy_decisions += 1;
+                g = reply(&g, DecisionReply::CopyTargets(CopyTargetChoice::Retain));
+            }
+            other => panic!("Unexpected decision resolving Twinning Staff copy: {other:?}"),
+        }
+    }
+    assert_eq!(
+        copy_decisions, 2,
+        "Twinning Staff must create 1 + 1 = 2 copies (each offering CopyTargets)"
+    );
+    assert_eq!(
+        g.execution().window().entries().len(),
+        3,
+        "Stack must hold original Bolt plus 2 copies"
+    );
+
+    // Resolve all 3 Lightning Bolts -> Bob takes 9 damage (20 -> 11).
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+    assert_eq!(
+        life(&g, BOB),
+        11.into(),
+        "Original Bolt + 2 Twinning Staff copies must deal 9 damage total to Bob"
+    );
+}
+
+#[test]
+fn wave_b47_target_bound_damage_source_jeska_live_gameplay() {
+    let vocab = test_vocab();
+    let jeska_input = spellwake_card_programs::custom_card::CustomCardCompileInput {
+        layout: "normal".to_string(),
+        rarity: "mythic".to_string(),
+        faces: vec![spellwake_card_programs::custom_card::CustomCardFaceRules {
+            name: "Jeska, Thrice Reborn".to_string(),
+            mana_cost: Some("{2}{R}".to_string()),
+            type_line: "Legendary Planeswalker — Jeska".to_string(),
+            oracle_text: "Jeska enters with a loyalty counter on her for each time you've cast a commander from the command zone this game.\n0: Choose target creature. Until your next turn, if that creature would deal combat damage to one of your opponents, it deals triple that damage to that player instead.\n−X: Jeska deals X damage to each of up to three targets.\nJeska, Thrice Reborn can be your commander.\nPartner".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: Some("1".to_string()),
+            defense: None,
+            color_indicator: None,
+        }],
+    };
+    let jeska = *spellwake_card_programs::custom_card::compile_custom_card(&jeska_input, &vocab)
+        .program
+        .expect("compile Jeska, Thrice Reborn");
+    let bear_a = compile_card(
+        &vocab,
+        "Bear A",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let bear_b = compile_card(
+        &vocab,
+        "Bear B",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+
+    let zero_ability = jeska
+        .activated
+        .first()
+        .expect("Jeska must have her 0: loyalty ability");
+    let zero_dbg = format!("{:?}", zero_ability.body);
+    assert!(
+        zero_dbg.contains("Multiply(3)") && zero_dbg.contains("CombatOnly"),
+        "Jeska 0: ability must lower to CombatOnly Multiply(3), got:\n{zero_dbg}"
+    );
+    let zero_id = zero_ability.id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: jeska,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear_a,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear_b,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 2)],
+    );
+    let jeska_hand_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: jeska_hand_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let jeska_id = object(&g, 1).id();
+    let bear_a_id = object(&g, 2).id();
+    let bear_b_id = object(&g, 3).id();
+
+    // Activate Jeska's 0: ability targeting Bear A only.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: jeska_id,
+            ability: zero_id,
+            target: TargetRef::Object(bear_a_id),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Advance to Declare Attackers and attack Bob with both Bear A and Bear B.
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = resolve_top(&g);
+    }
+    if let Some(dec) = g.pending_decision() {
+        assert_eq!(dec.chooser(), ALICE);
+        g = reply(
+            &g,
+            DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bear_a_id,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bear_b_id,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                },
+            ]),
+        );
+    }
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        if g.pending_decision().is_some()
+            && g.turn().expect("turn").position().step == Step::DeclareBlockers
+        {
+            g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+        } else {
+            g = resolve_top(&g);
+        }
+    }
+
+    // Bear A deals 2 * 3 = 6 combat damage; Bear B deals 2 combat damage -> Bob is at 12 life!
+    assert_eq!(
+        life(&g, BOB),
+        12.into(),
+        "Jeska 0: must triple combat damage of Bear A (6) without tripling Bear B (2)"
+    );
+}
+
+#[test]
+fn wave_b47_conditional_entry_tapped_x_slumbering_trudge_live_gameplay() {
+    let vocab = test_vocab();
+    let trudge_a = compile_card(
+        &vocab,
+        "Slumbering Trudge",
+        "Creature — Plant Beast",
+        Some("{X}{G}"),
+        Some(("5", "5")),
+        "This creature enters with a number of stun counters on it equal to three minus X. If X is 2 or less, it enters tapped.",
+    );
+    let trudge_b = trudge_a.clone();
+    assert!(
+        trudge_a.entry_tap_unless.is_some(),
+        "Slumbering Trudge must lower its X <= 2 tapped condition to entry_tap_unless"
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: trudge_a,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: trudge_b,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 5),
+        ],
+    );
+
+    // Cast first Slumbering Trudge with X = 2 -> enters TAPPED with 3 - 2 = 1 stun counter.
+    let id1 = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: id1,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 2)]),
+                chosen_x: Some(2.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    let bf_id1 = object(&g, 1).id();
+    assert!(
+        object(&g, 1).tapped() == Some(true),
+        "Slumbering Trudge cast with X=2 must enter tapped"
+    );
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(bf_id1, spellwake_engine::effects::CounterKind::Stun),
+        1.into(),
+        "Slumbering Trudge cast with X=2 must enter with 1 stun counter"
+    );
+
+    // Cast second Slumbering Trudge with X = 3 -> enters UNTAPPED with 3 - 3 = 0 stun counters.
+    let id2 = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: id2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 3)]),
+                chosen_x: Some(3.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+    let bf_id2 = object(&g, 2).id();
+    assert!(
+        object(&g, 2).tapped() == Some(false),
+        "Slumbering Trudge cast with X=3 must enter untapped"
+    );
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(bf_id2, spellwake_engine::effects::CounterKind::Stun),
+        0.into(),
+        "Slumbering Trudge cast with X=3 must enter with 0 stun counters"
+    );
+}
+
+#[test]
+fn wave_b47_conditional_enter_as_copy_protean_raider_live_gameplay() {
+    let vocab = test_vocab();
+    let raider_a = compile_card(
+        &vocab,
+        "Protean Raider",
+        "Creature — Shapeshifter Pirate",
+        Some("{1}{U}{R}"),
+        Some(("2", "2")),
+        "Raid — If you attacked this turn, you may have this creature enter as a copy of any creature on the battlefield.",
+    );
+    let raider_b = raider_a.clone();
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("4", "4")),
+        "",
+    );
+    let attacker = compile_card(
+        &vocab,
+        "Savannah Lions",
+        "Creature — Cat",
+        Some("{W}"),
+        Some(("2", "1")),
+        "Haste",
+    );
+
+    let copy_dbg = format!("{:#?}", raider_a.entry_copy);
+    assert!(
+        copy_dbg.contains("condition: Some("),
+        "Protean Raider must lower its Raid condition onto EntryCopySpecExt.condition, got:\n{copy_dbg}"
+    );
+
+    let island = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+    let mountain = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+    let plains = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: raider_a,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: raider_b,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attacker,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+    );
+
+    // Case A (negative): Precombat main, Alice has NOT attacked this turn.
+    // Casting Protean Raider #1 must NOT prompt for an entry copy; it enters as a 2/2.
+    let id1 = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: id1,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Colourless, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert!(
+        g.pending_decision().is_none(),
+        "Protean Raider must not offer entry-copy choice when Raid is not met"
+    );
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    let bf_id1 = object(&g, 1).id();
+    let pt1 = g
+        .execution()
+        .current_characteristics(bf_id1)
+        .expect("eval")
+        .expect("chars")
+        .power_toughness
+        .expect("pt");
+    assert_eq!(
+        (pt1.derived.power, pt1.derived.toughness),
+        (2.into(), 2.into()),
+        "Protean Raider without Raid must enter as a 2/2"
+    );
+
+    // Case B (positive): Attack with Savannah Lions, then cast Protean Raider #2 in Postcombat Main.
+    let atk_id = object(&g, 4).id();
+    let giant_id = object(&g, 3).id();
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = resolve_top(&g);
+    }
+    if let Some(dec) = g.pending_decision() {
+        assert_eq!(dec.chooser(), ALICE);
+        g = reply(
+            &g,
+            DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+                attacker: atk_id,
+                defender: BOB,
+                defending_planeswalker: None,
+            }]),
+        );
+    }
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        if g.pending_decision().is_some()
+            && g.turn().expect("turn").position().step == Step::DeclareBlockers
+        {
+            g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+        } else {
+            g = resolve_top(&g);
+        }
+    }
+
+    // Tap Island, Mountain, Plains for {U}{R}{W} in Postcombat Main.
+    let island_id = object(&g, 5).id();
+    let mountain_id = object(&g, 6).id();
+    let plains_id = object(&g, 7).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: island_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Island,
+            ),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: mountain_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Mountain,
+            ),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: plains_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Plains,
+            ),
+        },
+    )
+    .into_state();
+    let id2 = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: id2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::White, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let dec = g
+        .pending_decision()
+        .expect("Protean Raider with Raid met must offer entry-copy choice");
+    assert_eq!(dec.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::ZoneReplacement(spellwake_engine::effects::ZoneReplacementReply::EntryCopy(
+            Some(giant_id),
+        )),
+    );
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+    let bf_id2 = object(&g, 2).id();
+    let pt2 = g
+        .execution()
+        .current_characteristics(bf_id2)
+        .expect("eval")
+        .expect("chars")
+        .power_toughness
+        .expect("pt");
+    assert_eq!(
+        (pt2.derived.power, pt2.derived.toughness),
+        (4.into(), 4.into()),
+        "Protean Raider with Raid met must enter as a 4/4 copy of Hill Giant"
+    );
+}

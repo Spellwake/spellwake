@@ -605,6 +605,8 @@ pub enum StaticDamageOp {
     AddExpr(Box<crate::program::ValueExpr>),
     Subtract(u8),
     CapAt(u8),
+    /// Replace any positive damage amount with a fixed amount (CR 614.1a, e.g. Equal Treatment).
+    SetTo(u8),
     Multiply(u8),
     PreventAll,
     PreventUpTo(u8),
@@ -816,6 +818,10 @@ pub enum ReplaceableEvent {
     /// Spell-countering replacement when a spell or ability controlled by `source_controller` would counter a spell (CR 614.1a / 701.5, e.g. Guile).
     CounterSpell {
         source_controller: crate::program::AffectedPlayers,
+    },
+    /// Spell-copying replacement when a player matching `player` would copy a spell one or more times (CR 614.1 / 707.10, e.g. Twinning Staff).
+    CopySpell {
+        player: crate::program::AffectedPlayers,
     },
 }
 

@@ -167,6 +167,46 @@ pub(crate) fn lower_temporary_replacement(
             )));
             Ok(())
         }
+        v2::Replacement::DamageCombatMultiplyToOpponent {
+            source,
+            opponent,
+            factor,
+        } if matches!(
+            source,
+            v2::SubjectRef::TargetObject { .. }
+                | v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatCard
+                )
+        ) =>
+        {
+            if *factor <= 1 {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:replacement-damage-combat-multiply-to-opponent",
+                ));
+            }
+            let source_query = super::atoms::lower_subject_to_query(source, acc, ctx)?;
+            let recipient = lower_damage_recipient(&v2::SubjectRef::Player(*opponent), ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::static_rule(
+                    Some(source_query),
+                    StaticContinuousAbility::DamageRule {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticDamageRule::ModifyDamage {
+                            source: None,
+                            source_controller: PlayerRelation::AnyParticipant,
+                            recipient,
+                            kind: StaticDamageKind::CombatOnly,
+                            op: StaticDamageOp::Multiply(*factor),
+                        },
+                    },
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
         v2::Replacement::DamageRule(v2::DamageReplacement::PreventAll { target }) => {
             register_damage_subject_target(target, acc, ctx)?;
             let recipient = lower_damage_recipient(target, ctx)?;
@@ -1495,27 +1535,15 @@ fn lower_replacement_with_condition(
             optional,
             filter,
             exceptions,
-        } => {
-            if condition.is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:replacement-conditional-enter-copy",
-                ));
-            }
-            lower_enter_as_copy(*optional, filter, exceptions, &[], program, ctx)
-        }
+        } => lower_enter_as_copy(*optional, filter, exceptions, &[], condition, program, ctx),
         v2::Replacement::EnterAsCopyWithRider {
             optional,
             filter,
             exceptions,
             rider,
-        } => {
-            if condition.is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:replacement-conditional-enter-copy",
-                ));
-            }
-            lower_enter_as_copy(*optional, filter, exceptions, rider, program, ctx)
-        }
+        } => lower_enter_as_copy(
+            *optional, filter, exceptions, rider, condition, program, ctx,
+        ),
         v2::Replacement::LoseLifeInsteadOfGain(_)
         | v2::Replacement::ModifyDamage { .. }
         | v2::Replacement::TokenRule { .. }
@@ -1822,7 +1850,7 @@ fn lower_enters_tapped(
                 ));
             }
             let rc = lower_resolution_condition(cond, ctx)?;
-            if !rc.is_world_evaluable() {
+            if !rc.is_entry_world_evaluable() {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-entry-tap-unless-nonworld",
                 ));
@@ -1838,7 +1866,7 @@ fn lower_enters_tapped(
                 ));
             }
             let rc = lower_resolution_condition(if_cond, ctx)?;
-            if !rc.is_world_evaluable() {
+            if !rc.is_entry_world_evaluable() {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-conditional-enters-tapped-nonworld",
                 ));
@@ -2719,7 +2747,7 @@ fn lower_as_enters(
                     | v2::SubjectRef::Each(f)
                     | v2::SubjectRef::All(f) = source.as_ref()
                 {
-                    lower_enter_as_copy(true, f, exceptions, &[], program, ctx)?;
+                    lower_enter_as_copy(true, f, exceptions, &[], None, program, ctx)?;
                     if *duration == v2::Duration::UntilEndOfTurn
                         && let Some(EntryCopyRule::MatchingExt(spec)) = &mut program.entry_copy
                     {
@@ -4507,6 +4535,7 @@ fn lower_enter_as_copy(
     filter: &v2::ObjectFilter,
     exceptions: &[v2::CopyException],
     rider: &[v2::Effect],
+    condition: Option<&v2::ConditionExpr>,
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
@@ -4913,6 +4942,16 @@ fn lower_enter_as_copy(
             }
             spec.on_copy_rider = Some(Box::new(exec_body));
         }
+    }
+
+    if let Some(cond) = condition {
+        let rc = lower_resolution_condition(cond, ctx)?;
+        if !rc.is_world_evaluable() {
+            return Err(LoweringError::Unsupported(
+                "v2:replacement-conditional-enter-copy",
+            ));
+        }
+        spec.condition = Some(Box::new(rc));
     }
 
     program.entry_copy = Some(EntryCopyRule::MatchingExt(Box::new(spec)));
@@ -5628,7 +5667,10 @@ fn lower_damage_replacement_rule(
             threshold,
             capped_to,
         } => {
-            if *capped_to < 0 || (*threshold != *capped_to && *threshold != *capped_to + 1) {
+            let is_fixed_set = *threshold == 1 && *capped_to > 1;
+            if *capped_to < 0
+                || (!is_fixed_set && *threshold != *capped_to && *threshold != *capped_to + 1)
+            {
                 return Err(LoweringError::Unsupported("v2:replacement-damage-cap"));
             }
             let cap_u8 = u8::try_from(*capped_to)
@@ -5643,7 +5685,11 @@ fn lower_damage_replacement_rule(
                 source_controller: src_ctrl,
                 recipient,
                 kind: StaticDamageKind::Any,
-                op: StaticDamageOp::CapAt(cap_u8),
+                op: if is_fixed_set {
+                    StaticDamageOp::SetTo(cap_u8)
+                } else {
+                    StaticDamageOp::CapAt(cap_u8)
+                },
             })
         }
         v2::DamageReplacement::UnpreventableBySource(subj) => match subj {
@@ -6529,9 +6575,18 @@ fn lower_player_replacement_static(
         v2::PlayerReplacementKind::DrawExileOpponentLibraryFaceDown => Err(
             LoweringError::Unsupported("v2:replacement-draw-exile-opponent-library-face-down"),
         ),
-        v2::PlayerReplacementKind::CopySpellPlusOne { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-copy-spell-plus-one",
-        )),
+        v2::PlayerReplacementKind::CopySpellPlusOne { .. } => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::CopySpell { player: affected },
+                condition: None,
+                action: StaticReplacementAction::ModifyAmount {
+                    add: Box::new(EngineValueExpr::literal(1)),
+                    multiply: 1,
+                },
+            })
+        }
         v2::PlayerReplacementKind::VillainousChoiceAdditionalTime => Err(
             LoweringError::Unsupported("v2:replacement-villainous-choice-additional-time"),
         ),

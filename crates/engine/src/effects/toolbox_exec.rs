@@ -202,6 +202,9 @@ impl EffectWindow {
                         materialized,
                         locked_objects,
                     )?;
+                } else if locked_objects.as_ref().is_some_and(BTreeSet::is_empty) {
+                    // Selector was explicitly bound to specific objects but resolved to none;
+                    // do not register an unfiltered temporary static rule.
                 } else {
                     let id = self.next_temp_rule_id;
                     self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);

@@ -2947,18 +2947,21 @@ impl EffectWindow {
                                 recipients.push(first_opp);
                             }
                             for seat in recipients {
-                                let before = self.rules_snapshot(None)?;
-                                let occ = self.create_copy(&copy_src, seat, vec![])?;
-                                self.emit_from(
-                                    EventCause::Instruction {
-                                        entry: entry.id(),
-                                        instruction: index,
-                                    },
-                                    &before,
-                                    None,
-                                    ctx.append,
-                                    |_, _, _| Ok(vec![occ]),
-                                )?;
+                                let effective_copies = self.copy_spell_count(seat, 1)?;
+                                for _ in 0..effective_copies {
+                                    let before = self.rules_snapshot(None)?;
+                                    let occ = self.create_copy(&copy_src, seat, vec![])?;
+                                    self.emit_from(
+                                        EventCause::Instruction {
+                                            entry: entry.id(),
+                                            instruction: index,
+                                        },
+                                        &before,
+                                        None,
+                                        ctx.append,
+                                        |_, _, _| Ok(vec![occ]),
+                                    )?;
+                                }
                             }
                         }
                         self.advance_instruction()?;
