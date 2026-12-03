@@ -943,6 +943,12 @@ pub enum ManaValueFilter {
     },
     Even,
     Odd,
+    /// Printed mana cost consists solely of a generic mana symbol in `min..=max`
+    /// (no colored/colorless/hybrid/X symbols, and must have a mana cost; CR 202.1b).
+    ExactGenericOnly {
+        min: u8,
+        max: u8,
+    },
 }
 
 /// Combat-state predicate on a battlefield creature.
@@ -2847,7 +2853,9 @@ impl ObjectClause {
                 mana_value().is_some_and(|value| value == i64::from(exact).into())
             }
             ManaValueFilter::AtMostX | ManaValueFilter::EqualX | ManaValueFilter::AtLeastX => false,
-            ManaValueFilter::CompareAnchor { .. } => true,
+            ManaValueFilter::CompareAnchor { .. } | ManaValueFilter::ExactGenericOnly { .. } => {
+                true
+            }
             ManaValueFilter::Even => mana_value().is_some_and(|value| {
                 value.nonnegative_half_rounded_up() == value.nonnegative_half_rounded_down()
             }),

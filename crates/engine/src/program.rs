@@ -11885,6 +11885,23 @@ impl Program {
             .unwrap_or_else(|| 0.into())
     }
 
+    /// Whether this card has an explicit printed mana cost consisting solely of a generic mana
+    /// symbol in `min..=max` (no colored, colorless, hybrid, or X symbols, and not a card with
+    /// no mana cost; CR 202.1b / Urza's Saga).
+    #[must_use]
+    pub fn has_exact_generic_mana_cost_in(&self, min: u8, max: u8) -> bool {
+        if self.x_mana_symbols > 0 || !self.hybrid_symbols.is_empty() {
+            return false;
+        }
+        let Some(cost) = self.printed_mana_cost() else {
+            return false;
+        };
+        if !cost.required.is_empty() {
+            return false;
+        }
+        cost.generic >= i64::from(min).into() && cost.generic <= i64::from(max).into()
+    }
+
     /// Construct authored data with explicit traits; the owning engine must call
     /// validate before admission. Invalid definitions remain representable for
     /// typed rejection tests and syntax-only qualification boundaries.

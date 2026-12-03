@@ -561,6 +561,13 @@ impl EffectWindow {
                 ManaValueFilter::Odd if is_even(&snap.mana_value) => {
                     return false;
                 }
+                ManaValueFilter::ExactGenericOnly { min, max }
+                    if !self
+                        .copiable_program(snap.object)
+                        .is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max)) =>
+                {
+                    return false;
+                }
                 _ => {}
             }
             if let Some(kind) = c.required_counter_kind

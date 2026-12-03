@@ -193,6 +193,9 @@ impl EffectWindow {
                 crate::program::ManaValueFilter::Odd => {
                     mv.nonnegative_half_rounded_up() != mv.nonnegative_half_rounded_down()
                 }
+                crate::program::ManaValueFilter::ExactGenericOnly { min, max } => {
+                    program.has_exact_generic_mana_cost_in(min, max)
+                }
                 crate::program::ManaValueFilter::AtMostX
                 | crate::program::ManaValueFilter::EqualX
                 | crate::program::ManaValueFilter::AtLeastX

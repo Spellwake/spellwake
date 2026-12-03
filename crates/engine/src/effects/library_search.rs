@@ -190,16 +190,36 @@ impl EffectWindow {
                 });
                 let extra_ok = extra.as_deref().is_none_or(|obj_filter| {
                     let excluded = BTreeSet::new();
-                    obj_filter.matches_static_characteristics(current, &excluded, || {
-                        self.copiable_program(id).map(Program::mana_value)
+                    let prog = self.copiable_program(id);
+                    obj_filter.any_clause(|&clause| {
+                        let cost_ok = match clause.mana_value {
+                            crate::program::ManaValueFilter::ExactGenericOnly { min, max } => {
+                                prog.is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max))
+                            }
+                            _ => true,
+                        };
+                        cost_ok
+                            && clause.matches_static_characteristics(current, &excluded, || {
+                                prog.map(Program::mana_value)
+                            })
                     })
                 });
                 name_ok && extra_ok
             }
             SearchCardMatcher::Filtered(obj_filter) => {
                 let excluded = BTreeSet::new();
-                obj_filter.matches_static_characteristics(current, &excluded, || {
-                    self.copiable_program(id).map(Program::mana_value)
+                let prog = self.copiable_program(id);
+                obj_filter.any_clause(|&clause| {
+                    let cost_ok = match clause.mana_value {
+                        crate::program::ManaValueFilter::ExactGenericOnly { min, max } => {
+                            prog.is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max))
+                        }
+                        _ => true,
+                    };
+                    cost_ok
+                        && clause.matches_static_characteristics(current, &excluded, || {
+                            prog.map(Program::mana_value)
+                        })
                 })
             }
         })

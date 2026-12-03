@@ -14507,6 +14507,13 @@ impl EffectWindow {
         {
             return false;
         }
+        if let crate::program::ManaValueFilter::ExactGenericOnly { min, max } = clause.mana_value
+            && !self
+                .copiable_program(id)
+                .is_some_and(|prog| prog.has_exact_generic_mana_cost_in(min, max))
+        {
+            return false;
+        }
         if let crate::program::ManaValueFilter::CompareAnchor { op, anchor } = clause.mana_value {
             let mv = if p.zone == ObjectZone::Battlefield {
                 self.permanent_mana_value(id)
@@ -15102,6 +15109,14 @@ impl EffectWindow {
                 .flags
                 .contains(crate::program::ObjectFilterFlags::NOT_PUT_INTO_GY_THIS_COMBAT)
                 && self.characteristics.was_put_into_gy_this_combat(p.object)
+            {
+                return false;
+            }
+            if let crate::program::ManaValueFilter::ExactGenericOnly { min, max } =
+                clause.mana_value
+                && !self
+                    .copiable_program(p.object)
+                    .is_some_and(|prog| prog.has_exact_generic_mana_cost_in(min, max))
             {
                 return false;
             }

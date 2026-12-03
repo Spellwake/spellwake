@@ -69402,3 +69402,382 @@ fn wave_c36_double_variable_x_and_copy_x_spells_unbound_flourishing() {
         "Unbound Flourishing must copy X=2 Blaze so Bob takes 4 total damage"
     );
 }
+
+#[test]
+fn wave_a32_urzas_saga_exact_generic_mana_cost_search() {
+    let vocab = test_vocab();
+    let urzas_saga = {
+        let card = InventoryCard {
+            scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+            oracle_id: Some("wave-a32-urzas-saga".to_string()),
+            name: "Urza's Saga".to_string(),
+            layout: "saga".to_string(),
+            faces: vec![CatalogFace {
+                name: "Urza's Saga".to_string(),
+                type_line: Some("Enchantment Land — Urza's Saga".to_string()),
+                oracle_text: Some(
+                    "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — This Saga gains \"{T}: Add {C}.\"\nII — This Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token with 'This token gets +1/+1 for each artifact you control.'\"\nIII — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle."
+                        .to_string(),
+                ),
+                mana_cost: None,
+                power: None,
+                toughness: None,
+            }],
+            legalities: BTreeMap::new(),
+            eligible_formats: Vec::new(),
+            required_by_base_formats: true,
+            program_evidence: "v2-gameplay-test",
+        };
+        compile_v2_with_reason(&card, &vocab)
+            .unwrap_or_else(|e| panic!("failed to compile Urza's Saga: {e:?}"))
+    };
+    // Program sanity audit: Chapter III uses ExactGenericOnly { min: 0, max: 1 }.
+    let saga_dbg = format!("{urzas_saga:?}");
+    assert!(
+        saga_dbg.contains("ExactGenericOnly { min: 0, max: 1 }"),
+        "Urza's Saga Chapter III must emit ExactGenericOnly {{ min: 0, max: 1 }}: {saga_dbg}"
+    );
+
+    // Legal targets for mana cost {0} or {1}:
+    let mox_opal = compile_card(&vocab, "ZeroBauble", "Artifact", Some("{0}"), None, "");
+    let sol_ring = compile_card(
+        &vocab,
+        "OneRingRock",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    // Illegal targets (must be excluded by CR 202.1b exact generic mana cost check):
+    let colored_one = compile_card(
+        &vocab,
+        "WhiteArtifact",
+        "Artifact Creature — Soldier",
+        Some("{W}"),
+        Some(("1", "1")),
+        "",
+    );
+    let x_artifact = compile_card(
+        &vocab,
+        "XConstruct",
+        "Artifact Creature — Construct",
+        Some("{X}{X}"),
+        Some(("0", "0")),
+        "",
+    );
+    let generic_two = compile_card(&vocab, "TwoRock", "Artifact", Some("{2}"), None, "");
+    let no_cost_artifact = compile_card(&vocab, "NoCostBloom", "Artifact", None, None, "");
+    let add_lore = compile_card(
+        &vocab,
+        "AddTwoLore",
+        "Sorcery",
+        Some("{G}"),
+        None,
+        "Put two lore counters on target Saga.",
+    );
+
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: urzas_saga,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: add_lore,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mox_opal,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: colored_one,
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: x_artifact,
+            },
+            SeedCard {
+                card: CardId(14),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: generic_two,
+            },
+            SeedCard {
+                card: CardId(15),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: no_cost_artifact,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+    );
+
+    // Play Urza's Saga (enters with 1 lore counter -> Chapter I triggers and resolves).
+    let saga_id = object(&g, 1).id();
+    g = advance(&g, ALICE, GameCommand::PlayLand { land: saga_id }).into_state();
+    g = resolve_top(&g);
+
+    // Cast AddTwoLore targeting Urza's Saga (1 -> 3 lore counters -> Chapters II and III trigger).
+    let saga_bf_id = object(&g, 1).id();
+    let lore_spell = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: lore_spell,
+            target: Some(TargetRef::Object(saga_bf_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Resolve triggered chapter abilities until we hit Chapter III's LibraryTop search prompt.
+    let mox_id = object(&g, 10).id();
+    let ring_id = object(&g, 11).id();
+    let colored_id = object(&g, 12).id();
+    let x_id = object(&g, 13).id();
+    let two_id = object(&g, 14).id();
+    let no_cost_id = object(&g, 15).id();
+    let mut searched = false;
+    for _ in 0..30 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::LibraryTop(_) => {
+                    // Verify all 4 non-matching artifacts ({W}, {X}{X}, {2}, no-cost) are rejected!
+                    for (bad_id, label) in [
+                        (colored_id, "{W} colored artifact"),
+                        (x_id, "{X}{X} artifact"),
+                        (two_id, "{2} artifact"),
+                        (no_cost_id, "no-mana-cost artifact"),
+                    ] {
+                        let bad_res = g.advance(GameInput {
+                            basis: g.basis().clone(),
+                            actor: pending.chooser(),
+                            command: GameCommand::Reply {
+                                decision: pending.id(),
+                                choice: DecisionReply::LibraryTop(LibraryTopReply::Search {
+                                    selected: Some(bad_id),
+                                }),
+                            },
+                        });
+                        assert!(
+                            bad_res.is_err(),
+                            "Urza's Saga Chapter III must reject {label} (CR 202.1b)"
+                        );
+                    }
+                    // Verify {0} artifact is accepted on a cloned branch:
+                    let ok_zero = g.advance(GameInput {
+                        basis: g.basis().clone(),
+                        actor: pending.chooser(),
+                        command: GameCommand::Reply {
+                            decision: pending.id(),
+                            choice: DecisionReply::LibraryTop(LibraryTopReply::Search {
+                                selected: Some(mox_id),
+                            }),
+                        },
+                    });
+                    assert!(
+                        ok_zero.is_ok(),
+                        "Urza's Saga Chapter III must accept {{0}} artifact: {ok_zero:?}"
+                    );
+                    // Select {1} artifact on the main game state:
+                    g = reply(
+                        &g,
+                        DecisionReply::LibraryTop(LibraryTopReply::Search {
+                            selected: Some(ring_id),
+                        }),
+                    );
+                    searched = true;
+                    break;
+                }
+                RuleFrame::Triggers(order) => {
+                    g = reply(&g, DecisionReply::OrderTriggers(order.instances().to_vec()));
+                }
+                other => panic!("unexpected decision in Urza's Saga test: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert!(searched, "Chapter III LibrarySearch prompt must have fired");
+    assert_eq!(
+        object(&g, 11).zone(),
+        ObjectZone::Battlefield,
+        "Selected {{1}} artifact (OneRingRock) must enter the battlefield"
+    );
+}
+
+#[test]
+fn wave_a32_akiri_unattach_from_host_and_grant_indestructible() {
+    use spellwake_engine::characteristics::KeywordAbility;
+
+    let vocab = test_vocab();
+    let akiri = compile_card(
+        &vocab,
+        "Akiri, Fearless Voyager",
+        "Legendary Creature — Kor Warrior",
+        Some("{1}{R}{W}"),
+        Some(("3", "3")),
+        "Whenever you attack a player with one or more equipped creatures, draw a card.\n{W}: You may unattach an Equipment from a creature you control. If you do, tap that creature and it gains indestructible until end of turn.",
+    );
+    // Program sanity audit: 1 attack trigger + 1 activated ability using UnattachFromHost + attached_host.
+    assert_eq!(akiri.triggered.len(), 1);
+    assert_eq!(akiri.activated.len(), 1);
+    let akiri_dbg = format!("{akiri:?}");
+    assert!(
+        akiri_dbg.contains("UnattachFromHost") && akiri_dbg.contains("attached_host: Some"),
+        "Akiri must use attached_host filter and UnattachFromHost: {akiri_dbg}"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let sword = compile_card(
+        &vocab,
+        "Short Sword",
+        "Artifact — Equipment",
+        Some("{1}"),
+        None,
+        "Equipped creature gets +1/+1.\nEquip {1}",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: akiri,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sword,
+            },
+        ],
+        &[(ALICE, ManaType::White, 2)],
+    );
+
+    let akiri_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let sword_id = object(&g, 3).id();
+
+    // First equip Short Sword onto Grizzly Bears ({1}).
+    let equip_ab = first_activated_id(&g, 3);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: sword_id,
+            ability: equip_ab,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::White, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().attached_to(sword_id),
+        Some(TargetRef::Object(bear_id)),
+        "Short Sword must be attached to Grizzly Bears before Akiri activates"
+    );
+
+    // Activate Akiri's {W} ability: unattach Short Sword from Grizzly Bears -> tap Grizzly Bears + Indestructible.
+    let akiri_ab = first_activated_id(&g, 1);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: akiri_id,
+            ability: akiri_ab,
+            payment: pay_mana(&[(ManaType::White, 1)]),
+        },
+    )
+    .into_state();
+    for _ in 0..10 {
+        if g.execution().window().entries().is_empty() && g.pending_decision().is_none() {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    g = reply(
+                        &g,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+                RuleFrame::PromptChoice(_) => {
+                    g = reply(
+                        &g,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![sword_id])),
+                    );
+                }
+                other => panic!("unexpected decision in Akiri test: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    assert_eq!(
+        g.execution().attached_to(sword_id),
+        None,
+        "Short Sword must be unattached after Akiri's ability resolves"
+    );
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let bear_view = eval.get(bear_id).expect("Grizzly Bears view");
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(true),
+        "Grizzly Bears (the unattached host) must be tapped"
+    );
+    assert!(
+        bear_view.keywords.contains(&KeywordAbility::Indestructible),
+        "Grizzly Bears (the unattached host) must gain Indestructible until end of turn"
+    );
+    let akiri_view = eval.get(akiri_id).expect("Akiri view");
+    assert!(
+        object(&g, 1).tapped() == Some(false)
+            && !akiri_view
+                .keywords
+                .contains(&KeywordAbility::Indestructible),
+        "Akiri itself must remain untapped and without Indestructible"
+    );
+}
