@@ -17923,11 +17923,19 @@ fn try_fuse_for_each_player_who_cant(
     if ctx.in_loop_player {
         return Ok(None);
     }
-    let (cant_player, cant_body): (v2::PlayerRef, &[v2::Effect]) = match effects.get(i + 1) {
+    let (cant_player, required_move_filter, cant_body): (
+        v2::PlayerRef,
+        Option<&v2::ObjectFilter>,
+        &[v2::Effect],
+    ) = match effects.get(i + 1) {
         Some(v2::Effect::ForEach {
             over: v2::ForEachDomain::EachPlayerWhoCant(cant_player),
             body: cant_body,
-        }) => (*cant_player, cant_body.as_slice()),
+        }) => (*cant_player, None, cant_body.as_slice()),
+        Some(v2::Effect::ForEach {
+            over: v2::ForEachDomain::EachPlayerWhoDidntMoveMatching { player, filter },
+            body: cant_body,
+        }) => (*player, Some(filter.as_ref()), cant_body.as_slice()),
         Some(v2::Effect::IfPrevious {
             succeeded: false,
             body: cant_body,
@@ -17942,7 +17950,7 @@ fn try_fuse_for_each_player_who_cant(
                             | v2::PlayerRef::EachOtherOpponent
                     ) =>
             {
-                (*actor, cant_body.as_slice())
+                (*actor, None, cant_body.as_slice())
             }
             _ => return Ok(None),
         },
@@ -17959,6 +17967,270 @@ fn try_fuse_for_each_player_who_cant(
     {
         return Ok(None);
     }
+
+    // Fuse `[ForEach(PlayersMatching(TargetPlayer { opponent_only, count }), first_body), ForEach(EachPlayerWhoCant | EachPlayerWhoDidntMoveMatching, cant_body)]`
+    // (e.g. Hollow Marauder: "any number of target opponents each discard a card. For each of
+    // those opponents who didn't discard a card with mana value 4 or greater, draw a card.").
+    if let v2::Effect::ForEach {
+        over: v2::ForEachDomain::PlayersMatching(subj),
+        body: first_body,
+    } = &effects[i]
+        && !first_body.is_empty()
+        && let v2::SubjectRef::TargetPlayer {
+            opponent_only,
+            count,
+        } = subj.as_ref()
+        && (!opponent_only
+            || matches!(
+                cant_player,
+                v2::PlayerRef::EachOpponent | v2::PlayerRef::EachPlayer
+            ))
+    {
+        let first_sel = if matches!(count, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)) {
+            acc.register_target(
+                BodyTarget::Player {
+                    opponents_only: *opponent_only,
+                },
+                *count,
+            )?;
+            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+            PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer)
+        } else {
+            let (min, max) = atoms::lower_target_count_bounds(*count)?;
+            let slot = ctx.alloc_binding()?;
+            acc.register_multi_slot(TargetSlotSpec::new(
+                SingleTargetKind::Player {
+                    opponents_only: *opponent_only,
+                },
+                min,
+                max,
+                slot,
+            ))?;
+            PlayerSelector::Group(AffectedPlayers::BoundSlot(slot))
+        };
+        let lowered_move_filter = required_move_filter
+            .map(|f| filter::lower_object_filter(f, ctx))
+            .transpose()?;
+        let cant_refs_loop_player = cant_body
+            .iter()
+            .any(|e| effect_references_player_or_that_player(e, cant_player));
+
+        let mut rewritten_first = first_body.clone();
+        for sub in &mut rewritten_first {
+            rewrite_loop_effect(sub, v2::PlayerRef::ThatPlayer);
+        }
+
+        let prev_loop = ctx.in_loop_player;
+        let prev_succeeded = ctx.last_succeeded_binding;
+        let prev_moved = ctx.last_moved_binding;
+        let prev_unchosen = ctx.last_unchosen_binding;
+
+        if !cant_refs_loop_player {
+            let track_slot = ctx.alloc_binding()?;
+            let count_key = StateTrackKeySpec {
+                scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                ))),
+                name: format!("v2:who_cant_count:{}", track_slot.0),
+            };
+            ctx.in_loop_player = true;
+            ctx.last_succeeded_binding = None;
+            ctx.last_moved_binding = None;
+            let pass1_res = (|| -> LowerResult<ExecutableBody> {
+                let mut sub_acc = BodyAcc::new();
+                lower_effects_into(&rewritten_first, &mut sub_acc, ctx)?;
+                let cant_cond = if let Some(ref engine_filter) = lowered_move_filter {
+                    let Some(moved_slot) = ctx.last_moved_binding else {
+                        return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
+                    };
+                    EngineConditionExpr::Compare {
+                        left: Box::new(EngineValueExpr::QueryCount(Box::new(
+                            ObjectQuery::BoundFiltered {
+                                binding: moved_slot,
+                                filter: Box::new(*engine_filter),
+                            },
+                        ))),
+                        op: Comparison::Equal,
+                        right: Box::new(EngineValueExpr::literal(0)),
+                    }
+                } else if let Some(ok_slot) = ctx.last_succeeded_binding {
+                    EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(ok_slot)))
+                } else if last_instruction_sets_action_succeeded(sub_acc.instructions.last()) {
+                    EngineConditionExpr::Compare {
+                        left: Box::new(EngineValueExpr::event(EventValueKind::LastActionSucceeded)),
+                        op: Comparison::Equal,
+                        right: Box::new(EngineValueExpr::literal(0)),
+                    }
+                } else {
+                    return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
+                };
+                let branch_idx = sub_acc.instructions.len();
+                sub_acc.push(Instruction::BranchCondition {
+                    condition: Box::new(cant_cond),
+                    destination: 0,
+                });
+                sub_acc.push(Instruction::UpdateStateTrack {
+                    key: Box::new(count_key.clone()),
+                    op: StateTrackOp::AddInt(Box::new(EngineValueExpr::literal(1))),
+                });
+                let after_inc = sub_acc.instructions.len();
+                if let Some(Instruction::BranchCondition { destination, .. }) =
+                    sub_acc.instructions.get_mut(branch_idx)
+                {
+                    *destination = after_inc;
+                }
+                if sub_acc.target_set {
+                    return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
+                }
+                sub_acc.into_body()
+            })();
+
+            ctx.in_loop_player = prev_loop;
+            ctx.last_succeeded_binding = prev_succeeded;
+            ctx.last_moved_binding = prev_moved;
+            ctx.last_unchosen_binding = prev_unchosen;
+
+            let pass1_body = pass1_res?;
+            let mut followup_acc = BodyAcc::new();
+            lower_effects_into(cant_body, &mut followup_acc, ctx)?;
+            if followup_acc.target_set {
+                return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
+            }
+            let followup_body = followup_acc.into_body()?;
+
+            acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(count_key.clone()),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+            });
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(first_sel),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(pass1_body),
+            });
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                EngineValueExpr::StateTrackInt(Box::new(count_key)),
+                followup_body,
+            ))));
+            return Ok(Some(i + 2));
+        }
+
+        let mut rewritten_cant_body = cant_body.to_vec();
+        for sub in &mut rewritten_cant_body {
+            rewrite_loop_effect(sub, cant_player);
+        }
+        let track_slot = ctx.alloc_binding()?;
+        let per_player_key = StateTrackKeySpec {
+            scope: StateTrackScope::Player(Box::new(PlayerSelector::Bound(BindingId::LOOP_PLAYER))),
+            name: format!("v2:who_cant:{}", track_slot.0),
+        };
+        ctx.in_loop_player = true;
+        ctx.last_succeeded_binding = None;
+        ctx.last_moved_binding = None;
+        let pass1_res = (|| -> LowerResult<ExecutableBody> {
+            let mut sub_acc = BodyAcc::new();
+            lower_effects_into(&rewritten_first, &mut sub_acc, ctx)?;
+            let cant_cond = if let Some(ref engine_filter) = lowered_move_filter {
+                let Some(moved_slot) = ctx.last_moved_binding else {
+                    return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
+                };
+                EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::QueryCount(Box::new(
+                        ObjectQuery::BoundFiltered {
+                            binding: moved_slot,
+                            filter: Box::new(*engine_filter),
+                        },
+                    ))),
+                    op: Comparison::Equal,
+                    right: Box::new(EngineValueExpr::literal(0)),
+                }
+            } else if let Some(ok_slot) = ctx.last_succeeded_binding {
+                EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(ok_slot)))
+            } else if last_instruction_sets_action_succeeded(sub_acc.instructions.last()) {
+                EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::event(EventValueKind::LastActionSucceeded)),
+                    op: Comparison::Equal,
+                    right: Box::new(EngineValueExpr::literal(0)),
+                }
+            } else {
+                return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
+            };
+            let branch_idx = sub_acc.instructions.len();
+            sub_acc.push(Instruction::BranchCondition {
+                condition: Box::new(cant_cond),
+                destination: 0,
+            });
+            sub_acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(per_player_key.clone()),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+            });
+            let after_mark = sub_acc.instructions.len();
+            if let Some(Instruction::BranchCondition { destination, .. }) =
+                sub_acc.instructions.get_mut(branch_idx)
+            {
+                *destination = after_mark;
+            }
+            if sub_acc.target_set {
+                return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
+            }
+            sub_acc.into_body()
+        })();
+
+        ctx.last_succeeded_binding = None;
+        ctx.last_moved_binding = None;
+        ctx.last_unchosen_binding = None;
+        let pass2_res = (|| -> LowerResult<ExecutableBody> {
+            let mut sub_acc = BodyAcc::new();
+            let branch_idx = sub_acc.instructions.len();
+            sub_acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::StateTrackInt(Box::new(
+                        per_player_key.clone(),
+                    ))),
+                    op: Comparison::GreaterOrEqual,
+                    right: Box::new(EngineValueExpr::literal(1)),
+                }),
+                destination: 0,
+            });
+            sub_acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(per_player_key.clone()),
+                op: StateTrackOp::Clear,
+            });
+            lower_effects_into(&rewritten_cant_body, &mut sub_acc, ctx)?;
+            let after_body = sub_acc.instructions.len();
+            if let Some(Instruction::BranchCondition { destination, .. }) =
+                sub_acc.instructions.get_mut(branch_idx)
+            {
+                *destination = after_body;
+            }
+            if sub_acc.target_set {
+                return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
+            }
+            sub_acc.into_body()
+        })();
+
+        ctx.in_loop_player = prev_loop;
+        ctx.last_succeeded_binding = prev_succeeded;
+        ctx.last_moved_binding = prev_moved;
+        ctx.last_unchosen_binding = prev_unchosen;
+
+        let pass1_body = pass1_res?;
+        let pass2_body = pass2_res?;
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(first_sel.clone()),
+            bind_player: BindingId::LOOP_PLAYER,
+            body: Box::new(pass1_body),
+        });
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(first_sel),
+            bind_player: BindingId::LOOP_PLAYER,
+            body: Box::new(pass2_body),
+        });
+        return Ok(Some(i + 2));
+    }
+
+    let lowered_move_filter = required_move_filter
+        .map(|f| filter::lower_object_filter(f, ctx))
+        .transpose()?;
 
     let first_player_matches = |p: v2::PlayerRef| {
         p == cant_player
@@ -18071,10 +18343,25 @@ fn try_fuse_for_each_player_who_cant(
 
         ctx.in_loop_player = true;
         ctx.last_succeeded_binding = None;
+        ctx.last_moved_binding = None;
         let pass1_res = (|| -> LowerResult<ExecutableBody> {
             let mut sub_acc = BodyAcc::new();
             lower_effects_into(&rewritten_first, &mut sub_acc, ctx)?;
-            let cant_cond = if let Some(ok_slot) = ctx.last_succeeded_binding {
+            let cant_cond = if let Some(ref engine_filter) = lowered_move_filter {
+                let Some(moved_slot) = ctx.last_moved_binding else {
+                    return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
+                };
+                EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::QueryCount(Box::new(
+                        ObjectQuery::BoundFiltered {
+                            binding: moved_slot,
+                            filter: Box::new(*engine_filter),
+                        },
+                    ))),
+                    op: Comparison::Equal,
+                    right: Box::new(EngineValueExpr::literal(0)),
+                }
+            } else if let Some(ok_slot) = ctx.last_succeeded_binding {
                 EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(ok_slot)))
             } else if last_instruction_sets_action_succeeded(sub_acc.instructions.last()) {
                 EngineConditionExpr::Compare {
@@ -18178,10 +18465,25 @@ fn try_fuse_for_each_player_who_cant(
 
     ctx.in_loop_player = true;
     ctx.last_succeeded_binding = None;
+    ctx.last_moved_binding = None;
     let loop_body_res = (|| -> LowerResult<ExecutableBody> {
         let mut sub_acc = BodyAcc::new();
         lower_effects_into(&rewritten_first, &mut sub_acc, ctx)?;
-        let cant_cond = if let Some(ok_slot) = ctx.last_succeeded_binding {
+        let cant_cond = if let Some(ref engine_filter) = lowered_move_filter {
+            let Some(moved_slot) = ctx.last_moved_binding else {
+                return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
+            };
+            EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::QueryCount(Box::new(
+                    ObjectQuery::BoundFiltered {
+                        binding: moved_slot,
+                        filter: Box::new(*engine_filter),
+                    },
+                ))),
+                op: Comparison::Equal,
+                right: Box::new(EngineValueExpr::literal(0)),
+            }
+        } else if let Some(ok_slot) = ctx.last_succeeded_binding {
             EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(ok_slot)))
         } else if last_instruction_sets_action_succeeded(sub_acc.instructions.last()) {
             EngineConditionExpr::Compare {
@@ -21930,7 +22232,8 @@ fn lower_for_each(
         v2::ForEachDomain::PlayersMatching(subj) => {
             lower_for_each_players_matching(subj, body, acc, ctx)
         }
-        v2::ForEachDomain::EachPlayerWhoCant(_) => {
+        v2::ForEachDomain::EachPlayerWhoCant(_)
+        | v2::ForEachDomain::EachPlayerWhoDidntMoveMatching { .. } => {
             Err(LoweringError::Unsupported("v2:for-each-player-who-cant"))
         }
         v2::ForEachDomain::EachPlayerWhoDoes(_) => {

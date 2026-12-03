@@ -1053,6 +1053,10 @@ pub enum ForEachDomain {
     Player(PlayerRef),
     PlayersMatching(Box<SubjectRef>),
     EachPlayerWhoCant(PlayerRef),
+    EachPlayerWhoDidntMoveMatching {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
     EachPlayerWhoDoes(PlayerRef),
     GraveyardWith(Box<ObjectFilter>),
     Object(Box<ObjectFilter>),

@@ -1411,6 +1411,7 @@ pub enum SelectorSubtype {
     Artifact(crate::program::ArtifactSubtype),
     Enchantment(crate::program::EnchantmentSubtype),
     Planeswalker(crate::program::PlaneswalkerSubtype),
+    Spell(crate::program::SpellSubtype),
     Aura,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2228,6 +2229,7 @@ impl PermanentSelector {
                     | SelectorSubtype::Artifact(_)
                     | SelectorSubtype::Enchantment(_)
                     | SelectorSubtype::Planeswalker(_)
+                    | SelectorSubtype::Spell(_)
                     | SelectorSubtype::Aura => None,
                 }),
         )

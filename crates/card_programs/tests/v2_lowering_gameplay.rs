@@ -156,6 +156,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Hydra".to_string(),
         "Time Lord".to_string(),
         "Utrom".to_string(),
+        "Ally".to_string(),
+        "Specter".to_string(),
     ];
     members.sort();
     members.dedup();
@@ -103740,5 +103742,295 @@ fn wave_b56_primeval_spawn_self_entry_replacement_and_total_mv_budget_ltb() {
         object(&g, 4).zone(),
         ObjectZone::Exile,
         "Unchosen MV 5 Air Elemental must remain in exile"
+    );
+}
+
+#[test]
+fn wave_a49_iroh_grand_lotus_spell_subtype_graveyard_flashback() {
+    let vocab = test_vocab();
+    let iroh = compile_card(
+        &vocab,
+        "Iroh, Grand Lotus",
+        "Legendary Creature — Human Noble Ally",
+        Some("{3}{G}{U}{R}"),
+        Some(("5", "5")),
+        "Firebending 2\nDuring your turn, each non-Lesson instant and sorcery card in your graveyard has flashback. The flashback cost is equal to that card's mana cost. (You may cast a card from your graveyard for its flashback cost. Then exile it.)\nDuring your turn, each Lesson card in your graveyard has flashback {1}.",
+    );
+    // Program sanity audit: Firebending + 2 conditional graveyard static abilities with Lesson subtype selector.
+    assert!(
+        iroh.continuous.is_some() && !iroh.additional_battlefield_abilities.is_empty(),
+        "Iroh must lower both graveyard flashback static abilities"
+    );
+
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let lesson = compile_card(
+        &vocab,
+        "Introduction to Annihilation",
+        "Sorcery — Lesson",
+        Some("{5}"),
+        None,
+        "Exile target nonland permanent. Its controller draws a card.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: iroh,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: lesson,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 1)],
+    );
+
+    // During ALICE's turn, cast non-Lesson Lightning Bolt from graveyard for its mana cost {R}.
+    let bolt_id = object(&g, 2).id();
+    let lesson_id = object(&g, 3).id();
+    let bear_id = object(&g, 4).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                use_granted_flashback: true,
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        17.into(),
+        "non-Lesson instant cast via Iroh's flashback must resolve and deal 3 damage"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "flashback must exile Lightning Bolt after resolving"
+    );
+
+    // During ALICE's turn, cast Lesson sorcery (printed {5}) from graveyard for discounted flashback {1}.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: lesson_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                use_granted_flashback: true,
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Exile,
+        "Lesson sorcery cast via Iroh's {{1}} flashback must resolve and exile BOB's bear"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Exile,
+        "flashback must exile Introduction to Annihilation after resolving"
+    );
+}
+
+#[test]
+fn wave_a49_hollow_marauder_filtered_who_didnt_discard_loop() {
+    let vocab = test_vocab();
+    let marauder = compile_card(
+        &vocab,
+        "Hollow Marauder",
+        "Creature — Specter Rogue",
+        Some("{6}{B}"),
+        Some(("4", "2")),
+        "This spell costs {1} less to cast for each creature card in your graveyard.\nFlying\nWhen this creature enters, any number of target opponents each discard a card. For each of those opponents who didn't discard a card with mana value 4 or greater, draw a card.",
+    );
+    // Program sanity audit: Flying, self-spell cost reduction, and 1 ETB trigger.
+    assert_eq!(
+        marauder.triggered.len(),
+        1,
+        "Hollow Marauder must have 1 ETB triggered ability"
+    );
+
+    let low_mv_card = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let high_mv_card = compile_card(
+        &vocab,
+        "Air Elemental",
+        "Creature — Elemental",
+        Some("{3}{U}{U}"),
+        Some(("4", "4")),
+        "Flying",
+    );
+
+    // Scenario 1: BOB discards MV 2 (< 4) -> ALICE draws 1 card.
+    let mut g1 = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: marauder.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: low_mv_card,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 6),
+        ],
+    );
+    let alice_hand_before = hand_count(&g1, ALICE);
+    g1 = wave_b50_cast(
+        &g1,
+        ALICE,
+        object(&g1, 1).id(),
+        None,
+        &[(ManaType::Black, 1), (ManaType::Colourless, 6)],
+    );
+    g1 = resolve_top(&g1);
+    while !g1.execution().window().entries().is_empty() || g1.pending_decision().is_some() {
+        if let Some(pending) = g1.pending_decision() {
+            match pending.frame() {
+                RuleFrame::TriggerTarget(_) => {
+                    g1 = reply(
+                        &g1,
+                        DecisionReply::TriggerSlotTargets {
+                            slot_targets: vec![vec![TargetRef::Player(BOB)]],
+                            target_division: Vec::new(),
+                        },
+                    );
+                }
+                RuleFrame::ResolutionSelect(_) => {
+                    g1 = reply(
+                        &g1,
+                        DecisionReply::SelectResolution(vec![object(&g1, 2).id()]),
+                    );
+                }
+                other => panic!("unexpected decision in scenario 1: {other:?}"),
+            }
+        } else {
+            g1 = resolve_top(&g1);
+        }
+    }
+    assert_eq!(object(&g1, 2).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(
+        hand_count(&g1, ALICE),
+        alice_hand_before,
+        "ALICE must draw 1 card when BOB discards a card with mana value 2 (< 4)"
+    );
+
+    // Scenario 2: BOB discards MV 5 (>= 4) -> ALICE draws 0 cards.
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: marauder,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: high_mv_card,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 6),
+        ],
+    );
+    let alice_hand_before_2 = hand_count(&g2, ALICE);
+    g2 = wave_b50_cast(
+        &g2,
+        ALICE,
+        object(&g2, 1).id(),
+        None,
+        &[(ManaType::Black, 1), (ManaType::Colourless, 6)],
+    );
+    g2 = resolve_top(&g2);
+    while !g2.execution().window().entries().is_empty() || g2.pending_decision().is_some() {
+        if let Some(pending) = g2.pending_decision() {
+            match pending.frame() {
+                RuleFrame::TriggerTarget(_) => {
+                    g2 = reply(
+                        &g2,
+                        DecisionReply::TriggerSlotTargets {
+                            slot_targets: vec![vec![TargetRef::Player(BOB)]],
+                            target_division: Vec::new(),
+                        },
+                    );
+                }
+                RuleFrame::ResolutionSelect(_) => {
+                    g2 = reply(
+                        &g2,
+                        DecisionReply::SelectResolution(vec![object(&g2, 2).id()]),
+                    );
+                }
+                other => panic!("unexpected decision in scenario 2: {other:?}"),
+            }
+        } else {
+            g2 = resolve_top(&g2);
+        }
+    }
+    assert_eq!(object(&g2, 2).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(
+        hand_count(&g2, ALICE),
+        alice_hand_before_2 - 1,
+        "ALICE must draw 0 cards when BOB discards a card with mana value 5 (>= 4)"
     );
 }

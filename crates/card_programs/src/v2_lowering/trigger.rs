@@ -2214,6 +2214,9 @@ fn effects_reference_that_player(effects: &[v2::Effect]) -> bool {
                     v2::ForEachDomain::Player(p)
                     | v2::ForEachDomain::EachPlayerWhoCant(p)
                     | v2::ForEachDomain::EachPlayerWhoDoes(p) => player_ref_is_that_player(*p),
+                    v2::ForEachDomain::EachPlayerWhoDidntMoveMatching { player, filter } => {
+                        player_ref_is_that_player(*player) || filter_references_that_player(filter)
+                    }
                     v2::ForEachDomain::PlayersMatching(s) => subject_references_that_player(s),
                     v2::ForEachDomain::GraveyardWith(f)
                     | v2::ForEachDomain::Object(f)
