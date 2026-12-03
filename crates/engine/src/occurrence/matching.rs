@@ -261,6 +261,7 @@ fn activated_ability_matches_kind(
                     })
                 })
         }),
+        ActivatedAbilityKindFilter::ManaAbility => false,
     }
 }
 
@@ -4716,6 +4717,30 @@ pub(super) fn match_trigger_event(
                         occurrence: occurrence.id,
                         related_player: Some(actor),
                         related,
+                    });
+                }
+            } else if *kind == ActivatedAbilityKindFilter::ManaAbility
+                && let RulesOccurrence::ManaProduced { production, .. } = value
+            {
+                let actor = production.controller;
+                let source_ok = if *source_filter == ObjectFilter::any() {
+                    true
+                } else if let Some(view) = after
+                    .evaluated
+                    .get(production.source)
+                    .or_else(|| before.evaluated.get(production.source))
+                {
+                    matches_evaluated_permanent(*source_filter, source, controller, view, after)
+                } else if let Some(app) = after.appearance(production.source) {
+                    source_filter.matches_appearance_with_names(source, controller, &app, after)
+                } else {
+                    false
+                };
+                if player_matches(*relation, controller, actor, after) && source_ok {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(actor),
+                        related: TriggerRelated::ManaSource(production.source),
                     });
                 }
             }

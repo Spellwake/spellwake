@@ -2143,7 +2143,6 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::HighestNotedNumberForCardsNamed(_)
         | v2::ValueExpr::CardsRemovedFromDraftWithCardsNamed(_)
         | v2::ValueExpr::GreatestStoredResultsOfSameValue(_)
-        | v2::ValueExpr::ManaProducedBySubject(_)
         | v2::ValueExpr::LifeTotalBeforeDamage(_)
         | v2::ValueExpr::LoyaltyBeforeDamage(_)
         | v2::ValueExpr::ItemsRevealed(_)
@@ -2152,6 +2151,18 @@ pub(crate) fn lower_value_expr(
         | v2::ValueExpr::DamageDealtBySourceThisTurn { .. }
         | v2::ValueExpr::StickerCountOn { .. } => {
             Err(LoweringError::Unsupported("v2:stage4c:value"))
+        }
+        v2::ValueExpr::ManaProducedBySubject(subject) => {
+            let query = match subject.as_ref() {
+                v2::SubjectRef::SelfObject => ObjectQuery::Source,
+                _ => return Err(LoweringError::Unsupported("v2:stage4c:value")),
+            };
+            Ok(EngineValueExpr::StateTrackInt(Box::new(
+                spellwake_engine::toolbox::StateTrackKeySpec {
+                    scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(query)),
+                    name: "last_mana_produced".to_owned(),
+                },
+            )))
         }
         v2::ValueExpr::NotedTypesCount { subject, .. } => {
             let query = match subject.as_deref() {

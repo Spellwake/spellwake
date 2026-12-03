@@ -1528,6 +1528,8 @@ pub struct WaitingInstance {
     pub controller: SeatId,
     pub body: ExecutableBody,
     pub upkeep_keyword: Option<crate::program::UpkeepKeyword>,
+    /// Exact total mana produced by the causing mana ability when triggered by `ManaProduced`.
+    pub mana_produced: Option<RulesInteger>,
 }
 /// Execution keeps no duplicate controller; the real StackEntry controls the body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1540,6 +1542,8 @@ pub struct TriggerBinding {
     pub causes: TriggerCauseSet,
     pub source: SupportedAppearance,
     pub upkeep_keyword: Option<crate::program::UpkeepKeyword>,
+    /// Exact total mana produced by the causing mana ability when triggered by `ManaProduced`.
+    pub mana_produced: Option<RulesInteger>,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExecutionBindings {
@@ -1554,6 +1558,7 @@ impl WaitingInstance {
             causes: self.causes,
             source: self.source,
             upkeep_keyword: self.upkeep_keyword,
+            mana_produced: self.mana_produced,
         };
         (self.body, binding)
     }
@@ -2495,6 +2500,7 @@ impl TriggerState {
                         ))],
                     ),
                     upkeep_keyword: None,
+                    mana_produced: None,
                 };
                 self.next_instance = self
                     .next_instance
@@ -2880,6 +2886,26 @@ fn turned_face_up_x_for_causes(
         }
     }
     None
+}
+
+fn mana_produced_from_causes(
+    causes: &TriggerCauseSet,
+    occurrences: &[EventOccurrence],
+) -> Option<RulesInteger> {
+    let mut found = false;
+    let mut total = RulesInteger::from(0);
+    for member in causes.members() {
+        let Some(recorded) = occurrences.iter().find(|row| row.id == member.occurrence) else {
+            continue;
+        };
+        if let RulesOccurrence::ManaProduced { production, .. } = &recorded.value {
+            found = true;
+            for amount in production.produced.values() {
+                total = total.plus(amount);
+            }
+        }
+    }
+    found.then_some(total)
 }
 
 fn classify_triggering_cause(
@@ -3372,6 +3398,7 @@ impl TriggerState {
                             ) => Some(kw),
                             _ => None,
                         },
+                        mana_produced: mana_produced_from_causes(&causes, &event.occurrences),
                     };
                     self.next_instance = self
                         .next_instance
@@ -3481,6 +3508,7 @@ impl TriggerState {
                             controller: delay.controller,
                             body: delayed_body,
                             upkeep_keyword: None,
+                            mana_produced: None,
                         };
                         self.next_instance = self
                             .next_instance
@@ -3532,6 +3560,7 @@ impl TriggerState {
                         controller: cast.controller(),
                         body: ability.body,
                         upkeep_keyword: None,
+                        mana_produced: None,
                     };
                     self.next_instance = self
                         .next_instance
@@ -3604,6 +3633,7 @@ impl TriggerState {
                         ))],
                     ),
                     upkeep_keyword: None,
+                    mana_produced: None,
                 };
                 self.next_instance = self
                     .next_instance
@@ -3650,6 +3680,7 @@ impl TriggerState {
                             ))],
                         ),
                         upkeep_keyword: None,
+                        mana_produced: None,
                     };
                     self.next_instance = self
                         .next_instance
@@ -3705,6 +3736,7 @@ impl TriggerState {
                         controller: *player,
                         body: body.as_ref().clone(),
                         upkeep_keyword: None,
+                        mana_produced: None,
                     };
                     self.next_instance = self
                         .next_instance
@@ -3761,6 +3793,7 @@ impl TriggerState {
                         ))],
                     ),
                     upkeep_keyword: None,
+                    mana_produced: None,
                 };
                 self.next_instance = self
                     .next_instance
@@ -3798,6 +3831,7 @@ impl TriggerState {
                     controller: *controller,
                     body: instance_body,
                     upkeep_keyword: None,
+                    mana_produced: None,
                 };
                 self.next_instance = self
                     .next_instance
@@ -3846,6 +3880,7 @@ impl TriggerState {
                         ))],
                     ),
                     upkeep_keyword: None,
+                    mana_produced: None,
                 };
                 self.next_instance = self
                     .next_instance
@@ -3885,6 +3920,7 @@ impl TriggerState {
                             ))],
                         ),
                         upkeep_keyword: None,
+                        mana_produced: None,
                     };
                     self.next_instance = self
                         .next_instance
@@ -3941,6 +3977,7 @@ impl TriggerState {
                                         controller,
                                         body: body.as_ref().clone(),
                                         upkeep_keyword: None,
+                                        mana_produced: None,
                                     };
                                     self.next_instance = self
                                         .next_instance
@@ -3996,6 +4033,7 @@ impl TriggerState {
                         ))],
                     ),
                     upkeep_keyword: None,
+                    mana_produced: None,
                 };
                 self.next_instance = self
                     .next_instance
@@ -4166,6 +4204,7 @@ impl TriggerState {
                         controller,
                         body: delayed_body,
                         upkeep_keyword: None,
+                        mana_produced: None,
                     };
                     self.next_instance = self
                         .next_instance
@@ -4482,6 +4521,7 @@ impl TriggerState {
                         causes,
                         source: synth.clone(),
                         upkeep_keyword: None,
+                        mana_produced: None,
                     };
                     self.emblem_waiting.insert(
                         instance,

@@ -2523,6 +2523,7 @@ struct ExtractedTriggerHeaderConds {
     once_each_turn: bool,
     attacking_alone: bool,
     ability_non_mana_only: bool,
+    ability_mana_only: bool,
     ability_source_attached_host: bool,
     ability_source_filter: Option<v2::ObjectFilter>,
     except_first_draw_step: bool,
@@ -2625,6 +2626,7 @@ fn extract_trigger_header_conds(
             .iter()
             .all(|ev| matches!(ev, v2::TriggerEvent::AbilityActivated { .. }));
     let mut ability_non_mana_only = false;
+    let mut ability_mana_only = false;
     let mut ability_source_attached_host = false;
     let mut ability_source_filter = None;
     if all_ability_activated {
@@ -2635,6 +2637,19 @@ fn extract_trigger_header_conds(
             )
         });
         ability_non_mana_only = hit_nm.is_some();
+        rem = next_rem;
+
+        let (hit_mana, next_rem) = extract_conjunct(rem, &|c| {
+            matches!(
+                c,
+                v2::ConditionExpr::Not(inner)
+                    if matches!(
+                        inner.as_ref(),
+                        v2::ConditionExpr::Flag(v2::ConditionFlag::IsNotManaAbility)
+                    )
+            )
+        });
+        ability_mana_only = hit_mana.is_some();
         rem = next_rem;
 
         let (hit_src, next_rem) = extract_conjunct(rem, &|c| {
@@ -2898,6 +2913,7 @@ fn extract_trigger_header_conds(
         once_each_turn,
         attacking_alone,
         ability_non_mana_only,
+        ability_mana_only,
         ability_source_attached_host,
         ability_source_filter,
         except_first_draw_step,
@@ -3307,16 +3323,55 @@ fn lower_single_trigger_event(
                 if cleaned.predicates.len() != before_len {
                     filter_had_not_mana = true;
                 }
-                lower_object_filter(&cleaned, ctx)?
+                let is_bare_named_self = matches!(
+                    cleaned.predicates.as_slice(),
+                    [v2::FilterPredicate::NamedSelf]
+                ) && cleaned.all_types.is_empty()
+                    && cleaned.any_types.is_empty()
+                    && cleaned.forbidden_types.is_empty()
+                    && cleaned.required_supertypes.is_empty()
+                    && cleaned.forbidden_supertypes.is_empty()
+                    && cleaned.subtypes.is_empty()
+                    && cleaned.forbidden_subtypes.is_empty()
+                    && cleaned.any_colors.is_empty()
+                    && cleaned.forbidden_colors.is_empty()
+                    && cleaned.controller.is_none()
+                    && cleaned.owner.is_none()
+                    && cleaned.zones.is_empty()
+                    && cleaned.combat.is_none()
+                    && cleaned.tapped.is_none()
+                    && cleaned.token.is_none()
+                    && cleaned.required_keywords.is_empty()
+                    && cleaned.forbidden_keywords.is_empty()
+                    && cleaned.stat_bounds.is_empty()
+                    && cleaned.flags.is_empty();
+                if is_bare_named_self {
+                    // CR 201.5: "of this creature" / "of this permanent" refers to the
+                    // ability's source object itself, not another permanent sharing its name.
+                    ObjectFilter::self_object()
+                } else {
+                    lower_object_filter(&cleaned, ctx)?
+                }
             } else {
                 ObjectFilter::any()
+            };
+            let non_mana = *non_mana_only || extracted.ability_non_mana_only || filter_had_not_mana;
+            if extracted.ability_mana_only && non_mana {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:flag:is-not-mana-ability",
+                ));
+            }
+            let kind = if extracted.ability_mana_only {
+                ActivatedAbilityKindFilter::ManaAbility
+            } else {
+                ActivatedAbilityKindFilter::Any
             };
             let mut spec = EngineTriggerSpec::new(EngineTriggerEvent::AbilityActivated {
                 player: rel,
                 source_filter,
-                kind: ActivatedAbilityKindFilter::Any,
+                kind,
             });
-            if *non_mana_only || extracted.ability_non_mana_only || filter_had_not_mana {
+            if non_mana {
                 spec = spec
                     .only_if(spellwake_engine::toolbox::ConditionExpr::TriggeringAbilityNotMana);
             }
