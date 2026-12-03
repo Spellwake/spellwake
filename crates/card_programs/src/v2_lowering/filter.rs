@@ -161,9 +161,7 @@ fn single_subtype_to_selector(sub: SingleSubtype) -> LowerResult<SelectorSubtype
         SingleSubtype::Enchantment(et) => Ok(SelectorSubtype::Enchantment(et)),
         SingleSubtype::Planeswalker(pw) => Ok(SelectorSubtype::Planeswalker(pw)),
         SingleSubtype::Aura => Ok(SelectorSubtype::Aura),
-        SingleSubtype::Spell(_) => Err(LoweringError::Unsupported(
-            "v2:selector:spell-subtype-on-permanent",
-        )),
+        SingleSubtype::Spell(sp) => Ok(SelectorSubtype::Spell(sp)),
     }
 }
 

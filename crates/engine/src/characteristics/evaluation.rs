@@ -1843,6 +1843,7 @@ fn selector_subtype_matches(sub: SelectorSubtype, object: &ObjectCharacteristics
         SelectorSubtype::Artifact(kind) => object.current_artifact_subtypes.contains(&kind),
         SelectorSubtype::Enchantment(kind) => object.current_enchantment_subtypes.contains(&kind),
         SelectorSubtype::Planeswalker(kind) => object.current_planeswalker_subtypes.contains(&kind),
+        SelectorSubtype::Spell(kind) => object.current_spell_subtypes.contains(&kind),
         SelectorSubtype::Aura => {
             matches!(
                 object.attachment_kind,

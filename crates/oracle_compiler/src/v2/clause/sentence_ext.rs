@@ -2040,13 +2040,49 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     }
                     let prior_slice = &ts.tokens[ts.pos..prior_end];
                     let mut prior_ts = ts.sub_stream(prior_slice, ParseStage::Effect);
-                    if parse_player_verb_frame(&mut prior_ts, p).is_ok() && prior_ts.is_eof() {
+                    if let Ok((prior_effects, _)) = parse_player_verb_frame(&mut prior_ts, p)
+                        && prior_ts.is_eof()
+                    {
                         ts.commit_substream_eof(comma_idx + 1, &prior_ts);
                         if let Ok(body) = try_parse(ts, parse_sentence_top) {
-                            return Ok(vec![Effect::ForEach {
-                                over: ForEachDomain::EachPlayerWhoCant(p),
-                                body,
-                            }]);
+                            let over = match prior_effects.as_slice() {
+                                [
+                                    Effect::ZoneOp {
+                                        op:
+                                            crate::v2::ir::ZoneOpKind::Discard { .. }
+                                            | crate::v2::ir::ZoneOpKind::Sacrifice
+                                            | crate::v2::ir::ZoneOpKind::Exile { .. }
+                                            | crate::v2::ir::ZoneOpKind::Move,
+                                        subject: SubjectRef::Group(filter),
+                                        ..
+                                    },
+                                ] if !filter.all_types.is_empty()
+                                    || !filter.any_types.is_empty()
+                                    || !filter.forbidden_types.is_empty()
+                                    || !filter.required_supertypes.is_empty()
+                                    || !filter.forbidden_supertypes.is_empty()
+                                    || !filter.subtypes.is_empty()
+                                    || !filter.forbidden_subtypes.is_empty()
+                                    || !filter.any_colors.is_empty()
+                                    || !filter.forbidden_colors.is_empty()
+                                    || filter.color_arity.is_some()
+                                    || !filter.required_keywords.is_empty()
+                                    || !filter.forbidden_keywords.is_empty()
+                                    || !filter.stat_bounds.is_empty()
+                                    || !filter.flags.is_empty()
+                                    || !filter.predicates.is_empty()
+                                    || filter.tapped.is_some()
+                                    || filter.token.is_some()
+                                    || filter.combat.is_some() =>
+                                {
+                                    ForEachDomain::EachPlayerWhoDidntMoveMatching {
+                                        player: p,
+                                        filter: filter.clone(),
+                                    }
+                                }
+                                _ => ForEachDomain::EachPlayerWhoCant(p),
+                            };
+                            return Ok(vec![Effect::ForEach { over, body }]);
                         }
                     }
                 }

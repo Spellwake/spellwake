@@ -1,6 +1,122 @@
 //! Spell casting validation, cost payment, and stack placement.
 use super::*;
 
+impl EffectWindow {
+    /// Checks active battlefield and temporary `GrantSpellAbility { grant: Flashback(_) }`
+    /// rules matching `spell` in `actor`'s graveyard. Returns `Some(None)` when flashback cost
+    /// equals the card's mana cost, `Some(Some(cost))` for an explicit flashback cost, or `None`.
+    fn static_granted_flashback_cost(
+        &self,
+        spell: ObjectId,
+        actor: SeatId,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Option<Option<ManaCost>> {
+        let cand = evaluated.get(spell)?;
+        if cand.zone != ObjectZone::Graveyard(actor) {
+            return None;
+        }
+        let empty_subtypes = BTreeSet::new();
+        let mut found: Option<Option<ManaCost>> = None;
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(p_ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::CastPermission {
+                    permission:
+                        crate::characteristics::CastPermissionRule::GrantSpellAbility {
+                            any_player,
+                            matching,
+                            grant,
+                        },
+                    ..
+                } = ab
+                else {
+                    continue;
+                };
+                let crate::characteristics::GrantedSpellKeyword::Flashback(cost_opt) =
+                    grant.as_ref()
+                else {
+                    continue;
+                };
+                if !*any_player && p_ctrl != actor {
+                    continue;
+                }
+                if matching.cast_zone != crate::program::SpellCastZoneFilter::Any
+                    && matching.cast_zone != crate::program::SpellCastZoneFilter::Graveyard
+                {
+                    continue;
+                }
+                if !self.matches_object_filter(
+                    matching.object,
+                    cand,
+                    p_ctrl,
+                    Some(perm.object),
+                    &empty_subtypes,
+                    evaluated,
+                ) {
+                    continue;
+                }
+                match (&found, cost_opt) {
+                    (None, _) => found = Some(cost_opt.clone()),
+                    (Some(None), Some(_)) => found = Some(cost_opt.clone()),
+                    _ => {}
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            let crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. } = &active.rule
+            else {
+                continue;
+            };
+            let crate::characteristics::StaticContinuousAbility::CastPermission {
+                permission:
+                    crate::characteristics::CastPermissionRule::GrantSpellAbility {
+                        any_player,
+                        matching,
+                        grant,
+                    },
+                ..
+            } = ability.as_ref()
+            else {
+                continue;
+            };
+            let crate::characteristics::GrantedSpellKeyword::Flashback(cost_opt) = grant.as_ref()
+            else {
+                continue;
+            };
+            if !*any_player && active.controller != actor {
+                continue;
+            }
+            if matching.cast_zone != crate::program::SpellCastZoneFilter::Any
+                && matching.cast_zone != crate::program::SpellCastZoneFilter::Graveyard
+            {
+                continue;
+            }
+            if !self.matches_object_filter(
+                matching.object,
+                cand,
+                active.controller,
+                active.source_object,
+                &empty_subtypes,
+                evaluated,
+            ) {
+                continue;
+            }
+            match (&found, cost_opt) {
+                (None, _) => found = Some(cost_opt.clone()),
+                (Some(None), Some(_)) => found = Some(cost_opt.clone()),
+                _ => {}
+            }
+        }
+        found
+    }
+}
+
 /// Extract a hybrid or Phyrexian mana symbol encoded inside `ConditionalCastCost::EvokeExtra`.
 pub(super) fn evoke_hybrid_symbol(
     cost: &crate::activated::ExtraActivationCost,
@@ -439,11 +555,24 @@ impl EffectWindow {
         let granted_flashback_by_keyword = may_pay_flashback
             && graveyard_view
                 .is_some_and(|v| v.has_keyword(KeywordAbility::FlashbackEqualToManaCost));
+        let static_granted_flashback: Option<Option<ManaCost>> = if may_pay_flashback {
+            pre_eval
+                .as_ref()
+                .and_then(|ev| self.static_granted_flashback_cost(spell, actor, ev))
+        } else {
+            None
+        };
         let granted_flashback = (may_pay_flashback
             && self.has_granted_flashback(spell, actor)
             && definition
                 .is_some_and(|p| p.has_type(CardType::Instant) || p.has_type(CardType::Sorcery)))
-            || granted_flashback_by_keyword;
+            || granted_flashback_by_keyword
+            || static_granted_flashback.is_some();
+        let granted_flashback_override_cost = self
+            .granted_flashback_costs
+            .get(&spell)
+            .cloned()
+            .or_else(|| static_granted_flashback.flatten());
         if payment.use_granted_flashback
             && (!granted_flashback
                 || payment.use_alternative
@@ -2930,7 +3059,7 @@ impl EffectWindow {
         } else if let Some(gy_mana) = via_gy_alt_cost {
             gy_mana.clone()
         } else if via_granted_flashback
-            && let Some(override_cost) = self.granted_flashback_costs.get(&spell)
+            && let Some(override_cost) = granted_flashback_override_cost.as_ref()
         {
             override_cost.clone()
         } else if via_printed_flashback
@@ -3008,7 +3137,7 @@ impl EffectWindow {
             && via_gy_alt_cost.is_none()
             && source.face_down().is_none()
             && !via_printed_flashback
-            && !(via_granted_flashback && self.granted_flashback_costs.contains_key(&spell))
+            && !(via_granted_flashback && granted_flashback_override_cost.is_some())
             && !from_foretell
             && !from_plot
             && (!payment.use_alternative || via_granted_escape)
@@ -3059,7 +3188,7 @@ impl EffectWindow {
             *x_symbols
         } else if via_printed_flashback {
             program.flashback_x_mana_symbols
-        } else if via_granted_flashback && self.granted_flashback_costs.contains_key(&spell) {
+        } else if via_granted_flashback && granted_flashback_override_cost.is_some() {
             0
         } else if payment.use_alternative
             && let Some(

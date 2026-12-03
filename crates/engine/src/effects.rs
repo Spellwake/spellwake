@@ -7763,6 +7763,7 @@ impl EffectWindow {
             artifacts,
             enchantments,
             planeswalkers,
+            spells,
             colors,
             is_aura,
         ) = if let Some(view) = evaluated.get(object) {
@@ -7774,6 +7775,7 @@ impl EffectWindow {
                 view.current_artifact_subtypes.clone(),
                 view.current_enchantment_subtypes.clone(),
                 view.current_planeswalker_subtypes.clone(),
+                view.current_spell_subtypes.clone(),
                 view.current_colors.clone(),
                 matches!(
                     view.attachment_kind,
@@ -7789,6 +7791,7 @@ impl EffectWindow {
                 prog.artifact_subtypes.clone(),
                 prog.enchantment_subtypes.clone(),
                 prog.planeswalker_subtypes.clone(),
+                prog.spell_subtypes.clone(),
                 prog.defined_colors(),
                 matches!(
                     prog.permanent().and_then(|perm| perm.attachment),
@@ -7851,6 +7854,7 @@ impl EffectWindow {
                 SelectorSubtype::Artifact(s) => artifacts.contains(&s),
                 SelectorSubtype::Enchantment(s) => enchantments.contains(&s),
                 SelectorSubtype::Planeswalker(s) => planeswalkers.contains(&s),
+                SelectorSubtype::Spell(s) => spells.contains(&s),
                 SelectorSubtype::Aura => is_aura,
             }
         };
