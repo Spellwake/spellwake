@@ -40,6 +40,7 @@ fn madness_projects_private_replacement_choices_and_replays_the_paid_exile_cast(
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::Mandatory,
         from_zone: None,
+        exclude_from_zone: None,
         cast_from_exile: false,
     });
     let land = Program::land(

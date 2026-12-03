@@ -3640,6 +3640,10 @@ impl EffectWindow {
                             if attack.defending_planeswalker.is_none() {
                                 self.characteristics
                                     .record_attacked_player(ctrl, attack.defender);
+                                self.characteristics.record_attacked_by_object_this_turn(
+                                    attack.defender,
+                                    attack.attacker,
+                                );
                                 self.characteristics
                                     .players_attacked_this_step
                                     .insert(attack.defender);
