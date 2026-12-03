@@ -1006,19 +1006,56 @@ impl EffectWindow {
             }
             PlayerSelector::OwnersOf(query) => {
                 for id in self.eval_object_query_at(controller, entry, query, cursor)? {
-                    if let Some(obj) = self.window.cards().get(id) {
-                        out.push(obj.owner());
+                    let owner = self
+                        .window
+                        .cards()
+                        .get(id)
+                        .map(GameObject::owner)
+                        .or_else(|| {
+                            cursor.and_then(|cur| {
+                                cur.results
+                                    .last_action_lki
+                                    .iter()
+                                    .find(|c| c.object == id)
+                                    .map(|c| c.owner)
+                                    .or_else(|| {
+                                        cur.results
+                                            .last_action_snapshots
+                                            .iter()
+                                            .find(|s| s.object == id)
+                                            .map(|s| s.owner)
+                                    })
+                            })
+                        });
+                    if let Some(seat) = owner {
+                        out.push(seat);
                     }
                 }
             }
             PlayerSelector::ControllersOf(query) => {
                 let eval = self.evaluated_characteristics()?;
                 for id in self.eval_object_query_at(controller, entry, query, cursor)? {
-                    if let Some(seat) = eval
+                    let seat = eval
                         .get(id)
                         .and_then(|c| c.controller)
-                        .or_else(|| self.window.cards().get(id).map(GameObject::owner))
-                    {
+                        .or_else(|| {
+                            cursor.and_then(|cur| {
+                                cur.results
+                                    .last_action_lki
+                                    .iter()
+                                    .find(|c| c.object == id)
+                                    .and_then(|c| c.controller)
+                                    .or_else(|| {
+                                        cur.results
+                                            .last_action_snapshots
+                                            .iter()
+                                            .find(|s| s.object == id)
+                                            .map(|s| s.controller)
+                                    })
+                            })
+                        })
+                        .or_else(|| self.window.cards().get(id).map(GameObject::owner));
+                    if let Some(seat) = seat {
                         out.push(seat);
                     }
                 }
@@ -2031,11 +2068,18 @@ impl EffectWindow {
                         .iter()
                         .enumerate()
                         .map(|(idx, &id)| {
+                            let lki = cur.results.last_action_lki.iter().find(|c| c.object == id);
                             let snap = snaps
                                 .iter()
                                 .find(|s| s.object == id)
-                                .or_else(|| snaps.get(idx));
-                            (Some(id), None, snap)
+                                .or_else(|| snaps.get(idx))
+                                .or_else(|| {
+                                    cur.results
+                                        .last_action_snapshots
+                                        .iter()
+                                        .find(|s| s.object == id)
+                                });
+                            (Some(id), lki, snap)
                         })
                         .collect());
                 }

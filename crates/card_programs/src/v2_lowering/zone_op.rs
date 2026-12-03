@@ -3134,7 +3134,18 @@ fn lower_exile_until_reveal(
         },
     };
     let scanned_slot = ctx.alloc_binding()?;
-    let mut exile_spec = ZoneOpSpec::move_all(source, EngineZoneDest::exile());
+    let scan_dest = if matches!(
+        to,
+        Some(v2::ZoneDest {
+            zone: v2::ZoneKind::Exile,
+            ..
+        })
+    ) {
+        EngineZoneDest::exile()
+    } else {
+        EngineZoneDest::RevealOnly
+    };
+    let mut exile_spec = ZoneOpSpec::move_all(source, scan_dest);
     exile_spec.bind_moved = Some(scanned_slot);
     acc.push(Instruction::ZoneOp(Box::new(exile_spec)));
 
