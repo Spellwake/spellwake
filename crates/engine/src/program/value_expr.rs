@@ -826,11 +826,13 @@ pub enum TurnEventMetric {
     CardsCycled,
     /// `1` if the player has completed the named dungeon this game, else `0` (e.g. Acererak the Archlich).
     CompletedNamedDungeon(crate::characteristics::DungeonId),
-    /// Total damage dealt to the player this turn, optionally filtered by combat/noncombat and source.
+    /// Total damage dealt to the player (or any recipient when `any_recipient` is true) this turn,
+    /// optionally filtered by combat/noncombat and source.
     DamageDealtToPlayer {
         combat_only: bool,
         noncombat_only: bool,
         source_filter: Option<Box<ObjectFilter>>,
+        any_recipient: bool,
     },
     /// Total damage dealt to `subject` this turn by sources matching `source_filter`.
     DamageDealtToObject {

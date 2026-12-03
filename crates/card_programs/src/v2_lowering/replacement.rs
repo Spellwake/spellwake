@@ -1043,7 +1043,7 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::PermanentTappedManaMultiply { .. }
         | v2::Replacement::SpellOrAbilityLifeGainBecomesLoss
         | v2::Replacement::Rule(v2::ReplacementRuleKind::ManaOverride(_)) => {
-            let static_ability = lower_replacement_to_static_ability(rep, ctx)?;
+            let static_ability = lower_replacement_to_static_ability_inner(rep, true, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::temporary_static(static_ability),
@@ -1082,7 +1082,7 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::TriggerOnPlayerDrawAdditional { .. }
         | v2::Replacement::ConniveInstead { .. }
         | v2::Replacement::EntersWithFewerCounters { .. } => {
-            if let Ok(static_ability) = lower_replacement_to_static_ability(rep, ctx) {
+            if let Ok(static_ability) = lower_replacement_to_static_ability_inner(rep, true, ctx) {
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::temporary_rule(
                         TemporaryRuleKind::temporary_static(static_ability),
@@ -1664,7 +1664,12 @@ fn lower_replacement_with_condition(
             "v2:replacement-trigger-on-player-draw-additional",
         )),
         v2::Replacement::ConniveInstead { .. } => {
-            Err(LoweringError::Unsupported("v2:replacement-connive-instead"))
+            let ability = lower_replacement_to_static_ability(rep, ctx)?;
+            let cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            push_static_ability(program, ability, cond)
         }
         v2::Replacement::SpellOrAbilityLifeGainBecomesLoss => {
             let ability = lower_replacement_to_static_ability(rep, ctx)?;
@@ -4984,6 +4989,14 @@ fn lower_replacement_to_static_ability(
     rep: &v2::Replacement,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<StaticContinuousAbility> {
+    lower_replacement_to_static_ability_inner(rep, false, ctx)
+}
+
+fn lower_replacement_to_static_ability_inner(
+    rep: &v2::Replacement,
+    allow_chosen_x: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<StaticContinuousAbility> {
     match rep {
         v2::Replacement::LoseLifeInsteadOfGain(player) => {
             let rel = lower_replacement_player_relation(*player)?;
@@ -5322,7 +5335,7 @@ fn lower_replacement_to_static_ability(
             })
         }
         v2::Replacement::DamageRule(damage_rep) => {
-            let rule = lower_damage_replacement_rule(damage_rep, ctx)?;
+            let rule = lower_damage_replacement_rule(damage_rep, allow_chosen_x, ctx)?;
             Ok(StaticContinuousAbility::DamageRule {
                 id: ctx.alloc_static_id(),
                 rule,
@@ -5579,6 +5592,41 @@ fn lower_replacement_to_static_ability(
         v2::Replacement::Rule(v2::ReplacementRuleKind::ManaOverride(mc)) => {
             lower_mana_override_static(mc, ctx)
         }
+        v2::Replacement::ConniveInstead { filter, instead } => {
+            let is_trailing_connive = instead.len() >= 2
+                && matches!(
+                    instead.last(),
+                    Some(v2::Effect::MutateObject {
+                        mutation: v2::ObjectMutation::Connive(_),
+                        ..
+                    })
+                );
+            if !is_trailing_connive {
+                return Err(LoweringError::Unsupported("v2:replacement-connive-instead"));
+            }
+            let ef = lower_object_filter(filter, ctx)?;
+            let mut sub_ctx = LowerCtx::new(ctx.vocab, ctx.face_name, ctx.face_name);
+            sub_ctx.in_trigger = true;
+            let mut sub_acc = BodyAcc::new();
+            crate::v2_lowering::effect::lower_effects_into(
+                &instead[..instead.len() - 1],
+                &mut sub_acc,
+                &mut sub_ctx,
+            )?;
+            if sub_acc.target_set || sub_acc.instructions.is_empty() {
+                return Err(LoweringError::Unsupported("v2:replacement-connive-instead"));
+            }
+            let body = ExecutableBody::new(BodyTarget::None, sub_acc.instructions);
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::Connive { filter: ef },
+                condition: None,
+                action: StaticReplacementAction::ReplaceWithBody {
+                    optional: false,
+                    body: Box::new(body),
+                },
+            })
+        }
         _ => Err(LoweringError::Unsupported(
             "v2:replacement-not-static-ability",
         )),
@@ -5602,7 +5650,7 @@ fn lower_damage_replacement_into_program(
             .insert(KeywordAbility::DamageCannotBePrevented);
         return Ok(());
     }
-    let rule = lower_damage_replacement_rule(damage_rep, ctx)?;
+    let rule = lower_damage_replacement_rule(damage_rep, false, ctx)?;
     let cond = match condition {
         Some(c) => Some(lower_static_source_condition(c, ctx)?),
         None => None,
@@ -5619,6 +5667,7 @@ fn lower_damage_replacement_into_program(
 
 fn lower_damage_replacement_rule(
     damage_rep: &v2::DamageReplacement,
+    allow_chosen_x: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<StaticDamageRule> {
     match damage_rep {
@@ -5633,7 +5682,7 @@ fn lower_damage_replacement_rule(
                 None => StaticDamageRecipient::Any,
             };
             let expr = lower_value_expr(add, ctx)?;
-            if !expr.is_world_evaluable() {
+            if !expr.is_world_evaluable() && !(allow_chosen_x && expr.is_entry_world_evaluable()) {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-damage-dynamic-nonworld",
                 ));
@@ -5668,7 +5717,9 @@ fn lower_damage_replacement_rule(
                 StaticDamageOp::Add(n_u8)
             } else {
                 let expr = lower_value_expr(add, ctx)?;
-                if !expr.is_world_evaluable() {
+                if !expr.is_world_evaluable()
+                    && !(allow_chosen_x && expr.is_entry_world_evaluable())
+                {
                     return Err(LoweringError::Unsupported(
                         "v2:replacement-damage-noncombat-nonworld",
                     ));
@@ -6299,9 +6350,23 @@ fn lower_damage_replacement_rule(
         v2::DamageReplacement::ReplaceNext { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-damage-replace-next",
         )),
-        v2::DamageReplacement::FloorNoncombatDamageToSelfPower { .. } => Err(
-            LoweringError::Unsupported("v2:replacement-damage-floor-noncombat-self-power"),
-        ),
+        v2::DamageReplacement::FloorNoncombatDamageToSelfPower { source } => {
+            let mut src_for_damage = source.clone();
+            if src_for_damage.any_types.is_empty() && src_for_damage.all_types.is_empty() {
+                src_for_damage.any_permanent = false;
+            }
+            let (src_flt, src_ctrl) = lower_damage_source_filter(Some(&src_for_damage), ctx)?;
+            Ok(StaticDamageRule::ModifyDamage {
+                source: src_flt,
+                source_controller: src_ctrl,
+                recipient: StaticDamageRecipient::Opponents,
+                kind: StaticDamageKind::NoncombatOnly,
+                op: StaticDamageOp::FloorToExpr(Box::new(EngineValueExpr::ObjectStat {
+                    subject: spellwake_engine::program::ValueObjectRef::AbilitySource,
+                    stat: spellwake_engine::program::ObjectStatKind::Power,
+                })),
+            })
+        }
     }
 }
 
@@ -9613,6 +9678,7 @@ pub(super) fn lower_damage_recipient(
         ) => Ok(StaticDamageRecipient::AttachedHost),
         v2::SubjectRef::Player(p) => match p {
             v2::PlayerRef::You => Ok(StaticDamageRecipient::Controller),
+            v2::PlayerRef::EnchantedPlayer => Ok(StaticDamageRecipient::AttachedHost),
             v2::PlayerRef::AnyOpponent
             | v2::PlayerRef::EachOpponent
             | v2::PlayerRef::EachOtherPlayer
@@ -9981,7 +10047,11 @@ fn damage_redirect_any_target_compound(subj: &v2::SubjectRef) -> Option<bool> {
             else {
                 return None;
             };
-            if !is_plain_damage_recipient_filter(filter) {
+            let mut clean_filter = (**filter).clone();
+            if *another {
+                clean_filter.flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+            }
+            if !is_plain_damage_recipient_filter(&clean_filter) {
                 return None;
             }
             let creature_pw = spellwake_oracle_compiler::ast::CardTypeMask::CREATURE.0
