@@ -3002,6 +3002,28 @@ fn strip_ability_word_prefix(line: &str) -> String {
     let Some((prefix, rest)) = line.split_once(" \u{2014} ") else {
         return line.to_string();
     };
+    // CR 702.179e: `Max speed — <ability>` is a rules-bearing prefix, NOT a flavor ability word.
+    // Rewrite static max-speed lines to `As long as you have max speed, <rest>` so they flow
+    // through the standard conditional-static parser instead of applying unconditionally.
+    if prefix.trim().eq_ignore_ascii_case("max speed") {
+        let body = rest.trim();
+        let body_low = body.to_ascii_lowercase();
+        let is_trigger = body_low.starts_with("when ")
+            || body_low.starts_with("whenever ")
+            || body_low.starts_with("at ");
+        let is_activated = body.contains(':');
+        if !is_trigger && !is_activated && !body.is_empty() {
+            let mut chars = body.chars();
+            let lowered = match chars.next() {
+                Some(ch) if ch.is_ascii_uppercase() => {
+                    format!("{}{}", ch.to_ascii_lowercase(), chars.as_str())
+                }
+                _ => body.to_string(),
+            };
+            return format!("As long as you have max speed, {lowered}");
+        }
+        return body.to_string();
+    }
     let p = prefix.trim();
     if p.is_empty() || p.len() > 50 || p.contains('{') || p.contains('+') {
         return line.to_string();
