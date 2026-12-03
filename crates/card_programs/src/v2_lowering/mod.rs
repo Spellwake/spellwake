@@ -11201,4 +11201,66 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             }
         }
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_b48_corpus_unlocks() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = [
+            "Ojer Axonil, Deepest Might // Temple of Power",
+            "Taii Wakeen, Perfect Shot",
+            "Curse of Bloodletting",
+            "Captain's Maneuver",
+            "Leader, Super-Genius",
+        ];
+        for name in names {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let dbg = format!("{prog:?}");
+            match name {
+                "Ojer Axonil, Deepest Might // Temple of Power" => {
+                    assert!(
+                        dbg.contains("FloorToExpr")
+                            && dbg.contains("any_recipient: true")
+                            && !dbg.contains("CardTypeMask(63)"),
+                        "Ojer Axonil: expected FloorToExpr, any_recipient: true, and non-permanent-restricted red source filter"
+                    );
+                }
+                "Taii Wakeen, Perfect Shot" => {
+                    assert!(
+                        dbg.contains("AddExpr(EventValue(ChosenX))")
+                            && dbg.contains("NoncombatOnly"),
+                        "Taii Wakeen: expected temporary NoncombatOnly AddExpr(ChosenX)"
+                    );
+                }
+                "Curse of Bloodletting" => {
+                    assert!(
+                        dbg.contains("Aura(Player)") && dbg.contains("recipient: AttachedHost"),
+                        "Curse of Bloodletting: expected Aura(Player) with AttachedHost Multiply(2)"
+                    );
+                }
+                "Captain's Maneuver" => {
+                    assert!(
+                        dbg.contains("RedirectNextDamage") && dbg.contains("DistinctFromSlot(0)"),
+                        "Captain's Maneuver: expected dual-target RedirectNextDamage with DistinctFromSlot(0)"
+                    );
+                }
+                "Leader, Super-Genius" => {
+                    assert!(
+                        dbg.contains("event: Connive") && dbg.contains("ReplaceWithBody"),
+                        "Leader, Super-Genius: expected ReplaceableEvent::Connive with ReplaceWithBody"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
 }

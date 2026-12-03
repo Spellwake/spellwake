@@ -607,6 +607,9 @@ pub enum StaticDamageOp {
     CapAt(u8),
     /// Replace any positive damage amount with a fixed amount (CR 614.1a, e.g. Equal Treatment).
     SetTo(u8),
+    /// Dynamic damage floor evaluated from world state: if positive damage is less than the floor,
+    /// replace it with the floor (CR 614.1a, e.g. Ojer Axonil).
+    FloorToExpr(Box<crate::program::ValueExpr>),
     Multiply(u8),
     PreventAll,
     PreventUpTo(u8),
@@ -822,6 +825,10 @@ pub enum ReplaceableEvent {
     /// Spell-copying replacement when a player matching `player` would copy a spell one or more times (CR 614.1 / 707.10, e.g. Twinning Staff).
     CopySpell {
         player: crate::program::AffectedPlayers,
+    },
+    /// Connive replacement when a permanent matching `filter` would connive (CR 614.1a / 701.47, e.g. Leader, Super-Genius).
+    Connive {
+        filter: crate::program::ObjectFilter,
     },
 }
 
@@ -2033,7 +2040,9 @@ impl StaticContinuousAbility {
                         filter.rewrite_creature_type(change.from, change.to);
                     }
                     match op {
-                        StaticDamageOp::AddExpr(expr) | StaticDamageOp::PreventUpToExpr(expr) => {
+                        StaticDamageOp::AddExpr(expr)
+                        | StaticDamageOp::FloorToExpr(expr)
+                        | StaticDamageOp::PreventUpToExpr(expr) => {
                             expr.rewrite_creature_type(change.from, change.to);
                         }
                         StaticDamageOp::ReplaceWithBody(body) => {
@@ -2067,6 +2076,7 @@ impl StaticContinuousAbility {
                     crate::characteristics::text::static_source_condition(change, cond);
                 }
                 if let ReplaceableEvent::Explore { filter }
+                | ReplaceableEvent::Connive { filter }
                 | ReplaceableEvent::Untap { filter }
                 | ReplaceableEvent::Destroy { filter } = event
                 {
@@ -2434,6 +2444,7 @@ impl StaticContinuousAbility {
                         }
                         match op {
                             StaticDamageOp::AddExpr(expr)
+                            | StaticDamageOp::FloorToExpr(expr)
                             | StaticDamageOp::PreventUpToExpr(expr) => {
                                 if !expr.is_chosen_x() {
                                     expr.validate_world_condition(vocabulary).map_err(|_| {
@@ -2553,6 +2564,7 @@ impl StaticContinuousAbility {
                 ..
             } => {
                 if let ReplaceableEvent::Explore { filter }
+                | ReplaceableEvent::Connive { filter }
                 | ReplaceableEvent::Untap { filter }
                 | ReplaceableEvent::Destroy { filter } = event
                 {

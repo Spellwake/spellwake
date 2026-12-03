@@ -91382,3 +91382,560 @@ fn wave_a42_repeatable_die_roll_loop_delina_wild_mage() {
         "Both Delina copy tokens must be exiled at end of combat"
     );
 }
+
+#[test]
+fn wave_b48_dynamic_floor_damage_ojer_axonil_live_gameplay() {
+    let vocab = test_vocab();
+    let ojer = compile_card(
+        &vocab,
+        "Ojer Axonil, Deepest Might",
+        "Legendary Creature — God",
+        Some("{2}{R}{R}"),
+        Some(("4", "4")),
+        "Trample\nIf a red source you control would deal an amount of noncombat damage less than Ojer Axonil's power to an opponent, that source deals damage equal to Ojer Axonil's power instead.",
+    );
+    let temple = compile_card(
+        &vocab,
+        "Temple of Power",
+        "Land",
+        None,
+        None,
+        "{T}: Add {R}.\n{2}{R}, {T}: Transform this land. Activate only if red sources you controlled dealt 4 or more noncombat damage this turn and only as a sorcery.",
+    );
+    let ping = compile_card(
+        &vocab,
+        "Spark Ping",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Spark Ping deals 1 damage to any target.",
+    );
+    let big_burn = compile_card(
+        &vocab,
+        "Lava Blast",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Lava Blast deals 5 damage to any target.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ojer,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: temple,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ping,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: big_burn,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 5), (ALICE, ManaType::Colourless, 2)],
+    );
+
+    // Temple of Power transform activation must be rejected before 4 noncombat red damage is dealt.
+    let temple_id = object(&g, 2).id();
+    let temple_act = g
+        .execution()
+        .current_characteristics(temple_id)
+        .expect("eval")
+        .expect("chars")
+        .printed_text
+        .activated
+        .first()
+        .expect("transform activation")
+        .id;
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateWithRestrictedMana {
+                source: temple_id,
+                ability: temple_act,
+                granting_effect: None,
+                origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+                chosen_x: None,
+                payment: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                restricted_mana: Vec::new(),
+            },
+        })
+        .is_err(),
+        "Temple of Power must reject transform activation before red sources dealt 4 noncombat damage"
+    );
+
+    // Cast 1-damage red instant at Bob -> Ojer Axonil floors it to power 4 (20 -> 16).
+    let ping_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ping_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Ojer Axonil must replace 1 noncombat red damage to an opponent with its power (4)"
+    );
+
+    // Now that a red instant dealt 4 noncombat damage this turn, Temple of Power's restriction is met.
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateWithRestrictedMana {
+                source: temple_id,
+                ability: temple_act,
+                granting_effect: None,
+                origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+                chosen_x: None,
+                payment: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                restricted_mana: Vec::new(),
+            },
+        })
+        .is_ok(),
+        "Temple of Power must allow transform activation after red sources dealt 4 noncombat damage"
+    );
+
+    // Cast 5-damage red sorcery at Bob -> 5 >= Ojer Axonil's power (4), so it stays 5 (16 -> 11).
+    let burn_id = object(&g, 4).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: burn_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        11.into(),
+        "Ojer Axonil must not reduce 5 noncombat damage when its power is 4"
+    );
+}
+
+#[test]
+fn wave_b48_chosen_x_temp_damage_taii_wakeen_live_gameplay() {
+    let vocab = test_vocab();
+    let taii = compile_card(
+        &vocab,
+        "Taii Wakeen, Perfect Shot",
+        "Legendary Creature — Human Mercenary",
+        Some("{R}{W}"),
+        Some(("2", "3")),
+        "Whenever a source you control deals noncombat damage to a creature equal to that creature's toughness, draw a card.\n{X}, {T}: If a source you control would deal noncombat damage to a permanent or player this turn, it deals that much damage plus X instead.",
+    );
+    let ping = compile_card(
+        &vocab,
+        "Spark Ping",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Spark Ping deals 1 damage to any target.",
+    );
+
+    let fervor = compile_card(
+        &vocab,
+        "Fervor",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "Creatures you control have haste.",
+    );
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: taii,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ping,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fervor,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 3)],
+    );
+
+    // Activate Taii Wakeen's {X}, {T} ability with X = 3.
+    let taii_id = object(&g, 1).id();
+    let taii_act = g
+        .execution()
+        .current_characteristics(taii_id)
+        .expect("eval")
+        .expect("chars")
+        .printed_text
+        .activated
+        .first()
+        .expect("Taii Wakeen activated ability")
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: taii_id,
+            ability: taii_act,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+            chosen_x: Some(3.into()),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+            restricted_mana: Vec::new(),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Cast 1-damage Spark Ping at Bob -> replaced with 1 + 3 = 4 damage (20 -> 16).
+    let ping_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ping_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Taii Wakeen with X=3 must boost 1 noncombat damage to 4"
+    );
+}
+
+#[test]
+fn wave_b48_attached_player_damage_curse_of_bloodletting_live_gameplay() {
+    let vocab = test_vocab();
+    let curse = compile_card(
+        &vocab,
+        "Curse of Bloodletting",
+        "Enchantment — Aura Curse",
+        Some("{3}{R}{R}"),
+        None,
+        "Enchant player\nIf a source would deal damage to enchanted player, it deals double that damage to that player instead.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: curse,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 4), (ALICE, ManaType::Colourless, 3)],
+    );
+
+    // Cast Curse of Bloodletting enchanting Bob.
+    let curse_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: curse_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Deal 3 damage to enchanted Bob -> doubled to 6 (20 -> 14).
+    let bolt1 = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt1,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        14.into(),
+        "Curse of Bloodletting must double damage dealt to the enchanted player"
+    );
+
+    // Deal 3 damage to non-enchanted Alice -> unchanged (20 -> 17).
+    let bolt2 = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt2,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        17.into(),
+        "Curse of Bloodletting must not double damage dealt to a non-enchanted player"
+    );
+}
+
+#[test]
+fn wave_b48_dual_target_redirect_captains_maneuver_live_gameplay() {
+    let vocab = test_vocab();
+    let maneuver = compile_card(
+        &vocab,
+        "Captain's Maneuver",
+        "Instant",
+        Some("{X}{R}{W}"),
+        None,
+        "The next X damage that would be dealt to target creature, planeswalker, or player this turn is dealt to another target creature, planeswalker, or player instead.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: maneuver,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+
+    // Cast Captain's Maneuver with X = 2 targeting Alice (from) and Bob (to).
+    let man_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: man_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Red, 1),
+                    (ManaType::White, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                chosen_x: Some(2.into()),
+                slot_targets: vec![vec![TargetRef::Player(ALICE)], vec![TargetRef::Player(BOB)]],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Deal 3 damage to Alice -> 2 redirected to Bob (20 -> 18), 1 stays on Alice (20 -> 19).
+    let bolt_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        19.into(),
+        "Captain's Maneuver with X=2 must redirect 2 of 3 damage away from Alice"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Captain's Maneuver with X=2 must redirect 2 damage to Bob"
+    );
+}
+
+#[test]
+fn wave_b48_connive_replacement_leader_super_genius_live_gameplay() {
+    let vocab = test_vocab();
+    let leader = compile_card(
+        &vocab,
+        "Leader, Super-Genius",
+        "Legendary Creature — Human Advisor",
+        Some("{2}{U}"),
+        Some(("2", "3")),
+        "If a creature you control would connive, instead you draw a card, then that creature connives.\nAt the beginning of combat on your turn, target creature you control connives.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: leader,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[],
+    );
+
+    let hand_before = hand_count(&g, ALICE);
+    let bear_id = object(&g, 2).id();
+
+    // Advance to Beginning of Combat -> Leader's trigger asks for a target creature you control.
+    while g.turn().expect("turn").position().step != Step::BeginningCombat {
+        g = resolve_top(&g);
+    }
+    if let Some(dec) = g.pending_decision() {
+        assert_eq!(dec.chooser(), ALICE);
+        g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Object(bear_id)));
+    }
+    // Resolve the trigger -> Leader replaces connive with draw 1 + connive (draw 1, discard 1 nonland, +1/+1 counter).
+    g = resolve_top(&g);
+    let dec = g
+        .pending_decision()
+        .expect("Connive must prompt Alice to discard a card");
+    assert_eq!(dec.chooser(), ALICE);
+    let card_to_discard = object(&g, 3).id();
+    g = reply(&g, DecisionReply::SelectResolution(vec![card_to_discard]));
+    g = resolve_top(&g);
+
+    assert_eq!(
+        hand_count(&g, ALICE),
+        hand_before + 1,
+        "Leader, Super-Genius must draw 1 extra card before connive's draw 1 + discard 1 (net +1)"
+    );
+    let pt = g
+        .execution()
+        .current_characteristics(bear_id)
+        .expect("eval")
+        .expect("chars")
+        .power_toughness
+        .expect("pt");
+    assert_eq!(
+        (pt.derived.power, pt.derived.toughness),
+        (3.into(), 3.into()),
+        "Connive discarding a nonland card must put a +1/+1 counter on Grizzly Bears (2/2 -> 3/3)"
+    );
+}

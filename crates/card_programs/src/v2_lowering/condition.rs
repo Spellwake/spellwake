@@ -4665,6 +4665,7 @@ pub(crate) fn lower_resolution_condition(
                                 combat_only: *combat_only,
                                 noncombat_only: false,
                                 source_filter: Some(Box::new(sf)),
+                                any_recipient: false,
                             },
                             players,
                             TurnEventAggregate::Sum,
@@ -4751,6 +4752,7 @@ pub(crate) fn lower_resolution_condition(
                         combat_only: true,
                         noncombat_only: false,
                         source_filter: None,
+                        any_recipient: false,
                     },
                     players,
                     TurnEventAggregate::Max,
@@ -4985,8 +4987,28 @@ pub(crate) fn lower_resolution_condition(
                 },
             ))
         }
+        v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn { filter, min_damage } => {
+            let mut src_filter = (**filter).clone();
+            if src_filter.any_types.is_empty() && src_filter.all_types.is_empty() {
+                src_filter.any_permanent = false;
+            }
+            let sf = lower_object_filter(&src_filter, ctx)?;
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::TurnEvent(Box::new(TurnEventQuery::new(
+                    TurnEventMetric::DamageDealtToPlayer {
+                        combat_only: false,
+                        noncombat_only: true,
+                        source_filter: Some(Box::new(sf)),
+                        any_recipient: true,
+                    },
+                    AffectedPlayers::One(ResolvingPlayer::Controller),
+                    TurnEventAggregate::Sum,
+                ))),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(i64::from(*min_damage)),
+            })
+        }
         v2::ConditionExpr::CycledCardNamedThisGame { .. }
-        | v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn { .. }
         | v2::ConditionExpr::BlockingComposition { .. }
         | v2::ConditionExpr::EachCouldExchangeBlockers { .. }
         | v2::ConditionExpr::PlayerPaidOnlyCost { .. }
@@ -7493,6 +7515,7 @@ fn lower_player_check_condition(
                             combat_only,
                             noncombat_only: false,
                             source_filter: None,
+                            any_recipient: false,
                         },
                         players,
                         aggregate,

@@ -5425,7 +5425,9 @@ fn substitute_chosen_x_in_static(
         StaticContinuousAbility::DamageRule { rule, .. } => {
             if let StaticDamageRule::ModifyDamage { op, .. }
             | StaticDamageRule::ConditionalModifyDamage { op, .. } = rule
-                && let StaticDamageOp::AddExpr(expr) | StaticDamageOp::PreventUpToExpr(expr) = op
+                && let StaticDamageOp::AddExpr(expr)
+                | StaticDamageOp::FloorToExpr(expr)
+                | StaticDamageOp::PreventUpToExpr(expr) = op
             {
                 substitute_chosen_x_in_expr(expr, resolved_x);
             }

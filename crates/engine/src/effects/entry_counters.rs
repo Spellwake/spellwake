@@ -272,14 +272,19 @@ fn static_uses_damage_pairs(ability: &crate::characteristics::StaticContinuousAb
         }
         StaticContinuousAbility::DamageRule { rule, .. } => match rule {
             StaticDamageRule::ModifyDamage {
-                op: StaticDamageOp::AddExpr(e) | StaticDamageOp::PreventUpToExpr(e),
+                op:
+                    StaticDamageOp::AddExpr(e)
+                    | StaticDamageOp::FloorToExpr(e)
+                    | StaticDamageOp::PreventUpToExpr(e),
                 ..
             } => value_expr_uses_damage_pairs(e),
             StaticDamageRule::ConditionalModifyDamage { condition, op, .. } => {
                 condition_expr_uses_damage_pairs(condition)
                     || matches!(
                         op,
-                        StaticDamageOp::AddExpr(e) | StaticDamageOp::PreventUpToExpr(e)
+                        StaticDamageOp::AddExpr(e)
+                        | StaticDamageOp::FloorToExpr(e)
+                        | StaticDamageOp::PreventUpToExpr(e)
                             if value_expr_uses_damage_pairs(e)
                     )
             }
@@ -490,14 +495,19 @@ fn static_uses_damage_dealt_by(ability: &crate::characteristics::StaticContinuou
         },
         StaticContinuousAbility::DamageRule { rule, .. } => match rule {
             StaticDamageRule::ModifyDamage {
-                op: StaticDamageOp::AddExpr(e) | StaticDamageOp::PreventUpToExpr(e),
+                op:
+                    StaticDamageOp::AddExpr(e)
+                    | StaticDamageOp::FloorToExpr(e)
+                    | StaticDamageOp::PreventUpToExpr(e),
                 ..
             } => value_expr_uses_damage_dealt_by(e),
             StaticDamageRule::ConditionalModifyDamage { condition, op, .. } => {
                 condition_expr_uses_damage_dealt_by(condition)
                     || matches!(
                         op,
-                        StaticDamageOp::AddExpr(e) | StaticDamageOp::PreventUpToExpr(e)
+                        StaticDamageOp::AddExpr(e)
+                        | StaticDamageOp::FloorToExpr(e)
+                        | StaticDamageOp::PreventUpToExpr(e)
                             if value_expr_uses_damage_dealt_by(e)
                     )
             }

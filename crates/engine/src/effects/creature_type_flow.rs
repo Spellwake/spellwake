@@ -5658,8 +5658,13 @@ impl EffectWindow {
                     combat_only,
                     noncombat_only,
                     source_filter,
+                    any_recipient,
                 } => {
-                    if !*combat_only && !*noncombat_only && source_filter.is_none() {
+                    if !*any_recipient
+                        && !*combat_only
+                        && !*noncombat_only
+                        && source_filter.is_none()
+                    {
                         let dmg = self
                             .characteristics
                             .damage_dealt_to_player_this_turn
@@ -5673,7 +5678,7 @@ impl EffectWindow {
                             .turn_damage_records
                             .iter()
                             .filter(|rec| {
-                                rec.target_player == Some(seat)
+                                (*any_recipient || rec.target_player == Some(seat))
                                     && (!*combat_only || rec.combat)
                                     && (!*noncombat_only || !rec.combat)
                                     && matches_turn_damage_record(

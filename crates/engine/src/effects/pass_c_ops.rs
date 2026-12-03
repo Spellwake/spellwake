@@ -488,11 +488,97 @@ impl EffectWindow {
                         return Ok(StepOutcome::Continue);
                     }
                     let obj_id = objs[0];
-                    let subj_ctrl = self
-                        .evaluated_characteristics()?
+                    let evaluated = self.evaluated_characteristics()?;
+                    let subj_ctrl = evaluated
                         .get(obj_id)
                         .and_then(|c| c.controller)
                         .unwrap_or_else(|| entry.controller());
+                    let mut pre_connive_bodies: Vec<
+                        super::event_replacement::EventBodyReplacement,
+                    > = Vec::new();
+                    if let Some(src_view) = evaluated.get(obj_id) {
+                        let excluded = BTreeSet::new();
+                        let mut check_rule =
+                            |ctrl: SeatId,
+                             src_obj: Option<ObjectId>,
+                             ab: &crate::characteristics::StaticContinuousAbility| {
+                                if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                                    id,
+                                    event:
+                                        crate::characteristics::ReplaceableEvent::Connive { filter },
+                                    condition,
+                                    action:
+                                        crate::characteristics::StaticReplacementAction::ReplaceWithBody {
+                                            optional,
+                                            body,
+                                        },
+                                } = ab
+                                {
+                                    if let Some(cond) = condition
+                                        && !self.eval_static_source_condition_at(
+                                            &evaluated, cond, src_obj, ctrl, None,
+                                        )
+                                    {
+                                        return;
+                                    }
+                                    if self.matches_object_filter(
+                                        *filter,
+                                        src_view,
+                                        ctrl,
+                                        src_obj,
+                                        &excluded,
+                                        &evaluated,
+                                    ) {
+                                        pre_connive_bodies.push(
+                                            super::event_replacement::EventBodyReplacement {
+                                                source: src_obj,
+                                                ability: *id,
+                                                controller: ctrl,
+                                                affected_player: subj_ctrl,
+                                                optional: *optional,
+                                                body: (**body).clone(),
+                                            },
+                                        );
+                                    }
+                                }
+                            };
+                        for perm in evaluated
+                            .objects
+                            .values()
+                            .filter(|p| p.zone == ObjectZone::Battlefield)
+                        {
+                            let Some(ctrl) = perm.controller else {
+                                continue;
+                            };
+                            for ab in perm.active_battlefield_rules() {
+                                check_rule(ctrl, Some(perm.object), ab);
+                            }
+                        }
+                        for active in &self.temporary_rules {
+                            if active.consumed {
+                                continue;
+                            }
+                            if let crate::program::TemporaryRuleKind::TemporaryStatic {
+                                ability,
+                                ..
+                            } = &active.rule
+                            {
+                                check_rule(active.controller, active.source_object, ability);
+                            }
+                        }
+                    }
+                    for rep in &pre_connive_bodies {
+                        self.execute_inline_replacement_body_with_subject(
+                            rep,
+                            Some(obj_id),
+                            None,
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            ctx.append,
+                        )?;
+                    }
                     if let Some(cur) = self.resolution_cursor_mut() {
                         cur.results.last_nonland_discarded = 0;
                         cur.chosen_opponent = Some(subj_ctrl);

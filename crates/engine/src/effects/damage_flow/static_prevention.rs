@@ -1044,6 +1044,30 @@ impl EffectWindow {
                     {
                         continue;
                     }
+                    if let crate::characteristics::StaticDamageOp::FloorToExpr(expr) = op {
+                        let ctx = crate::characteristics::WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &evaluated.objects,
+                            source: permanent.object,
+                            controller,
+                            name_rules: &self.name_rules,
+                            trigger_subject: None,
+                            related_player: None,
+                            defending_player: None,
+                            mana: Some(&self.mana),
+                        };
+                        let floor = crate::characteristics::eval_world_value_expr(&ctx, expr);
+                        if !floor.is_positive() || component.remaining() >= &floor {
+                            continue;
+                        }
+                    }
                     let attempt = component.attempt();
                     if matches!(op, crate::characteristics::StaticDamageOp::LeaveOneLoyalty) {
                         let DamageRecipient::Planeswalker(pw_id) = attempt.target else {
@@ -1343,6 +1367,30 @@ impl EffectWindow {
                             && component.remaining() <= &RulesInteger::from(i64::from(*remaining))
                         {
                             continue;
+                        }
+                        if let crate::characteristics::StaticDamageOp::FloorToExpr(expr) = op {
+                            let ctx = crate::characteristics::WorldEvalCtx {
+                                active_player: self.window.active_player(),
+                                step: self.current_step,
+                                participants: self.window.participants(),
+                                life: Some(&self.life),
+                                combat: self.combat.as_ref(),
+                                cards: self.window.cards(),
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &evaluated.objects,
+                                source: active.source_object.unwrap_or(ObjectId::SENTINEL),
+                                controller,
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: None,
+                                defending_player: None,
+                                mana: Some(&self.mana),
+                            };
+                            let floor = crate::characteristics::eval_world_value_expr(&ctx, expr);
+                            if !floor.is_positive() || component.remaining() >= &floor {
+                                continue;
+                            }
                         }
                         let attempt = component.attempt();
                         if matches!(op, crate::characteristics::StaticDamageOp::LeaveOneLoyalty) {
@@ -1805,23 +1853,19 @@ impl EffectWindow {
                 Some(TargetRef::Player(seat)) => target == DamageRecipient::Player(seat),
                 _ => false,
             },
-            crate::characteristics::StaticDamageRecipient::AttachedHost => {
-                let target_obj = match target {
-                    DamageRecipient::Creature(id)
-                    | DamageRecipient::Planeswalker(id)
-                    | DamageRecipient::Battle(id) => Some(id),
-                    DamageRecipient::Player(_) => None,
-                };
-                source_object
-                    .and_then(|src| evaluated.get(src))
-                    .and_then(|perm| perm.attached_to)
-                    .is_some_and(|att| {
-                        matches!(
-                            (att, target_obj),
-                            (TargetRef::Object(host), Some(obj)) if host == obj
-                        )
-                    })
-            }
+            crate::characteristics::StaticDamageRecipient::AttachedHost => source_object
+                .and_then(|src| evaluated.get(src))
+                .and_then(|perm| perm.attached_to)
+                .is_some_and(|att| match (att, target) {
+                    (
+                        TargetRef::Object(host),
+                        DamageRecipient::Creature(obj)
+                        | DamageRecipient::Planeswalker(obj)
+                        | DamageRecipient::Battle(obj),
+                    ) => host == obj,
+                    (TargetRef::Player(host), DamageRecipient::Player(seat)) => host == seat,
+                    _ => false,
+                }),
             crate::characteristics::StaticDamageRecipient::MatchingPermanent(filter) => {
                 let target_obj = match target {
                     DamageRecipient::Creature(id)
@@ -2203,6 +2247,55 @@ impl EffectWindow {
                                 )
                                 .unwrap_or(i64::MAX)
                             };
+                            let (before_amt, after_amt) =
+                                work.batch.modify_static_component(application, delta, 1)?;
+                            Some(RulesOccurrence::StaticDamageMultiplied {
+                                source,
+                                batch,
+                                attempt,
+                                stage: work.batch.stage(),
+                                before: before_amt,
+                                after: after_amt,
+                            })
+                        } else {
+                            None
+                        }
+                    }
+                    crate::characteristics::StaticDamageOp::FloorToExpr(expr) => {
+                        let view = before.view();
+                        let ctrl = view
+                            .evaluated
+                            .get(source)
+                            .and_then(|p| p.controller)
+                            .ok_or(DamageError::InapplicableEffect)?;
+                        let ctx = crate::characteristics::WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &view.evaluated.objects,
+                            source,
+                            controller: ctrl,
+                            name_rules: &self.name_rules,
+                            trigger_subject: None,
+                            related_player: None,
+                            defending_player: None,
+                            mana: Some(&self.mana),
+                        };
+                        let floor = crate::characteristics::eval_world_value_expr(&ctx, &expr);
+                        let rem = work
+                            .batch
+                            .component(attempt)
+                            .ok_or(DamageError::InapplicableEffect)?
+                            .remaining()
+                            .clone();
+                        if rem.is_positive() && floor > rem {
+                            let diff = floor.minus(&rem).to_usize().unwrap_or(usize::MAX);
+                            let delta = i64::try_from(diff).unwrap_or(i64::MAX);
                             let (before_amt, after_amt) =
                                 work.batch.modify_static_component(application, delta, 1)?;
                             Some(RulesOccurrence::StaticDamageMultiplied {
@@ -2789,33 +2882,28 @@ impl EffectWindow {
                         })
                     }
                     crate::characteristics::StaticDamageOp::AddExpr(expr) => {
-                        let delta = if let Some(src) = source_obj {
-                            let view = before.view();
-                            let ctx = crate::characteristics::WorldEvalCtx {
-                                active_player: self.window.active_player(),
-                                step: self.current_step,
-                                participants: self.window.participants(),
-                                life: Some(&self.life),
-                                combat: self.combat.as_ref(),
-                                cards: self.window.cards(),
-                                programs: &self.programs,
-                                state: &self.characteristics,
-                                objects: &view.evaluated.objects,
-                                source: src,
-                                controller: rule_ctrl,
-                                name_rules: &self.name_rules,
-                                trigger_subject: None,
-                                related_player: None,
-                                defending_player: None,
-                                mana: Some(&self.mana),
-                            };
-                            let val = crate::characteristics::eval_world_value_expr(&ctx, &expr);
-                            if val.is_positive() {
-                                i64::try_from(val.to_usize().unwrap_or(usize::MAX))
-                                    .unwrap_or(i64::MAX)
-                            } else {
-                                0
-                            }
+                        let view = before.view();
+                        let ctx = crate::characteristics::WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &view.evaluated.objects,
+                            source: source_obj.unwrap_or(ObjectId::SENTINEL),
+                            controller: rule_ctrl,
+                            name_rules: &self.name_rules,
+                            trigger_subject: None,
+                            related_player: None,
+                            defending_player: None,
+                            mana: Some(&self.mana),
+                        };
+                        let val = crate::characteristics::eval_world_value_expr(&ctx, &expr);
+                        let delta = if val.is_positive() {
+                            i64::try_from(val.to_usize().unwrap_or(usize::MAX)).unwrap_or(i64::MAX)
                         } else {
                             0
                         };
@@ -2890,6 +2978,50 @@ impl EffectWindow {
                                 )
                                 .unwrap_or(i64::MAX)
                             };
+                            let (before_amt, after_amt) =
+                                work.batch.modify_static_component(application, delta, 1)?;
+                            source_obj.map(|source| RulesOccurrence::StaticDamageMultiplied {
+                                source,
+                                batch,
+                                attempt,
+                                stage: work.batch.stage(),
+                                before: before_amt,
+                                after: after_amt,
+                            })
+                        } else {
+                            None
+                        }
+                    }
+                    crate::characteristics::StaticDamageOp::FloorToExpr(expr) => {
+                        let view = before.view();
+                        let ctx = crate::characteristics::WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &view.evaluated.objects,
+                            source: source_obj.unwrap_or(ObjectId::SENTINEL),
+                            controller: rule_ctrl,
+                            name_rules: &self.name_rules,
+                            trigger_subject: None,
+                            related_player: None,
+                            defending_player: None,
+                            mana: Some(&self.mana),
+                        };
+                        let floor = crate::characteristics::eval_world_value_expr(&ctx, &expr);
+                        let rem = work
+                            .batch
+                            .component(attempt)
+                            .ok_or(DamageError::InapplicableEffect)?
+                            .remaining()
+                            .clone();
+                        if rem.is_positive() && floor > rem {
+                            let diff = floor.minus(&rem).to_usize().unwrap_or(usize::MAX);
+                            let delta = i64::try_from(diff).unwrap_or(i64::MAX);
                             let (before_amt, after_amt) =
                                 work.batch.modify_static_component(application, delta, 1)?;
                             source_obj.map(|source| RulesOccurrence::StaticDamageMultiplied {

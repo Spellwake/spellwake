@@ -9428,8 +9428,9 @@ fn eval_world_turn_event_query(
                 combat_only,
                 noncombat_only,
                 source_filter,
+                any_recipient,
             } => {
-                if !*combat_only && !*noncombat_only && source_filter.is_none() {
+                if !*any_recipient && !*combat_only && !*noncombat_only && source_filter.is_none() {
                     let dmg = ctx
                         .state
                         .damage_dealt_to_player_this_turn
@@ -9443,7 +9444,7 @@ fn eval_world_turn_event_query(
                         .turn_damage_records
                         .iter()
                         .filter(|rec| {
-                            rec.target_player == Some(seat)
+                            (*any_recipient || rec.target_player == Some(seat))
                                 && (!*combat_only || rec.combat)
                                 && (!*noncombat_only || !rec.combat)
                                 && matches_turn_damage_record(
