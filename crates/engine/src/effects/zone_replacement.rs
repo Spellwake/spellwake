@@ -665,8 +665,11 @@ impl ZoneReplacementBatch {
         rules: &[ZoneReplacementAbility],
     ) {
         let is_entry = |rule: &ZoneReplacementAbility| {
-            rule.subject == ZoneReplacementSubject::SourceSelf
-                && matches!(&rule.actions, ZoneActionPredicate::OneOf(actions) if actions.contains(&ZoneActionKind::EffectEnterBattlefield))
+            matches!(
+                rule.subject,
+                ZoneReplacementSubject::SourceSelf
+                    | ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent
+            ) && matches!(&rule.actions, ZoneActionPredicate::OneOf(actions) if actions.contains(&ZoneActionKind::EffectEnterBattlefield))
         };
         sources.retain(|instance, source| {
             instance.source != before.id()
@@ -955,6 +958,13 @@ impl ZoneReplacementBatch {
                 ZoneReplacementSubject::SourceSelfDiscardByOpponent => {
                     candidate.before.id() == source.instance.source
                         && candidate.action == ZoneActionKind::EffectDiscard
+                        && self
+                            .matching_subjects
+                            .contains(&(application.effect, candidate.before.id()))
+                }
+                ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent => {
+                    candidate.before.id() == source.instance.source
+                        && candidate.action == ZoneActionKind::EffectEnterBattlefield
                         && self
                             .matching_subjects
                             .contains(&(application.effect, candidate.before.id()))
@@ -1394,6 +1404,7 @@ impl EffectWindow {
                     definition.subject,
                     ZoneReplacementSubject::SourceSelf
                         | ZoneReplacementSubject::SourceSelfDiscardByOpponent
+                        | ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent
                 ) {
                     continue;
                 }
@@ -2037,6 +2048,7 @@ impl EffectWindow {
                     definition.subject,
                     ZoneReplacementSubject::SourceSelf
                         | ZoneReplacementSubject::SourceSelfDiscardByOpponent
+                        | ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent
                 ) {
                     continue;
                 }
@@ -2664,6 +2676,62 @@ impl EffectWindow {
                                 if opponents.contains(&actor) {
                                     matching_subjects.insert((instance, cid));
                                 }
+                            }
+                        }
+                    }
+                }
+                ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent => {
+                    if action == ZoneActionKind::EffectEnterBattlefield {
+                        for candidate in candidates.values() {
+                            let cid = candidate.before.id();
+                            if cid != instance.source {
+                                continue;
+                            }
+                            let (was_cast, mana_spent) = if candidate.reason
+                                == ZoneReason::PermanentResolution
+                            {
+                                match &input.cause {
+                                    EventCause::ResolutionCompleted { entry, .. } => {
+                                        if let Some(e) =
+                                            self.window.entries().iter().find(|e| e.id() == *entry)
+                                        {
+                                            (
+                                                !matches!(e.kind(), StackKind::SpellCopy { .. }),
+                                                e.cast_summary().total_mana.is_positive(),
+                                            )
+                                        } else {
+                                            (
+                                                true,
+                                                self.characteristics
+                                                    .cast_summaries
+                                                    .get(&cid)
+                                                    .is_some_and(|s| s.total_mana.is_positive()),
+                                            )
+                                        }
+                                    }
+                                    _ => (
+                                        true,
+                                        self.characteristics
+                                            .cast_summaries
+                                            .get(&cid)
+                                            .is_some_and(|s| s.total_mana.is_positive()),
+                                    ),
+                                }
+                            } else {
+                                let cast = self
+                                    .characteristics
+                                    .cast_by_controller_objects
+                                    .contains(&cid)
+                                    || self.characteristics.cast_from_hand_objects.contains(&cid);
+                                let spent = self
+                                    .characteristics
+                                    .cast_summaries
+                                    .get(&cid)
+                                    .is_some_and(|s| s.total_mana.is_positive());
+                                (cast, spent)
+                            };
+                            if !was_cast || !mana_spent {
+                                matching_subjects.insert((instance, cid));
                             }
                         }
                     }

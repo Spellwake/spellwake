@@ -13430,6 +13430,13 @@ fn lower_deal_damage(
             ) => {
                 if acc.target_set && atoms::target_is_object_like(&acc.target) {
                     Some(DamageTargetQuery::Targets)
+                } else if let Some((ref tag_key, ref tag_zone)) = ctx.delayed_tag_key {
+                    Some(DamageTargetQuery::Objects(ObjectQuery::Tagged {
+                        key: tag_key.clone(),
+                        value: Some(TagValue::Unit),
+                        zone: tag_zone.clone(),
+                        filter: None,
+                    }))
                 } else {
                     Some(DamageTargetQuery::Relative(Box::new(
                         DamageRecipientsRef::EachSourceToItself,

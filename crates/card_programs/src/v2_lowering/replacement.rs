@@ -961,7 +961,7 @@ pub(crate) fn lower_temporary_replacement(
             if is_not_cast_subject_condition(condition)
                 && let v2::Replacement::EventInstead { event, instead } = inner.as_ref()
                 && let Some((ability, extra)) =
-                    try_lower_not_cast_enters_zone_replacement(event, instead, true, ctx)?
+                    try_lower_not_cast_enters_zone_replacement(event, instead, true, false, ctx)?
             {
                 if extra.is_some() {
                     return Err(LoweringError::Unsupported(
@@ -6606,9 +6606,13 @@ fn lower_damage_replacement_rule(
             };
             let prev_in_trigger = ctx.in_trigger;
             let prev_trigger_has_participant = ctx.trigger_has_participant;
+            let prev_trigger_has_obj = ctx.trigger_has_object_subject;
             let prev_self_antecedent = ctx.self_antecedent;
             if is_bare_self_source {
                 ctx.self_antecedent = true;
+                ctx.trigger_has_object_subject = false;
+            } else {
+                ctx.trigger_has_object_subject = true;
             }
             ctx.in_trigger = true;
             if matches!(target, Some(v2::SubjectRef::Player(_))) {
@@ -6617,6 +6621,7 @@ fn lower_damage_replacement_rule(
             let body_res = lower_effect_body(&rewritten_rider, ctx);
             ctx.in_trigger = prev_in_trigger;
             ctx.trigger_has_participant = prev_trigger_has_participant;
+            ctx.trigger_has_object_subject = prev_trigger_has_obj;
             ctx.self_antecedent = prev_self_antecedent;
             let mut body = body_res?;
             normalize_inline_replacement_body(&mut body);
@@ -7605,23 +7610,40 @@ fn is_not_cast_subject_condition(cond: &v2::ConditionExpr) -> bool {
     )
 }
 
+fn is_not_cast_or_no_mana_spent_subject_condition(cond: &v2::ConditionExpr) -> bool {
+    matches!(
+        cond,
+        v2::ConditionExpr::SubjectCheck {
+            subject,
+            kind: v2::SubjectConditionKind::NotCastOrNoManaSpent,
+        } if is_replaced_event_anaphora(subject)
+    )
+}
+
 fn try_lower_not_cast_enters_zone_replacement(
     event: &v2::TriggerEvent,
     instead: &[v2::Effect],
     is_permanent: bool,
+    not_cast_or_no_mana: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<(ZoneReplacementAbility, Option<ZoneReplacementExtra>)>> {
     if !is_permanent || instead.is_empty() {
         return Ok(None);
     }
-    let v2::TriggerEvent::ZoneChange {
-        from: None,
-        exclude_from: None,
-        to: Some(v2::ZoneKind::Battlefield),
-        subject: v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-    } = event
-    else {
-        return Ok(None);
+    let (self_subject, filter_opt) = match event {
+        v2::TriggerEvent::ZoneChange {
+            from: None,
+            exclude_from: None,
+            to: Some(v2::ZoneKind::Battlefield),
+            subject: v2::SubjectRef::SelfObject,
+        } if not_cast_or_no_mana => (true, None),
+        v2::TriggerEvent::ZoneChange {
+            from: None,
+            exclude_from: None,
+            to: Some(v2::ZoneKind::Battlefield),
+            subject: v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
+        } if !not_cast_or_no_mana => (false, Some(f)),
+        _ => return Ok(None),
     };
 
     let (choice, inner_effects): (ZoneReplacementChoice, &[v2::Effect]) = match instead {
@@ -7713,12 +7735,27 @@ fn try_lower_not_cast_enters_zone_replacement(
         _ => return Ok(None),
     };
 
-    let objects = match f.token {
-        Some(false) => ZoneObjectKind::Card,
-        Some(true) => ZoneObjectKind::Token,
-        None => ZoneObjectKind::Either,
+    let (objects, subject) = if self_subject {
+        (
+            ZoneObjectKind::Either,
+            ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent,
+        )
+    } else {
+        let f = filter_opt.expect("non-self not-cast zone replacement has filter");
+        let objects = match f.token {
+            Some(false) => ZoneObjectKind::Card,
+            Some(true) => ZoneObjectKind::Token,
+            None => ZoneObjectKind::Either,
+        };
+        let ef = lower_object_filter(f, ctx)?;
+        (
+            objects,
+            ZoneReplacementSubject::MatchingNotCast {
+                filter: Box::new(ef),
+                owner_relation: None,
+            },
+        )
     };
-    let ef = lower_object_filter(f, ctx)?;
 
     let followup_body = if inner_effects.len() > 1 {
         let body = lower_effect_body(&inner_effects[1..], ctx)?;
@@ -7749,10 +7786,7 @@ fn try_lower_not_cast_enters_zone_replacement(
                 ZoneActionKind::EffectEnterBattlefield,
             ])),
             objects,
-            subject: ZoneReplacementSubject::MatchingNotCast {
-                filter: Box::new(ef),
-                owner_relation: None,
-            },
+            subject,
             destination: PublicZoneDestination::Battlefield,
             replace_with,
             choice,
@@ -7815,7 +7849,18 @@ fn lower_event_instead_into_program(
     let is_permanent = matches!(program.kind, ProgramKind::Permanent(_));
     if condition.is_some_and(is_not_cast_subject_condition)
         && let Some((ability, extra)) =
-            try_lower_not_cast_enters_zone_replacement(event, instead, is_permanent, ctx)?
+            try_lower_not_cast_enters_zone_replacement(event, instead, is_permanent, false, ctx)?
+    {
+        let id = ability.id;
+        program.zone_replacements.push(ability);
+        if let Some(ex) = extra {
+            program.zone_replacement_extras.insert(id, ex);
+        }
+        return Ok(());
+    }
+    if condition.is_some_and(is_not_cast_or_no_mana_spent_subject_condition)
+        && let Some((ability, extra)) =
+            try_lower_not_cast_enters_zone_replacement(event, instead, is_permanent, true, ctx)?
     {
         let id = ability.id;
         program.zone_replacements.push(ability);
@@ -8256,9 +8301,15 @@ fn is_supported_inline_damage_recipients_with(
                 && is_supported_inline_player_selector(players)
         }
         spellwake_engine::toolbox::DamageTargetQuery::BoundTargets(_) => true,
-        spellwake_engine::toolbox::DamageTargetQuery::Relative(rel) => matches!(
-            rel.as_ref(),
-            spellwake_engine::program::DamageRecipientsRef::AbilitySource
+        spellwake_engine::toolbox::DamageTargetQuery::Relative(rel) => {
+            (allow_trigger_subject
+                && matches!(
+                    rel.as_ref(),
+                    spellwake_engine::program::DamageRecipientsRef::TriggeringObject
+                ))
+                || matches!(
+                    rel.as_ref(),
+                    spellwake_engine::program::DamageRecipientsRef::AbilitySource
                 | spellwake_engine::program::DamageRecipientsRef::LastMoved
                 | spellwake_engine::program::DamageRecipientsRef::EachOtherPlayer
                 | spellwake_engine::program::DamageRecipientsRef::EachOtherOpponent
@@ -8279,7 +8330,8 @@ fn is_supported_inline_damage_recipients_with(
                         | spellwake_engine::program::DamageGroup::FilteredAndPlayers { .. }
                         | spellwake_engine::program::DamageGroup::AffectedPlayers(_)
                 )
-        ),
+        )
+        }
         _ => false,
     }
 }
@@ -8318,6 +8370,7 @@ fn is_supported_inline_replacement_body_with(
         | Instruction::MutatePlayer(_)
         | Instruction::UpdateStateTrack { .. }
         | Instruction::EmitReflexiveTrigger { .. } => true,
+        Instruction::SetObjectTag { query, .. } => query_ok(query),
         Instruction::RepeatLoop(spec) => {
             spec.continue_if.is_none()
                 && spec.optional_repeat_by.is_none()
