@@ -783,6 +783,23 @@ impl ResolvingPlayer {
                     ..
                 }
                 | BodyTarget::StackEntry(_) => Ok(Some(OperandFamily::StackEntry)),
+                BodyTarget::MultiTarget(spec)
+                    if spec.slots.len() == 1
+                        && matches!(spec.slots[0].max, TargetBound::Fixed(1)) =>
+                {
+                    match &spec.slots[0].kind {
+                        SingleTargetKind::Spell {
+                            include_abilities: false,
+                            ..
+                        } => Ok(Some(OperandFamily::Spell)),
+                        SingleTargetKind::Spell {
+                            include_abilities: true,
+                            ..
+                        }
+                        | SingleTargetKind::StackEntry(_) => Ok(Some(OperandFamily::StackEntry)),
+                        _ => Err(DefinitionError::ResolvingPlayerTarget),
+                    }
+                }
                 BodyTarget::None
                 | BodyTarget::Object { .. }
                 | BodyTarget::Player { .. }
@@ -792,6 +809,16 @@ impl ResolvingPlayer {
             },
             Self::TargetPlayer => match target {
                 BodyTarget::Player { .. } => Ok(Some(OperandFamily::Player)),
+                BodyTarget::MultiTarget(spec)
+                    if spec.slots.len() == 1
+                        && matches!(spec.slots[0].max, TargetBound::Fixed(1))
+                        && matches!(
+                            spec.slots[0].kind,
+                            SingleTargetKind::Player { .. } | SingleTargetKind::PlayerFiltered(_)
+                        ) =>
+                {
+                    Ok(Some(OperandFamily::Player))
+                }
                 BodyTarget::None
                 | BodyTarget::Object { .. }
                 | BodyTarget::AnyTarget(_)
@@ -820,10 +847,47 @@ impl ResolvingPlayer {
                 | BodyTarget::SpellOrPermanent { .. } => Ok(Some(OperandFamily::Permanent)),
                 BodyTarget::AnyTarget(
                     AnyTargetKind::Any
+                    | AnyTargetKind::AnyOther
                     | AnyTargetKind::CreatureOrPlayer
                     | AnyTargetKind::PlayerOrPlaneswalker
                     | AnyTargetKind::OpponentOrPlaneswalker,
                 ) => Ok(Some(OperandFamily::DamageRecipient)),
+                BodyTarget::MultiTarget(spec)
+                    if spec.slots.len() == 1
+                        && matches!(spec.slots[0].max, TargetBound::Fixed(1)) =>
+                {
+                    match &spec.slots[0].kind {
+                        SingleTargetKind::Player { .. } | SingleTargetKind::PlayerFiltered(_) => {
+                            Ok(Some(OperandFamily::Player))
+                        }
+                        SingleTargetKind::Spell {
+                            include_abilities: false,
+                            ..
+                        } => Ok(Some(OperandFamily::Spell)),
+                        SingleTargetKind::Spell {
+                            include_abilities: true,
+                            ..
+                        }
+                        | SingleTargetKind::StackEntry(StackTargetKind::AnyEntry) => {
+                            Ok(Some(OperandFamily::StackEntry))
+                        }
+                        SingleTargetKind::Object {
+                            zone: TargetZone::Battlefield,
+                            ..
+                        }
+                        | SingleTargetKind::SpellOrPermanent { .. } => {
+                            Ok(Some(OperandFamily::Permanent))
+                        }
+                        SingleTargetKind::AnyTarget(
+                            AnyTargetKind::Any
+                            | AnyTargetKind::AnyOther
+                            | AnyTargetKind::CreatureOrPlayer
+                            | AnyTargetKind::PlayerOrPlaneswalker
+                            | AnyTargetKind::OpponentOrPlaneswalker,
+                        ) => Ok(Some(OperandFamily::DamageRecipient)),
+                        _ => Err(DefinitionError::ResolvingPlayerTarget),
+                    }
+                }
                 _ => Err(DefinitionError::ResolvingPlayerTarget),
             },
             Self::TargetOwner => match target {
@@ -846,10 +910,45 @@ impl ResolvingPlayer {
                 } => Ok(Some(OperandFamily::Spell)),
                 BodyTarget::AnyTarget(
                     AnyTargetKind::Any
+                    | AnyTargetKind::AnyOther
                     | AnyTargetKind::CreatureOrPlayer
                     | AnyTargetKind::PlayerOrPlaneswalker
                     | AnyTargetKind::OpponentOrPlaneswalker,
                 ) => Ok(Some(OperandFamily::DamageRecipient)),
+                BodyTarget::MultiTarget(spec)
+                    if spec.slots.len() == 1
+                        && matches!(spec.slots[0].max, TargetBound::Fixed(1)) =>
+                {
+                    match &spec.slots[0].kind {
+                        SingleTargetKind::Object {
+                            zone: TargetZone::Battlefield,
+                            ..
+                        }
+                        | SingleTargetKind::SpellOrPermanent { .. } => {
+                            Ok(Some(OperandFamily::Permanent))
+                        }
+                        SingleTargetKind::Object {
+                            zone: TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
+                            ..
+                        } => Ok(Some(OperandFamily::GraveyardCard)),
+                        SingleTargetKind::Object {
+                            zone: TargetZone::Exile { .. },
+                            ..
+                        } => Ok(Some(OperandFamily::ExiledCard)),
+                        SingleTargetKind::Spell {
+                            include_abilities: false,
+                            ..
+                        } => Ok(Some(OperandFamily::Spell)),
+                        SingleTargetKind::AnyTarget(
+                            AnyTargetKind::Any
+                            | AnyTargetKind::AnyOther
+                            | AnyTargetKind::CreatureOrPlayer
+                            | AnyTargetKind::PlayerOrPlaneswalker
+                            | AnyTargetKind::OpponentOrPlaneswalker,
+                        ) => Ok(Some(OperandFamily::DamageRecipient)),
+                        _ => Err(DefinitionError::ResolvingPlayerTarget),
+                    }
+                }
                 _ => Err(DefinitionError::ResolvingPlayerTarget),
             },
             Self::ActivePlayer
@@ -4065,6 +4164,7 @@ pub enum TargetZone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnyTargetKind {
     Any,
+    AnyOther,
     CreatureOrPlayer,
     PlayerOrPlaneswalker,
     OpponentOrPlaneswalker,
@@ -4376,6 +4476,7 @@ fn inherited_target_family(target: &BodyTarget) -> Option<OperandFamily> {
         | BodyTarget::SpellOrPermanent { .. } => Some(OperandFamily::Permanent),
         BodyTarget::AnyTarget(
             AnyTargetKind::Any
+            | AnyTargetKind::AnyOther
             | AnyTargetKind::CreatureOrPlayer
             | AnyTargetKind::PlayerOrPlaneswalker
             | AnyTargetKind::OpponentOrPlaneswalker,
@@ -6062,6 +6163,7 @@ impl ExecutableBody {
                             match &self.target {
                                 BodyTarget::AnyTarget(
                                     AnyTargetKind::Any
+                                    | AnyTargetKind::AnyOther
                                     | AnyTargetKind::CreatureOrPlayer
                                     | AnyTargetKind::PlayerOrPlaneswalker
                                     | AnyTargetKind::OpponentOrPlaneswalker,
@@ -6129,6 +6231,7 @@ impl ExecutableBody {
                                 } | BodyTarget::Player { .. }
                                     | BodyTarget::AnyTarget(
                                         AnyTargetKind::Any
+                                            | AnyTargetKind::AnyOther
                                             | AnyTargetKind::CreatureOrPlayer
                                             | AnyTargetKind::PlayerOrPlaneswalker
                                             | AnyTargetKind::OpponentOrPlaneswalker,
@@ -6287,6 +6390,7 @@ impl ExecutableBody {
                             match &self.target {
                                 BodyTarget::AnyTarget(
                                     AnyTargetKind::Any
+                                    | AnyTargetKind::AnyOther
                                     | AnyTargetKind::CreatureOrPlayer
                                     | AnyTargetKind::PlayerOrPlaneswalker
                                     | AnyTargetKind::OpponentOrPlaneswalker,
@@ -6302,6 +6406,7 @@ impl ExecutableBody {
                                                 slot.kind,
                                                 SingleTargetKind::AnyTarget(
                                                     AnyTargetKind::Any
+                                                        | AnyTargetKind::AnyOther
                                                         | AnyTargetKind::CreatureOrPlayer
                                                         | AnyTargetKind::PlayerOrPlaneswalker
                                                         | AnyTargetKind::OpponentOrPlaneswalker
@@ -7333,6 +7438,7 @@ impl ExecutableBody {
                                     BodyTarget::Player { .. }
                                         | BodyTarget::AnyTarget(
                                             AnyTargetKind::Any
+                                                | AnyTargetKind::AnyOther
                                                 | AnyTargetKind::CreatureOrPlayer
                                                 | AnyTargetKind::PlayerOrPlaneswalker
                                                 | AnyTargetKind::OpponentOrPlaneswalker,
@@ -9660,6 +9766,7 @@ impl ExecutableBody {
                             | BodyTarget::SpellOrPermanent { .. } => Some(OperandFamily::Permanent),
                             BodyTarget::AnyTarget(
                                 AnyTargetKind::Any
+                                | AnyTargetKind::AnyOther
                                 | AnyTargetKind::CreatureOrPlayer
                                 | AnyTargetKind::PlayerOrPlaneswalker
                                 | AnyTargetKind::OpponentOrPlaneswalker,

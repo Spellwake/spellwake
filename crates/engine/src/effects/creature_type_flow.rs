@@ -5307,8 +5307,23 @@ impl EffectWindow {
                     }
                     Ok(RulesInteger::from_usize(types.len()))
                 }
-                EventValueKind::DealtDamageThisWay { combat_only } => {
-                    let dealt = if *combat_only {
+                EventValueKind::DealtDamageThisWay {
+                    combat_only,
+                    player_only,
+                    opponent_only,
+                } => {
+                    let dealt = if *opponent_only {
+                        cursor.is_some_and(|c| {
+                            c.results
+                                .players_dealt_damage_this_resolution
+                                .iter()
+                                .any(|&p| p != controller)
+                        })
+                    } else if *player_only {
+                        cursor.is_some_and(|c| {
+                            !c.results.players_dealt_damage_this_resolution.is_empty()
+                        })
+                    } else if *combat_only {
                         cursor
                             .and_then(|c| self.execution_bindings(c.entry))
                             .and_then(|b| b.trigger.as_ref())

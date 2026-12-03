@@ -2279,9 +2279,15 @@ impl EffectWindow {
             )?;
         }
         let mut total_dealt = RulesInteger::from(0);
+        let mut damaged_players: Vec<SeatId> = Vec::new();
         for fact in &applied {
             if fact.amount.is_positive() {
                 total_dealt = total_dealt.plus(&fact.amount);
+                if let DamageRecipient::Player(player) = fact.target
+                    && !damaged_players.contains(&player)
+                {
+                    damaged_players.push(player);
+                }
             }
         }
         let any_dealt = total_dealt.is_positive();
@@ -2296,6 +2302,18 @@ impl EffectWindow {
                 .results
                 .damage_dealt_this_resolution
                 .plus(&total_dealt);
+            for player in damaged_players {
+                if !cursor
+                    .results
+                    .players_dealt_damage_this_resolution
+                    .contains(&player)
+                {
+                    cursor
+                        .results
+                        .players_dealt_damage_this_resolution
+                        .push(player);
+                }
+            }
         }
         work.results_committed = true;
         self.progress_damage_followups(journal, append)

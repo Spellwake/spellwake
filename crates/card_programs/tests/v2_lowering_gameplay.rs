@@ -84333,3 +84333,392 @@ fn wave_c44_sirens_call_destroys_only_continuous_non_wall_non_attackers() {
         "Card 5 (not controlled continuously since turn start) must be ignored by Siren's Call and survive"
     );
 }
+
+#[test]
+fn wave_b42_screaming_nemesis_player_damage_prevents_lifegain() {
+    let vocab = test_vocab();
+    let nemesis = compile_card(
+        &vocab,
+        "Screaming Nemesis",
+        "Creature — Spirit",
+        Some("{2}{R}"),
+        Some(("3", "3")),
+        "Haste\nWhenever this creature is dealt damage, it deals that much damage to any other target. If a player is dealt damage this way, they can't gain life for the rest of the game.",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Sturdy Beast",
+        "Creature — Beast",
+        Some("{3}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+    let shock_a = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let shock_b = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let heal_a = compile_card(
+        &vocab,
+        "Healing Salve",
+        "Instant",
+        Some("{W}"),
+        None,
+        "You gain 3 life.",
+    );
+    let heal_b = compile_card(
+        &vocab,
+        "Healing Salve",
+        "Instant",
+        Some("{W}"),
+        None,
+        "You gain 3 life.",
+    );
+
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: nemesis,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: beast,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock_a,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock_b,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: heal_a,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: heal_b,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (BOB, ManaType::White, 2)],
+    );
+
+    let nemesis_id = object(&g, 1).id();
+    let beast_id = object(&g, 2).id();
+    let shock_a_id = object(&g, 3).id();
+    let shock_b_id = object(&g, 4).id();
+    let heal_a_id = object(&g, 5).id();
+    let heal_b_id = object(&g, 6).id();
+
+    // 1. Shock Screaming Nemesis -> target Bob's CREATURE (not a player!).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shock_a_id,
+            target: Some(TargetRef::Object(nemesis_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let pending = g
+        .pending_decision()
+        .expect("expected target choice for Screaming Nemesis trigger");
+    // Negative check: "any other target" must reject Screaming Nemesis targeting itself.
+    let self_target = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: pending.chooser(),
+        command: GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::TriggerSlotTargets {
+                slot_targets: vec![vec![TargetRef::Object(nemesis_id)]],
+                target_division: Default::default(),
+            },
+        },
+    });
+    assert!(
+        self_target.is_err(),
+        "Screaming Nemesis 'any other target' must reject targeting itself"
+    );
+    g = reply(
+        &g,
+        DecisionReply::TriggerSlotTargets {
+            slot_targets: vec![vec![TargetRef::Object(beast_id)]],
+            target_division: Default::default(),
+        },
+    );
+    g = resolve_top(&g);
+
+    // Bob casts Healing Salve: since a CREATURE (not a player) was dealt damage, Bob MUST gain 3 life (20 -> 23).
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: heal_a_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        23.into(),
+        "Targeting a creature with Screaming Nemesis must NOT prevent that creature's controller from gaining life"
+    );
+
+    // 2. Shock Screaming Nemesis again (it dies from 4 total damage, trigger still resolves) -> target BOB directly!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shock_b_id,
+            target: Some(TargetRef::Object(nemesis_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert!(
+        g.pending_decision().is_some(),
+        "expected target choice for Screaming Nemesis trigger"
+    );
+    g = reply(
+        &g,
+        DecisionReply::TriggerSlotTargets {
+            slot_targets: vec![vec![TargetRef::Player(BOB)]],
+            target_division: Default::default(),
+        },
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        21.into(),
+        "Bob must take 2 damage from Screaming Nemesis trigger"
+    );
+
+    // 3. Bob casts second Healing Salve: Bob CANNOT gain life for the rest of the game (remains 21)!
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: heal_b_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        21.into(),
+        "Player dealt damage by Screaming Nemesis must be unable to gain life"
+    );
+}
+
+#[test]
+fn wave_b42_minamos_meddling_discards_spliced_card_names() {
+    use spellwake_engine::mana::SpliceChoice;
+
+    let vocab = test_vocab();
+    let meddling = compile_card(
+        &vocab,
+        "Minamo's Meddling",
+        "Instant",
+        Some("{2}{U}{U}"),
+        None,
+        "Counter target spell. That spell's controller reveals their hand, then discards each card with the same name as a card spliced onto that spell.",
+    );
+    let host_arcane = compile_card(
+        &vocab,
+        "Lava Spike",
+        "Instant — Arcane",
+        Some("{R}"),
+        None,
+        "Lava Spike deals 3 damage to target player.",
+    );
+    let glacial_ray_a = compile_card(
+        &vocab,
+        "Glacial Ray",
+        "Instant — Arcane",
+        Some("{1}{R}"),
+        None,
+        "Glacial Ray deals 2 damage to any target.\nSplice onto Arcane {1}{R}",
+    );
+    let glacial_ray_b = compile_card(
+        &vocab,
+        "Glacial Ray",
+        "Instant — Arcane",
+        Some("{1}{R}"),
+        None,
+        "Glacial Ray deals 2 damage to any target.\nSplice onto Arcane {1}{R}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: meddling,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: host_arcane,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: glacial_ray_a,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: glacial_ray_b,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 2),
+            (ALICE, ManaType::Colourless, 2),
+            (BOB, ManaType::Red, 2),
+            (BOB, ManaType::Colourless, 1),
+        ],
+    );
+
+    let meddling_id = object(&g, 1).id();
+    let host_id = object(&g, 2).id();
+    let ray_a_id = object(&g, 3).id();
+
+    // Pass priority to Bob so Bob casts Lava Spike with Glacial Ray spliced onto it.
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: host_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 1)]),
+                splice: vec![SpliceChoice {
+                    card: ray_a_id,
+                    target: Some(TargetRef::Player(ALICE)),
+                    extra_targets: Vec::new(),
+                }],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    let host_entry = g
+        .execution()
+        .window()
+        .entries()
+        .last()
+        .expect("Lava Spike must be on the stack")
+        .id();
+
+    // Bob passes priority; Alice responds with Minamo's Meddling targeting Lava Spike.
+    g = pass(&g);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: meddling_id,
+            target: Some(TargetRef::Stack(host_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Lava Spike must be countered to Bob's graveyard"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Spliced Glacial Ray (#3) must be discarded from Bob's hand"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Second copy of Glacial Ray (#4) sharing the spliced card's name must also be discarded"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Hand(BOB),
+        "Unrelated Grizzly Bears (#5) must remain in Bob's hand"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "Countered spell must not deal damage"
+    );
+}

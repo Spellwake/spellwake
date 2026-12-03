@@ -1626,6 +1626,7 @@ pub enum PlayerConditionKind {
     DealtDamageThisTurn {
         combat_only: bool,
     },
+    DealtDamageThisWay,
     LifeAboveStarting {
         margin: i32,
     },

@@ -6457,6 +6457,21 @@ fn apply_shares_property(
                         "v2:filter:pred:shares-property-ref",
                     );
                 }
+                if !ref_flt.predicates.is_empty()
+                    && ref_flt
+                        .predicates
+                        .iter()
+                        .all(|p| matches!(p, v2::FilterPredicate::SplicedOntoThatSpell))
+                {
+                    return apply_relation_predicate(
+                        clause,
+                        property,
+                        spellwake_engine::program::RelationReference::SplicedOntoTargetSpell,
+                        negated,
+                        false,
+                        "v2:filter:pred:shares-property-ref",
+                    );
+                }
             }
             if let v2::SubjectRef::Group(ref_flt)
             | v2::SubjectRef::All(ref_flt)

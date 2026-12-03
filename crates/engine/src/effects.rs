@@ -1805,6 +1805,8 @@ struct InstructionPayload {
     exiled_cost_creature: Option<(ObjectId, RulesInteger)>,
     /// All objects exiled to pay this spell or ability's exile cost (e.g. Coin of Fate, Primordial Mist).
     exiled_cost_objects: Vec<ObjectId>,
+    /// Cards spliced onto this spell on the stack (CR 702.47), with their last-known names.
+    spliced_cards: Vec<(ObjectId, spellwake_contracts::names::ObjectNames)>,
     /// Last-known mana value captured when exiling a creature as an activation cost (e.g. Food Chain).
     exiled_cost_mana_value: Option<RulesInteger>,
     exiled_activation_copy: Option<Box<Program>>,
@@ -1924,6 +1926,7 @@ impl StackPayload {
             sacrificed_creature_toughness: None,
             exiled_cost_creature: None,
             exiled_cost_objects: Vec::new(),
+            spliced_cards: Vec::new(),
             exiled_cost_mana_value: None,
             exiled_activation_copy: None,
             granting_damage_source: None,
@@ -2041,6 +2044,7 @@ struct ResolutionResults {
     revealed_top_card: Option<ObjectId>,
     last_amassed_army: Option<ObjectId>,
     countered_spell_controller: Option<(StackEntryId, SeatId)>,
+    countered_spell_spliced_cards: Vec<(ObjectId, spellwake_contracts::names::ObjectNames)>,
     counter_target_types: BTreeSet<CardType>,
     shuffled_source_owner: Option<SeatId>,
     destroyed_target_controller: Option<SeatId>,
@@ -2104,6 +2108,7 @@ struct ResolutionResults {
     damage_dealt_this_resolution: RulesInteger,
     /// Whether any damage was dealt during this resolution (e.g. "if damage is dealt this way").
     dealt_damage_this_resolution: bool,
+    players_dealt_damage_this_resolution: Vec<SeatId>,
     /// Total excess damage dealt during this resolution (e.g. "equal to the excess damage dealt this way").
     excess_damage_dealt_this_resolution: RulesInteger,
     /// Per-recipient excess damage dealt during this resolution (CR 120.4a).
@@ -2121,6 +2126,7 @@ impl Default for ResolutionResults {
             revealed_top_card: None,
             last_amassed_army: None,
             countered_spell_controller: None,
+            countered_spell_spliced_cards: Vec::new(),
             counter_target_types: BTreeSet::new(),
             shuffled_source_owner: None,
             destroyed_target_controller: None,
@@ -2180,6 +2186,7 @@ impl Default for ResolutionResults {
             damage_prevented_this_resolution: 0.into(),
             damage_dealt_this_resolution: 0.into(),
             dealt_damage_this_resolution: false,
+            players_dealt_damage_this_resolution: Vec::new(),
             excess_damage_dealt_this_resolution: 0.into(),
             excess_damage_by_recipient: BTreeMap::new(),
             cast_stack_entries_this_resolution: Vec::new(),
@@ -3728,6 +3735,7 @@ impl EffectWindow {
                     sacrificed_creature_toughness: None,
                     exiled_cost_creature: None,
                     exiled_cost_objects: Vec::new(),
+                    spliced_cards: Vec::new(),
                     exiled_cost_mana_value: None,
                     exiled_activation_copy: None,
                     granting_damage_source: None,
@@ -15012,8 +15020,55 @@ impl EffectWindow {
                         return false;
                     }
                 }
+                RelationReference::SplicedOntoTargetSpell => {
+                    use crate::program::SharedObjectProperty;
+                    let spliced: Vec<(ObjectId, spellwake_contracts::names::ObjectNames)> = self
+                        .resolution_cursor()
+                        .filter(|c| !c.results.countered_spell_spliced_cards.is_empty())
+                        .map(|c| c.results.countered_spell_spliced_cards.clone())
+                        .or_else(|| {
+                            let cursor = self.resolution_cursor()?;
+                            let entry = self
+                                .window
+                                .entries()
+                                .iter()
+                                .find(|e| e.id() == cursor.entry)?;
+                            for bound in entry.targets().targets() {
+                                if let TargetRef::Stack(sid) = bound.choice().target
+                                    && let Some(StackPayload::Instructions(payload)) =
+                                        self.payloads.get(&sid)
+                                {
+                                    return Some(payload.spliced_cards.clone());
+                                }
+                            }
+                            None
+                        })
+                        .unwrap_or_default();
+                    if rel_pred.property == SharedObjectProperty::Name {
+                        let matches_rec =
+                            |(_id, names): &(ObjectId, spellwake_contracts::names::ObjectNames)| {
+                                self.name_rules.shares_name(&p.current_names, names)
+                            };
+                        let ok = if rel_pred.match_all {
+                            !spliced.is_empty() && spliced.iter().all(matches_rec)
+                        } else {
+                            spliced.iter().any(matches_rec)
+                        };
+                        if if rel_pred.negated { ok } else { !ok } {
+                            return false;
+                        }
+                    } else {
+                        for (id, _) in &spliced {
+                            if let Some(o) = evaluated.get(*id) {
+                                refs.push(o);
+                            }
+                        }
+                    }
+                }
             }
             if rel_pred.reference != RelationReference::SpellCastThisTurn
+                && !(rel_pred.reference == RelationReference::SplicedOntoTargetSpell
+                    && rel_pred.property == crate::program::SharedObjectProperty::Name)
                 && !eval_relation_predicate(
                     p,
                     &refs,
@@ -15625,7 +15680,15 @@ impl EffectWindow {
                             ControllerFilter::ActivePlayer => owner == self.window.active_player(),
                             ControllerFilter::DefendingPlayer => self
                                 .resolving_player(crate::program::ResolvingPlayer::DefendingPlayer)
-                                .is_ok_and(|seat| owner == seat),
+                                .ok()
+                                .map_or_else(
+                                    || {
+                                        self.combat.as_ref().is_some_and(|c| {
+                                            c.attackers().any(|a| owner == a.defender())
+                                        })
+                                    },
+                                    |seat| owner == seat,
+                                ),
                             ControllerFilter::FirstTargetController => false,
                             ControllerFilter::EnchantedPlayer => self
                                 .enchanted_player_of(source.id)
@@ -15761,6 +15824,17 @@ impl EffectWindow {
                         .get(id)
                         .and_then(ObjectCharacteristics::damage_recipient)
                         .is_some(),
+                    TargetRef::Stack(_) => false,
+                },
+                AnyTargetKind::AnyOther => match target {
+                    TargetRef::Player(player) => self.window.participants().contains(&player),
+                    TargetRef::Object(id) => {
+                        source.id != Some(id)
+                            && evaluated
+                                .get(id)
+                                .and_then(ObjectCharacteristics::damage_recipient)
+                                .is_some()
+                    }
                     TargetRef::Stack(_) => false,
                 },
                 AnyTargetKind::CreatureOrPlayer => match target {

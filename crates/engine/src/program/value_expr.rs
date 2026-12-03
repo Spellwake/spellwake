@@ -767,9 +767,11 @@ pub enum EventValueKind {
     DistinctCardTypesCastThisTurn,
     /// Number of distinct card types among permanents the resolving controller sacrificed this turn.
     DistinctCardTypesSacrificedThisTurn,
-    /// `1` if damage was dealt during this resolution (optionally combat-only).
+    /// `1` if damage was dealt during this resolution (optionally combat-only, player-only, or opponent-only).
     DealtDamageThisWay {
         combat_only: bool,
+        player_only: bool,
+        opponent_only: bool,
     },
     /// `1` if `subject` shares a card type with a card currently exiled linked to the ability source.
     SharesCardTypeWithLinkedExile(MatchObjectRef),
@@ -2651,6 +2653,7 @@ impl ValueExpr {
                     BodyTarget::Player { .. } => Ok(Some(OperandFamily::Player)),
                     BodyTarget::AnyTarget(
                         AnyTargetKind::Any
+                        | AnyTargetKind::AnyOther
                         | AnyTargetKind::PlayerOrPlaneswalker
                         | AnyTargetKind::OpponentOrPlaneswalker,
                     ) => Ok(Some(OperandFamily::DamageRecipient)),
@@ -2669,6 +2672,7 @@ impl ValueExpr {
                     } => Ok(Some(OperandFamily::Spell)),
                     BodyTarget::AnyTarget(
                         AnyTargetKind::Any
+                        | AnyTargetKind::AnyOther
                         | AnyTargetKind::CreatureOrPlayer
                         | AnyTargetKind::PlayerOrPlaneswalker
                         | AnyTargetKind::OpponentOrPlaneswalker,
@@ -2695,6 +2699,7 @@ impl ValueExpr {
                     } => Ok(Some(OperandFamily::Spell)),
                     BodyTarget::AnyTarget(
                         AnyTargetKind::Any
+                        | AnyTargetKind::AnyOther
                         | AnyTargetKind::CreatureOrPlayer
                         | AnyTargetKind::PlayerOrPlaneswalker
                         | AnyTargetKind::OpponentOrPlaneswalker,
@@ -2934,6 +2939,7 @@ impl ValueExpr {
                     } => Ok(Some(OperandFamily::Permanent)),
                     BodyTarget::AnyTarget(
                         AnyTargetKind::Any
+                        | AnyTargetKind::AnyOther
                         | AnyTargetKind::CreatureOrPlayer
                         | AnyTargetKind::PlayerOrPlaneswalker
                         | AnyTargetKind::OpponentOrPlaneswalker,
@@ -2969,6 +2975,7 @@ impl ValueExpr {
                 | BodyTarget::SpellOrPermanent { .. } => Ok(Some(OperandFamily::Permanent)),
                 BodyTarget::AnyTarget(
                     AnyTargetKind::Any
+                    | AnyTargetKind::AnyOther
                     | AnyTargetKind::CreatureOrPlayer
                     | AnyTargetKind::PlayerOrPlaneswalker
                     | AnyTargetKind::OpponentOrPlaneswalker,

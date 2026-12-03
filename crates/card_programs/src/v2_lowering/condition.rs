@@ -3511,11 +3511,13 @@ pub(crate) fn lower_resolution_condition(
             v2::PriorActionKind::DamagePreventedThisWay if filter.is_empty() => Ok(rc_ge_one(
                 EngineValueExpr::EventValue(EventValueKind::DamagePreventedThisWay),
             )),
-            v2::PriorActionKind::DealtDamageThisWay if filter.is_empty() => {
-                Ok(rc_ge_one(EngineValueExpr::EventValue(
-                    EventValueKind::DealtDamageThisWay { combat_only: false },
-                )))
-            }
+            v2::PriorActionKind::DealtDamageThisWay if filter.is_empty() => Ok(rc_ge_one(
+                EngineValueExpr::EventValue(EventValueKind::DealtDamageThisWay {
+                    combat_only: false,
+                    player_only: false,
+                    opponent_only: false,
+                }),
+            )),
             v2::PriorActionKind::DealtDamageThisWay if ctx.last_damage_was_self => {
                 let simplified = simplify_any_of_predicates(filter);
                 let obj_filter = lower_object_filter(&simplified, ctx)?
@@ -7447,6 +7449,25 @@ fn lower_player_check_condition(
                 },
             )))
         }
+        v2::PlayerConditionKind::DealtDamageThisWay => match player {
+            v2::PlayerRef::AnyPlayer => Ok(rc_ge_one(EngineValueExpr::EventValue(
+                EventValueKind::DealtDamageThisWay {
+                    combat_only: false,
+                    player_only: true,
+                    opponent_only: false,
+                },
+            ))),
+            v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::EventValue(
+                EventValueKind::DealtDamageThisWay {
+                    combat_only: false,
+                    player_only: true,
+                    opponent_only: true,
+                },
+            ))),
+            _ => Err(LoweringError::Unsupported(
+                "v2:cond:player:dealt-damage-this-way",
+            )),
+        },
         v2::PlayerConditionKind::DealtDamageThisTurn { combat_only } => match player {
             v2::PlayerRef::AnyOpponent if combat_only => Ok(rc_ge_one(
                 EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsDealtCombatDamageThisTurn),
@@ -8633,6 +8654,8 @@ fn lower_subject_check_condition(
         } if is_resolved_self_subject(subject, ctx) => Ok(rc_ge_one(EngineValueExpr::EventValue(
             EventValueKind::DealtDamageThisWay {
                 combat_only: *combat_only,
+                player_only: false,
+                opponent_only: false,
             },
         ))),
         v2::SubjectConditionKind::EnlistedThisCombat => {
@@ -8962,7 +8985,11 @@ fn lower_event_check_condition(
                 EngineValueExpr::EventValue(EventValueKind::DamagePreventedThisWay),
             )),
             v2::PriorActionKind::DealtDamageThisWay => Ok(rc_ge_one(EngineValueExpr::EventValue(
-                EventValueKind::DealtDamageThisWay { combat_only: false },
+                EventValueKind::DealtDamageThisWay {
+                    combat_only: false,
+                    player_only: false,
+                    opponent_only: false,
+                },
             ))),
             v2::PriorActionKind::ExcessDamageThisWay
                 if ctx.last_damage_was_self || !ctx.in_trigger =>

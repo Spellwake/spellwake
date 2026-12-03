@@ -2338,6 +2338,41 @@ pub(crate) fn lower_resolving_player(
                     BodyTarget::Spell { .. } | BodyTarget::StackEntry(_) => {
                         Ok(ResolvingPlayer::TargetSpellController)
                     }
+                    BodyTarget::MultiTarget(spec)
+                        if spec.slots.len() == 1
+                            && matches!(
+                                spec.slots[0].max,
+                                spellwake_engine::program::TargetBound::Fixed(1)
+                            ) =>
+                    {
+                        match &spec.slots[0].kind {
+                            spellwake_engine::program::SingleTargetKind::Player { .. }
+                            | spellwake_engine::program::SingleTargetKind::PlayerFiltered(_) => {
+                                Ok(ResolvingPlayer::TargetPlayer)
+                            }
+                            spellwake_engine::program::SingleTargetKind::AnyTarget(_)
+                            | spellwake_engine::program::SingleTargetKind::Object {
+                                zone:
+                                    TargetZone::Battlefield | TargetZone::BattlefieldOrAnyGraveyard,
+                                ..
+                            }
+                            | spellwake_engine::program::SingleTargetKind::SpellOrPermanent {
+                                ..
+                            } => Ok(ResolvingPlayer::TargetController),
+                            spellwake_engine::program::SingleTargetKind::Object {
+                                zone:
+                                    TargetZone::OwnGraveyard
+                                    | TargetZone::AnyGraveyard { .. }
+                                    | TargetZone::Exile { .. },
+                                ..
+                            } => Ok(ResolvingPlayer::TargetOwner),
+                            spellwake_engine::program::SingleTargetKind::Spell { .. }
+                            | spellwake_engine::program::SingleTargetKind::StackEntry(_) => {
+                                Ok(ResolvingPlayer::TargetSpellController)
+                            }
+                            _ => Err(LoweringError::Unsupported("v2:multi-target")),
+                        }
+                    }
                     BodyTarget::MultiTarget(_) => {
                         Err(LoweringError::Unsupported("v2:multi-target"))
                     }
@@ -6921,4 +6956,14 @@ pub(crate) fn extract_oath_player_target_filter(
         }
         _ => None,
     }
+}
+
+pub(crate) const fn any_target_slot_kind(
+    exclude_source: bool,
+) -> spellwake_engine::program::SingleTargetKind {
+    spellwake_engine::program::SingleTargetKind::AnyTarget(if exclude_source {
+        spellwake_engine::program::AnyTargetKind::AnyOther
+    } else {
+        spellwake_engine::program::AnyTargetKind::Any
+    })
 }
