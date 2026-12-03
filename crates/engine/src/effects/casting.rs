@@ -1959,17 +1959,28 @@ impl EffectWindow {
                             }
                             _ => spell.body.clone(),
                         };
-                        let has_fixed = body
+                        let fixed_clause_count = body
                             .instructions
                             .iter()
-                            .any(|op| matches!(op, Instruction::FixedTargetClause(_)));
-                        if has_fixed {
+                            .filter(|op| matches!(op, Instruction::FixedTargetClause(_)))
+                            .count();
+                        if fixed_clause_count > 0 {
+                            let routed_single =
+                                if fixed_clause_count == 1 && payment.fixed_targets.is_empty() {
+                                    target.take().map(|t| [t])
+                                } else {
+                                    None
+                                };
                             if target.is_some() {
                                 return Err(EffectError::UnexpectedTarget);
                             }
+                            let fixed_choices: &[TargetRef] = match &routed_single {
+                                Some(single) => single.as_slice(),
+                                None => &payment.fixed_targets,
+                            };
                             let (body, segments, targets) = self.expand_fixed_clauses(
                                 &body,
-                                &payment.fixed_targets,
+                                fixed_choices,
                                 actor,
                                 &current,
                                 current_spell,

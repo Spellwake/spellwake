@@ -2633,6 +2633,84 @@ impl EffectWindow {
             let spend = pay(&quoted)?;
             (quoted, spend, None)
         };
+        if let [Instruction::MutateObject(spec)] = selected.body.instructions.as_slice()
+            && self
+                .copiable_program(source)
+                .is_some_and(|p| p.split.is_some())
+            && matches!(spec.source, crate::toolbox::ObjectQuery::Source)
+            && matches!(spec.selection, crate::toolbox::ZoneSelection::All)
+            && let crate::toolbox::ObjectMutation::StateMarker(
+                crate::toolbox::ObjectStateMarkerOp::UnlockDoor {
+                    door: Some(half),
+                    allow_lock: false,
+                },
+            ) = spec.op
+        {
+            // CR 116.2m & CR 709.5e: Unlocking a locked door of a Room is a special action
+            // that resolves immediately without using the stack.
+            let mut next = self.clone();
+            next.window = next.window.record_special_action(actor)?;
+            next.revision = revision;
+            let entry = StackEntryId::entry_replacement_creator();
+            let activation = AbilityActivationRecord {
+                granting_effect,
+                entry,
+                ability,
+                controller: actor,
+                source: card.clone(),
+                source_cost: selected.source_cost,
+                resulting_source: source,
+            };
+            let receipt = ManaPaymentRecord {
+                from_lots: payment
+                    .as_ref()
+                    .map_or_else(Default::default, |allocation| allocation.from_lots.clone()),
+                source: entry,
+                payer: actor,
+                cost: quoted,
+                spend,
+                restricted_mana: restricted.to_vec(),
+            };
+            let mut append = RulesJournal::default();
+            next.debit_mana_at_cut(&receipt, false, None, &mut append)?;
+            let doors = next
+                .characteristics
+                .unlocked_doors
+                .entry(source)
+                .or_default();
+            let was_open = doors.is_unlocked(half);
+            match half {
+                crate::program::SplitHalf::Left => doors.left = true,
+                crate::program::SplitHalf::Right => doors.right = true,
+            }
+            let fully_unlocked = doors.fully_unlocked();
+            if !was_open {
+                let before = next.rules_snapshot(None)?;
+                next.emit_from(
+                    crate::occurrence::EventCause::MechanismUnit,
+                    &before,
+                    None,
+                    &mut append,
+                    |_, _, _| {
+                        Ok(vec![crate::occurrence::RulesOccurrence::DoorUnlocked {
+                            object: source,
+                            player: actor,
+                            half,
+                            fully_unlocked,
+                        }])
+                    },
+                )?;
+            }
+            return Ok(AbilityActivationTransition::new(
+                next,
+                crate::activated::AbilityActivationResult {
+                    pending: false,
+                    activation,
+                    payment: receipt,
+                },
+                append,
+            ));
+        }
         let announced = if let Some((_, segments, choices, _)) = &modal_activation {
             if choices.is_empty() {
                 self.window
