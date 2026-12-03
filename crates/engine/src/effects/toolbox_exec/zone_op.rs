@@ -487,142 +487,151 @@ impl EffectWindow {
             candidates = filtered;
         }
 
-        let (selected, unchosen): (Vec<ObjectId>, Vec<ObjectId>) = match &spec.selection {
-            ZoneSelection::All => (candidates, Vec::new()),
-            ZoneSelection::Random { count, .. } => {
-                let want = self
-                    .resolve_value_expr_with_source(
-                        controller,
-                        count,
-                        self.resolution_cursor(),
-                        source_id,
-                    )?
-                    .to_usize()
-                    .unwrap_or(0)
-                    .min(candidates.len());
-                let mut pool = candidates.clone();
-                let mut picked = Vec::with_capacity(want);
-                let mut seed = self.revision ^ (index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-                for _ in 0..want {
-                    if pool.is_empty() {
-                        break;
+        let resumed_from_replacement = self
+            .resolution_cursor_mut()
+            .and_then(|c| c.pending_zone_op_selected.take());
+        let (selected, unchosen): (Vec<ObjectId>, Vec<ObjectId>) =
+            if let Some(saved) = resumed_from_replacement {
+                saved
+            } else {
+                match &spec.selection {
+                    ZoneSelection::All => (candidates, Vec::new()),
+                    ZoneSelection::Random { count, .. } => {
+                        let want = self
+                            .resolve_value_expr_with_source(
+                                controller,
+                                count,
+                                self.resolution_cursor(),
+                                source_id,
+                            )?
+                            .to_usize()
+                            .unwrap_or(0)
+                            .min(candidates.len());
+                        let mut pool = candidates.clone();
+                        let mut picked = Vec::with_capacity(want);
+                        let mut seed =
+                            self.revision ^ (index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                        for _ in 0..want {
+                            if pool.is_empty() {
+                                break;
+                            }
+                            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                            let idx = usize::try_from(seed % (pool.len() as u64)).unwrap_or(0);
+                            picked.push(pool.remove(idx));
+                        }
+                        (picked, pool)
                     }
-                    seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-                    let idx = usize::try_from(seed % (pool.len() as u64)).unwrap_or(0);
-                    picked.push(pool.remove(idx));
-                }
-                (picked, pool)
-            }
-            ZoneSelection::Prompt {
-                chooser,
-                min,
-                max,
-                constraint,
-                category,
-                hidden,
-            } => {
-                let actor = self
-                    .eval_player_selector_at(
-                        controller,
-                        Some(entry),
+                    ZoneSelection::Prompt {
                         chooser,
-                        self.resolution_cursor(),
-                    )?
-                    .into_iter()
-                    .next()
-                    .unwrap_or(controller);
-                let raw_min = self
-                    .resolve_value_expr_with_source(
-                        controller,
                         min,
-                        self.resolution_cursor(),
-                        source_id,
-                    )?
-                    .to_usize()
-                    .unwrap_or(0);
-                let raw_max = self
-                    .resolve_value_expr_with_source(
-                        controller,
                         max,
-                        self.resolution_cursor(),
-                        source_id,
-                    )?
-                    .to_usize()
-                    .unwrap_or(candidates.len());
-                let clamped_max = raw_max.min(candidates.len());
-                let clamped_min = raw_min.min(clamped_max);
-                let reply = self
-                    .resolution_cursor_mut()
-                    .and_then(|c| c.pending_prompt_reply.take());
-                let chosen = if let Some(PromptChoiceReply::Objects(ids)) = reply {
-                    if let Some(constraint) = *constraint
-                        && !self.satisfies_selection_constraint(&ids, constraint)?
-                    {
-                        return Err(EffectError::SelectionOutsideDomain);
+                        constraint,
+                        category,
+                        hidden,
+                    } => {
+                        let actor = self
+                            .eval_player_selector_at(
+                                controller,
+                                Some(entry),
+                                chooser,
+                                self.resolution_cursor(),
+                            )?
+                            .into_iter()
+                            .next()
+                            .unwrap_or(controller);
+                        let raw_min = self
+                            .resolve_value_expr_with_source(
+                                controller,
+                                min,
+                                self.resolution_cursor(),
+                                source_id,
+                            )?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let raw_max = self
+                            .resolve_value_expr_with_source(
+                                controller,
+                                max,
+                                self.resolution_cursor(),
+                                source_id,
+                            )?
+                            .to_usize()
+                            .unwrap_or(candidates.len());
+                        let clamped_max = raw_max.min(candidates.len());
+                        let clamped_min = raw_min.min(clamped_max);
+                        let reply = self
+                            .resolution_cursor_mut()
+                            .and_then(|c| c.pending_prompt_reply.take());
+                        let chosen = if let Some(PromptChoiceReply::Objects(ids)) = reply {
+                            if let Some(constraint) = *constraint
+                                && !self.satisfies_selection_constraint(&ids, constraint)?
+                            {
+                                return Err(EffectError::SelectionOutsideDomain);
+                            }
+                            self.record_choice_and_emit(
+                                entry,
+                                index,
+                                super::prompt::ChoiceEventMeta {
+                                    chooser: actor,
+                                    category: *category,
+                                    option_indices: Vec::new(),
+                                    chosen_count: ids.len(),
+                                },
+                                ctx.append,
+                            )?;
+                            ids
+                        } else if (matches!(spec.destination, ZoneDest::Exile { .. })
+                            && spec.bind_succeeded.is_some()
+                            && raw_min > 0
+                            && raw_min == raw_max
+                            && candidates.len() < raw_min)
+                            || (candidates.is_empty() && clamped_min == 0)
+                        {
+                            Vec::new()
+                        } else if clamped_min == clamped_max
+                            && clamped_min == candidates.len()
+                            && !(matches!(
+                                spec.destination,
+                                ZoneDest::Library {
+                                    position: LibraryOrderPos::Top | LibraryOrderPos::Bottom
+                                }
+                            ) && candidates.len() > 1)
+                            && match *constraint {
+                                None => true,
+                                Some(constraint) => {
+                                    self.satisfies_selection_constraint(&candidates, constraint)?
+                                }
+                            }
+                        {
+                            candidates.clone()
+                        } else {
+                            let frame = PromptChoiceFrame {
+                                revision: self.revision,
+                                entry: entry.id(),
+                                instruction: index,
+                                chooser: actor,
+                                category: *category,
+                                domain: ResolvedPromptDomain::Objects {
+                                    candidates,
+                                    min: clamped_min,
+                                    max: clamped_max,
+                                    hidden: *hidden,
+                                },
+                            };
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.pending_prompt_frame = Some(frame.clone());
+                            }
+                            return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                        };
+                        let chosen_set: BTreeSet<ObjectId> = chosen.iter().copied().collect();
+                        let rest: Vec<ObjectId> = candidates
+                            .into_iter()
+                            .filter(|id| !chosen_set.contains(id))
+                            .collect();
+                        (chosen, rest)
                     }
-                    self.record_choice_and_emit(
-                        entry,
-                        index,
-                        super::prompt::ChoiceEventMeta {
-                            chooser: actor,
-                            category: *category,
-                            option_indices: Vec::new(),
-                            chosen_count: ids.len(),
-                        },
-                        ctx.append,
-                    )?;
-                    ids
-                } else if (matches!(spec.destination, ZoneDest::Exile { .. })
-                    && spec.bind_succeeded.is_some()
-                    && raw_min > 0
-                    && raw_min == raw_max
-                    && candidates.len() < raw_min)
-                    || (candidates.is_empty() && clamped_min == 0)
-                {
-                    Vec::new()
-                } else if clamped_min == clamped_max
-                    && clamped_min == candidates.len()
-                    && !(matches!(
-                        spec.destination,
-                        ZoneDest::Library {
-                            position: LibraryOrderPos::Top | LibraryOrderPos::Bottom
-                        }
-                    ) && candidates.len() > 1)
-                    && match *constraint {
-                        None => true,
-                        Some(constraint) => {
-                            self.satisfies_selection_constraint(&candidates, constraint)?
-                        }
-                    }
-                {
-                    candidates.clone()
-                } else {
-                    let frame = PromptChoiceFrame {
-                        revision: self.revision,
-                        entry: entry.id(),
-                        instruction: index,
-                        chooser: actor,
-                        category: *category,
-                        domain: ResolvedPromptDomain::Objects {
-                            candidates,
-                            min: clamped_min,
-                            max: clamped_max,
-                            hidden: *hidden,
-                        },
-                    };
-                    if let Some(cur) = self.resolution_cursor_mut() {
-                        cur.pending_prompt_frame = Some(frame.clone());
-                    }
-                    return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
-                };
-                let chosen_set: BTreeSet<ObjectId> = chosen.iter().copied().collect();
-                let rest: Vec<ObjectId> = candidates
-                    .into_iter()
-                    .filter(|id| !chosen_set.contains(id))
-                    .collect();
-                (chosen, rest)
-            }
-        };
+                }
+            };
 
         let evaluated = self.evaluated_characteristics()?;
         let mut snapshots_by_id: BTreeMap<ObjectId, ObjectSnapshot> = selected
@@ -770,7 +779,7 @@ impl EffectWindow {
             }
             ZoneDest::Graveyard { semantics } => {
                 let mut to_move = Vec::new();
-                for id in selected {
+                for &id in &selected {
                     if self.window.cards().get(id).is_none() {
                         continue;
                     }
@@ -869,7 +878,78 @@ impl EffectWindow {
                             },
                             None,
                         )?;
-                        if batch.progress(self.revision)?.is_none() {
+                        let mut answers = self
+                            .resolution_cursor_mut()
+                            .map(|c| std::mem::take(&mut c.pending_zone_op_replacement_answers))
+                            .unwrap_or_default();
+                        if let Some(PromptChoiceReply::Options(idxs)) = self
+                            .resolution_cursor_mut()
+                            .and_then(|c| c.pending_prompt_reply.take())
+                        {
+                            answers.push(idxs.first().copied() == Some(0));
+                        }
+                        let mut replay_idx = 0usize;
+                        let mut batch_ready = false;
+                        loop {
+                            match batch.progress(self.revision)? {
+                                None => {
+                                    batch_ready = true;
+                                    break;
+                                }
+                                Some(EffectDecision::ZoneReplacement(zframe)) => {
+                                    if matches!(
+                                        zframe.request(),
+                                        zone_replacement::ZoneReplacementRequest::ConfirmOptional { .. }
+                                    ) {
+                                        if let Some(&apply) = answers.get(replay_idx) {
+                                            replay_idx += 1;
+                                            let ans = if apply {
+                                                zone_replacement::ZoneOptionalAnswer::Apply
+                                            } else {
+                                                zone_replacement::ZoneOptionalAnswer::Decline
+                                            };
+                                            batch.accept(
+                                                self.revision,
+                                                &zframe,
+                                                zframe.chooser(),
+                                                zone_replacement::ZoneReplacementReply::Optional(
+                                                    ans,
+                                                ),
+                                            )?;
+                                            continue;
+                                        }
+                                        let frame = PromptChoiceFrame {
+                                            revision: self.revision,
+                                            entry: entry.id(),
+                                            instruction: index,
+                                            chooser: zframe.chooser(),
+                                            category: ChoiceCategory::Generic,
+                                            domain: ResolvedPromptDomain::Options {
+                                                labels: vec![
+                                                    "Put on top of library".to_owned(),
+                                                    "Put into graveyard".to_owned(),
+                                                ],
+                                                min: 1,
+                                                max: 1,
+                                                allow_repeat: false,
+                                            },
+                                        };
+                                        if let Some(cur) = self.resolution_cursor_mut() {
+                                            cur.pending_zone_op_selected =
+                                                Some((selected.clone(), unchosen.clone()));
+                                            cur.pending_zone_op_replacement_answers = answers;
+                                            cur.pending_prompt_frame = Some(frame.clone());
+                                        }
+                                        return Ok(StepOutcome::Pending(
+                                            EffectDecision::PromptChoice(frame),
+                                        ));
+                                    }
+                                    break;
+                                }
+                                _ => break,
+                            }
+                        }
+                        if batch_ready {
                             if batch.has_destruction_saves() {
                                 let before = self.rules_snapshot(None)?;
                                 let regenerated = self.apply_regenerations(Some(&batch))?;

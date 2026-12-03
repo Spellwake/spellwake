@@ -1913,6 +1913,10 @@ impl Projection<'_, '_> {
                 DecisionKind::SelectResolution,
                 self.objects_range(eligible, 0, eligible.len())?,
             ),
+            RuleFrame::Opening(OpeningDecision::PregameExile { count, hand, .. }) => (
+                DecisionKind::SelectResolution,
+                self.objects_domain(hand, *count)?,
+            ),
             RuleFrame::CopyTargets(frame) => {
                 let number = frame.target_ordinal() + 1;
                 let ordering = false;
@@ -2681,6 +2685,9 @@ impl Projection<'_, '_> {
             }
             RuleFrame::Opening(OpeningDecision::PregameBattlefield { .. }) => {
                 Some("Choose opening-hand cards to begin the game on the battlefield.".into())
+            }
+            RuleFrame::Opening(OpeningDecision::PregameExile { .. }) => {
+                Some("Choose card(s) from your hand to exile.".into())
             }
             _ => None,
         };

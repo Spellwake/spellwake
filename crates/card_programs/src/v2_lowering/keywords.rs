@@ -3131,6 +3131,8 @@ pub(crate) fn apply_face_keyword(
                             subtypes: vec!["Warrior".to_owned()],
                             keywords: Vec::new(),
                             abilities: Vec::new(),
+                            chosen_color: false,
+                            chosen_creature_type: false,
                         },
                         modifiers: v2::EntryModifiers {
                             tapped: true,

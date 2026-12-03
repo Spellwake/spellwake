@@ -6239,7 +6239,24 @@ impl EffectWindow {
                 .max(0.into())
                 .to_usize()
                 .unwrap_or(0);
-            let mut base_prog = creation.definition.program().clone();
+            let chosen_color = rep.source.and_then(|src| {
+                self.characteristics
+                    .entry_color_choices
+                    .get(&src)
+                    .copied()
+                    .or_else(|| self.entry_color_choices.get(&src).and_then(|m| m.color()))
+            });
+            let chosen_creature_type = rep
+                .source
+                .and_then(|src| self.entry_creature_type_choices.get(&src).copied());
+            let mut base_prog = creation
+                .definition
+                .materialize_with_source_choices(
+                    &self.creature_vocabulary,
+                    chosen_color,
+                    chosen_creature_type,
+                )
+                .unwrap_or_else(|_| creation.definition.program().clone());
             match &creation.base_size {
                 None => {}
                 Some(crate::token::TokenSize::AtCreation(expr)) => {

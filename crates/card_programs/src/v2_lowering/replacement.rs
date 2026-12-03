@@ -1566,6 +1566,44 @@ fn lower_replacement_with_condition(
         } => lower_enter_as_copy(
             *optional, filter, exceptions, rider, condition, program, ctx,
         ),
+        v2::Replacement::PlayerRule {
+            player,
+            rule: v2::PlayerReplacementKind::DiscardToLibraryTopOptional,
+        } => {
+            if condition.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-discard-to-library-top-optional",
+                ));
+            }
+            let rel = lower_replacement_player_relation(*player)?;
+            let id = ctx.alloc_replacement_id();
+            program.zone_replacements.push(ZoneReplacementAbility {
+                id,
+                actions: ZoneActionPredicate::OneOf(BTreeSet::from([
+                    ZoneActionKind::EffectDiscard,
+                ])),
+                objects: ZoneObjectKind::Card,
+                subject: ZoneReplacementSubject::Matching {
+                    filter: Box::new(ObjectFilter::any()),
+                    owner_relation: Some(rel),
+                },
+                destination: PublicZoneDestination::Graveyard,
+                replace_with: PublicZoneDestination::Library,
+                choice: ZoneReplacementChoice::OptionalAffectedPlayer,
+                from_zone: None,
+                exclude_from_zone: None,
+                cast_from_exile: false,
+            });
+            program.zone_replacement_extras.insert(
+                id,
+                spellwake_engine::program::ZoneReplacementExtra {
+                    exile_counters: None,
+                    library_placement: Some(spellwake_engine::program::LibraryPlacement::Top),
+                    followup_body: None,
+                },
+            );
+            Ok(())
+        }
         v2::Replacement::LoseLifeInsteadOfGain(_)
         | v2::Replacement::ModifyDamage { .. }
         | v2::Replacement::TokenRule { .. }
@@ -1591,6 +1629,102 @@ fn lower_replacement_with_condition(
         v2::Replacement::Compound(items) => {
             if items.is_empty() {
                 return Err(LoweringError::Unsupported("v2:replacement-empty-compound"));
+            }
+            if items.iter().any(|item| {
+                matches!(
+                    item,
+                    v2::Replacement::Rule(v2::ReplacementRuleKind::OpeningHandOnBattlefield)
+                )
+            }) {
+                let require_not_starting_player = match condition {
+                    None => false,
+                    Some(v2::ConditionExpr::Flag(v2::ConditionFlag::NotStartingPlayer)) => true,
+                    Some(_) => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:replacement-conditional-opening-hand",
+                        ));
+                    }
+                };
+                if !matches!(program.kind, ProgramKind::Permanent(_)) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-opening-hand-nonpermanent",
+                    ));
+                }
+                let mut counters = Vec::new();
+                let mut exile_from_hand: u8 = 0;
+                for item in items {
+                    match item {
+                        v2::Replacement::Rule(
+                            v2::ReplacementRuleKind::OpeningHandOnBattlefield,
+                        ) => {}
+                        v2::Replacement::EntersWithCounters {
+                            subject: None,
+                            kind,
+                            count,
+                            ..
+                        } => {
+                            let ek = lower_counter_kind(kind)?;
+                            if !ek.is_permanent() {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:replacement-conditional-opening-hand",
+                                ));
+                            }
+                            let n = lower_value_const(count)
+                                .and_then(|v| u8::try_from(v).ok())
+                                .filter(|&v| v > 0)
+                                .ok_or(LoweringError::Unsupported(
+                                    "v2:replacement-conditional-opening-hand",
+                                ))?;
+                            counters.push((ek, n));
+                        }
+                        v2::Replacement::AsEnters(effects) => {
+                            for eff in effects {
+                                if let v2::Effect::ZoneOp {
+                                    actor: v2::PlayerRef::You,
+                                    op: v2::ZoneOpKind::Exile { .. },
+                                    subject: v2::SubjectRef::Group(flt),
+                                    count,
+                                    ..
+                                } = eff
+                                    && flt.any_card
+                                    && flt.zones.len() == 1
+                                    && flt.zones[0].zone == v2::ZoneKind::Hand
+                                    && matches!(
+                                        flt.zones[0].owner,
+                                        v2::ZoneOwner::You | v2::ZoneOwner::Default
+                                    )
+                                {
+                                    let n = match count {
+                                        None => 1u8,
+                                        Some(c) => lower_value_const(&c.count)
+                                            .and_then(|v| u8::try_from(v).ok())
+                                            .filter(|&v| v > 0)
+                                            .ok_or(LoweringError::Unsupported(
+                                                "v2:replacement-conditional-opening-hand",
+                                            ))?,
+                                    };
+                                    exile_from_hand = exile_from_hand.saturating_add(n);
+                                } else {
+                                    return Err(LoweringError::Unsupported(
+                                        "v2:replacement-conditional-opening-hand",
+                                    ));
+                                }
+                            }
+                        }
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:replacement-conditional-opening-hand",
+                            ));
+                        }
+                    }
+                }
+                program.opening_hand_action =
+                    spellwake_engine::program::OpeningHandAction::PutOntoBattlefieldConditional {
+                        require_not_starting_player,
+                        counters,
+                        exile_from_hand,
+                    };
+                return Ok(());
             }
             for item in items {
                 lower_replacement_with_condition(item, condition, program, ctx)?;
@@ -2436,25 +2570,6 @@ fn lower_as_enters(
                     v2::ChoiceKind::ChooseObject(subj) => {
                         if try_lower_restricted_entry_choice(subj, program, ctx)? {
                             i += 1;
-                            continue;
-                        }
-                        let attach_next = matches!(
-                            effects.get(i + 1),
-                            Some(v2::Effect::MutateObject {
-                                subject,
-                                mutation: v2::ObjectMutation::AttachTo(target),
-                                duration: v2::Duration::Permanent | v2::Duration::Instant,
-                            }) if is_self_or_entry_anaphora(subject)
-                                && matches!(target.as_ref(), v2::SubjectRef::Anaphora(_))
-                        );
-                        if try_lower_as_enters_choose_permanent(
-                            subj,
-                            false,
-                            attach_next,
-                            program,
-                            ctx,
-                        )? {
-                            i += if attach_next { 2 } else { 1 };
                             continue;
                         }
                         let attach_next = matches!(
@@ -3834,16 +3949,59 @@ fn try_lower_restricted_entry_choice(
     let mut creature_types: Vec<(String, CreatureTypeId)> = Vec::new();
     let mut color_type_pairs: Vec<(String, ManaType, CreatureTypeId)> = Vec::new();
 
-    match subj {
-        v2::SubjectRef::Group(f) => {
+    let branch_filters: Option<Vec<&v2::ObjectFilter>> = match subj {
+        v2::SubjectRef::Compound(parts) if parts.len() >= 2 => {
+            let mut out = Vec::with_capacity(parts.len());
+            for part in parts {
+                let v2::SubjectRef::Group(f) = part else {
+                    return Ok(false);
+                };
+                out.push(f.as_ref());
+            }
+            Some(out)
+        }
+        v2::SubjectRef::Group(outer)
+            if outer.predicates.len() == 1
+                && outer.all_types.is_empty()
+                && outer.any_types.is_empty()
+                && outer.forbidden_types.is_empty()
+                && outer.subtypes.is_empty()
+                && outer.any_colors.is_empty()
+                && outer.zones.is_empty()
+                && outer.controller.is_none() =>
+        {
+            if let v2::FilterPredicate::AnyOf(branches) = &outer.predicates[0]
+                && branches.len() >= 2
+            {
+                Some(branches.iter().collect())
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+
+    if let Some(branches) = branch_filters {
+        for f in branches {
             if !is_plain_characteristic_choice_filter(f) {
                 return Ok(false);
             }
-            if !f.any_colors.is_empty() && f.subtypes.is_empty() {
+            if !f.any_colors.is_empty()
+                && f.subtypes.is_empty()
+                && creature_types.is_empty()
+                && color_type_pairs.is_empty()
+            {
                 for c in lower_color_set(f.any_colors) {
-                    colors.push(color_to_mana_type(c));
+                    let m = color_to_mana_type(c);
+                    if !colors.contains(&m) {
+                        colors.push(m);
+                    }
                 }
-            } else if f.any_colors.is_empty() && !f.subtypes.is_empty() {
+            } else if f.any_colors.is_empty()
+                && !f.subtypes.is_empty()
+                && colors.is_empty()
+                && color_type_pairs.is_empty()
+            {
                 for raw in &f.subtypes {
                     let Some(ct) = ctx.lookup_creature_type(raw) else {
                         return Ok(false);
@@ -3852,63 +4010,47 @@ fn try_lower_restricted_entry_choice(
                         creature_types.push((raw.clone(), ct));
                     }
                 }
+            } else if lower_color_set(f.any_colors).len() == 1
+                && f.subtypes.len() == 1
+                && colors.is_empty()
+                && creature_types.is_empty()
+            {
+                let Some(c) = lower_color_set(f.any_colors).into_iter().next() else {
+                    return Ok(false);
+                };
+                let raw = &f.subtypes[0];
+                let Some(ct) = ctx.lookup_creature_type(raw) else {
+                    return Ok(false);
+                };
+                let m = color_to_mana_type(c);
+                let label = format!("{c:?} {raw}");
+                color_type_pairs.push((label, m, ct));
             } else {
                 return Ok(false);
             }
         }
-        v2::SubjectRef::Compound(parts) if parts.len() >= 2 => {
-            for part in parts {
-                let v2::SubjectRef::Group(f) = part else {
+    } else if let v2::SubjectRef::Group(f) = subj {
+        if !is_plain_characteristic_choice_filter(f) {
+            return Ok(false);
+        }
+        if !f.any_colors.is_empty() && f.subtypes.is_empty() {
+            for c in lower_color_set(f.any_colors) {
+                colors.push(color_to_mana_type(c));
+            }
+        } else if f.any_colors.is_empty() && !f.subtypes.is_empty() {
+            for raw in &f.subtypes {
+                let Some(ct) = ctx.lookup_creature_type(raw) else {
                     return Ok(false);
                 };
-                if !is_plain_characteristic_choice_filter(f) {
-                    return Ok(false);
-                }
-                if !f.any_colors.is_empty()
-                    && f.subtypes.is_empty()
-                    && creature_types.is_empty()
-                    && color_type_pairs.is_empty()
-                {
-                    for c in lower_color_set(f.any_colors) {
-                        let m = color_to_mana_type(c);
-                        if !colors.contains(&m) {
-                            colors.push(m);
-                        }
-                    }
-                } else if f.any_colors.is_empty()
-                    && !f.subtypes.is_empty()
-                    && colors.is_empty()
-                    && color_type_pairs.is_empty()
-                {
-                    for raw in &f.subtypes {
-                        let Some(ct) = ctx.lookup_creature_type(raw) else {
-                            return Ok(false);
-                        };
-                        if !creature_types.iter().any(|(_, existing)| *existing == ct) {
-                            creature_types.push((raw.clone(), ct));
-                        }
-                    }
-                } else if lower_color_set(f.any_colors).len() == 1
-                    && f.subtypes.len() == 1
-                    && colors.is_empty()
-                    && creature_types.is_empty()
-                {
-                    let Some(c) = lower_color_set(f.any_colors).into_iter().next() else {
-                        return Ok(false);
-                    };
-                    let raw = &f.subtypes[0];
-                    let Some(ct) = ctx.lookup_creature_type(raw) else {
-                        return Ok(false);
-                    };
-                    let m = color_to_mana_type(c);
-                    let label = format!("{c:?} {raw}");
-                    color_type_pairs.push((label, m, ct));
-                } else {
-                    return Ok(false);
+                if !creature_types.iter().any(|(_, existing)| *existing == ct) {
+                    creature_types.push((raw.clone(), ct));
                 }
             }
+        } else {
+            return Ok(false);
         }
-        _ => return Ok(false),
+    } else {
+        return Ok(false);
     }
 
     if color_type_pairs.len() >= 2 && program.entry_choice_labels.is_empty() {

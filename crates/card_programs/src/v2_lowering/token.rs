@@ -113,6 +113,8 @@ pub(crate) fn lower_token_creation(
             subtypes,
             keywords,
             abilities,
+            chosen_color,
+            chosen_creature_type,
         } => lower_custom_token_creation(
             controller,
             count,
@@ -123,6 +125,8 @@ pub(crate) fn lower_token_creation(
             subtypes,
             keywords,
             abilities,
+            *chosen_color,
+            *chosen_creature_type,
             modifiers,
             acc,
             ctx,
@@ -311,6 +315,8 @@ pub(crate) fn lower_static_token_def(
             subtypes,
             keywords,
             abilities,
+            chosen_color,
+            chosen_creature_type,
         } => {
             let mut dummy_acc = BodyAcc::new();
             let (definition, base_size, is_aura) = build_custom_token_definition(
@@ -325,6 +331,9 @@ pub(crate) fn lower_static_token_def(
                 &mut dummy_acc,
                 ctx,
             )?;
+            let definition = definition
+                .with_source_chosen_color(*chosen_color)
+                .with_source_chosen_creature_type(*chosen_creature_type);
             if base_size.is_some()
                 || is_aura
                 || dummy_acc.target_set
@@ -695,6 +704,8 @@ fn lower_custom_token_creation(
     subtypes: &[String],
     keywords: &[v2::KeywordSpec],
     abilities: &[v2::CompiledFaceV2],
+    chosen_color: bool,
+    chosen_creature_type: bool,
     modifiers: &v2::EntryModifiers,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
@@ -718,6 +729,9 @@ fn lower_custom_token_creation(
         acc,
         ctx,
     )?;
+    let definition = definition
+        .with_source_chosen_color(chosen_color)
+        .with_source_chosen_creature_type(chosen_creature_type);
 
     if let Some(host_subj) = &modifiers.attached_to {
         return lower_attached_aura_token(
@@ -1953,6 +1967,8 @@ pub(crate) fn try_fuse_token_dynamic_pt(
                 subtypes,
                 keywords,
                 abilities,
+                chosen_color,
+                chosen_creature_type,
             },
         modifiers,
     } = &effects[i]
@@ -1987,6 +2003,8 @@ pub(crate) fn try_fuse_token_dynamic_pt(
         subtypes: subtypes.clone(),
         keywords: keywords.clone(),
         abilities: abilities.clone(),
+        chosen_color: *chosen_color,
+        chosen_creature_type: *chosen_creature_type,
     };
     lower_token_creation(*controller, count, &fused_spec, modifiers, acc, ctx)?;
     Ok(Some(i + 2))

@@ -557,6 +557,8 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
         env: crate::toolbox::ExecEnv::new(),
         pending_prompt_frame: None,
         pending_prompt_reply: None,
+        pending_zone_op_selected: None,
+        pending_zone_op_replacement_answers: Vec::new(),
         impulse: ImpulseState::default(),
         entry: entry.id(),
         instruction: 0,

@@ -24,13 +24,19 @@ pub enum OpeningDecision {
         player: SeatId,
         eligible: Vec<ObjectId>,
     },
+    PregameExile {
+        player: SeatId,
+        count: usize,
+        hand: Vec<ObjectId>,
+    },
 }
 impl OpeningDecision {
     pub fn chooser(&self) -> SeatId {
         match self {
             Self::Declare { player, .. }
             | Self::Bottom { player, .. }
-            | Self::PregameBattlefield { player, .. } => *player,
+            | Self::PregameBattlefield { player, .. }
+            | Self::PregameExile { player, .. } => *player,
         }
     }
 }
@@ -48,6 +54,12 @@ pub(crate) enum OpeningStage {
     PregameBattlefield {
         cursor: usize,
         pending: Option<(SeatId, Vec<ObjectId>)>,
+    },
+    PregameExile {
+        cursor: usize,
+        player: SeatId,
+        count: usize,
+        pending: Option<Vec<ObjectId>>,
     },
     Complete,
 }
@@ -114,6 +126,21 @@ impl OpeningState {
                 }
                 if pending.as_ref().is_some_and(|(seat, _)| *seat == player) {
                     *pending = None;
+                }
+            }
+            OpeningStage::PregameExile {
+                cursor,
+                player: seat,
+                ..
+            } => {
+                if *seat == player {
+                    let next_cursor = *cursor;
+                    self.stage = OpeningStage::PregameBattlefield {
+                        cursor: next_cursor,
+                        pending: None,
+                    };
+                } else if order_index < *cursor {
+                    *cursor -= 1;
                 }
             }
             OpeningStage::Complete => return Err(OpeningError::WrongStage),

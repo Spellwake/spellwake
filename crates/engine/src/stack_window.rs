@@ -1084,6 +1084,40 @@ impl StackWindow {
         next.revision = revision;
         Ok((next, movements))
     }
+
+    pub(crate) fn opening_exile_with_movements(
+        &self,
+        expected: u64,
+        player: SeatId,
+        objects: &[ObjectId],
+    ) -> Result<(Self, Vec<crate::object_identity::ObjectMovement>), StackWindowError> {
+        let revision = self.next_revision(expected)?;
+        if self.phase() != WindowPhase::Opening {
+            return Err(StackWindowError::NotInTurnWork);
+        }
+        if !self.order.contains(&player) {
+            return Err(StackWindowError::UnknownPlayer);
+        }
+        let mut next = self.clone();
+        let mut movements = Vec::with_capacity(objects.len());
+        for &object in objects {
+            if next.cards.get(object).map(GameObject::zone) != Some(ObjectZone::Hand(player)) {
+                return Err(StackWindowError::InvalidCheckMove);
+            }
+            let moved = next
+                .cards
+                .apply_zone_move(next.cards.revision(), object, ObjectDestination::Exile)?
+                .require_moved()?;
+            let before = moved.before.ok_or(StackWindowError::InvalidCheckMove)?;
+            movements.push(crate::object_identity::ObjectMovement {
+                before,
+                after: moved.after,
+            });
+            next.cards = moved.next;
+        }
+        next.revision = revision;
+        Ok((next, movements))
+    }
     /// Receipt-dropping primitive adapter; executor publication retains status pairs.
     #[cfg(test)]
     pub(crate) fn untap_active(&self, expected: u64) -> Result<Self, StackWindowError> {

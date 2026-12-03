@@ -2030,6 +2030,71 @@ impl EffectWindow {
                         append,
                     ))
                 }
+                DynamicManaYield::ConditionalAnyColor {
+                    condition,
+                    normal,
+                    amount,
+                } => {
+                    let evaluated = next.evaluated_characteristics()?;
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: next.window.active_player(),
+                        step: next.current_step,
+                        participants: next.window.participants(),
+                        life: Some(&next.life),
+                        combat: next.combat.as_ref(),
+                        cards: next.window.cards(),
+                        programs: &next.programs,
+                        state: &next.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: actor,
+                        trigger_subject: None,
+                        name_rules: &next.name_rules,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    if crate::characteristics::eval_world_condition_expr(&ctx, &condition) {
+                        let frame = ManaColorChoice {
+                            revision,
+                            source,
+                            ability,
+                            chooser: actor,
+                            amount,
+                            colors: ManaOutput::all_colors(),
+                        };
+                        next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                            frame: frame.clone(),
+                            parent,
+                            controller_damage,
+                            triggered: false,
+                            activation_controller: None,
+                            restriction: resolved_restriction,
+                            sacrificed_source: None,
+                        })));
+                        Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Pending { frame },
+                            append,
+                        ))
+                    } else {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            normal,
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ))
+                    }
+                }
                 DynamicManaYield::DoubleUnspentMana => {
                     let mut produced = BTreeMap::new();
                     for (&(player, kind), amount) in &next.mana {

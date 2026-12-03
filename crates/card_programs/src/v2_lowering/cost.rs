@@ -3361,6 +3361,48 @@ fn try_lower_pure_mana_abilities(
         )]));
     }
 
+    // Fast path: conditional mana replacement to any one color (`Add {C}. If <cond>, instead add one mana of any color.`).
+    if body.len() == 2
+        && let v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::AddMana(v2::ManaSpec::Exact(normal_mc)),
+            duration: v2::Duration::Instant,
+        } = &body[0]
+        && let v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } = &body[1]
+        && else_body.is_empty()
+        && then_body.len() == 1
+        && let v2::Effect::ReplacePrevious(inner) = &then_body[0]
+        && inner.len() == 1
+        && let v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation:
+                v2::PlayerMutation::AddMana(v2::ManaSpec::AnyColor {
+                    amount,
+                    single_color: true,
+                }),
+            duration: v2::Duration::Instant,
+        } = &inner[0]
+        && cost == [v2::Cost::TapSelf]
+        && restrictions.is_empty()
+        && let Ok(normal) = lower_v2_mana_bundle(normal_mc)
+        && let Some(amt) = super::value::lower_value_const(amount)
+        && amt > 0
+        && let Ok(cond) = crate::v2_lowering::condition::lower_condition_expr(condition, ctx)
+        && cond.is_world_evaluable()
+    {
+        return Ok(Some(vec![ManaOutput::Dynamic(
+            DynamicManaYield::ConditionalAnyColor {
+                condition: Box::new(cond),
+                normal,
+                amount: i64::from(amt).into(),
+            },
+        )]));
+    }
+
     // CR 605.1a: "{3}, {T}: Double the amount of each type of unspent mana you have." (Doubling Cube)
     if body.len() == 1
         && matches!(

@@ -552,9 +552,28 @@ impl EffectWindow {
             let count = String::from(amount)
                 .parse::<usize>()
                 .map_err(|_| EffectError::TokenCapacity)?;
+            let source_id = match entry.kind() {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    Some(source.id())
+                }
+                _ => None,
+            };
+            let chosen_color = source_id.and_then(|src| {
+                self.characteristics
+                    .entry_color_choices
+                    .get(&src)
+                    .copied()
+                    .or_else(|| self.entry_color_choices.get(&src).and_then(|m| m.color()))
+            });
+            let chosen_creature_type =
+                source_id.and_then(|src| self.entry_creature_type_choices.get(&src).copied());
             let mut definition = creation
                 .definition
-                .materialize(&self.creature_vocabulary)
+                .materialize_with_source_choices(
+                    &self.creature_vocabulary,
+                    chosen_color,
+                    chosen_creature_type,
+                )
                 .map_err(|_| EffectError::InconsistentProgram)?;
             match &creation.base_size {
                 None => {}

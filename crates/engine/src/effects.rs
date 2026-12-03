@@ -2204,6 +2204,8 @@ struct ResolutionCursor {
     pub(crate) env: crate::toolbox::ExecEnv,
     pub(crate) pending_prompt_frame: Option<crate::toolbox::PromptChoiceFrame>,
     pub(crate) pending_prompt_reply: Option<crate::toolbox::PromptChoiceReply>,
+    pub(crate) pending_zone_op_selected: Option<(Vec<ObjectId>, Vec<ObjectId>)>,
+    pub(crate) pending_zone_op_replacement_answers: Vec<bool>,
     chosen_opponent: Option<SeatId>,
     chosen_damage_recipient: Option<TargetRef>,
     chosen_damage_source: Option<crate::damage::DamageSourceId>,
@@ -2249,6 +2251,8 @@ impl ResolutionCursor {
             env,
             pending_prompt_frame: None,
             pending_prompt_reply: None,
+            pending_zone_op_selected: None,
+            pending_zone_op_replacement_answers: Vec::new(),
             chosen_opponent: None,
             chosen_damage_recipient: None,
             chosen_damage_source: None,
@@ -8955,6 +8959,8 @@ impl EffectWindow {
                     env,
                     pending_prompt_frame: None,
                     pending_prompt_reply: None,
+                    pending_zone_op_selected: None,
+                    pending_zone_op_replacement_answers: Vec::new(),
                     impulse: ImpulseState::default(),
                     entry: entry.id(),
                     instruction: 0,
@@ -9173,6 +9179,8 @@ impl EffectWindow {
             env,
             pending_prompt_frame: None,
             pending_prompt_reply: None,
+            pending_zone_op_selected: None,
+            pending_zone_op_replacement_answers: Vec::new(),
             impulse: ImpulseState::default(),
             entry: entry.id(),
             instruction: 0,
@@ -15381,6 +15389,7 @@ impl EffectWindow {
                 | DynamicManaYield::ControlledCreaturePowerColor { .. }
                 | DynamicManaYield::ScaledExpr { .. }
                 | DynamicManaYield::ConditionalBundle { .. }
+                | DynamicManaYield::ConditionalAnyColor { .. }
                 | DynamicManaYield::DoubleUnspentMana,
             ) => false,
         }

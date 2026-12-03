@@ -2702,7 +2702,10 @@ impl NativeScope<'_> {
                 PlayerChoice::Objects { objects },
             ) => DecisionReply::Bottom(self.objects(objects)?),
             (
-                RuleFrame::Opening(OpeningDecision::PregameBattlefield { .. }),
+                RuleFrame::Opening(
+                    OpeningDecision::PregameBattlefield { .. }
+                    | OpeningDecision::PregameExile { .. },
+                ),
                 PlayerChoice::Objects { objects },
             ) => DecisionReply::OpeningBattlefield(self.objects(objects)?),
             (RuleFrame::CopyTargets(_), PlayerChoice::Option { option }) => {

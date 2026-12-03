@@ -13756,6 +13756,13 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             } => {
                 json!({"tag":"ConditionalBundle", "condition":format!("{condition:?}"), "normal":normal.iter().map(|(kind,amount)|(format!("{kind:?}"),amount)).collect::<BTreeMap<_,_>>(), "fulfilled":fulfilled.iter().map(|(kind,amount)|(format!("{kind:?}"),amount)).collect::<BTreeMap<_,_>>()})
             }
+            DynamicManaYield::ConditionalAnyColor {
+                condition,
+                normal,
+                amount,
+            } => {
+                json!({"tag":"ConditionalAnyColor", "condition":format!("{condition:?}"), "normal":normal.iter().map(|(kind,amt)|(format!("{kind:?}"),amt)).collect::<BTreeMap<_,_>>(), "amount":amount})
+            }
             DynamicManaYield::DoubleUnspentMana => json!({"tag":"DoubleUnspentMana"}),
         },
         ManaOutput::Modified {
