@@ -2184,6 +2184,9 @@ impl EffectWindow {
                     }
                     EntryCounterAbility::DynamicCounter { kind, amount }
                     | EntryCounterAbility::ConditionalCounter { kind, amount, .. } => {
+                        let chosen_x = spell
+                            .and_then(|entry| entry.chosen_x().cloned())
+                            .unwrap_or_else(|| 0.into());
                         if let EntryCounterAbility::ConditionalCounter { condition, .. } = ability {
                             let left = if let (
                                 Some(entry),
@@ -2201,16 +2204,18 @@ impl EffectWindow {
                                     !*from_hand || entry.cast_from_hand_of(entry.controller());
                                 i64::from(was_cast && ctrl_ok && hand_ok).into()
                             } else {
+                                let left_expr = condition.left.substitute_chosen_x(&chosen_x);
                                 self.resolve_value_expr_with_source(
                                     controller,
-                                    &condition.left,
+                                    &left_expr,
                                     None,
                                     Some(object),
                                 )?
                             };
+                            let right_expr = condition.right.substitute_chosen_x(&chosen_x);
                             let right = self.resolve_value_expr_with_source(
                                 controller,
-                                &condition.right,
+                                &right_expr,
                                 None,
                                 Some(object),
                             )?;
@@ -2218,9 +2223,6 @@ impl EffectWindow {
                                 continue;
                             }
                         }
-                        let chosen_x = spell
-                            .and_then(|entry| entry.chosen_x().cloned())
-                            .unwrap_or_else(|| 0.into());
                         let resolved_expr = amount.substitute_chosen_x(&chosen_x);
                         let resolved = self.resolve_value_expr_with_source(
                             controller,

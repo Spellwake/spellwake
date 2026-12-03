@@ -949,9 +949,10 @@ impl EffectWindow {
                         selector,
                         players,
                         kind: req_kind,
+                        modular_only,
                     },
                 ) => {
-                    if req_kind.is_some_and(|req| req != counter_kind) {
+                    if *modular_only || req_kind.is_some_and(|req| req != counter_kind) {
                         return None;
                     }
                     match target_obj {
@@ -1646,6 +1647,32 @@ impl EffectWindow {
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<Option<RulesInteger>, EffectError> {
+        self.apply_put_counters_event_replacement_with_origin(
+            evaluated,
+            target_object,
+            affected_player,
+            kind,
+            base,
+            false,
+            cause,
+            append,
+        )
+    }
+
+    /// Adjust or skip counter placement via active `ReplaceableEvent::PutCounters` rules,
+    /// distinguishing modular triggered ability counter placement (CR 702.43a / 614.1a).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn apply_put_counters_event_replacement_with_origin(
+        &mut self,
+        evaluated: &EvaluatedCharacteristics,
+        target_object: Option<ObjectId>,
+        affected_player: SeatId,
+        kind: CounterKind,
+        base: &RulesInteger,
+        from_modular: bool,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<Option<RulesInteger>, EffectError> {
         if !base.is_positive() {
             return Ok(Some(0.into()));
         }
@@ -1665,6 +1692,7 @@ impl EffectWindow {
                         selector,
                         players,
                         kind: req_kind,
+                        modular_only,
                     },
                 condition,
                 action,
@@ -1674,6 +1702,9 @@ impl EffectWindow {
             };
             let key = (src, *id);
             if self.active_event_replacements.contains(&key) {
+                return;
+            }
+            if *modular_only && !from_modular {
                 return;
             }
             if req_kind.is_some_and(|req| req != kind) {

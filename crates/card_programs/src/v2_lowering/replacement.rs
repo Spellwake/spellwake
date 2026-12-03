@@ -1863,9 +1863,31 @@ fn lower_replacement_with_condition(
             }
             Ok(())
         }
-        v2::Replacement::ModularCounterPlusOne { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-modular-counter-plus-one",
-        )),
+        v2::Replacement::ModularCounterPlusOne { filter } => {
+            let cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            let selector = lower_object_filter(filter, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::PutCounters {
+                        selector: Some(selector),
+                        players: None,
+                        kind: Some(EngineCounterKind::PlusOne),
+                        modular_only: true,
+                    },
+                    condition: None,
+                    action: StaticReplacementAction::ModifyAmount {
+                        add: Box::new(EngineValueExpr::Literal(RulesInteger::from(1))),
+                        multiply: 1,
+                    },
+                },
+                cond,
+            )
+        }
         v2::Replacement::EntersWithFewerCounters { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-enters-with-fewer-counters",
         )),
@@ -5537,6 +5559,7 @@ fn lower_replacement_to_static_ability_inner(
                         selector: obj_filter,
                         players: Some(players),
                         kind: counter_kind,
+                        modular_only: false,
                     },
                     condition: None,
                     action: StaticReplacementAction::ModifyAmount {
@@ -5564,6 +5587,7 @@ fn lower_replacement_to_static_ability_inner(
                         selector: Some(obj_filter),
                         players: None,
                         kind: counter_kind,
+                        modular_only: false,
                     },
                     condition: None,
                     action: StaticReplacementAction::ModifyAmount {
@@ -5700,6 +5724,7 @@ fn lower_replacement_to_static_ability_inner(
                         selector: obj_filter,
                         players: Some(players),
                         kind: counter_kind,
+                        modular_only: false,
                     },
                     condition: None,
                     action: StaticReplacementAction::ModifyAmount {
@@ -7008,7 +7033,11 @@ fn lower_player_replacement_static(
             "v2:replacement-discard-to-library-top-optional",
         )),
         v2::PlayerReplacementKind::MaySkipDraw => {
-            Err(LoweringError::Unsupported("v2:replacement-may-skip-draw"))
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::DrawRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDrawRule::OptionalSkipDraw { player: affected },
+            })
         }
         v2::PlayerReplacementKind::PoisonCapOnePerTurn => Err(LoweringError::Unsupported(
             "v2:replacement-poison-cap-one-per-turn",
@@ -9585,17 +9614,20 @@ fn try_lower_event_replacement_static(
                     selector: None,
                     players: Some(lower_world_affected_players(*p, ctx)?),
                     kind: ek,
+                    modular_only: false,
                 },
                 v2::SubjectRef::SelfObject => ReplaceableEvent::PutCounters {
                     selector: Some(ObjectFilter::self_object()),
                     players: None,
                     kind: ek,
+                    modular_only: false,
                 },
                 v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
                     ReplaceableEvent::PutCounters {
                         selector: Some(lower_object_filter(f, ctx)?),
                         players: None,
                         kind: ek,
+                        modular_only: false,
                     }
                 }
                 _ => return Ok(None),

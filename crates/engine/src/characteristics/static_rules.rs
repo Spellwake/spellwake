@@ -784,6 +784,7 @@ pub enum ReplaceableEvent {
         selector: Option<crate::program::ObjectFilter>,
         players: Option<crate::program::AffectedPlayers>,
         kind: Option<crate::effects::CounterKind>,
+        modular_only: bool,
     },
     /// Card discard replacement for matching players.
     Discard {
@@ -1010,6 +1011,10 @@ pub enum StaticDrawRule {
     RevealOptionalOpponentPayLife {
         player: crate::program::AffectedPlayers,
         life_cost: u8,
+    },
+    /// Instead of drawing a card, the affected player may skip that draw (CR 614.1a / 614.11: Obstinate Familiar).
+    OptionalSkipDraw {
+        player: crate::program::AffectedPlayers,
     },
 }
 

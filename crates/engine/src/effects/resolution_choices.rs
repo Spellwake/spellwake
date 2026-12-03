@@ -13,6 +13,7 @@ pub(super) enum CounterPlacement {
     Evolve,
     Training,
     Mentor(ObjectId),
+    Modular,
 }
 #[cfg(test)]
 mod tests;
@@ -2327,7 +2328,27 @@ impl EffectWindow {
             plus_one: amount,
             minus_one: 0.into(),
         };
-        let added = self.adjusted_pt_counters(&before.view().evaluated, source, added, None)?;
+        let mut added = self.adjusted_pt_counters(&before.view().evaluated, source, added, None)?;
+        if added.plus_one.is_positive() {
+            let affected_player = before
+                .view()
+                .evaluated
+                .get(source)
+                .and_then(|p| p.controller)
+                .or_else(|| self.window.cards().get(source).map(|c| c.owner()))
+                .ok_or(EffectError::InconsistentProgram)?;
+            let replaced = self.apply_put_counters_event_replacement_with_origin(
+                &before.view().evaluated,
+                Some(source),
+                affected_player,
+                CounterKind::PlusOne,
+                &added.plus_one,
+                placement == CounterPlacement::Modular,
+                EventCause::Instruction { entry, instruction },
+                append,
+            )?;
+            added.plus_one = replaced.unwrap_or_else(|| 0.into());
+        }
         if added.plus_one.is_positive() {
             self.characteristics.place_counters(source, &added)?;
         }
