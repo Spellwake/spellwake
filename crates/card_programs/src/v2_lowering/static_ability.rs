@@ -21919,14 +21919,44 @@ fn lower_optional_additional_cast_costs(
             "v2:static-optional-additional-cost",
         ));
     }
-    if let [v2::Cost::PayCostAnyNumberOfTimes(inner)] = costs
-        && let v2::Cost::Mana(mc) = inner.as_ref()
+    if !costs.is_empty()
+        && matches!(
+            costs.last(),
+            Some(v2::Cost::PayCostAnyNumberOfTimes(inner))
+                if matches!(inner.as_ref(), v2::Cost::Mana(_))
+        )
+        && costs.iter().all(|c| {
+            matches!(c, v2::Cost::Mana(_))
+                || matches!(
+                    c,
+                    v2::Cost::PayCostAnyNumberOfTimes(inner)
+                        if matches!(inner.as_ref(), v2::Cost::Mana(_))
+                )
+        })
     {
-        let mana = lower_v2_fixed_mana_cost(mc)?;
-        if mana.total() > RulesInteger::from(0) {
-            program
-                .additional_cast_costs
-                .push(AdditionalCastCost::Multikicker(mana));
+        let mut parsed = Vec::with_capacity(costs.len());
+        for c in costs {
+            let mc = match c {
+                v2::Cost::Mana(mc) => mc,
+                v2::Cost::PayCostAnyNumberOfTimes(inner) => match inner.as_ref() {
+                    v2::Cost::Mana(mc) => mc,
+                    _ => unreachable!(),
+                },
+                _ => unreachable!(),
+            };
+            let mana = lower_v2_fixed_mana_cost(mc)?;
+            if mana.total() <= RulesInteger::from(0) {
+                parsed.clear();
+                break;
+            }
+            parsed.push(mana);
+        }
+        if !parsed.is_empty() {
+            for mana in parsed {
+                program
+                    .additional_cast_costs
+                    .push(AdditionalCastCost::Multikicker(mana));
+            }
             return Ok(());
         }
     }

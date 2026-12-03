@@ -1198,9 +1198,18 @@ impl EffectWindow {
                     names: Some(&view.current_names),
                     related_player: None,
                 };
+                let empty_kicker_counts = BTreeMap::new();
                 if self
                     .multi_target_slot_domains(
-                        ms, caster, src_ctx, &prot, None, 0, evaluated, None,
+                        ms,
+                        caster,
+                        src_ctx,
+                        &prot,
+                        None,
+                        0,
+                        &empty_kicker_counts,
+                        evaluated,
+                        None,
                     )?
                     .is_none()
                 {

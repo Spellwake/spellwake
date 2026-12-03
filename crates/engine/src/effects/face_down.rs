@@ -595,6 +595,42 @@ impl EffectWindow {
                         })?;
                     }
                 }
+                ExtraActivationCost::ChooseObject { filter, zones } => {
+                    let ids = take_unique(&mut cursor, 1)?;
+                    let id = ids[0];
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    let view = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
+                    let in_zone = zones.iter().any(|z| match z {
+                        crate::program::SourceZoneKind::Battlefield => {
+                            view.zone == ObjectZone::Battlefield
+                        }
+                        crate::program::SourceZoneKind::Hand => {
+                            view.zone == ObjectZone::Hand(actor)
+                        }
+                        crate::program::SourceZoneKind::Graveyard => {
+                            matches!(view.zone, ObjectZone::Graveyard(_))
+                        }
+                        crate::program::SourceZoneKind::Exile => view.zone == ObjectZone::Exile,
+                        crate::program::SourceZoneKind::Library => {
+                            matches!(view.zone, ObjectZone::Library(_))
+                        }
+                        crate::program::SourceZoneKind::Stack => view.zone == ObjectZone::Stack,
+                        crate::program::SourceZoneKind::Command => view.zone == ObjectZone::Command,
+                    });
+                    if !in_zone
+                        || !self.matches_object_filter(
+                            *filter,
+                            view,
+                            actor,
+                            Some(source),
+                            &excluded,
+                            &evaluated,
+                        )
+                    {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                }
                 ExtraActivationCost::RevealHand {
                     filter,
                     count,

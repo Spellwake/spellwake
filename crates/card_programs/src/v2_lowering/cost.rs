@@ -1949,8 +1949,10 @@ fn lower_choose_object_cost(
                 zones.push(SourceZoneKind::Battlefield);
             }
             let obj_filter = lower_object_filter(f, ctx)?;
-            let _ = (obj_filter, zones);
-            Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
+            Ok(ExtraActivationCost::ChooseObject {
+                filter: obj_filter,
+                zones,
+            })
         }
         v2::SubjectRef::Compound(items) if !items.is_empty() => {
             let mut iter = items.iter();

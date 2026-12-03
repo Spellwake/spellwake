@@ -2006,6 +2006,9 @@ fn apply_flags_to_clause(
     if take(v2::FilterFlags::SINGLE_TARGET) {
         clause.flags = clause.flags.union(ObjectFilterFlags::SINGLE_TARGET_SPELL);
     }
+    if take(v2::FilterFlags::WARPED) {
+        clause.flags = clause.flags.union(ObjectFilterFlags::WARPED);
+    }
     // `LKI_PAST_TENSE` is a grammatical marker ("that you controlled"); engine LKI evaluation
     // uses last-known controller automatically.
     let _ = take(v2::FilterFlags::LKI_PAST_TENSE);

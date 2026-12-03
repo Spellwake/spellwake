@@ -86070,3 +86070,474 @@ fn wave_c45_elrond_secret_council_per_voter_creature_choice_and_aid_counters() {
         "Savannah Lions (controlled by Bob) must not receive a +1/+1 counter"
     );
 }
+
+#[test]
+fn wave_a40_primitive_justice_multi_repeatable_additional_mana_costs() {
+    let vocab = test_vocab();
+    let justice = compile_card(
+        &vocab,
+        "Primitive Justice",
+        "Sorcery",
+        Some("{1}{R}"),
+        None,
+        "As an additional cost to cast this spell, you may pay {1}{R} and/or {1}{G} any number of times.\nDestroy target artifact. For each additional {1}{R} you paid, destroy another target artifact. For each additional {1}{G} you paid, destroy another target artifact, and you gain 1 life.",
+    );
+    // Program sanity audit: 2 Multikicker additional_cast_costs ({1}{R} and {1}{G}), MultiTarget with 3 slots
+    assert_eq!(
+        justice.additional_cast_costs.len(),
+        2,
+        "Primitive Justice must lower both repeatable additional mana costs"
+    );
+    assert!(
+        justice.additional_cast_costs.iter().all(|c| matches!(
+            c,
+            spellwake_engine::program::AdditionalCastCost::Multikicker(_)
+        )),
+        "Both additional costs on Primitive Justice must be repeatable Multikicker costs"
+    );
+    let spellwake_engine::program::ProgramKind::Spell(spell) = &justice.kind else {
+        panic!("Primitive Justice must be a Spell");
+    };
+    let spellwake_engine::program::BodyTarget::MultiTarget(ms) = &spell.body.target else {
+        panic!("Primitive Justice must lower to a 3-slot MultiTarget");
+    };
+    assert_eq!(
+        ms.slots.len(),
+        3,
+        "Primitive Justice must have 3 target slots (base, {{1}}{{R}} extras, {{1}}{{G}} extras)"
+    );
+
+    let relic = compile_card(&vocab, "Sol Ring", "Artifact", Some("{1}"), None, "");
+
+    // 1. Cast Primitive Justice paying {1}{R} once (index 0) and {1}{G} twice (index 1):
+    //    base {1}{R} + 1*{1}{R} + 2*{1}{G} = {4}{R}{R}{G}{G}.
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: justice.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 4),
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Green, 2),
+        ],
+    );
+    let spell_id = object(&g, 1).id();
+    let a1 = object(&g, 2).id();
+    let a2 = object(&g, 3).id();
+    let a3 = object(&g, 4).id();
+    let a4 = object(&g, 5).id();
+
+    let mut additional = std::collections::BTreeMap::new();
+    additional.insert(0usize, 1.into());
+    additional.insert(1usize, 2.into());
+
+    // Negative check: duplicating a1 in slot 1 must be rejected ("another target artifact").
+    let dup_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 4),
+                    (ManaType::Red, 2),
+                    (ManaType::Green, 2),
+                ]),
+                additional: additional.clone(),
+                slot_targets: vec![
+                    vec![TargetRef::Object(a1)],
+                    vec![TargetRef::Object(a1)],
+                    vec![TargetRef::Object(a3), TargetRef::Object(a4)],
+                ],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        dup_err.is_err(),
+        "Primitive Justice must reject reusing the same artifact across slots"
+    );
+
+    // Positive check: 4 distinct artifacts (1 base + 1 {1}{R} + 2 {1}{G}) -> all 4 destroyed, +2 life.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 4),
+                    (ManaType::Red, 2),
+                    (ManaType::Green, 2),
+                ]),
+                additional,
+                slot_targets: vec![
+                    vec![TargetRef::Object(a1)],
+                    vec![TargetRef::Object(a2)],
+                    vec![TargetRef::Object(a3), TargetRef::Object(a4)],
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    for cid in [2, 3, 4, 5] {
+        assert_eq!(
+            object(&g, cid).zone(),
+            ObjectZone::Graveyard(BOB),
+            "Targeted artifact #{cid} must be destroyed"
+        );
+    }
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Battlefield,
+        "Untargeted artifact #6 must remain on the battlefield"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        22.into(),
+        "Alice must gain 2 life (1 for each additional {{1}}{{G}} paid, 0 for {{1}}{{R}})"
+    );
+
+    // 2. Cast Primitive Justice with 0 additional payments -> destroys 1 artifact and gains 0 life.
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: justice,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 1), (ALICE, ManaType::Red, 1)],
+    );
+    let spell2_id = object(&g2, 1).id();
+    let b1 = object(&g2, 2).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell2_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Red, 1)]),
+                slot_targets: vec![vec![TargetRef::Object(b1)], vec![], vec![]],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(object(&g2, 2).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(object(&g2, 3).zone(), ObjectZone::Battlefield);
+    assert_eq!(life(&g2, ALICE), 20.into());
+}
+
+#[test]
+fn wave_a40_close_encounter_choose_battlefield_or_warped_exile_creature() {
+    let vocab = test_vocab();
+    let close_encounter = compile_card(
+        &vocab,
+        "Close Encounter",
+        "Instant",
+        Some("{1}{G}"),
+        None,
+        "As an additional cost to cast this spell, choose a creature you control or a warped creature card you own in exile.\nClose Encounter deals damage equal to the power of the chosen creature or card to target creature.",
+    );
+    // Program sanity audit: 1 extra_cast_costs (Either(ChooseObject(bf), ChooseObject(exile+WARPED)))
+    assert_eq!(
+        close_encounter.extra_cast_costs.len(),
+        1,
+        "Close Encounter must lower its ChooseObject additional cast cost"
+    );
+
+    let beast = compile_card(
+        &vocab,
+        "Rumbling Baloth",
+        "Creature — Beast",
+        Some("{2}{G}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+    let target_creature = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "4")),
+        "",
+    );
+    let warped_creature = compile_card(
+        &vocab,
+        "Starfield Beast",
+        "Creature — Beast",
+        Some("{4}{G}"),
+        Some(("5", "5")),
+        "Warp {1}{G} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
+    );
+
+    // 1. Choose a creature Alice controls on the battlefield (4/4) -> deals 4 damage to Bob's 3/4.
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: close_encounter.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: target_creature.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Exile,
+                program: beast.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Green, 1),
+        ],
+    );
+    let spell_id = object(&g, 1).id();
+    let alice_beast_id = object(&g, 2).id();
+    let bob_giant_id = object(&g, 3).id();
+    let non_warped_exile_id = object(&g, 4).id();
+
+    // Negative check: choosing an exiled creature that was NOT warped must be rejected.
+    let bad_exile = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: spell_id,
+            target: Some(TargetRef::Object(bob_giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Green, 1)]),
+                objects: vec![CastResource::ExtraCost(non_warped_exile_id)],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bad_exile.is_err(),
+        "Close Encounter must reject a non-warped creature card in exile"
+    );
+
+    // Positive check: choosing Alice's 4/4 on the battlefield deals 4 damage to Bob's 3/4.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: Some(TargetRef::Object(bob_giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Green, 1)]),
+                objects: vec![CastResource::ExtraCost(alice_beast_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Chosen creature remains on the battlefield"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 3/4 dies to 4 damage equal to the chosen 4/4's power"
+    );
+
+    // 2. Warp a 5/5 creature into exile, then cast Close Encounter choosing the warped card in exile.
+    let big_target = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature — Beast",
+        Some("{4}{G}{G}"),
+        Some(("6", "5")),
+        "",
+    );
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: warped_creature,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: close_encounter,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: big_target,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Green, 1),
+        ],
+    );
+    let warp_id = object(&g2, 1).id();
+    let ce2_id = object(&g2, 2).id();
+    let wurm_id = object(&g2, 3).id();
+    let f1_id = object(&g2, 4).id();
+    let f2_id = object(&g2, 5).id();
+
+    // Cast Starfield Beast for its Warp cost {1}{G}.
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: warp_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Green, 1)]),
+                use_alternative: true,
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(object(&g2, 1).zone(), ObjectZone::Battlefield);
+
+    // Advance to EndStep so the delayed Warp exile trigger exiles Starfield Beast as warped.
+    while g2.turn().expect("turn").position().step != Step::End {
+        g2 = pass(&g2);
+    }
+    // Resolve the Warp end-step exile trigger.
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        object(&g2, 1).zone(),
+        ObjectZone::Exile,
+        "Starfield Beast must be exiled by its Warp delayed trigger"
+    );
+
+    // Tap two Forests for {G}{G} and cast Close Encounter choosing the warped 5/5 in exile!
+    for fid in [f1_id, f2_id] {
+        let mana_ab = g2
+            .execution()
+            .current_characteristics(fid)
+            .expect("eval")
+            .expect("forest")
+            .mana_abilities()
+            .into_iter()
+            .next()
+            .expect("Forest mana ability");
+        g2 = advance(
+            &g2,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: fid,
+                ability: mana_ab,
+            },
+        )
+        .into_state();
+    }
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ce2_id,
+            target: Some(TargetRef::Object(wurm_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                objects: vec![CastResource::ExtraCost(object(&g2, 1).id())],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        object(&g2, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 6/5 dies to 5 damage equal to the warped 5/5 creature card's power in exile"
+    );
+}

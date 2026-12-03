@@ -1124,6 +1124,11 @@ pub enum ExtraActivationCost {
         allow_controlled: bool,
         whole_hand: bool,
     },
+    /// Choose one object matching `filter` in one of `zones` without moving or tapping it.
+    ChooseObject {
+        filter: crate::program::ObjectFilter,
+        zones: Vec<crate::program::SourceZoneKind>,
+    },
     ExileObjects {
         zone: CostExileZone,
         filter: crate::program::ObjectFilter,
@@ -1213,6 +1218,7 @@ impl ExtraActivationCost {
             | Self::UntapPermanent { filter, .. }
             | Self::BouncePermanent { filter, .. }
             | Self::RevealHand { filter, .. }
+            | Self::ChooseObject { filter, .. }
             | Self::ExileAnyNumber { filter, .. } => filter.validate_vocabulary(vocabulary),
             Self::PayEnergy(expr) => {
                 if expr.is_chosen_x() {
@@ -1275,6 +1281,7 @@ impl ExtraActivationCost {
             | Self::BouncePermanent { filter, .. }
             | Self::DiscardCards { filter, .. }
             | Self::RevealHand { filter, .. }
+            | Self::ChooseObject { filter, .. }
             | Self::ExileObjects { filter, .. }
             | Self::ExileAnyNumber { filter, .. } => filter.rewrite_creature_type(from, to),
             Self::PayEnergy(expr) => expr.rewrite_creature_type(from, to),
@@ -1345,6 +1352,7 @@ impl ExtraActivationCost {
             | Self::RevealHand {
                 whole_hand: false, ..
             }
+            | Self::ChooseObject { .. }
             | Self::ExileObjects {
                 zone:
                     CostExileZone::Battlefield

@@ -2295,7 +2295,7 @@ impl EffectWindow {
             {
                 return Err(EffectError::UnexpectedTarget);
             }
-            let mut kicker_count: usize = current_spell
+            let kicker_counts: BTreeMap<usize, usize> = current_spell
                 .printed_text
                 .additional_cast_costs
                 .iter()
@@ -2310,12 +2310,17 @@ impl EffectWindow {
                             | crate::program::AdditionalCastCost::KickerExtra { .. }
                             | crate::program::AdditionalCastCost::BuybackExtra { .. }
                     ) {
-                        payment.additional.get(&i).and_then(RulesInteger::to_usize)
+                        payment
+                            .additional
+                            .get(&i)
+                            .and_then(RulesInteger::to_usize)
+                            .map(|n| (i, n))
                     } else {
                         None
                     }
                 })
-                .sum();
+                .collect();
+            let mut kicker_count: usize = kicker_counts.values().copied().sum();
             if current_spell.printed_text.teamwork.is_some()
                 && payment
                     .objects
@@ -2340,6 +2345,7 @@ impl EffectWindow {
                 &protection,
                 payment.chosen_x.as_ref(),
                 kicker_count,
+                &kicker_counts,
                 &current,
                 None,
             )?;

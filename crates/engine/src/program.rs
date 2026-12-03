@@ -13778,13 +13778,24 @@ impl Program {
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
+                fn extra_cost_reveals_or_chooses_object(
+                    cost: &crate::activated::ExtraActivationCost,
+                ) -> bool {
+                    match cost {
+                        crate::activated::ExtraActivationCost::RevealHand { .. }
+                        | crate::activated::ExtraActivationCost::ChooseObject { .. } => true,
+                        crate::activated::ExtraActivationCost::Either(a, b) => {
+                            extra_cost_reveals_or_chooses_object(a)
+                                && extra_cost_reveals_or_chooses_object(b)
+                        }
+                        _ => false,
+                    }
+                }
                 let has_reveal_cost = self.reveal_colorless_creature_cast_cost
-                    || self.extra_cast_costs.iter().any(|cost| {
-                        matches!(
-                            cost,
-                            crate::activated::ExtraActivationCost::RevealHand { .. }
-                        )
-                    });
+                    || self
+                        .extra_cast_costs
+                        .iter()
+                        .any(extra_cost_reveals_or_chooses_object);
                 let has_exile_gy_cost = self.graveyard_creature_exile_cost == 1
                     || self.extra_cast_costs.iter().any(|cost| {
                         matches!(

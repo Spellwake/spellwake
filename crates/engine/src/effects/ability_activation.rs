@@ -403,6 +403,7 @@ impl EffectWindow {
                 names: Some(&current.current_names),
                 related_player: None,
             };
+            let empty_kicker_counts = BTreeMap::new();
             Some(self.validate_and_capture_multi_targets(
                 &bound_spec,
                 slot_targets,
@@ -412,6 +413,7 @@ impl EffectWindow {
                 &protection,
                 chosen_x.as_ref(),
                 0,
+                &empty_kicker_counts,
                 &evaluated,
                 None,
             )?)

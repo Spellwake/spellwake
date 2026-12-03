@@ -315,7 +315,13 @@ pub(crate) fn lower_value_object_ref(
                     Err(LoweringError::Unsupported("v2:value:that-spell-unbound"))
                 }
             }
-            v2::AnaphoraRef::SameTarget => Ok(ValueObjectRef::TargetObject),
+            v2::AnaphoraRef::SameTarget => {
+                if ctx.is_spell_body && ctx.has_revealed_cost_card {
+                    Ok(ValueObjectRef::RevealedCostCard)
+                } else {
+                    Ok(ValueObjectRef::TargetObject)
+                }
+            }
             v2::AnaphoraRef::ThatSource => Ok(ValueObjectRef::AbilitySource),
             v2::AnaphoraRef::It
             | v2::AnaphoraRef::ThatCreature

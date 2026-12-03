@@ -940,6 +940,50 @@ impl EffectWindow {
                     })?;
                 }
             }
+            ExtraActivationCost::ChooseObject { filter, zones } => {
+                let ids = take_n(cursor, 1)?;
+                let id = ids[0];
+                let evaluated = self.evaluated_characteristics()?;
+                let excluded = BTreeSet::new();
+                let view = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
+                let in_zone = zones.iter().any(|z| match z {
+                    crate::program::SourceZoneKind::Battlefield => {
+                        view.zone == ObjectZone::Battlefield
+                    }
+                    crate::program::SourceZoneKind::Hand => view.zone == ObjectZone::Hand(actor),
+                    crate::program::SourceZoneKind::Graveyard => {
+                        matches!(view.zone, ObjectZone::Graveyard(_))
+                    }
+                    crate::program::SourceZoneKind::Exile => view.zone == ObjectZone::Exile,
+                    crate::program::SourceZoneKind::Library => {
+                        matches!(view.zone, ObjectZone::Library(_))
+                    }
+                    crate::program::SourceZoneKind::Stack => view.zone == ObjectZone::Stack,
+                    crate::program::SourceZoneKind::Command => view.zone == ObjectZone::Command,
+                });
+                if !in_zone
+                    || !self
+                        .matches_object_filter(*filter, view, actor, source, &excluded, &evaluated)
+                {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let last_power = view
+                    .power_toughness
+                    .as_ref()
+                    .map(|stats| stats.derived.power.clone())
+                    .unwrap_or_else(|| 0.into());
+                let mana_value = self
+                    .copiable_program(id)
+                    .map(Program::mana_value)
+                    .unwrap_or_else(|| 0.into());
+                if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry) {
+                    payload.revealed_cost_card = Some(RevealedCostCard {
+                        object: id,
+                        last_power,
+                        mana_value,
+                    });
+                }
+            }
             ExtraActivationCost::RevealHand {
                 filter,
                 count,

@@ -1519,6 +1519,7 @@ impl EffectWindow {
                     .and_then(|w| multi_target::extract_related_player_from_causes(&w.causes)),
             };
             let trigger_x = self.trigger_chosen_x(placement.instance);
+            let empty_kicker_counts = BTreeMap::new();
             let Some(domains) = self.multi_target_slot_domains(
                 multi_spec,
                 placement.controller,
@@ -1526,6 +1527,7 @@ impl EffectWindow {
                 &protection,
                 trigger_x.as_ref(),
                 0,
+                &empty_kicker_counts,
                 &evaluated,
                 Some(placement.entry),
             )?
@@ -1683,6 +1685,7 @@ impl EffectWindow {
                 related_player: None,
             };
             let trigger_x = self.trigger_chosen_x(frame.instance());
+            let empty_kicker_counts = BTreeMap::new();
             let captured = self.validate_and_capture_multi_targets(
                 multi_spec,
                 &slot_targets,
@@ -1692,6 +1695,7 @@ impl EffectWindow {
                 &protection,
                 trigger_x.as_ref(),
                 0,
+                &empty_kicker_counts,
                 &evaluated,
                 Some(frame.entry()),
             )?;
@@ -2420,6 +2424,7 @@ impl EffectWindow {
                 related_player: multi_target::extract_related_player_from_causes(&waiting.causes),
             };
             let trigger_x = self.trigger_chosen_x(placement.instance);
+            let empty_kicker_counts = BTreeMap::new();
             self.multi_target_slot_domains(
                 multi_spec,
                 placement.controller,
@@ -2427,6 +2432,7 @@ impl EffectWindow {
                 &protection,
                 trigger_x.as_ref(),
                 0,
+                &empty_kicker_counts,
                 &evaluated,
                 Some(placement.entry),
             )?

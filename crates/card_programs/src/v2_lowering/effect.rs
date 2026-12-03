@@ -22057,9 +22057,9 @@ fn lower_for_each(
         )),
         v2::ForEachDomain::NonlandCardType => lower_for_each_nonland_card_type(body, acc, ctx),
         v2::ForEachDomain::CardTypeAmong(f) => lower_for_each_card_type_among(f, body, acc, ctx),
-        v2::ForEachDomain::AdditionalManaPaid(_) => Err(LoweringError::Unsupported(
-            "v2:for-each-additional-mana-paid",
-        )),
+        v2::ForEachDomain::AdditionalManaPaid(mc) => {
+            lower_for_each_additional_mana_paid(mc, body, acc, ctx)
+        }
         v2::ForEachDomain::KindOfCounterOn(subj) => {
             mutation::lower_for_each_kind_of_counter_on(subj, body, acc, ctx)
         }
@@ -36000,6 +36000,138 @@ fn remap_targets_query_in_object_query(q: &mut ObjectQuery, to: BindingId) {
         }
         _ => {}
     }
+}
+
+fn lower_for_each_additional_mana_paid(
+    mc: &v2::ManaCost,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let target_mana = cost::lower_v2_fixed_mana_cost(mc)?;
+    let kicker_idx = ctx
+        .kicker_costs
+        .iter()
+        .enumerate()
+        .find_map(|(i, c)| match c {
+            v2::Cost::Mana(km)
+                if cost::lower_v2_fixed_mana_cost(km).ok().as_ref() == Some(&target_mana) =>
+            {
+                Some(i)
+            }
+            _ => None,
+        })
+        .ok_or(LoweringError::Unsupported(
+            "v2:for-each-additional-mana-paid",
+        ))?;
+    let count_expr = EngineValueExpr::EventValue(EventValueKind::KickerCount(kicker_idx));
+
+    if let Some((first, rest)) = body.split_first() {
+        let mut first_acc = BodyAcc::new();
+        lower_one_effect(first, &mut first_acc, ctx)?;
+        if first_acc.target_set
+            && let BodyTarget::Object { zone, filter } = first_acc.target
+        {
+            if acc.target_set && !matches!(acc.target, BodyTarget::MultiTarget(_)) {
+                let existing_kind = match acc.target {
+                    BodyTarget::Object { zone, filter } => {
+                        SingleTargetKind::Object { zone, filter }
+                    }
+                    BodyTarget::Player { opponents_only } => {
+                        SingleTargetKind::Player { opponents_only }
+                    }
+                    BodyTarget::AnyTarget(k) => SingleTargetKind::AnyTarget(k),
+                    BodyTarget::Spell {
+                        filter,
+                        include_abilities,
+                    } => SingleTargetKind::Spell {
+                        filter,
+                        include_abilities,
+                    },
+                    BodyTarget::StackEntry(k) => SingleTargetKind::StackEntry(k),
+                    BodyTarget::SpellOrPermanent { spell, permanent } => {
+                        SingleTargetKind::SpellOrPermanent { spell, permanent }
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:for-each-additional-mana-paid",
+                        ));
+                    }
+                };
+                let prev_bid = ctx.alloc_binding()?;
+                let prev_min = if acc.up_to_one { 0 } else { 1 };
+                let prev_slot = TargetSlotSpec::new(
+                    existing_kind,
+                    TargetBound::Fixed(prev_min),
+                    TargetBound::Fixed(1),
+                    prev_bid,
+                );
+                acc.target =
+                    BodyTarget::MultiTarget(Box::new(MultiTargetSpec::new(vec![prev_slot])));
+                acc.up_to_one = false;
+                remap_targets_query_in_instructions(&mut acc.instructions, prev_bid);
+            }
+            let slot_bid = ctx.alloc_binding()?;
+            let mut slot = TargetSlotSpec::new(
+                SingleTargetKind::Object { zone, filter },
+                TargetBound::Dynamic(Box::new(count_expr.clone())),
+                TargetBound::Dynamic(Box::new(count_expr.clone())),
+                slot_bid,
+            );
+            let is_another = matches!(
+                first,
+                v2::Effect::ZoneOp {
+                    subject: v2::SubjectRef::TargetObject { another: true, .. },
+                    ..
+                }
+            );
+            if let BodyTarget::MultiTarget(spec) = &mut acc.target {
+                if is_another {
+                    for prev_idx in 0..spec.slots.len() {
+                        if let Ok(idx_u8) = u8::try_from(prev_idx) {
+                            slot = slot.with_relation(TargetSlotRelation::DistinctFromSlot(idx_u8));
+                        }
+                    }
+                }
+                spec.slots.push(slot);
+            } else {
+                acc.register_target(
+                    BodyTarget::MultiTarget(Box::new(MultiTargetSpec::new(vec![slot]))),
+                    v2::TargetCount::Exact(1),
+                )?;
+            }
+            sync_ctx_target_flags(acc, ctx);
+            remap_targets_query_in_instructions(&mut first_acc.instructions, slot_bid);
+            acc.instructions.extend(first_acc.instructions);
+            if !rest.is_empty() {
+                let mut rest_acc = BodyAcc::new();
+                lower_effects_into(rest, &mut rest_acc, ctx)?;
+                if rest_acc.target_set {
+                    return Err(LoweringError::Unsupported(
+                        "v2:for-each-additional-mana-paid",
+                    ));
+                }
+                let rest_body = rest_acc.into_body()?;
+                acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                    count_expr, rest_body,
+                ))));
+            }
+            return Ok(());
+        }
+    }
+
+    let mut sub_acc = BodyAcc::new();
+    lower_effects_into(body, &mut sub_acc, ctx)?;
+    if sub_acc.target_set {
+        return Err(LoweringError::Unsupported(
+            "v2:for-each-additional-mana-paid",
+        ));
+    }
+    let sub_body = sub_acc.into_body()?;
+    acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+        count_expr, sub_body,
+    ))));
+    Ok(())
 }
 
 fn remap_targets_query_in_instructions(insns: &mut [Instruction], to: BindingId) {
