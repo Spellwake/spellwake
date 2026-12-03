@@ -1306,10 +1306,25 @@ impl EffectWindow {
         resolved_domain: &crate::toolbox::ResolvedPromptDomain,
         reply: crate::toolbox::PromptChoiceReply,
     ) -> Result<StepOutcome, EffectError> {
-        let chosen_option_for_splice = if !spec.option_branches.is_empty()
+        let chosen_options_for_splice: Option<Vec<u8>> = if !spec.option_branches.is_empty()
             && let crate::toolbox::PromptChoiceReply::Options(ref idxs) = reply
         {
-            Some(idxs.first().copied().unwrap_or(0))
+            if let crate::toolbox::PromptDomain::Options {
+                labels,
+                exclude_used_on_source: true,
+                ..
+            } = &spec.domain
+            {
+                let source_id = self.entry_source_object(Some(entry));
+                let avail = self.available_option_indices(source_id, labels, true);
+                Some(
+                    idxs.iter()
+                        .filter_map(|&idx| avail.get(usize::from(idx)).copied())
+                        .collect(),
+                )
+            } else {
+                Some(idxs.clone())
+            }
         } else {
             None
         };
@@ -1322,19 +1337,25 @@ impl EffectWindow {
             reply,
             ctx.append,
         )?;
-        if let Some(chosen_idx) = chosen_option_for_splice {
-            let branch = spec
-                .option_branches
-                .get(usize::from(chosen_idx))
-                .ok_or(EffectError::InconsistentProgram)?;
-            let inserted = branch.instructions.len();
+        if let Some(chosen_idxs) = chosen_options_for_splice
+            && !chosen_idxs.is_empty()
+        {
             let base = isize::try_from(index).map_err(|_| EffectError::InconsistentProgram)?;
-            let mut spliced = Vec::with_capacity(inserted);
-            for op in &branch.instructions {
-                let mut cloned = op.clone();
-                cloned.shift_jumps(base, 0);
-                spliced.push(cloned);
+            let mut spliced = Vec::new();
+            for chosen_idx in chosen_idxs {
+                let branch = spec
+                    .option_branches
+                    .get(usize::from(chosen_idx))
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let branch_offset =
+                    isize::try_from(spliced.len()).map_err(|_| EffectError::InconsistentProgram)?;
+                for op in &branch.instructions {
+                    let mut cloned = op.clone();
+                    cloned.shift_jumps(base + branch_offset, 0);
+                    spliced.push(cloned);
+                }
             }
+            let inserted = spliced.len();
             let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry.id())
             else {
                 return Err(EffectError::InconsistentProgram);
@@ -2061,7 +2082,23 @@ impl EffectWindow {
                         }
                     }
                 }
-                let resolved_domain = self.resolve_prompt_domain(entry, &spec.domain)?;
+                let mut resolved_domain = self.resolve_prompt_domain(entry, &spec.domain)?;
+                if spec.category == crate::toolbox::ChoiceCategory::VillainousChoice
+                    && let crate::toolbox::ResolvedPromptDomain::Options {
+                        min,
+                        max,
+                        allow_repeat,
+                        ..
+                    } = &mut resolved_domain
+                {
+                    let new_min = self.apply_villainous_choice_replacements(actor, *min)?;
+                    let new_max = self.apply_villainous_choice_replacements(actor, *max)?;
+                    if new_min > *min || new_max > *max {
+                        *min = new_min;
+                        *max = new_max;
+                        *allow_repeat = true;
+                    }
+                }
                 if let Some(reply) = self
                     .resolution_cursor_mut()
                     .and_then(|c| c.pending_prompt_reply.take())

@@ -1443,6 +1443,143 @@ impl EffectWindow {
                 }
             }
         }
+        // CR 614.1a / 502.3: Active `ReplaceableEvent::Untap` + `RemoveAllCountersInstead(kind)`
+        // replacements (e.g. Freyalise's Winds).
+        let mut untap_replacement_occurrences = Vec::new();
+        {
+            let excluded_subtypes = BTreeSet::new();
+            struct UntapCounterRule {
+                src: Option<ObjectId>,
+                rule_ctrl: SeatId,
+                filter: crate::program::ObjectFilter,
+                during_ctrl_step: bool,
+                cond: Option<crate::toolbox::ConditionExpr>,
+                kind: CounterKind,
+            }
+            let mut active_untap_counter_rules: Vec<UntapCounterRule> = Vec::new();
+            for perm in evaluated
+                .objects
+                .values()
+                .filter(|p| p.zone == ObjectZone::Battlefield)
+            {
+                if let Some(ctrl) = perm.controller {
+                    for ab in perm.active_battlefield_rules() {
+                        if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                            event:
+                                crate::characteristics::ReplaceableEvent::Untap {
+                                    filter,
+                                    during_controllers_untap_step,
+                                },
+                            condition,
+                            action:
+                                crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(
+                                    kind,
+                                ),
+                            ..
+                        } = ab
+                        {
+                            active_untap_counter_rules.push(UntapCounterRule {
+                                src: Some(perm.object),
+                                rule_ctrl: ctrl,
+                                filter: *filter,
+                                during_ctrl_step: *during_controllers_untap_step,
+                                cond: condition.as_deref().cloned(),
+                                kind: *kind,
+                            });
+                        }
+                    }
+                }
+            }
+            for active_rule in &next.temporary_rules {
+                if let Some(crate::characteristics::StaticContinuousAbility::EventReplacement {
+                    event:
+                        crate::characteristics::ReplaceableEvent::Untap {
+                            filter,
+                            during_controllers_untap_step,
+                        },
+                    condition,
+                    action:
+                        crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(kind),
+                    ..
+                }) = next.active_temporary_static(active_rule, &evaluated)
+                {
+                    active_untap_counter_rules.push(UntapCounterRule {
+                        src: active_rule.source_object,
+                        rule_ctrl: active_rule.controller,
+                        filter: *filter,
+                        during_ctrl_step: *during_controllers_untap_step,
+                        cond: condition.as_deref().cloned(),
+                        kind: *kind,
+                    });
+                }
+            }
+            if !active_untap_counter_rules.is_empty() {
+                let tapped_candidates: Vec<(ObjectId, SeatId)> = next
+                    .window
+                    .cards()
+                    .iter()
+                    .filter_map(|object| {
+                        let ctrl = object.controller()?;
+                        if (ctrl == active || additional.contains(&object.id()))
+                            && object.tapped() == Some(true)
+                            && !excluded.contains(&object.id())
+                        {
+                            Some((object.id(), ctrl))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                for (id, obj_ctrl) in tapped_candidates {
+                    let Some(perm_view) = evaluated.get(id) else {
+                        continue;
+                    };
+                    let mut matched_kind: Option<CounterKind> = None;
+                    for rule in &active_untap_counter_rules {
+                        if rule.during_ctrl_step && obj_ctrl != active {
+                            continue;
+                        }
+                        if !next.counters_of_kind(id, rule.kind).is_positive() {
+                            continue;
+                        }
+                        if !next.matches_object_filter(
+                            rule.filter,
+                            perm_view,
+                            rule.rule_ctrl,
+                            rule.src,
+                            &excluded_subtypes,
+                            &evaluated,
+                        ) {
+                            continue;
+                        }
+                        let cond_ok = rule.cond.as_ref().is_none_or(|c| {
+                            next.eval_static_source_condition_at(
+                                &evaluated,
+                                c,
+                                rule.src,
+                                rule.rule_ctrl,
+                                Some(obj_ctrl),
+                            )
+                        });
+                        if cond_ok {
+                            matched_kind = Some(rule.kind);
+                            break;
+                        }
+                    }
+                    if let Some(kind) = matched_kind {
+                        excluded.insert(id);
+                        if !next.permanent_counter_removal_prevented(
+                            &before.view().evaluated,
+                            id,
+                            kind,
+                        ) && let Some(occ) = next.remove_all_counters_of_kind(id, kind)
+                        {
+                            untap_replacement_occurrences.push(occ);
+                        }
+                    }
+                }
+            }
+        }
         // CR 122.1d: If a permanent with a stun counter on it would become untapped,
         // instead remove a stun counter from it.
         let mut stun_occurrences = Vec::new();
@@ -1494,8 +1631,12 @@ impl EffectWindow {
             &additional,
         )?;
         next.window = window;
-        if !changes.is_empty() || !stun_occurrences.is_empty() {
+        if !changes.is_empty()
+            || !stun_occurrences.is_empty()
+            || !untap_replacement_occurrences.is_empty()
+        {
             let mut occurrences = status_occurrences(changes, StatusReason::UntapTurn);
+            occurrences.extend(untap_replacement_occurrences);
             occurrences.extend(stun_occurrences);
             next.emit_from(
                 EventCause::UntapTurn {
@@ -1508,6 +1649,38 @@ impl EffectWindow {
             )?;
         }
         Ok(RulesTransition::new(next, None, append))
+    }
+
+    /// Remove all counters of `kind` from `object`, returning a `PermanentCounterChanged`
+    /// occurrence if at least one counter was removed.
+    pub(super) fn remove_all_counters_of_kind(
+        &mut self,
+        object: ObjectId,
+        kind: CounterKind,
+    ) -> Option<RulesOccurrence> {
+        let prev = self.counters_of_kind(object, kind);
+        if !prev.is_positive() {
+            return None;
+        }
+        match kind {
+            CounterKind::PlusOne => {
+                self.characteristics.clear_pt_counters(object, true);
+            }
+            CounterKind::MinusOne => {
+                self.characteristics.clear_pt_counters(object, false);
+            }
+            _ => {
+                if let Some(map) = self.characteristics.named_permanent_counters_mut(kind) {
+                    map.remove(&object);
+                }
+            }
+        }
+        Some(RulesOccurrence::PermanentCounterChanged {
+            object,
+            kind,
+            before: prev,
+            after: 0.into(),
+        })
     }
 
     /// CR 122.1d: Untap selected battlefield permanents, replacing each untap of a permanent

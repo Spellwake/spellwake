@@ -1572,6 +1572,15 @@ impl CharacteristicState {
     pub(crate) fn counters(&self, object: ObjectId) -> PowerToughnessCounters {
         self.counters.get(&object).cloned().unwrap_or_default()
     }
+    pub(crate) fn clear_pt_counters(&mut self, object: ObjectId, plus_one: bool) {
+        if let Some(entry) = self.counters.get_mut(&object) {
+            if plus_one {
+                entry.plus_one = 0.into();
+            } else {
+                entry.minus_one = 0.into();
+            }
+        }
+    }
     pub(crate) fn next_effect_sequence(&self) -> u64 {
         self.next_effect
     }

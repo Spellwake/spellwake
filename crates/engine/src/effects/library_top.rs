@@ -996,7 +996,8 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
                         | crate::characteristics::StaticReplacementAction::ExileTopInstead
                         | crate::characteristics::StaticReplacementAction::SearchTopN(_)
-                        | crate::characteristics::StaticReplacementAction::InvertToLifeLoss { .. } => {}
+                        | crate::characteristics::StaticReplacementAction::InvertToLifeLoss { .. }
+                        | crate::characteristics::StaticReplacementAction::RemoveAllCountersInstead(_) => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             ..
                         } => {
