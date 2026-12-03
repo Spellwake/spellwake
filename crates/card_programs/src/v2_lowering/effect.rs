@@ -33255,6 +33255,12 @@ fn try_lift_per_player_target_loop_with_condition(
     let Some(mut kind) = SingleTargetKind::from_body_target(&sub_acc.target) else {
         return Ok(false);
     };
+    let owner_scoped_only = matches!(
+        &kind,
+        SingleTargetKind::Object { filter, .. }
+            if filter.any_clause(|c| c.owner == ControllerFilter::RelatedPlayer)
+                && !filter.any_clause(|c| c.controller == ControllerFilter::RelatedPlayer)
+    );
     if let SingleTargetKind::Object { ref mut filter, .. } = kind
         && filter.any_clause(|c| {
             c.controller == ControllerFilter::RelatedPlayer
@@ -33304,9 +33310,30 @@ fn try_lift_per_player_target_loop_with_condition(
     rewrite_target_refs_to_binding(&mut rewritten, slot_id, is_player_slot);
     if rewritten.iter().any(Instruction::uses_mode_target)
         || !instructions_reference_binding(&rewritten, slot_id)
-        || instructions_use_loop_player(&rewritten)
     {
         return Ok(false);
+    }
+    if instructions_use_loop_player(&rewritten) {
+        if is_player_slot {
+            return Ok(false);
+        }
+        let item_slot = ctx.alloc_binding()?;
+        let mut item_rewritten = sub_acc.instructions.clone();
+        rewrite_target_refs_to_binding(&mut item_rewritten, item_slot, false);
+        let replacement_player = if owner_scoped_only {
+            PlayerSelector::OwnersOf(Box::new(ObjectQuery::Bound(item_slot)))
+        } else {
+            PlayerSelector::ControllersOf(Box::new(ObjectQuery::Bound(item_slot)))
+        };
+        rewrite_loop_player_selectors(&mut item_rewritten, &replacement_player);
+        if instructions_use_loop_player(&item_rewritten) {
+            return Ok(false);
+        }
+        rewritten = vec![Instruction::ForEach {
+            query: Box::new(ObjectQuery::Bound(slot_id)),
+            bind_item: item_slot,
+            body: Box::new(ExecutableBody::new(BodyTarget::None, item_rewritten)),
+        }];
     }
     let saved_acc = acc.clone();
     if acc.target_set
@@ -34302,6 +34329,41 @@ fn player_selector_references_binding(p: &PlayerSelector, target_slot: BindingId
             player_selector_references_binding(base, target_slot)
         }
         _ => false,
+    }
+}
+
+fn rewrite_loop_player_selectors(instructions: &mut [Instruction], replacement: &PlayerSelector) {
+    let replace_sel = |p: &mut PlayerSelector| {
+        if matches!(
+            p,
+            PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer)
+                | PlayerSelector::Group(AffectedPlayers::One(ResolvingPlayer::LoopPlayer))
+                | PlayerSelector::Bound(BindingId::LOOP_PLAYER)
+        ) {
+            *p = replacement.clone();
+        }
+    };
+    for ins in instructions {
+        match ins {
+            Instruction::DrawCards(spec) => replace_sel(&mut spec.players),
+            Instruction::AdjustLife(spec) => replace_sel(&mut spec.players),
+            Instruction::MutatePlayer(spec) => replace_sel(&mut spec.players),
+            Instruction::ZoneOp(spec) => {
+                if let Some(ref mut shuf) = spec.shuffle_library {
+                    replace_sel(shuf);
+                }
+                match &mut spec.selection {
+                    ZoneSelection::Prompt { chooser, .. }
+                    | ZoneSelection::Random { chooser, .. } => replace_sel(chooser),
+                    ZoneSelection::All => {}
+                }
+            }
+
+            Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+                rewrite_loop_player_selectors(&mut body.instructions, replacement);
+            }
+            _ => {}
+        }
     }
 }
 

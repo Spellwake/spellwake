@@ -97133,3 +97133,270 @@ fn wave_b51_melira_living_cure_exile_delayed_return() {
         "Melira's delayed trigger must return the chosen creature to the battlefield when put into a graveyard this turn"
     );
 }
+
+#[test]
+fn qa_wave11_cr701_13a_recross_the_paths_reveals_in_library_never_exiles() {
+    // Recross the Paths: "Reveal cards from the top of your library until you reveal a land card.
+    // Put that card onto the battlefield and the rest on the bottom of your library in any order."
+    // Under CR 701.13a / 701.20b, revealed cards remain in the library until moved directly to
+    // the battlefield / bottom of library — they must NEVER pass through Exile.
+    let vocab = test_vocab();
+    let recross = compile_card(
+        &vocab,
+        "Recross the Paths",
+        "Sorcery",
+        Some("{2}{G}"),
+        None,
+        "Reveal cards from the top of your library until you reveal a land card. Put that card onto the battlefield and the rest on the bottom of your library in any order.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    // Seed library from bottom to top: Forest (CardId(2)), Bear (CardId(3)), Bear (CardId(4)) on top.
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: recross,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 3)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: Some(ManaPayment {
+                    from_lots: std::collections::BTreeMap::new(),
+                    spend: vec![ManaSpend {
+                        mana_type: ManaType::Green,
+                        amount: 3.into(),
+                    }],
+                }),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    // Pass both players to begin resolution: Forest moves to battlefield, then bottom-order prompt for the 2 Bears.
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "CR 701.13a: revealed Forest must be put directly onto the battlefield"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Library(ALICE),
+        "CR 701.13a: revealed non-land card 3 must stay in Library (never Exile) while ordering bottom"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Library(ALICE),
+        "CR 701.13a: revealed non-land card 4 must stay in Library (never Exile) while ordering bottom"
+    );
+}
+
+#[test]
+fn qa_wave11_cr603_3d_luminate_primordial_per_opponent_trigger_target_exile_and_life() {
+    // Luminate Primordial: "Vigilance\nWhen this creature enters, for each opponent, exile up to
+    // one target creature that player controls and that player gains life equal to its power."
+    // Under CR 601.2c / 603.3d / 608.2h, the ETB trigger must prompt for per-opponent creature
+    // targets on placement, exile the chosen opposing 2/2, and have that opponent gain 2 life.
+    let vocab = test_vocab();
+    let primordial = compile_card(
+        &vocab,
+        "Luminate Primordial",
+        "Creature — Avatar",
+        Some("{5}{W}{W}"),
+        Some(("4", "7")),
+        "Vigilance\nWhen this creature enters, for each opponent, exile up to one target creature that player controls and that player gains life equal to its power.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: primordial,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::White, 7)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: Some(ManaPayment {
+                    from_lots: std::collections::BTreeMap::new(),
+                    spend: vec![ManaSpend {
+                        mana_type: ManaType::White,
+                        amount: 7.into(),
+                    }],
+                }),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve creature spell -> ETB trigger must immediately prompt Alice for per-opponent target!
+    g = pass(&g);
+    g = pass(&g);
+    let decision = g
+        .pending_decision()
+        .expect("CR 603.3d: Luminate Primordial ETB trigger must prompt for Bob's creature target");
+    assert!(
+        matches!(decision.frame(), RuleFrame::TriggerTarget(_)),
+        "Expected RuleFrame::TriggerTarget for Luminate Primordial, got {:?}",
+        decision.frame()
+    );
+    let bear_id = object(&g, 2).id();
+    g = reply(
+        &g,
+        DecisionReply::TriggerSlotTargets {
+            slot_targets: vec![vec![TargetRef::Object(bear_id)]],
+            target_division: Vec::new(),
+        },
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Luminate Primordial must exile the targeted opposing creature"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        22.into(),
+        "CR 608.2h: Bob must gain life equal to the exiled creature's battlefield power (20 + 2 = 22)"
+    );
+}
+
+#[test]
+fn qa_wave11_cr305_8_magmatic_hellkite_excludes_basic_land() {
+    // Magmatic Hellkite: "Flying\nWhen this creature enters, destroy target nonbasic land an
+    // opponent controls..."
+    // When Bob controls ONLY a Basic Swamp, it is NOT a legal target and the ETB trigger must
+    // be removed from the stack during placement without offering the Basic Swamp.
+    let vocab = test_vocab();
+    let hellkite = compile_card(
+        &vocab,
+        "Magmatic Hellkite",
+        "Creature — Dragon",
+        Some("{2}{R}{R}"),
+        Some(("4", "5")),
+        "Flying\nWhen this creature enters, destroy target nonbasic land an opponent controls. Its controller searches their library for a basic land card, puts it onto the battlefield tapped with a stun counter on it, then shuffles.",
+    );
+    let swamp = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land — Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hellkite,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swamp,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 4)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: Some(ManaPayment {
+                    from_lots: std::collections::BTreeMap::new(),
+                    spend: vec![ManaSpend {
+                        mana_type: ManaType::Red,
+                        amount: 4.into(),
+                    }],
+                }),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_none(),
+        "CR 305.8 / 603.3d: Magmatic Hellkite must NOT offer a Basic Swamp as a legal target, got {:?}",
+        g.pending_decision()
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Basic Swamp must remain untouched on the battlefield"
+    );
+}
