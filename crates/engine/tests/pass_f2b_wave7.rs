@@ -1807,6 +1807,7 @@ fn entry_copy_matching_ext_keeps_name_grants_keywords_and_conditional_counters()
         override_colors: None,
         extra_artifact_subtypes: BTreeSet::new(),
         extra_enchantment_subtypes: BTreeSet::new(),
+        extra_land_subtypes: BTreeSet::new(),
         extra_supertypes: BTreeSet::new(),
         extra_activated: vec![],
         extra_triggered: vec![],

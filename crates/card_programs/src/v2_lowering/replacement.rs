@@ -4674,6 +4674,8 @@ fn lower_enter_as_copy(
                         spec.extra_artifact_subtypes.insert(at);
                     } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
                         spec.extra_enchantment_subtypes.insert(et);
+                    } else if let Some(lt) = LowerCtx::lookup_land_type(raw) {
+                        spec.extra_land_subtypes.insert(lt);
                     } else {
                         return Err(LoweringError::Unsupported("v2:entry-copy-unknown-subtype"));
                     }
@@ -4782,6 +4784,8 @@ fn lower_enter_as_copy(
                         spec.extra_artifact_subtypes.insert(at);
                     } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
                         spec.extra_enchantment_subtypes.insert(et);
+                    } else if let Some(lt) = LowerCtx::lookup_land_type(raw) {
+                        spec.extra_land_subtypes.insert(lt);
                     } else {
                         return Err(LoweringError::Unsupported("v2:entry-copy-unknown-subtype"));
                     }

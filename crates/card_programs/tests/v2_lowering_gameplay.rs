@@ -65327,3 +65327,551 @@ fn lane_c_w34_sands_of_time_skip_untap_and_simultaneous_toggle() {
         "Sands of Time must tap previously untapped Sol Ring"
     );
 }
+
+#[test]
+fn wave_a30_echoing_deeps_land_subtype_copy_exception() {
+    let vocab = test_vocab();
+    let echoing_deeps = compile_card(
+        &vocab,
+        "Echoing Deeps",
+        "Land — Cave",
+        None,
+        None,
+        "You may have this land enter tapped as a copy of any land card in a graveyard, except it's a Cave in addition to its other types.\n{T}: Add {C}.",
+    );
+    // Program sanity audit against Oracle text and MTG CR 707.9a:
+    assert_eq!(
+        echoing_deeps.mana.len(),
+        1,
+        "Echoing Deeps must have 1 mana ability"
+    );
+    assert!(echoing_deeps.activated.is_empty());
+    assert!(echoing_deeps.triggered.is_empty());
+    assert!(
+        echoing_deeps.entry_copy.is_some(),
+        "Echoing Deeps must have an entry_copy replacement"
+    );
+
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: echoing_deeps,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: mountain,
+            },
+        ],
+        &[],
+    );
+
+    let deeps_hand_id = object(&game, 1).id();
+    let mountain_gy_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::PlayLand {
+            land: deeps_hand_id,
+        },
+    )
+    .into_state();
+
+    // Accept the optional entry-copy replacement and choose Mountain from graveyard.
+    for _ in 0..8 {
+        if let Some(decision) = game.pending_decision() {
+            match decision.frame() {
+                RuleFrame::ZoneReplacement(_) => {
+                    game = reply(
+                        &game,
+                        DecisionReply::ZoneReplacement(
+                            spellwake_engine::effects::ZoneReplacementReply::EntryCopy(Some(
+                                mountain_gy_id,
+                            )),
+                        ),
+                    );
+                }
+                RuleFrame::OptionalEffect(_) => {
+                    game = reply(
+                        &game,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+                RuleFrame::PromptChoice(_) => {
+                    game = reply(
+                        &game,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                            mountain_gy_id,
+                        ])),
+                    );
+                }
+                RuleFrame::ResolutionSelect(_) => {
+                    game = reply(&game, DecisionReply::SelectResolution(vec![mountain_gy_id]));
+                }
+                other => panic!("unexpected Echoing Deeps decision: {other:?}"),
+            }
+        } else {
+            break;
+        }
+    }
+
+    let deeps_bf = object(&game, 1);
+    assert_eq!(deeps_bf.zone(), ObjectZone::Battlefield);
+    let chars = game
+        .execution()
+        .current_characteristics(deeps_bf.id())
+        .unwrap()
+        .unwrap();
+    assert!(
+        chars
+            .defined
+            .land_subtypes
+            .contains(&spellwake_engine::land::LandType::Mountain),
+        "Echoing Deeps copying Mountain must have Mountain land subtype"
+    );
+    assert!(
+        chars
+            .defined
+            .land_subtypes
+            .contains(&spellwake_engine::land::LandType::Cave),
+        "Echoing Deeps copying Mountain must also retain Cave land subtype per CR 707.9a"
+    );
+}
+
+#[test]
+fn wave_a30_saw_simultaneous_self_and_trigger_subject_exclusion() {
+    let vocab = test_vocab();
+    let saw = compile_card(
+        &vocab,
+        "Saw",
+        "Artifact — Equipment",
+        Some("{2}"),
+        None,
+        "Equipped creature gets +2/+0.\nWhenever equipped creature attacks, you may sacrifice a permanent other than that creature or this Equipment. If you do, draw a card.\nEquip {2} ({2}: Attach to target creature you control. Equip only as a sorcery.)",
+    );
+    // Program sanity audit against Oracle text and MTG CR 608.2c:
+    assert_eq!(saw.triggered.len(), 1, "Saw must have 1 attack trigger");
+    assert_eq!(
+        saw.activated.len(),
+        1,
+        "Saw must have 1 Equip activated ability"
+    );
+    assert!(
+        saw.continuous.is_some(),
+        "Saw must grant +2/+0 to equipped creature"
+    );
+    let equip_id = saw.activated[0].id;
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let squire = compile_card(
+        &vocab,
+        "Squire",
+        "Creature — Human Soldier",
+        Some("{1}{W}"),
+        Some(("1", "2")),
+        "",
+    );
+
+    // Case A: Only Saw + equipped Bear on battlefield -> neither can be sacrificed, so no draw!
+    let mut g_none = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: saw.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+    let saw_a = object(&g_none, 1).id();
+    let bear_a = object(&g_none, 2).id();
+    g_none = advance(
+        &g_none,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: saw_a,
+            ability: equip_id,
+            target: TargetRef::Object(bear_a),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    g_none = resolve_top(&g_none);
+    let hand_a_before = g_none
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+
+    for _ in 0..20 {
+        if matches!(
+            g_none.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            break;
+        }
+        g_none = pass(&g_none);
+    }
+    g_none = reply(
+        &g_none,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_a,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    for _ in 0..10 {
+        if g_none.execution().window().entries().is_empty() && g_none.pending_decision().is_none() {
+            break;
+        }
+        if let Some(decision) = g_none.pending_decision() {
+            match decision.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    let take_res = g_none.advance(GameInput {
+                        basis: g_none.basis().clone(),
+                        actor: decision.chooser(),
+                        command: GameCommand::Reply {
+                            decision: decision.id(),
+                            choice: DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                        },
+                    });
+                    assert!(
+                        take_res.is_err(),
+                        "Taking Saw's optional sacrifice must be illegal when only Saw and equipped Bear are on battlefield"
+                    );
+                    g_none = reply(
+                        &g_none,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                    );
+                }
+                other => panic!("unexpected decision in Saw Case A (no valid sac): {other:?}"),
+            }
+        } else {
+            g_none = pass(&g_none);
+        }
+    }
+    assert_eq!(
+        object(&g_none, 1).zone(),
+        ObjectZone::Battlefield,
+        "Saw itself cannot be sacrificed"
+    );
+    assert_eq!(
+        object(&g_none, 2).zone(),
+        ObjectZone::Battlefield,
+        "Equipped Bear cannot be sacrificed"
+    );
+    let hand_a_after = g_none
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        hand_a_after, hand_a_before,
+        "No permanent sacrificed -> Alice draws 0 cards"
+    );
+
+    // Case B: Squire is also on battlefield -> ONLY Squire is eligible -> sacrifice Squire and draw 1!
+    let mut g_squire = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: saw,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: squire,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+    let saw_b = object(&g_squire, 1).id();
+    let bear_b = object(&g_squire, 2).id();
+    let squire_b = object(&g_squire, 3).id();
+    g_squire = advance(
+        &g_squire,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: saw_b,
+            ability: equip_id,
+            target: TargetRef::Object(bear_b),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    g_squire = resolve_top(&g_squire);
+    let hand_b_before = g_squire
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+
+    for _ in 0..20 {
+        if matches!(
+            g_squire.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            break;
+        }
+        g_squire = pass(&g_squire);
+    }
+    g_squire = reply(
+        &g_squire,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_b,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    for _ in 0..10 {
+        if g_squire.execution().window().entries().is_empty()
+            && g_squire.pending_decision().is_none()
+        {
+            break;
+        }
+        if let Some(decision) = g_squire.pending_decision() {
+            match decision.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    g_squire = reply(
+                        &g_squire,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+                RuleFrame::PromptChoice(_) => {
+                    g_squire = reply(
+                        &g_squire,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![squire_b])),
+                    );
+                }
+                other => panic!("unexpected decision in Saw Case B: {other:?}"),
+            }
+        } else {
+            g_squire = pass(&g_squire);
+        }
+    }
+    assert_eq!(
+        object(&g_squire, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Squire must be sacrificed"
+    );
+    assert_eq!(
+        object(&g_squire, 1).zone(),
+        ObjectZone::Battlefield,
+        "Saw stays on battlefield"
+    );
+    assert_eq!(
+        object(&g_squire, 2).zone(),
+        ObjectZone::Battlefield,
+        "Equipped Bear stays on battlefield"
+    );
+    let hand_b_after = g_squire
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        hand_b_after,
+        hand_b_before + 1,
+        "Sacrificing Squire must draw Alice 1 card"
+    );
+}
+
+#[test]
+fn wave_a30_flaming_gambit_optional_redirect_damage_to_own_creature() {
+    let vocab = test_vocab();
+    let flaming_gambit = compile_card(
+        &vocab,
+        "Flaming Gambit",
+        "Instant",
+        Some("{X}{R}"),
+        None,
+        "Flaming Gambit deals X damage to target player or planeswalker. That player or that planeswalker's controller may choose a creature they control and have Flaming Gambit deal that damage to it instead.\nFlashback {X}{R}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+    );
+    // Program sanity audit against Oracle text and MTG CR 608.2c:
+    assert!(flaming_gambit.triggered.is_empty());
+    assert!(flaming_gambit.activated.is_empty());
+    assert!(flaming_gambit.continuous.is_none());
+    assert!(
+        flaming_gambit.flashback.is_some(),
+        "Flaming Gambit must have Flashback"
+    );
+
+    let beast = compile_card(
+        &vocab,
+        "Rumbling Baloth",
+        "Creature — Beast",
+        Some("{2}{G}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+
+    // Case A: Alice casts Flaming Gambit (X=4) targeting Bob -> Bob redirects to his 4/4 Beast -> Beast dies, Bob stays at 20 life!
+    let mut g_redirect = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flaming_gambit.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: beast.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 5)],
+    );
+    let fg_a = object(&g_redirect, 1).id();
+    let beast_a = object(&g_redirect, 2).id();
+    g_redirect = advance(
+        &g_redirect,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: fg_a,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 5)]),
+                chosen_x: Some(4.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_redirect = pass(&g_redirect);
+    g_redirect = pass(&g_redirect);
+    for _ in 0..8 {
+        if let Some(decision) = g_redirect.pending_decision() {
+            match decision.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    g_redirect = reply(
+                        &g_redirect,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+                RuleFrame::PromptChoice(_) => {
+                    g_redirect = reply(
+                        &g_redirect,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![beast_a])),
+                    );
+                }
+                other => panic!("unexpected Flaming Gambit redirect decision: {other:?}"),
+            }
+        } else {
+            break;
+        }
+    }
+    assert_eq!(
+        life(&g_redirect, BOB),
+        20.into(),
+        "Redirecting Flaming Gambit to Bob's Beast must leave Bob at 20 life"
+    );
+    assert_eq!(
+        object(&g_redirect, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Redirected X=4 damage must kill Bob's 4/4 Beast"
+    );
+
+    // Case B: Alice casts Flaming Gambit (X=3) targeting Bob -> Bob declines -> Bob takes 3 damage (17 life), Beast survives!
+    let mut g_decline = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flaming_gambit,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: beast,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 4)],
+    );
+    let fg_b = object(&g_decline, 1).id();
+    g_decline = advance(
+        &g_decline,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: fg_b,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 4)]),
+                chosen_x: Some(3.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_decline = pass(&g_decline);
+    g_decline = pass(&g_decline);
+    if let Some(decision) = g_decline.pending_decision() {
+        assert!(matches!(decision.frame(), RuleFrame::OptionalEffect(_)));
+        g_decline = reply(
+            &g_decline,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+        );
+    }
+    assert_eq!(
+        life(&g_decline, BOB),
+        17.into(),
+        "Declining Flaming Gambit redirect must deal 3 damage to Bob (20 -> 17)"
+    );
+    assert_eq!(
+        object(&g_decline, 2).zone(),
+        ObjectZone::Battlefield,
+        "Bob's Beast must stay unharmed when redirect is declined"
+    );
+}
