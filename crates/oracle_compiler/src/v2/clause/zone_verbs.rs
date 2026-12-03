@@ -1148,9 +1148,11 @@ fn parse_zone_verb_frame_inner(
             }
         };
         let starts_indefinite_singular = return_count.is_none()
-            && ts
-                .peek_word()
-                .is_some_and(|w| w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("an"));
+            && ts.peek_word().is_some_and(|w| {
+                w.eq_ignore_ascii_case("a")
+                    || w.eq_ignore_ascii_case("an")
+                    || w.eq_ignore_ascii_case("another")
+            });
         let first_subj = parse_subject_ref(ts)?;
         let subject = {
             let ccp = ts.checkpoint();

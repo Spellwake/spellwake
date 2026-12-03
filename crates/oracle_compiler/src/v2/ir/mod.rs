@@ -281,6 +281,7 @@ pub enum Cost {
     DiscardHand,
     ExileSelf,
     ExileSelfFromGraveyard,
+    ExileSelfFromHand,
     Exile {
         count: ValueExpr,
         filter: ObjectFilter,
@@ -390,6 +391,7 @@ pub enum ActivationRestriction {
     DuringEndOfCombat,
     BeforeAttackers,
     OnceEachTurn,
+    Boast,
     MaxTimesPerTurn(u8),
     Once,
     OnlyIf(Box<ConditionExpr>),

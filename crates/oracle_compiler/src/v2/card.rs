@@ -91,6 +91,9 @@ fn compile_face_v2_inner(
     let mut i = 0;
     while i < lines.len() {
         let raw_line = &lines[i];
+        let is_boast_line = raw_line
+            .split_once(" \u{2014} ")
+            .is_some_and(|(prefix, _)| prefix.trim().eq_ignore_ascii_case("boast"));
         let line_owned = strip_ability_word_prefix(raw_line);
         let line = line_owned.as_str();
 
@@ -623,6 +626,9 @@ fn compile_face_v2_inner(
                         Ok(cost) if !modes.is_empty() => {
                             let mut body = build_modal_effects(hdr, modes, vocab, &mut out.errors);
                             let mut restrictions = Vec::new();
+                            if is_boast_line {
+                                restrictions.push(ActivationRestriction::Boast);
+                            }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
                                     restrictions.extend(rs.iter().cloned());
@@ -659,6 +665,9 @@ fn compile_face_v2_inner(
                     match cost_res {
                         Ok(cost) if !body.is_empty() => {
                             let mut restrictions = Vec::new();
+                            if is_boast_line {
+                                restrictions.push(ActivationRestriction::Boast);
+                            }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
                                     restrictions.extend(rs.iter().cloned());
@@ -687,6 +696,9 @@ fn compile_face_v2_inner(
                         match parsed_body {
                             Ok(mut body) => {
                                 let mut restrictions = Vec::new();
+                                if is_boast_line {
+                                    restrictions.push(ActivationRestriction::Boast);
+                                }
                                 body.retain(|eff| match eff {
                                     Effect::Restriction(rs) => {
                                         restrictions.extend(rs.iter().cloned());
