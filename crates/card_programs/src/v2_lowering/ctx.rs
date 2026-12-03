@@ -210,6 +210,8 @@ pub(crate) struct BindingEnv {
     pub last_chosen_color: Option<BindingId>,
     /// Most recent `PromptChoice(ChooseCharacteristic(Direction))` binding in the current body.
     pub last_chosen_direction: Option<BindingId>,
+    /// Most recent `PromptChoice(ChooseCharacteristic(Number*))` binding in the current body.
+    pub last_chosen_number: Option<BindingId>,
     /// Explicit `PlayerSelector` override for `v2::PlayerRef::ThatPlayer` when a prior effect
     /// referenced a seating-order player (e.g. Barroom Brawl).
     pub that_player_selector: Option<PlayerSelector>,

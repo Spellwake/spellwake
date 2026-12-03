@@ -289,7 +289,7 @@ fn parse_token_creation_named(
         } else if ts.eat_phrase(&["young", "hero", "role"]) {
             Some(PredefinedToken::YoungHeroRole)
         } else if ts.eat_phrase(&["virtuous", "role"]) {
-            Some(PredefinedToken::Role)
+            Some(PredefinedToken::VirtuousRole)
         } else if ts.eat_phrase(&["spellgorger", "weird"]) {
             Some(PredefinedToken::SpellgorgerWeird)
         } else if let Some(w) = ts.next_word() {

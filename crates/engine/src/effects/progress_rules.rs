@@ -2887,6 +2887,7 @@ impl EffectWindow {
         index: usize,
         rule_val: crate::program::TemporaryRuleKind,
         duration: crate::characteristics::ResolvedDuration,
+        locked_objects: Option<BTreeSet<ObjectId>>,
     ) -> Result<(), EffectError> {
         let rule = Box::new(rule_val);
         use crate::program::TemporaryRuleKind;
@@ -3127,6 +3128,16 @@ impl EffectWindow {
                                 return Ok(());
                             }
                             affected
+                        }
+                        TemporaryRuleKind::PreventDamageShield {
+                            source_is_target: true,
+                            ..
+                        } if locked_objects.is_some() => {
+                            let objs = locked_objects.unwrap_or_default();
+                            if objs.is_empty() {
+                                return Ok(());
+                            }
+                            objs
                         }
                         TemporaryRuleKind::PreventDamageShield {
                             source_chosen_object: true,

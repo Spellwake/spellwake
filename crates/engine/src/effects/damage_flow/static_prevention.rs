@@ -1527,6 +1527,11 @@ impl EffectWindow {
                         let attempt = component.attempt();
                         if *source_is_target {
                             let target_match = match (&attempt.source, active.target) {
+                                (crate::damage::DamageSource::Object { object, .. }, _)
+                                    if !active.resolved_objects.is_empty() =>
+                                {
+                                    active.resolved_objects.contains(&object.id())
+                                }
                                 (
                                     crate::damage::DamageSource::Object { object, .. },
                                     Some(TargetRef::Object(tid)),

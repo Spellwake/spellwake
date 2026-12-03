@@ -272,6 +272,7 @@ impl EffectWindow {
                     index,
                     (**rule_kind).clone(),
                     spec.duration.clone(),
+                    locked_objects,
                 )?;
             }
             ContinuousPayload::ResolvedParts(parts_spec) => {

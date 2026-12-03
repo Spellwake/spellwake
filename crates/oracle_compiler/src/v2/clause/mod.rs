@@ -1809,6 +1809,44 @@ fn parse_effect_body_str_inner(
             text: body.get(span.start..span.end).unwrap_or(body).to_string(),
         });
     }
+    // Fold a follow-up coin-flip result branch (`If you win/lose the flip, ...`) into a
+    // preceding `For each <object>, flip a coin.` loop when the loop body flips a coin
+    // (e.g. Fighting Chance).
+    let mut i = 0;
+    while i + 1 < out.len() {
+        let should_fold = matches!(
+            (&out[i], &out[i + 1]),
+            (
+                Effect::ForEach {
+                    over: ForEachDomain::Object(_),
+                    body,
+                },
+                Effect::BranchCondition {
+                    condition: crate::v2::ir::ConditionExpr::PlayerCheck {
+                        kind: crate::v2::ir::PlayerConditionKind::WonCoinFlip
+                            | crate::v2::ir::PlayerConditionKind::LostCoinFlip,
+                        ..
+                    }
+                    | crate::v2::ir::ConditionExpr::Flag(crate::v2::ir::ConditionFlag::WonCoinFlip),
+                    ..
+                }
+            ) if body.iter().any(|e| matches!(
+                e,
+                Effect::MutatePlayer {
+                    mutation: PlayerMutation::Action(PlayerActionKind::FlipCoin),
+                    ..
+                }
+            ))
+        );
+        if should_fold {
+            let branch = out.remove(i + 1);
+            if let Effect::ForEach { body, .. } = &mut out[i] {
+                body.push(branch);
+            }
+        } else {
+            i += 1;
+        }
+    }
     if errors.is_empty() {
         Ok(out)
     } else {

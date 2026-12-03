@@ -8655,7 +8655,15 @@ pub(crate) fn lower_object_filter(
     apply_colors_to_clause(&mut clause, filter)?;
 
     if let Some(rel) = filter.controller {
-        clause.controller = lower_static_controller(rel)?;
+        clause.controller = if rel == ast::ControllerRelation::ThatPlayer
+            && !ctx.in_loop_player
+            && ctx.last_player_target
+                == Some(spellwake_engine::program::ResolvingPlayer::TargetPlayer)
+        {
+            ControllerFilter::TargetPlayer
+        } else {
+            lower_static_controller(rel)?
+        };
     }
     if let Some(rel) = filter.owner {
         clause.owner = lower_owner_relation(rel)?;
