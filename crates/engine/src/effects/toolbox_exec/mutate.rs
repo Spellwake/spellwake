@@ -448,6 +448,90 @@ impl EffectWindow {
         let pending_reply = self
             .resolution_cursor_mut()
             .and_then(|c| c.pending_prompt_reply.take());
+        if let ObjectMutation::Counters(CounterOp::EachKind(
+            crate::toolbox::EachCounterKindOp::ChooseRecipientFromObjects { from },
+        )) = &spec.op
+        {
+            let cause = EventCause::Instruction {
+                entry: entry.id(),
+                instruction: index,
+            };
+            let mut remaining = self
+                .resolution_cursor_mut()
+                .and_then(|c| c.results.pending_counter_kinds.take());
+            if remaining.is_none() {
+                let donors = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    from,
+                    self.resolution_cursor(),
+                )?;
+                let mut distinct_kinds = std::collections::BTreeSet::new();
+                for donor_id in donors {
+                    for k in self
+                        .characteristics
+                        .present_permanent_counter_kinds(donor_id)
+                    {
+                        distinct_kinds.insert(k);
+                    }
+                }
+                remaining = Some(distinct_kinds.into_iter().collect());
+            }
+            let mut kinds = remaining.unwrap_or_default();
+            let mut placed_any = false;
+            if let Some(PromptChoiceReply::Objects(chosen)) = pending_reply
+                && !kinds.is_empty()
+            {
+                let kind = kinds.remove(0);
+                if let Some(&recipient) = chosen.first() {
+                    self.place_divided_counters(
+                        kind,
+                        vec![(recipient, RulesInteger::from(1))],
+                        cause.clone(),
+                        ctx.append,
+                    )?;
+                    placed_any = true;
+                }
+            }
+            if !kinds.is_empty() && !candidates.is_empty() {
+                if candidates.len() == 1 {
+                    let recipient = candidates[0];
+                    for kind in kinds {
+                        self.place_divided_counters(
+                            kind,
+                            vec![(recipient, RulesInteger::from(1))],
+                            cause.clone(),
+                            ctx.append,
+                        )?;
+                        placed_any = true;
+                    }
+                } else {
+                    let frame = PromptChoiceFrame {
+                        revision: self.revision,
+                        entry: entry.id(),
+                        instruction: index,
+                        chooser: controller,
+                        category: crate::toolbox::ChoiceCategory::Generic,
+                        domain: ResolvedPromptDomain::Objects {
+                            candidates,
+                            min: 1,
+                            max: 1,
+                            hidden: false,
+                        },
+                    };
+                    if let Some(cur) = self.resolution_cursor_mut() {
+                        cur.results.pending_counter_kinds = Some(kinds);
+                        cur.pending_prompt_frame = Some(frame.clone());
+                    }
+                    return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+                }
+            }
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.last_action_succeeded = placed_any;
+            }
+            self.advance_instruction()?;
+            return Ok(StepOutcome::Continue);
+        }
         let selected: Vec<ObjectId> =
             if let Some(PromptChoiceReply::Objects(chosen)) = pending_reply {
                 if let ZoneSelection::Prompt {
@@ -1658,6 +1742,9 @@ impl EffectWindow {
                             mutated.push(id);
                         }
                     }
+                }
+                crate::toolbox::EachCounterKindOp::ChooseRecipientFromObjects { .. } => {
+                    unreachable!("handled before selection dispatch")
                 }
                 crate::toolbox::EachCounterKindOp::FromObjects {
                     from,

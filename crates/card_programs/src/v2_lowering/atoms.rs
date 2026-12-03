@@ -6085,6 +6085,10 @@ pub(crate) fn lower_anaphora_to_query(
                     zone: tag_zone.clone(),
                     filter: None,
                 })
+            } else if ctx.has_entry_chosen_permanent {
+                Ok(ObjectQuery::EffectSubject(Box::new(
+                    spellwake_engine::program::EffectSubject::EntryChosenPermanent,
+                )))
             } else {
                 Err(LoweringError::Unsupported("v2:subject:unbound-same-target"))
             }
@@ -6171,6 +6175,10 @@ pub(crate) fn lower_anaphora_to_query(
                 && binding_origin_is_object_choice(&acc.instructions, binding)
             {
                 Ok(ObjectQuery::Bound(binding))
+            } else if ctx.has_entry_chosen_permanent {
+                Ok(ObjectQuery::EffectSubject(Box::new(
+                    spellwake_engine::program::EffectSubject::EntryChosenPermanent,
+                )))
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:subject:unbound-chosen-object",

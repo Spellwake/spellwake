@@ -121,6 +121,23 @@ impl EffectWindow {
                         .is_some_and(|p| p.zone == ObjectZone::Battlefield)
                 })
                 .collect()),
+            EffectSubject::EntryChosenPermanent => {
+                let source_id = match entry.kind() {
+                    StackKind::TriggeredAbility { source }
+                    | StackKind::ActivatedAbility { source } => Some(source.id()),
+                    _ => None,
+                };
+                let chosen = entry.entry_chosen_permanent.or_else(|| {
+                    source_id.and_then(|src| self.characteristics.entry_chosen_permanent(src))
+                });
+                Ok(chosen
+                    .into_iter()
+                    .filter(|id| {
+                        view.get(*id)
+                            .is_some_and(|p| p.zone == ObjectZone::Battlefield)
+                    })
+                    .collect())
+            }
             EffectSubject::LastMoved => Ok(self
                 .resolution_cursor()
                 .map(|cursor| {

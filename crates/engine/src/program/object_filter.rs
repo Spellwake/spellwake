@@ -4836,6 +4836,8 @@ pub enum EffectSubject {
     LastMoved,
     /// First permanent in a two-target linked pair (`legal_linked_targets`).
     LinkedFirst,
+    /// Permanent chosen as the resolving source entered the battlefield (CR 607.2d).
+    EntryChosenPermanent,
     /// Every battlefield permanent matching this composable filter at resolution.
     Matching(ObjectFilter),
     /// The targeted permanent plus every other battlefield permanent matching this filter with the same name as the target.

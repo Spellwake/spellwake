@@ -2540,6 +2540,19 @@ fn lower_face_v2_inner(
         && compiled.statics.is_empty()
         && compiled.replacements.is_empty();
     ctx.link_exiles_to_source = face_reads_exiled_with_self(compiled);
+    ctx.has_entry_chosen_permanent = compiled.replacements.iter().any(|rep| {
+        matches!(
+            rep,
+            v2::Replacement::AsEnters(effects)
+                if effects.iter().any(|eff| matches!(
+                    eff,
+                    v2::Effect::PromptChoice {
+                        kind: v2::ChoiceKind::ChooseObject(_),
+                        ..
+                    }
+                ))
+        )
+    });
     let is_spell = matches!(program.kind, ProgramKind::Spell(_));
     populate_kicker_costs(
         &compiled.keywords,

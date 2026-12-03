@@ -200,6 +200,9 @@ pub enum EachCounterKindOp {
         missing_only: bool,
         move_from_source: bool,
     },
+    /// For each distinct counter kind present on objects matching `from`, prompt the controller
+    /// to choose one of the candidate permanents and put a counter of that kind on it.
+    ChooseRecipientFromObjects { from: Box<ObjectQuery> },
     /// Put one additional counter of a chosen counter kind already present on each selected permanent.
     AddOneChosenPresent,
     /// Copy the counter kind and count recorded on the triggering `CounterDelta` event
@@ -457,7 +460,8 @@ impl ObjectMutation {
             | Self::StateMarker(ObjectStateMarkerOp::BecomeMonstrous { amount })
             | Self::Earthbend { amount } => amount.uses_target(),
             Self::Counters(CounterOp::EachKind(each_op)) => match each_op {
-                EachCounterKindOp::FromObjects { from, .. } => from.uses_target(),
+                EachCounterKindOp::FromObjects { from, .. }
+                | EachCounterKindOp::ChooseRecipientFromObjects { from } => from.uses_target(),
                 EachCounterKindOp::AddOrRemoveOne
                 | EachCounterKindOp::AddOneChosenPresent
                 | EachCounterKindOp::CopyFromTriggerEvent => false,
@@ -582,9 +586,10 @@ impl ObjectMutation {
             | Self::Earthbend { amount } => amount
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
-            Self::Counters(CounterOp::EachKind(EachCounterKindOp::FromObjects {
-                from, ..
-            })) => from.validate_vocabulary(vocabulary),
+            Self::Counters(CounterOp::EachKind(
+                EachCounterKindOp::FromObjects { from, .. }
+                | EachCounterKindOp::ChooseRecipientFromObjects { from },
+            )) => from.validate_vocabulary(vocabulary),
             Self::Counters(CounterOp::Move { to, amount, .. }) => {
                 to.validate_vocabulary(vocabulary)?;
                 if let Some(expr) = amount {

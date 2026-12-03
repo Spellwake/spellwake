@@ -639,6 +639,17 @@ impl EffectWindow {
                     .iter()
                     .any(|&(_, prev)| prev == TargetRef::Player(owner))
             }
+            TargetSlotRelation::OwnedByControllerOfSlot(_) => {
+                if earlier_slot_targets.is_empty() {
+                    return true;
+                }
+                let Some(owner) = self.target_owner_live(candidate) else {
+                    return false;
+                };
+                earlier_slot_targets.iter().all(|&(tid, prev)| {
+                    self.target_controller_with_lki(tid, prev, evaluated, lki_map) == Some(owner)
+                })
+            }
             TargetSlotRelation::DifferentControllerFromSlot(_) => {
                 if earlier_slot_targets.is_empty() {
                     return true;

@@ -41,11 +41,11 @@ use spellwake_engine::{
         AttackTriggerMode, BodyTarget, CardType, CardTypeMask as EngineCardTypeMask, CastReduction,
         CastTimingRestriction, ColorMask as EngineColorMask, Comparison, ConditionalCastCost,
         ControllerFilter, DynamicStatAnchor, ExecutableBody, GraveyardSelfCast, Instruction,
-        LibrarySearch, NextSpellCastKeyword, ObjectClause, ObjectFilter, ObjectFilterFlags,
-        PlayerRelation, PlayerStatExpr, Program, ProgramKind, ResolutionCondition, ResolvingPlayer,
-        SearchCardMatcher, SelfFlashPermission, SourceStateExpr, SpellCastZoneFilter, SpellFilter,
-        Supertype, TemporaryRuleKind, TriggerGrouping, TriggerSpec, TriggeredAbility,
-        ValueExpr as EngineValueExpr, ValueZone,
+        LibrarySearch, NextSpellCastKeyword, NextSpellCostOverride, ObjectClause, ObjectFilter,
+        ObjectFilterFlags, PlayerRelation, PlayerStatExpr, Program, ProgramKind,
+        ResolutionCondition, ResolvingPlayer, SearchCardMatcher, SelfFlashPermission,
+        SourceStateExpr, SpellCastZoneFilter, SpellFilter, Supertype, TemporaryRuleKind,
+        TriggerGrouping, TriggerSpec, TriggeredAbility, ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::{
         ApplyContinuousSpec, AttachOp, ContinuousPayload, MutateObjectSpec, ObjectMutation,
@@ -18472,7 +18472,7 @@ fn lower_temp_next_spell_modifier(
                     TemporaryRuleKind::NextSpellModifier {
                         player: rp,
                         filter: Some(ef),
-                        free: true,
+                        cost_override: Some(NextSpellCostOverride::Free),
                         keyword: None,
                         cast_keyword: None,
                         affinity_filter: None,
@@ -18558,7 +18558,7 @@ fn lower_temp_next_spell_modifier(
                     (v2::KeywordKind::Cascade, None) => TemporaryRuleKind::NextSpellModifier {
                         player: caster_rp,
                         filter: Some(ef),
-                        free: false,
+                        cost_override: None,
                         keyword: None,
                         cast_keyword: Some(NextSpellCastKeyword::Cascade),
                         affinity_filter: None,
@@ -18569,7 +18569,7 @@ fn lower_temp_next_spell_modifier(
                     (v2::KeywordKind::Storm, None) => TemporaryRuleKind::NextSpellModifier {
                         player: caster_rp,
                         filter: Some(ef),
-                        free: false,
+                        cost_override: None,
                         keyword: None,
                         cast_keyword: Some(NextSpellCastKeyword::Storm),
                         affinity_filter: None,
@@ -18591,7 +18591,7 @@ fn lower_temp_next_spell_modifier(
                             TemporaryRuleKind::NextSpellModifier {
                                 player: caster_rp,
                                 filter: Some(ef),
-                                free: false,
+                                cost_override: None,
                                 keyword: None,
                                 cast_keyword: None,
                                 affinity_filter: None,
@@ -18604,7 +18604,7 @@ fn lower_temp_next_spell_modifier(
                             TemporaryRuleKind::NextSpellModifier {
                                 player: caster_rp,
                                 filter: Some(ef),
-                                free: false,
+                                cost_override: None,
                                 keyword: Some(engine_kw),
                                 cast_keyword: None,
                                 affinity_filter: None,
@@ -18619,6 +18619,30 @@ fn lower_temp_next_spell_modifier(
                     ApplyContinuousSpec::temporary_rule(rule, duration.clone()),
                 )));
             }
+            Ok(())
+        }
+        v2::StaticAbility::AlternativeCost(costs) if is_pay_life_equal_to_mv_cost(costs) => {
+            let Some(rp) = caster_rp_opt else {
+                return Err(LoweringError::Unsupported(
+                    "v2:temp-next-spell-modifier-caster",
+                ));
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::NextSpellModifier {
+                        player: rp,
+                        filter: Some(ef),
+                        cost_override: Some(NextSpellCostOverride::PayLifeEqualToManaValue),
+                        keyword: None,
+                        cast_keyword: None,
+                        affinity_filter: None,
+                        grant_ability: None,
+                        entry_counters: Vec::new(),
+                        entry_tapped: false,
+                    },
+                    duration,
+                ),
+            )));
             Ok(())
         }
         _ => Err(LoweringError::Unsupported("v2:temp-next-spell-modifier")),

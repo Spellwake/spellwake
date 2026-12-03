@@ -1992,6 +1992,10 @@ pub(crate) fn lower_effects_into(
             i = next_i;
             continue;
         }
+        if let Some(next_i) = try_fuse_same_player_graveyard_swap(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
 
         // 2z1. Fuse `[PromptChoice(ChooseObject(TargetObject(f))), ForEach(Count(TimesKicked), [PromptChoice(ChooseObject(TargetObject(f, another: true)))])]`
         //      into a single `TargetBound::KickerCount { base: 1 }` multi-target slot (e.g. Strength of the Tajuru).
@@ -32225,6 +32229,137 @@ fn try_fuse_choose_two_creatures_sequence(
         j += 1;
     }
     Ok(Some(j))
+}
+
+/// Fuse `[PromptChoice(ChooseObject(Compound([TargetObject(ctrl=ThatPlayer), TargetObject(zone=Graveyard(ThatPlayer))]))), BranchCondition(BothTargetsStillLegal, [SimultaneousZoneSwap { .. }], [])]`
+/// (e.g. Goblin Welder) into a 2-slot MultiTarget with `TargetSlotRelation::OwnedByControllerOfSlot(0)`.
+fn try_fuse_same_player_graveyard_swap(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if acc.target_set || i + 1 >= effects.len() {
+        return Ok(None);
+    }
+    let v2::Effect::PromptChoice {
+        chooser: v2::PlayerRef::You,
+        kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Compound(parts)),
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::SubjectRef::TargetObject {
+            filter: f0,
+            count: v2::TargetCount::Exact(1),
+            another: false,
+        },
+        v2::SubjectRef::TargetObject {
+            filter: f1,
+            count: v2::TargetCount::Exact(1),
+            another: false,
+        },
+    ] = parts.as_slice()
+    else {
+        return Ok(None);
+    };
+    if !f0.zones.is_empty()
+        || f0.controller != Some(ast::ControllerRelation::ThatPlayer)
+        || f1.zones.as_slice()
+            != [v2::ZoneRef {
+                zone: v2::ZoneKind::Graveyard,
+                owner: v2::ZoneOwner::ThatPlayer,
+            }]
+    {
+        return Ok(None);
+    }
+    let v2::Effect::BranchCondition {
+        condition: v2::ConditionExpr::Flag(v2::ConditionFlag::BothTargetsStillLegal),
+        then_body,
+        else_body,
+    } = &effects[i + 1]
+    else {
+        return Ok(None);
+    };
+    if !else_body.is_empty()
+        || !matches!(
+            then_body.as_slice(),
+            [v2::Effect::SimultaneousZoneSwap {
+                player: v2::PlayerRef::ThatPlayer,
+                ..
+            }]
+        )
+    {
+        return Ok(None);
+    }
+    let mut f0_clean = f0.as_ref().clone();
+    f0_clean.controller = None;
+    let t0_clean = v2::SubjectRef::TargetObject {
+        filter: Box::new(f0_clean),
+        count: v2::TargetCount::Exact(1),
+        another: false,
+    };
+    let mut f1_clean = f1.as_ref().clone();
+    f1_clean.zones = vec![v2::ZoneRef {
+        zone: v2::ZoneKind::Graveyard,
+        owner: v2::ZoneOwner::Any,
+    }];
+    let t1_clean = v2::SubjectRef::TargetObject {
+        filter: Box::new(f1_clean),
+        count: v2::TargetCount::Exact(1),
+        another: false,
+    };
+    let (bt0, _) = atoms::lower_subject_to_target(&t0_clean, ctx)?;
+    let (bt1, _) = atoms::lower_subject_to_target(&t1_clean, ctx)?;
+    let (Some(k0), Some(k1)) = (
+        SingleTargetKind::from_body_target(&bt0),
+        SingleTargetKind::from_body_target(&bt1),
+    ) else {
+        return Ok(None);
+    };
+    let s0 = ctx.alloc_binding()?;
+    let s1 = ctx.alloc_binding()?;
+    acc.register_multi_slot(TargetSlotSpec::single(k0, s0))?;
+    acc.register_multi_slot(
+        TargetSlotSpec::single(k1, s1)
+            .with_relation(TargetSlotRelation::OwnedByControllerOfSlot(0)),
+    )?;
+    ctx.has_object_target = true;
+    ctx.last_moved_binding = Some(s1);
+
+    let both_legal = EngineConditionExpr::And(vec![
+        EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::QueryCount(Box::new(ObjectQuery::Bound(
+                s0,
+            )))),
+            op: Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+        },
+        EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::QueryCount(Box::new(ObjectQuery::Bound(
+                s1,
+            )))),
+            op: Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+        },
+    ]);
+    let skip_dest = acc.instructions.len() + 3;
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(both_legal),
+        destination: skip_dest,
+    });
+    acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::Bound(s0),
+        spellwake_engine::toolbox::ZoneDest::Graveyard {
+            semantics: GraveyardSemantics::Sacrifice,
+        },
+    ))));
+    acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::Bound(s1),
+        spellwake_engine::toolbox::ZoneDest::battlefield(ZoneController::Owner),
+    ))));
+    Ok(Some(i + 2))
 }
 
 fn is_definite_you_creature_group(subj: &v2::SubjectRef) -> bool {

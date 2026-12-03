@@ -100,6 +100,7 @@ pub struct StackEntry {
     pub(crate) cast_summary: crate::mana::CastManaSummary,
     triggered_ability_id: Option<crate::program::TriggeredAbilityId>,
     pub(crate) cannot_be_copied: bool,
+    pub(crate) entry_chosen_permanent: Option<ObjectId>,
     id: StackEntryId,
     controller: SeatId,
     kind: StackKind,
@@ -1360,6 +1361,7 @@ impl StackWindow {
             cast_summary: crate::mana::CastManaSummary::default(),
             triggered_ability_id: None,
             cannot_be_copied: false,
+            entry_chosen_permanent: None,
             id: StackEntryId(self.next_entry),
             controller,
             kind,
@@ -1373,6 +1375,13 @@ impl StackWindow {
     pub(crate) fn mark_entry_cannot_be_copied(&mut self, id: StackEntryId) {
         if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
             entry.cannot_be_copied = true;
+        }
+    }
+
+    /// Snapshot the permanent chosen as the source entered the battlefield (CR 607.2d / 400.7).
+    pub(crate) fn record_entry_chosen_permanent(&mut self, id: StackEntryId, chosen: ObjectId) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
+            entry.entry_chosen_permanent = Some(chosen);
         }
     }
     /// Trusted continuation only after the caller actually settles checks/triggers.

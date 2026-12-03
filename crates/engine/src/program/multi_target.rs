@@ -529,6 +529,7 @@ pub enum TargetSlotRelation {
     DistinctFromSlot(u8),
     SameControllerAsSlot(u8),
     OwnedByPlayerSlot(u8),
+    OwnedByControllerOfSlot(u8),
     DifferentControllerFromSlot(u8),
     SharesCardTypeWithSlot(u8),
 }
@@ -541,6 +542,7 @@ impl TargetSlotRelation {
             Self::DistinctFromSlot(j)
             | Self::SameControllerAsSlot(j)
             | Self::OwnedByPlayerSlot(j)
+            | Self::OwnedByControllerOfSlot(j)
             | Self::DifferentControllerFromSlot(j)
             | Self::SharesCardTypeWithSlot(j) => j,
         }

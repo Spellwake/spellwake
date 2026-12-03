@@ -1060,6 +1060,8 @@ impl EffectWindow {
                             _ => return Err(EffectError::SelectionRequired),
                         };
                         if let Some(chosen_id) = chosen {
+                            self.characteristics
+                                .record_entry_chosen_permanent(object, chosen_id);
                             self.object_tags.set(
                                 object,
                                 crate::toolbox::TagKey::Label("as_enters_chosen".to_owned()),

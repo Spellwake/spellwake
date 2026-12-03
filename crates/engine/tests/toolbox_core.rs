@@ -3836,7 +3836,7 @@ fn phase15_next_spell_cast_keyword_storm_copies_next_spell() {
                         TemporaryRuleKind::NextSpellModifier {
                             player: ResolvingPlayer::Controller,
                             filter: Some(ObjectFilter::any()),
-                            free: false,
+                            cost_override: None,
                             keyword: None,
                             cast_keyword: Some(NextSpellCastKeyword::Storm),
                             affinity_filter: None,
