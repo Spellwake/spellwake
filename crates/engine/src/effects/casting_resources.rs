@@ -291,6 +291,7 @@ impl EffectWindow {
     ) -> Result<(), EffectError> {
         let mut used = BTreeSet::new();
         let mut bargained = false;
+        let mut casualty_paid = false;
         let mut teamwork_power = RulesInteger::from(0);
         let mut teamwork_count = 0usize;
         for &resource in resources {
@@ -309,6 +310,7 @@ impl EffectWindow {
                 CastResource::Bargain(_)
                     | CastResource::Emerge(_)
                     | CastResource::Offering(_)
+                    | CastResource::Casualty(_)
                     | CastResource::SacrificeForSpell(_)
                     | CastResource::FlashbackSacrifice(_)
             ) && (evaluated.sacrifice_prohibited(id)
@@ -470,6 +472,31 @@ impl EffectWindow {
                         return Err(EffectError::InvalidCastResource);
                     }
                     bargained = true;
+                    continue;
+                }
+                CastResource::Casualty(_) => {
+                    let Some(spec) = self.copiable_program(spell.object).and_then(|p| p.casualty)
+                    else {
+                        return Err(EffectError::InvalidCastResource);
+                    };
+                    if casualty_paid
+                        || subject.zone != ObjectZone::Battlefield
+                        || subject.controller != Some(actor)
+                        || !subject.is_creature()
+                    {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    if let crate::program::CasualtyThreshold::Fixed(min_power) = spec.threshold {
+                        let power = subject
+                            .power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.power.clone())
+                            .unwrap_or_else(|| 0.into());
+                        if power < RulesInteger::from(i64::from(min_power)) {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                    }
+                    casualty_paid = true;
                     continue;
                 }
                 CastResource::DiscardForSpell(_)
@@ -1130,6 +1157,7 @@ impl EffectWindow {
                     | CastResource::JumpStart(_)
                     | CastResource::Emerge(_)
                     | CastResource::Offering(_)
+                    | CastResource::Casualty(_)
                     | CastResource::Bargain(_)
                     | CastResource::SacrificeForSpell(_)
             ) && self.begin_cast_cost_replacement(entry, resource, &[resource.object()])?
@@ -1159,6 +1187,7 @@ impl EffectWindow {
                     | CastResource::JumpStart(_)
                     | CastResource::Emerge(_)
                     | CastResource::Offering(_)
+                    | CastResource::Casualty(_)
                     | CastResource::Bargain(_)
                     | CastResource::SacrificeForSpell(_)
             ) {
@@ -1195,27 +1224,41 @@ impl EffectWindow {
             }
             if let CastResource::SacrificeForSpell(object)
             | CastResource::Emerge(object)
-            | CastResource::Offering(object) = resource
+            | CastResource::Offering(object)
+            | CastResource::Casualty(object) = resource
             {
                 let mana_value = self.permanent_mana_value(object);
                 let evaluated = before.view().evaluated;
                 let creature = evaluated.get(object).filter(|value| value.is_creature());
                 let stats = creature.and_then(|value| value.power_toughness.as_ref());
+                let spell_obj = self
+                    .window
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == entry)
+                    .and_then(|e| match e.kind() {
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    });
                 if matches!(resource, CastResource::Emerge(_))
                     && let Some(pt) = stats
-                    && let Some(spell_obj) = self
-                        .window
-                        .entries()
-                        .iter()
-                        .find(|e| e.id() == entry)
-                        .and_then(|e| match e.kind() {
-                            StackKind::CardSpell(id) => Some(*id),
-                            _ => None,
-                        })
+                    && let Some(spell_obj) = spell_obj
                 {
                     self.characteristics.emerge_sacrificed_pt.insert(
                         spell_obj,
                         (pt.derived.power.clone(), pt.derived.toughness.clone()),
+                    );
+                }
+                if matches!(resource, CastResource::Casualty(_))
+                    && let Some(spell_obj) = spell_obj
+                {
+                    let power = stats
+                        .map(|pt| pt.derived.power.clone())
+                        .unwrap_or_else(|| 0.into());
+                    let casualty_x = if power.is_positive() { power } else { 0.into() };
+                    self.state_tracks.set(
+                        crate::toolbox::StateTrackKey::Object(spell_obj, "casualty_x".to_owned()),
+                        crate::toolbox::StateTrackValue::Int(casualty_x),
                     );
                 }
                 if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry) {
@@ -1255,6 +1298,7 @@ impl EffectWindow {
                         CastResource::SacrificeForSpell(_)
                         | CastResource::Emerge(_)
                         | CastResource::Offering(_)
+                        | CastResource::Casualty(_)
                         | CastResource::Bargain(_)
                         | CastResource::Delve(_)
                         | CastResource::Retrace(_)
@@ -1266,6 +1310,7 @@ impl EffectWindow {
                                     | CastResource::Bargain(_)
                                     | CastResource::Emerge(_)
                                     | CastResource::Offering(_)
+                                    | CastResource::Casualty(_)
                             ) {
                                 ZoneReason::SacrificeCost
                             } else if matches!(resource, CastResource::Delve(_)) {

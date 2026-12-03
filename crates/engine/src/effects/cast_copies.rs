@@ -826,10 +826,15 @@ impl EffectWindow {
             .map(|t| t.choice())
             .collect();
         let mut traits = source.traits.clone();
-        if let Some(exceptions) = source.copy_exceptions.as_deref()
-            && let Some(colors) = &exceptions.override_colors
-        {
-            traits.colors = colors.clone();
+        if let Some(exceptions) = source.copy_exceptions.as_deref() {
+            if let Some(colors) = &exceptions.override_colors {
+                traits.colors = colors.clone();
+            }
+            if exceptions.nonlegendary {
+                traits
+                    .supertypes
+                    .remove(&crate::program::Supertype::Legendary);
+            }
         }
         let mut payload = if let Some(definition) = source.permanent.as_ref() {
             let mut perm_def = definition.as_ref().clone();
@@ -1057,9 +1062,9 @@ impl EffectWindow {
                 .as_deref()
                 .ok_or(EffectError::InconsistentProgram)?;
             let count = match kind {
-                CastCopyKeyword::CopyThisPermanentSpell | CastCopyKeyword::CopyObservedSpell => {
-                    1.into()
-                }
+                CastCopyKeyword::CopyThisPermanentSpell
+                | CastCopyKeyword::CopyObservedSpell
+                | CastCopyKeyword::Casualty => 1.into(),
                 CastCopyKeyword::OfferCopyToOtherPlayers => 0.into(),
                 CastCopyKeyword::Storm => captured.prior_spells.clone(),
                 CastCopyKeyword::Gravestorm => self
@@ -1075,11 +1080,31 @@ impl EffectWindow {
             } else {
                 count.to_usize().ok_or(EffectError::InconsistentProgram)?
             };
-            let source = if self.window.entries().iter().any(|s| s.id() == cast.entry()) {
+            let mut source = if self.window.entries().iter().any(|s| s.id() == cast.entry()) {
                 self.capture_copy_source(cast.entry(), captured.prior_spells.clone())?
             } else {
                 captured.clone()
             };
+            if kind == CastCopyKeyword::Casualty
+                && let StackKind::CardSpell(spell_obj) = source.entry.kind()
+                && let Some(spec) = self.copiable_program(*spell_obj).and_then(|p| p.casualty)
+                && (spec.copy_nonlegendary || spec.copy_starting_loyalty_from_x)
+            {
+                let mut exceptions = crate::program::CopyExceptions {
+                    nonlegendary: spec.copy_nonlegendary,
+                    ..Default::default()
+                };
+                if spec.copy_starting_loyalty_from_x {
+                    let casualty_x =
+                        self.state_tracks
+                            .int_or_zero(&crate::toolbox::StateTrackKey::Object(
+                                *spell_obj,
+                                "casualty_x".to_owned(),
+                            ));
+                    exceptions.override_starting_loyalty = Some(casualty_x);
+                }
+                source.copy_exceptions = Some(Box::new(exceptions));
+            }
             let other_players = if kind == CastCopyKeyword::OfferCopyToOtherPlayers {
                 Some(OtherCopyPlayers {
                     remaining: self

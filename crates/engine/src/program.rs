@@ -195,7 +195,7 @@ pub enum ConditionalCastCost {
     },
     /// Alternative cost while the caster controls any designated commander on the battlefield.
     ControlsCommander(ManaCost),
-    /// The caster has cast another spell this turn (CR 702.117).
+    /// The caster has cast another spell this turn (CR 702.117a).
     Surge { mana: ManaCost, x_symbols: u8 },
     /// Combat damage to a player this turn by a source sharing one of this spell's creature types.
     Prowl(ManaCost),
@@ -1466,6 +1466,25 @@ impl LibrarySearch {
     }
 }
 
+/// Threshold required by CR 702.153 Casualty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CasualtyThreshold {
+    /// Casualty N: sacrifice a creature with power N or greater.
+    Fixed(u8),
+    /// Casualty X: sacrifice a creature; X is its power (CR 702.153a / CR 107.3c).
+    VariableX,
+}
+
+/// CR 702.153 Casualty keyword specification on a spell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CasualtySpec {
+    pub threshold: CasualtyThreshold,
+    /// Whether the casualty copy is not legendary (e.g. Ob Nixilis, the Adversary).
+    pub copy_nonlegendary: bool,
+    /// Whether the casualty copy has starting loyalty X equal to the sacrificed creature's power.
+    pub copy_starting_loyalty_from_x: bool,
+}
+
 /// Stack-functioning trigger that copies its own instruction spell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CastCopyKeyword {
@@ -1477,6 +1496,8 @@ pub enum CastCopyKeyword {
     Storm,
     Gravestorm,
     Replicate(usize),
+    /// CR 702.153a: copy this spell when its casualty additional cost was paid.
+    Casualty,
 }
 
 /// Recipients of one simultaneous nontargeted damage event.
@@ -3153,6 +3174,7 @@ pub struct CopyExceptions {
     pub extra_colors: BTreeSet<Color>,
     pub override_name: Option<String>,
     pub extra_statics: Vec<StaticContinuousAbility>,
+    pub override_starting_loyalty: Option<RulesInteger>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11742,8 +11764,8 @@ pub struct Program {
         BTreeMap<crate::characteristics::StaticAbilityId, crate::toolbox::ConditionExpr>,
     /// CR 702.174 Gift: optional additional cost promising a gift to an opponent.
     pub gift: Option<GiftKind>,
-    /// CR 702.153 Casualty N: optional additional cost sacrificing a creature with power >= N to copy this spell.
-    pub casualty: Option<u8>,
+    /// CR 702.153 Casualty N or X: optional additional cost sacrificing a creature to copy this spell.
+    pub casualty: Option<CasualtySpec>,
     /// Teamwork N: optional additional cost tapping any number of controlled creatures with total power >= N.
     pub teamwork: Option<u8>,
     /// CR 702.78 Conspire: optional additional cost tapping 2 untapped creatures sharing a color to copy this spell.
@@ -12721,9 +12743,9 @@ impl Program {
                 CastCopyKeyword::CopyThisPermanentSpell => {
                     self.permanent().is_none() || self.has_type(CardType::Land)
                 }
-                CastCopyKeyword::Replicate(_) | CastCopyKeyword::Storm => {
-                    self.has_type(CardType::Land)
-                }
+                CastCopyKeyword::Replicate(_)
+                | CastCopyKeyword::Storm
+                | CastCopyKeyword::Casualty => self.has_type(CardType::Land),
                 _ => !matches!(self.kind, ProgramKind::Spell(_)),
             }) || matches!(copy,CastCopyKeyword::Replicate(i) if !matches!(self.additional_cast_costs.get(i),Some(AdditionalCastCost::Replicate(_) | AdditionalCastCost::ReplicateExtra { .. })))
             {

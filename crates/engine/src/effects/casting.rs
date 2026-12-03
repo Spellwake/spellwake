@@ -4861,6 +4861,10 @@ impl EffectWindow {
             .objects
             .iter()
             .any(|r| matches!(r, CastResource::Bargain(_)));
+        let paid_casualty = payment
+            .objects
+            .iter()
+            .any(|r| matches!(r, CastResource::Casualty(_)));
         if bought_back || bargained || !kicked.is_empty() {
             window.set_additional_costs(entry, bought_back, bargained, kicked)?;
         }
@@ -4877,6 +4881,7 @@ impl EffectWindow {
                         | CastResource::TapCreatureForSpell(_)
                         | CastResource::ExileGraveyardCreatureForSpell(_)
                         | CastResource::ExileGraveyardCardForSpell(_)
+                        | CastResource::Casualty(_)
                         | CastResource::ExtraCost(_)
                 )
             })
@@ -5075,7 +5080,7 @@ impl EffectWindow {
             crate::occurrence::RulesRecord::Event(event) if matches!(&event.cause, crate::occurrence::EventCause::CastAnnouncement { entry: actual } if *actual == entry) => Some(event.id),
             _ => None,
         }).ok_or(EffectError::InconsistentProgram)?;
-        if granted_next_spell_cascades > 0 || granted_next_spell_storms > 0 {
+        if granted_next_spell_cascades > 0 || granted_next_spell_storms > 0 || paid_casualty {
             let spell_appearance = next
                 .rules_snapshot(turn)?
                 .view()
@@ -5099,6 +5104,21 @@ impl EffectWindow {
                 let ability = crate::program::TriggeredAbility::spell_copies(
                     crate::program::TriggeredAbilityId(0),
                     crate::program::CastCopyKeyword::Storm,
+                );
+                next.triggers.delay_event_trigger(
+                    spell_appearance.clone(),
+                    actor,
+                    ability.condition,
+                    ability.body,
+                    crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    true,
+                    None,
+                );
+            }
+            if paid_casualty {
+                let ability = crate::program::TriggeredAbility::spell_copies(
+                    crate::program::TriggeredAbilityId(0),
+                    crate::program::CastCopyKeyword::Casualty,
                 );
                 next.triggers.delay_event_trigger(
                     spell_appearance.clone(),
@@ -5164,6 +5184,7 @@ impl EffectWindow {
                 .contains(&crate::program::EntryCounterAbility::Sunburst),
             copy_source_needed: paid_granted_replicate
                 || granted_next_spell_storms > 0
+                || paid_casualty
                 || current_spell
                     .printed_text
                     .triggered

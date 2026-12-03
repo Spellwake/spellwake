@@ -4129,9 +4129,37 @@ pub(crate) fn lower_static_into_program(
                 "v2:stage4c:static-deck-also-allows-lands",
             )),
         },
-        v2::StaticAbility::CopyKeywordExceptions(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-copy-keyword-exceptions",
-        )),
+        v2::StaticAbility::CopyKeywordExceptions(exceptions) => {
+            let Some(casualty) = program.casualty.as_mut() else {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:static-copy-keyword-exceptions",
+                ));
+            };
+            if exceptions.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:static-copy-keyword-exceptions",
+                ));
+            }
+            for ex in exceptions {
+                match ex {
+                    v2::CopyException::NotLegendary => {
+                        casualty.copy_nonlegendary = true;
+                    }
+                    v2::CopyException::StartingLoyalty(v2::ValueExpr::Var(v2::VarName::X))
+                        if casualty.threshold
+                            == spellwake_engine::program::CasualtyThreshold::VariableX =>
+                    {
+                        casualty.copy_starting_loyalty_from_x = true;
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:stage4c:static-copy-keyword-exceptions",
+                        ));
+                    }
+                }
+            }
+            Ok(())
+        }
     }
 }
 

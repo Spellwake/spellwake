@@ -81,6 +81,8 @@ pub enum CastResource {
     Emerge(crate::object_identity::ObjectId),
     /// Qualifying permanent sacrificed for an offering alternative cost (CR 702.48a).
     Offering(crate::object_identity::ObjectId),
+    /// Qualifying creature sacrificed for a casualty additional cost (CR 702.153a).
+    Casualty(crate::object_identity::ObjectId),
     /// Discard a land from hand to cast a spell with retrace from the graveyard.
     Retrace(crate::object_identity::ObjectId),
     /// Discard a card from hand to cast a spell with jump-start from the graveyard.
@@ -113,6 +115,7 @@ impl CastResource {
             | Self::WebSlinging(id)
             | Self::Emerge(id)
             | Self::Offering(id)
+            | Self::Casualty(id)
             | Self::Sneak(id)
             | Self::Bargain(id)
             | Self::Retrace(id)

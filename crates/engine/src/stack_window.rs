@@ -2361,6 +2361,7 @@ impl StackWindow {
             | crate::mana::CastResource::Delve(_) => Some(ObjectDestination::Exile),
             crate::mana::CastResource::Emerge(_)
             | crate::mana::CastResource::Offering(_)
+            | crate::mana::CastResource::Casualty(_)
             | crate::mana::CastResource::Bargain(_)
             | crate::mana::CastResource::SacrificeForSpell(_)
             | crate::mana::CastResource::FlashbackSacrifice(_)

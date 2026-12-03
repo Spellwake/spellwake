@@ -2167,6 +2167,10 @@ impl EffectWindow {
                 .supertypes
                 .remove(&crate::program::Supertype::Legendary);
         }
+        if let Some(loyalty) = &exceptions.override_starting_loyalty {
+            copied.printed_loyalty = Some(loyalty.clone());
+            copied.loyalty_is_x = false;
+        }
         copied
             .supertypes
             .extend(exceptions.extra_supertypes.iter().copied());
