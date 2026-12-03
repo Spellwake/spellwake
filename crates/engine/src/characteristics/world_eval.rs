@@ -7526,6 +7526,15 @@ pub(crate) fn matches_object_filter_state_flags(
             crate::program::ObjectTurnHistory::HadToAttackThisTurn => {
                 st.forced_attackers_this_turn.contains(&id)
             }
+            crate::program::ObjectTurnHistory::DealtDamageToPlayerThisTurn { combat_only } => {
+                if combat_only {
+                    st.combat_damage_dealt_to_player_this_turn.contains(&id)
+                } else {
+                    st.damage_dealt_to_players_this_turn
+                        .get(&id)
+                        .is_some_and(|players| !players.is_empty())
+                }
+            }
             crate::program::ObjectTurnHistory::NthSpellCastThisTurn { .. } => true,
             crate::program::ObjectTurnHistory::BlockedOrBlockedByTargetThisTurn
             | crate::program::ObjectTurnHistory::CrewedSourceThisTurn

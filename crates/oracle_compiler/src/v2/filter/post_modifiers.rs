@@ -741,22 +741,21 @@ pub(super) fn parse_filter_post_modifiers(
                     let mut item = ObjectFilter::default();
                     if ts.eat_any_word(&["tokens", "token"]) {
                         item.token = Some(true);
-                        items.push(item);
                     } else if let Some(sub) = try_eat_subtype(ts) {
                         item.subtypes.push(sub);
-                        items.push(item);
                     } else if let Some(w) = ts.peek_word() {
                         let low = w.to_ascii_lowercase();
                         if let Some(ct) = lookup_card_type(&low) {
                             ts.next_word();
                             item.any_types = ct;
-                            items.push(item);
                         } else {
                             break;
                         }
                     } else {
                         break;
                     }
+                    parse_filter_post_modifiers(ts, &mut item)?;
+                    items.push(item);
                     let sep_cp = ts.checkpoint();
                     let had_comma = ts.eat_comma();
                     let had_conj = ts.eat_any_word(&["and", "or", "and/or"]);

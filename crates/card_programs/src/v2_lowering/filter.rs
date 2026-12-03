@@ -3154,6 +3154,15 @@ fn apply_predicates_to_clause(
                         .flags
                         .union(ObjectFilterFlags::DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN);
                 }
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer
+                    if clause.turn_history.is_none() =>
+                {
+                    clause.turn_history = Some(
+                        spellwake_engine::program::ObjectTurnHistory::DealtDamageToPlayerThisTurn {
+                            combat_only: false,
+                        },
+                    );
+                }
                 _ => {
                     return Err(LoweringError::Unsupported(
                         "v2:filter:pred:dealt-damage-to-player-this-turn",
@@ -3310,6 +3319,14 @@ fn apply_predicates_to_clause(
                     } else {
                         ObjectFilterFlags::DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN
                     });
+                } else if matches!(player, v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer)
+                    && clause.turn_history.is_none()
+                {
+                    clause.turn_history = Some(
+                        spellwake_engine::program::ObjectTurnHistory::DealtDamageToPlayerThisTurn {
+                            combat_only: *combat_only,
+                        },
+                    );
                 } else {
                     return Err(LoweringError::Unsupported(
                         "v2:filter:pred:dealt-damage-to-player",

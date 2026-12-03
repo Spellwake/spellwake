@@ -1824,6 +1824,8 @@ pub enum ObjectTurnHistory {
     HadToAttackThisTurn,
     /// Creature attacked the current loop player directly this turn (CR 508.5; e.g. Angel of Destiny).
     AttackedLoopPlayer,
+    /// Object dealt damage (or combat damage when `combat_only` is true) to any player this turn.
+    DealtDamageToPlayerThisTurn { combat_only: bool },
 }
 
 /// Sticker kind filter predicate on an [`ObjectClause`] (Unfinity sticker kinds).
