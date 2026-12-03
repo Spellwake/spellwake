@@ -492,6 +492,8 @@ pub enum ActivatedAbilityKindFilter {
     Encore,
     /// An outlast activated ability (CR 702.107).
     Outlast,
+    /// A mana ability that resolved and produced mana (CR 605.1 / 605.3).
+    ManaAbility,
 }
 
 /// Kind of stack object targeting the subject in `TriggerEvent::Targeted` / `PlayerTargeted`.

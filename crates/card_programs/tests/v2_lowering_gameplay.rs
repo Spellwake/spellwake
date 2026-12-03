@@ -67838,3 +67838,381 @@ fn wave_a31_angel_of_destiny_attacked_loop_player_lose_game() {
         "Bob must NOT lose the game when Angel of Destiny did not attack Bob this turn"
     );
 }
+
+fn advance_to_next_alice_main(mut g: GameState) -> GameState {
+    // Advance past Alice's current turn (Turn 1) and Bob's turn (Turn 2) to Alice's next PrecombatMain.
+    let mut saw_bob = false;
+    while !(saw_bob
+        && g.execution().window().active_player() == ALICE
+        && g.turn().expect("turn").position().step == Step::PrecombatMain)
+    {
+        if g.execution().window().active_player() == BOB {
+            saw_bob = true;
+        }
+        if g.pending_decision().is_some() {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g = pass(&g);
+        }
+    }
+    g
+}
+
+#[test]
+fn wave_b32_tyvar_the_bellicose_mana_ability_resolution_trigger() {
+    let vocab = test_vocab();
+    let tyvar = compile_card(
+        &vocab,
+        "Tyvar the Bellicose",
+        "Legendary Creature — Elf Warrior",
+        Some("{2}{B}{G}"),
+        Some(("5", "4")),
+        "Whenever one or more Elves you control attack, they gain deathtouch until end of turn.\nEach creature you control has \"Whenever a mana ability of this creature resolves, put a number of +1/+1 counters on it equal to the amount of mana this creature produced. This ability triggers only once each turn.\"",
+    );
+    let tribe = compile_card(
+        &vocab,
+        "Llanowar Tribe",
+        "Creature — Elf Druid",
+        Some("{G}{G}{G}"),
+        Some(("3", "3")),
+        "{T}: Add {G}{G}{G}.",
+    );
+    let elves = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "{T}: Add {G}.",
+    );
+    let untap_spell = compile_card(
+        &vocab,
+        "Cerulean Wisps Test",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Untap target creature.",
+    );
+    let tribe_mana_ab = tribe.mana[0].id;
+    let elves_mana_ab = elves.mana[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tyvar,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tribe,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: elves,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: untap_spell,
+            },
+        ],
+        &[],
+    );
+    g = advance_to_next_alice_main(g);
+    let tribe_id = object(&g, 2).id();
+    let elves_id = object(&g, 3).id();
+
+    // Activate Llanowar Tribe's {T}: Add {G}{G}{G} mana ability (CR 605.3b: resolves immediately).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: tribe_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(tribe_mana_ab),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(tribe_id, spellwake_engine::effects::CounterKind::PlusOne),
+        3.into(),
+        "Llanowar Tribe must receive 3 +1/+1 counters equal to the 3 mana produced"
+    );
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(elves_id, spellwake_engine::effects::CounterKind::PlusOne),
+        0.into(),
+        "Llanowar Elves must NOT trigger from Llanowar Tribe's mana ability (CR 201.5 self-only)"
+    );
+
+    // Activate Llanowar Elves's {T}: Add {G} mana ability independently -> gets 1 +1/+1 counter.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: elves_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(elves_mana_ab),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(elves_id, spellwake_engine::effects::CounterKind::PlusOne),
+        1.into(),
+        "Llanowar Elves must receive 1 +1/+1 counter equal to the 1 mana produced"
+    );
+
+    // Untap Llanowar Tribe (using 1 green mana from pool -> make untap_spell cost {G}!)
+    // Actually we already have 4 green mana in pool, let's check untap_spell cost: {U} -> let's use {G}!
+    let untap_id = object(&g, 4).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: untap_id,
+            target: Some(TargetRef::Object(tribe_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: tribe_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(tribe_mana_ab),
+        },
+    )
+    .into_state();
+    // No trigger should be placed on the stack for a second mana ability resolution this turn.
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Tyvar's granted mana-ability trigger must trigger only once each turn per creature"
+    );
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(tribe_id, spellwake_engine::effects::CounterKind::PlusOne),
+        3.into(),
+        "Llanowar Tribe must remain at 3 +1/+1 counters on second mana ability this turn"
+    );
+}
+
+#[test]
+fn wave_b32_angel_of_destiny_attacked_player_this_turn_end_step_loss() {
+    let vocab = test_vocab();
+    let angel = compile_card(
+        &vocab,
+        "Angel of Destiny",
+        "Creature — Angel Cleric",
+        Some("{3}{W}{W}"),
+        Some(("2", "6")),
+        "Flying, double strike\nWhenever a creature you control deals combat damage to a player, you and that player each gain that much life.\nAt the beginning of your end step, if you have at least 15 life more than your starting life total, each player this creature attacked this turn loses the game.",
+    );
+    let life_gain = compile_card(
+        &vocab,
+        "Life Gain Test",
+        "Instant",
+        Some("{0}"),
+        None,
+        "You gain 15 life.",
+    );
+
+    // Case 1: Alice gains 15 life (20 -> 35), attacks Bob with Angel of Destiny,
+    // and advances to Alice's End Step -> Bob loses the game!
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: angel.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: life_gain.clone(),
+            },
+        ],
+        &[],
+    );
+    g = advance_to_next_alice_main(g);
+
+    let gain_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: gain_id,
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 35.into());
+
+    let angel_id = object(&g, 1).id();
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = pass(&g);
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: angel_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while g.outcome().is_none() {
+        if g.pending_decision().is_some() {
+            g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+        } else {
+            g = pass(&g);
+        }
+        if g.execution().window().active_player() == BOB {
+            break;
+        }
+    }
+    assert!(
+        g.outcome().is_some(),
+        "Bob must lose the game at Alice's end step after Angel of Destiny attacked Bob with Alice >= 35 life"
+    );
+
+    // Case 2 (Negative): Alice has 35 life at her end step, but Angel of Destiny did NOT attack Bob.
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: angel,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: life_gain,
+            },
+        ],
+        &[],
+    );
+    let gain_id2 = object(&g2, 2).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: gain_id2,
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(life(&g2, ALICE), 35.into());
+    while g2.execution().window().active_player() == ALICE {
+        if g2.pending_decision().is_some() {
+            g2 = reply(&g2, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+    assert!(
+        g2.outcome().is_none(),
+        "Bob must NOT lose the game when Angel of Destiny did not attack Bob this turn"
+    );
+}
+
+#[test]
+fn wave_b32_within_range_per_opponent_attacking_creatures_life_loss() {
+    let vocab = test_vocab();
+    let within_range = compile_card(
+        &vocab,
+        "Within Range",
+        "Enchantment",
+        Some("{3}{B}"),
+        None,
+        "When this enchantment enters, create two 1/1 red Warrior creature tokens.\nWhenever you attack, each opponent loses life equal to the number of creatures attacking them.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: within_range,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[],
+    );
+    g = advance_to_next_alice_main(g);
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = pass(&g);
+    }
+    let bear1 = object(&g, 2).id();
+    let bear2 = object(&g, 3).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: bear1,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: bear2,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Bob must lose 2 life (20 -> 18) from Within Range when 2 creatures attack Bob"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "Alice must not lose life from Within Range"
+    );
+}

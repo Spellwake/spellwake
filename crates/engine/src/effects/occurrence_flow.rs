@@ -725,6 +725,14 @@ impl EffectWindow {
             produced,
             restriction,
         );
+        let total_mana_produced = production
+            .produced
+            .values()
+            .fold(RulesInteger::from(0), |acc, n| acc.plus(n));
+        self.state_tracks.set(
+            crate::toolbox::StateTrackKey::Object(source, "last_mana_produced".to_owned()),
+            crate::toolbox::StateTrackValue::Int(total_mana_produced),
+        );
         let record_artifact_tap = tap_mana && was_artifact && self.track_artifact_tapped_for_mana;
         let record_perm_tap = tap_mana && self.track_artifact_tapped_for_mana;
         self.emit_from(

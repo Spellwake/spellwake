@@ -1726,7 +1726,6 @@ pub struct AttachedHostFilter {
     pub tapped: Option<bool>,
     pub token: Option<bool>,
     pub color: ObjectColorFilter,
-    pub subtypes: SubtypeFilter,
 }
 
 impl AttachedHostFilter {
@@ -1743,7 +1742,6 @@ impl AttachedHostFilter {
         clause.tapped = self.tapped;
         clause.token = self.token;
         clause.color = self.color;
-        clause.subtypes = self.subtypes;
         clause
     }
 
@@ -1761,7 +1759,6 @@ impl AttachedHostFilter {
             tapped: clause.tapped,
             token: clause.token,
             color: clause.color,
-            subtypes: clause.subtypes,
         };
         if candidate.to_clause() == clause {
             Some(candidate)
@@ -4129,9 +4126,6 @@ impl ObjectFilter {
     pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
         fn rewrite_clause(c: &mut ObjectClause, from: CreatureTypeId, to: CreatureTypeId) {
             c.subtypes.rewrite(from, to);
-            if let Some(host) = &mut c.attached_host {
-                host.subtypes.rewrite(from, to);
-            }
             if let PowerFilter::CompareAnchor { anchor, .. } = &mut c.power {
                 anchor.rewrite(from, to);
             }
@@ -4176,9 +4170,6 @@ impl ObjectFilter {
             vocabulary: &CreatureTypeVocabulary,
         ) -> Result<(), DefinitionError> {
             c.subtypes.validate_vocabulary(vocabulary)?;
-            if let Some(host) = c.attached_host {
-                host.subtypes.validate_vocabulary(vocabulary)?;
-            }
             if let PowerFilter::CompareAnchor { anchor, .. } = c.power {
                 anchor.validate_vocabulary(vocabulary)?;
             }

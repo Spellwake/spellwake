@@ -2410,6 +2410,19 @@ impl EffectWindow {
                 ))
             }
             ValueExpr::StateTrackInt(spec) => {
+                if spec.name == "last_mana_produced"
+                    && matches!(
+                        &spec.scope,
+                        crate::toolbox::StateTrackScope::Object(q)
+                            if matches!(**q, crate::toolbox::ObjectQuery::Source)
+                    )
+                    && let Some(amount) = entry
+                        .and_then(|e| self.execution_bindings(e.id()))
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.mana_produced.as_ref())
+                {
+                    return Ok(Some(amount.clone()));
+                }
                 let keys = if let Some(src) = explicit_source
                     && matches!(
                         &spec.scope,

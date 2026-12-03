@@ -4772,7 +4772,8 @@ fn filter_references_player_or_that_player(f: &v2::ObjectFilter, target: v2::Pla
         || f.predicates.iter().any(|p| match p {
             v2::FilterPredicate::OfChosenPlayer(p)
             | v2::FilterPredicate::OfPlayerChoice(p)
-            | v2::FilterPredicate::AttackedPlayerThisTurn(p) => {
+            | v2::FilterPredicate::AttackedPlayerThisTurn(p)
+            | v2::FilterPredicate::DealtDamageToPlayerThisTurn(p) => {
                 *p == v2::PlayerRef::ThatPlayer || *p == target
             }
             v2::FilterPredicate::AttackingTarget(subj) => {
