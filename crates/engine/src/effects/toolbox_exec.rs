@@ -296,6 +296,9 @@ impl EffectWindow {
                             owner,
                             source_object,
                         )?;
+                        if parts.0.is_empty() {
+                            continue;
+                        }
                         self.modify_objects_for_duration(
                             entry,
                             index,
@@ -989,33 +992,35 @@ impl EffectWindow {
                         controller,
                         source_object,
                     )?;
-                    let before = self.rules_snapshot(None)?;
-                    let effect = self.characteristics.add_effect_for_objects(
-                        entry.id(),
-                        selected,
-                        materialized,
-                        spec.duration.clone(),
-                    )?;
-                    self.emit_from(
-                        EventCause::Instruction {
-                            entry: entry.id(),
-                            instruction: index,
-                        },
-                        &before,
-                        None,
-                        ctx.append,
-                        |old, new, _| {
-                            let appearances = characteristic_appearance_changes(
-                                old,
-                                new,
-                                effect.affected.iter().copied(),
-                            )?;
-                            Ok(vec![RulesOccurrence::ContinuousEffectCreated {
-                                effect,
-                                appearances,
-                            }])
-                        },
-                    )?;
+                    if !materialized.0.is_empty() {
+                        let before = self.rules_snapshot(None)?;
+                        let effect = self.characteristics.add_effect_for_objects(
+                            entry.id(),
+                            selected,
+                            materialized,
+                            spec.duration.clone(),
+                        )?;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |old, new, _| {
+                                let appearances = characteristic_appearance_changes(
+                                    old,
+                                    new,
+                                    effect.affected.iter().copied(),
+                                )?;
+                                Ok(vec![RulesOccurrence::ContinuousEffectCreated {
+                                    effect,
+                                    appearances,
+                                }])
+                            },
+                        )?;
+                    }
                 }
             }
             ContinuousPayload::BecomeCopy { donor, exceptions } => {

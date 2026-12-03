@@ -615,6 +615,45 @@ fn compile_face_v2_inner(
 
         // 5. Activated ability (`<cost>: <body>`, including inline modal and spell-zone activations)
         if let Some((cost_str, body_str)) = split_cost_and_effect(line) {
+            // Disjunctive multi-part activation costs like `{3}, {T} or {U}, {T}: ...` (e.g. Crystal Shard):
+            // split into separate activated abilities when the left side has a comma and every branch parses cleanly.
+            if let Some((lhs, rhs)) = cost_str.split_once(" or ")
+                && lhs.contains(',')
+                && let Ok(c_left) = parse_cost_str(lhs.trim(), vocab)
+                && let Ok(c_right) = parse_cost_str(rhs.trim(), vocab)
+                && !lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET))
+            {
+                let parsed_body = if cost_has_variable_x(&c_left) || cost_has_variable_x(&c_right) {
+                    parse_effect_body_str_allow_external_x(body_str, vocab)
+                } else {
+                    parse_effect_body_str(body_str, vocab)
+                };
+                match parsed_body {
+                    Ok(mut body) => {
+                        let mut restrictions = Vec::new();
+                        if is_boast_line {
+                            restrictions.push(ActivationRestriction::Boast);
+                        }
+                        body.retain(|eff| match eff {
+                            Effect::Restriction(rs) => {
+                                restrictions.extend(rs.iter().cloned());
+                                false
+                            }
+                            _ => true,
+                        });
+                        for cost in [c_left, c_right] {
+                            out.abilities.push(Ability::Activated {
+                                cost,
+                                body: body.clone(),
+                                restrictions: restrictions.clone(),
+                            });
+                        }
+                    }
+                    Err(errs) => out.errors.extend(errs),
+                }
+                i += 1;
+                continue;
+            }
             let cost_res = parse_cost_str(cost_str, vocab);
             if !is_spell || cost_res.is_ok() {
                 let next_is_bullet = lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET));

@@ -86568,6 +86568,29 @@ fn wave_b44_adamaro_opponent_max_hand_size_cda() {
         "Target player draws a card.",
     );
     let filler = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+// =========================================================================
+// QA Fix Wave 8 — Live GameState Regression Tests
+// =========================================================================
+
+#[test]
+fn qa_wave8_cr115_5_trigger_cannot_target_itself() {
+    let vocab = test_vocab();
+    let ertai = compile_card(
+        &vocab,
+        "Ertai Resurrected",
+        "Legendary Creature — Phyrexian Human Wizard",
+        Some("{2}{U}{B}"),
+        Some(("3", "2")),
+        "Flash\nWhen Ertai Resurrected enters, choose up to one —\n• Counter target spell, activated ability, or triggered ability. Its controller draws a card.\n• Destroy another target creature or planeswalker. Its controller draws a card.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
 
     let mut g = start_game(
         vocab,
@@ -86577,12 +86600,102 @@ fn wave_b44_adamaro_opponent_max_hand_size_cda() {
                 owner: ALICE,
                 destination: ObjectDestination::Battlefield { controller: ALICE },
                 program: adamaro,
+                destination: ObjectDestination::Hand,
+                program: ertai,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 2),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Black, 1),
+        ],
+    );
+    let ertai_id = object(&g, 1).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ertai_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 2),
+                    (ManaType::Blue, 1),
+                    (ManaType::Black, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Ertai Resurrected; its ETB modal trigger goes on the stack.
+    g = pass(&g);
+    g = pass(&g);
+
+    let pending = g
+        .pending_decision()
+        .expect("expected TriggerTarget decision for Ertai ETB");
+    match pending.frame() {
+        RuleFrame::TriggerTarget(choice) => {
+            let modal = choice.modal().expect("Ertai ETB trigger is modal");
+            assert!(
+                modal.modes.iter().all(|m| m.index != 0),
+                "CR 115.5: counter mode 0 must not be offered when only Ertai's own trigger is on the stack; got modes={:?}",
+                modal.modes
+            );
+            assert!(
+                modal.modes.iter().any(|m| m.index == 1),
+                "destroy mode 1 should still be offered for Bob's Bear; got modes={:?}",
+                modal.modes
+            );
+        }
+        other => panic!("expected RuleFrame::TriggerTarget for Ertai ETB, got {other:?}"),
+    }
+}
+
+#[test]
+fn qa_wave8_equip_targets_only_controlled_creature() {
+    let vocab = test_vocab();
+    let worldslayer = compile_card(
+        &vocab,
+        "Worldslayer",
+        "Artifact — Equipment",
+        Some("{5}"),
+        None,
+        "Whenever equipped creature deals combat damage to a player, destroy all permanents other than Worldslayer.\nEquip {5}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: worldslayer,
             },
             SeedCard {
                 card: CardId(2),
                 owner: ALICE,
                 destination: ObjectDestination::Hand,
                 program: draw_spell,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
             },
             SeedCard {
                 card: CardId(3),
@@ -86673,6 +86786,61 @@ fn wave_b44_plague_of_vermin_life_bidding_repeat_loop() {
     );
 
     let mut g = start_game(
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 10)],
+    );
+    let ws_id = object(&g, 1).id();
+    let equip_ab = first_activated_id(&g, 1);
+    let alice_bear = object(&g, 2).id();
+    let bob_bear = object(&g, 3).id();
+
+    // Targeting opponent's creature MUST fail with IllegalTarget (CR 702.6a).
+    let bad = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateAbility {
+            source: ws_id,
+            ability: equip_ab,
+            target: TargetRef::Object(bob_bear),
+            payment: pay_mana(&[(ManaType::Colourless, 5)]),
+        },
+    });
+    assert!(
+        bad.is_err(),
+        "CR 702.6a: Equip must reject opponent's creature, got {bad:?}"
+    );
+
+    // Targeting Alice's own creature MUST succeed.
+    let good = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: ws_id,
+            ability: equip_ab,
+            target: TargetRef::Object(alice_bear),
+            payment: pay_mana(&[(ManaType::Colourless, 5)]),
+        },
+    )
+    .into_state();
+    let good = resolve_top(&good);
+    assert_eq!(good.execution().window().entries().len(), 0);
+}
+
+#[test]
+fn qa_wave8_emergence_zone_flash_permission_no_take_decline() {
+    let vocab = test_vocab();
+    let ez = compile_card(
+        &vocab,
+        "Emergence Zone",
+        "Land",
+        None,
+        None,
+        "{T}: Add {C}.\n{1}, {T}, Sacrifice Emergence Zone: You may cast spells this turn as though they had flash.",
+    );
+    let g = start_game(
         vocab,
         vec![SeedCard {
             card: CardId(1),
@@ -86692,6 +86860,144 @@ fn wave_b44_plague_of_vermin_life_bidding_repeat_loop() {
             target: None,
             payment: CastingPayment {
                 mana: pay_mana(&[(ManaType::Black, 7)]),
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: ez,
+        }],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+    let ez_id = object(&g, 1).id();
+    let ab = first_activated_id(&g, 1);
+
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: ez_id,
+            ability: ab,
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    let g = pass(&g);
+    let g = pass(&g);
+    assert!(
+        g.pending_decision().is_none(),
+        "Emergence Zone must grant flash permission directly without an OptionalEffect Take/Decline prompt; got {:?}",
+        g.pending_decision()
+    );
+    assert_eq!(g.execution().window().entries().len(), 0);
+}
+
+#[test]
+fn qa_wave8_quicksilver_elemental_zero_abilities_no_op() {
+    let vocab = test_vocab();
+    let qe = compile_card(
+        &vocab,
+        "Quicksilver Elemental",
+        "Creature — Elemental",
+        Some("{3}{U}{U}"),
+        Some(("3", "4")),
+        "{U}: Quicksilver Elemental gains all activated abilities of target creature until end of turn.\nYou may spend blue mana as though it were mana of any color to pay the activation costs of Quicksilver Elemental's abilities.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: qe,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2)],
+    );
+    let qe_id = object(&g, 1).id();
+    let ab = first_activated_id(&g, 1);
+    let bear_id = object(&g, 2).id();
+
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: qe_id,
+            ability: ab,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Blue, 1)]),
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    assert_eq!(
+        g.execution().window().entries().len(),
+        0,
+        "Quicksilver Elemental targeting a vanilla creature must resolve cleanly as a no-op"
+    );
+}
+
+#[test]
+fn qa_wave8_shed_weakness_impossible_counter_removal_skips_take() {
+    let vocab = test_vocab();
+    let sw = compile_card(
+        &vocab,
+        "Shed Weakness",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Target creature gets +2/+2 until end of turn. You may remove a -1/-1 counter from it.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sw,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+    );
+    let sw_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: sw_id,
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
                 ..Default::default()
             },
         },
@@ -86812,4 +87118,159 @@ fn wave_b44_plague_of_vermin_life_bidding_repeat_loop() {
             "Each Rat token must be 1/1"
         );
     }
+    let g = pass(&g);
+    let g = pass(&g);
+
+    if let Some(pending) = g.pending_decision()
+        && let RuleFrame::OptionalEffect(choice) = pending.frame()
+    {
+        assert!(
+            !choice.options().contains(&OptionalEffectChoice::Take),
+            "CR 608.2d: Shed Weakness must not offer Take when target has zero -1/-1 counters; got {:?}",
+            choice.options()
+        );
+    }
+    let view = g
+        .execution()
+        .current_characteristics(bear_id)
+        .expect("eval")
+        .expect("bear");
+    assert_eq!(
+        view.power_toughness
+            .as_ref()
+            .map(|pt| pt.derived.power.clone()),
+        Some(4.into())
+    );
+    assert_eq!(
+        view.power_toughness
+            .as_ref()
+            .map(|pt| pt.derived.toughness.clone()),
+        Some(4.into())
+    );
+}
+
+#[test]
+fn qa_wave8_crystal_shard_disjunctive_cost_spends_only_chosen_branch() {
+    let vocab = test_vocab();
+    let shard = compile_card(
+        &vocab,
+        "Crystal Shard",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "{3}, {T} or {U}, {T}: Return target creature to its owner's hand unless its controller pays {1}.",
+    );
+    assert_eq!(
+        shard.activated.len(),
+        2,
+        "Crystal Shard must compile to 2 distinct activated abilities ({{3}},{{T}} and {{U}},{{T}}), got {}",
+        shard.activated.len()
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: shard,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 5), (ALICE, ManaType::Blue, 5)],
+    );
+    let shard_id = object(&g, 1).id();
+    let ab0 = first_activated_id(&g, 1);
+    let bob_bear = object(&g, 2).id();
+
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: shard_id,
+            ability: ab0,
+            target: TargetRef::Object(bob_bear),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Colourless),
+        2.into(),
+        "{{3}},{{T}} branch must spend exactly 3 colorless"
+    );
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Blue),
+        5.into(),
+        "{{3}},{{T}} branch must NOT spend blue mana"
+    );
+}
+
+#[test]
+fn qa_wave8_cryptolith_fragment_mana_ability_immediate_lose_life() {
+    let vocab = test_vocab();
+    let frag = compile_card(
+        &vocab,
+        "Cryptolith Fragment",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "Cryptolith Fragment enters tapped.\n{T}: Add one mana of any color. Each player loses 1 life.",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: frag,
+        }],
+        &[],
+    );
+    let frag_id = object(&g, 1).id();
+    let mana_ab = g
+        .execution()
+        .current_characteristics(frag_id)
+        .expect("eval")
+        .expect("frag")
+        .mana_abilities()
+        .into_iter()
+        .next()
+        .expect(
+            "Cryptolith Fragment must compile its tap-for-mana ability as a CR 605 mana ability",
+        );
+
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: frag_id,
+            ability: mana_ab,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        0,
+        "CR 605.3b: Cryptolith Fragment mana ability must not use the stack"
+    );
+    assert_eq!(life(&g, ALICE), 19.into());
+    assert_eq!(life(&g, BOB), 19.into());
+    let g = reply(&g, DecisionReply::ManaColor(ManaType::Blue));
+    assert_eq!(g.execution().mana(ALICE, ManaType::Blue), 1.into());
 }

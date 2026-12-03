@@ -7213,14 +7213,17 @@ impl ExecutableBody {
                                 | BodyContext::SacrificedCreature
                                 | BodyContext::TapCreatureCost => {
                                     self.target == ability.target()
-                                        || (*ability == crate::attachment::AttachAbility::Equip
-                                            && matches!(
-                                                &self.target,
-                                                BodyTarget::Object {
-                                                    zone: TargetZone::Battlefield,
-                                                    ..
-                                                }
-                                            ))
+                                        || (matches!(
+                                            *ability,
+                                            crate::attachment::AttachAbility::Equip
+                                                | crate::attachment::AttachAbility::Reconfigure
+                                        ) && matches!(
+                                            &self.target,
+                                            BodyTarget::Object {
+                                                zone: TargetZone::Battlefield,
+                                                ..
+                                            }
+                                        ))
                                 }
                                 BodyContext::TriggerBound { .. } => {
                                     *ability == crate::attachment::AttachAbility::Equip

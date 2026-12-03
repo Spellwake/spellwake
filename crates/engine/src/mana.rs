@@ -1334,6 +1334,11 @@ pub enum ManaSideEffect {
         kind: crate::effects::CounterKind,
         count: u8,
     },
+    /// Controller (or each player when `each_player` is true) loses `amount` life immediately.
+    LoseLife {
+        each_player: bool,
+        amount: RulesInteger,
+    },
 }
 
 /// Orthogonal cost, condition, restriction, spend-effect, or side-effect modifier wrapping a [`ManaOutput`].
@@ -1780,7 +1785,9 @@ impl ManaOutput {
                     },
                     ManaOutputModifier::SpendEffect(effect) => effect.valid_authored(vocabulary),
                     ManaOutputModifier::SideEffect(
-                        ManaSideEffect::GainLife(n) | ManaSideEffect::DamageController(n),
+                        ManaSideEffect::GainLife(n)
+                        | ManaSideEffect::DamageController(n)
+                        | ManaSideEffect::LoseLife { amount: n, .. },
                     ) => n.is_positive(),
                     ManaOutputModifier::SideEffect(ManaSideEffect::SkipNextUntap) => true,
                     ManaOutputModifier::SideEffect(ManaSideEffect::AddCounter {
