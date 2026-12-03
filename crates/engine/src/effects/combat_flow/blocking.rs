@@ -446,9 +446,9 @@ impl EffectWindow {
                 BlockingRestriction::CannotBlockSubtype(kind) => {
                     attacker.current_creature_subtypes.contains(kind)
                 }
-                BlockingRestriction::CannotBlockMatching(filter) => {
+                BlockingRestriction::CannotBlockMatching(filter, anchor) => {
                     let excluded = BTreeSet::new();
-                    blocker.controller.is_some_and(|ctrl| {
+                    anchor.or(blocker.controller).is_some_and(|ctrl| {
                         self.matches_object_filter(
                             *filter,
                             attacker,

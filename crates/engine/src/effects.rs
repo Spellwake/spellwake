@@ -3142,6 +3142,41 @@ impl EffectWindow {
         if active.consumed {
             return None;
         }
+        let duration_live = match &active.duration {
+            crate::characteristics::ResolvedDuration::WhileSourceOnBattlefield { source } => self
+                .window
+                .cards()
+                .get(*source)
+                .is_some_and(|c| c.zone() == ObjectZone::Battlefield),
+            crate::characteristics::ResolvedDuration::WhileSourceControlled {
+                source,
+                controller,
+                epoch,
+            } => self.window.cards().get(*source).is_some_and(|c| {
+                c.zone() == ObjectZone::Battlefield
+                    && c.controller() == Some(*controller)
+                    && c.control_epoch() == Some(*epoch)
+            }),
+            crate::characteristics::ResolvedDuration::WhileSourceTapped { source } => {
+                self.window.cards().get(*source).is_some_and(|c| {
+                    c.zone() == ObjectZone::Battlefield && c.tapped() == Some(true)
+                })
+            }
+            crate::characteristics::ResolvedDuration::WhileSourceControlledAndTapped {
+                source,
+                controller,
+                epoch,
+            } => self.window.cards().get(*source).is_some_and(|c| {
+                c.zone() == ObjectZone::Battlefield
+                    && c.controller() == Some(*controller)
+                    && c.control_epoch() == Some(*epoch)
+                    && c.tapped() == Some(true)
+            }),
+            _ => true,
+        };
+        if !duration_live {
+            return None;
+        }
         let crate::program::TemporaryRuleKind::TemporaryStatic {
             ability, condition, ..
         } = &active.rule
@@ -7181,7 +7216,8 @@ impl EffectWindow {
             if let Some(StaticContinuousAbility::Restriction {
                 rule:
                     StaticRestriction::PreventCounters {
-                        selector: Some(sel),
+                        selector,
+                        players,
                         counter_kind,
                         prevent_removal,
                         max_counters: None,
@@ -7191,17 +7227,25 @@ impl EffectWindow {
             }) = self.active_temporary_static(active, evaluated)
                 && *prevent_removal == removal
                 && counter_kind.is_none_or(|k| k == kind)
-                && crate::characteristics::selector_matches_permanent(
-                    self.window.cards(),
-                    evaluated,
-                    active.source_object.unwrap_or(ObjectId::SENTINEL),
-                    active.controller,
-                    sel,
-                    object,
-                    &self.name_rules,
-                )
             {
-                return true;
+                let matched = if let Some(sel) = selector {
+                    crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        active.controller,
+                        sel,
+                        object,
+                        &self.name_rules,
+                    )
+                } else {
+                    players.is_none()
+                        && !active.resolved_objects.is_empty()
+                        && active.resolved_objects.contains(&object)
+                };
+                if matched {
+                    return true;
+                }
             }
         }
         false
@@ -7258,16 +7302,25 @@ impl EffectWindow {
             if let Some(StaticContinuousAbility::Restriction {
                 rule:
                     StaticRestriction::PreventCounters {
-                        players: Some(rel),
+                        selector,
+                        players,
                         counter_kind,
                         ..
                     },
                 ..
             }) = self.active_temporary_static(active, evaluated)
                 && counter_kind.is_none_or(|k| k == kind)
-                && matches_player(*rel, active.controller)?
             {
-                return Ok(true);
+                let matched = if let Some(rel) = players {
+                    matches_player(*rel, active.controller)?
+                } else {
+                    selector.is_none()
+                        && !active.resolved_players.is_empty()
+                        && active.resolved_players.contains(&player)
+                };
+                if matched {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)

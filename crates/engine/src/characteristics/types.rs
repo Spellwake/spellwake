@@ -1053,7 +1053,10 @@ pub enum BlockingRestriction {
     MustBeBlocked,
     CannotBeBlockedIfPowerOrToughnessAtMostOne,
     /// Blocker cannot block attackers matching this filter (CR 509.1b).
-    CannotBlockMatching(crate::program::ObjectFilter),
+    /// When `anchor` is `Some(seat)`, controller-relative predicates (`You`/`Opponent`)
+    /// on the filter evaluate relative to `seat` (the effect controller, CR 109.5)
+    /// rather than the blocker's controller.
+    CannotBlockMatching(crate::program::ObjectFilter, Option<SeatId>),
     /// Attacker cannot be blocked by creatures matching this filter (CR 509.1b).
     CannotBeBlockedByMatching(crate::program::ObjectFilter),
     /// Attacker can be blocked only by creatures matching this filter (CR 509.1b).
@@ -2344,7 +2347,7 @@ impl ResolvedPartsSpec {
                 validate_subtypes(&BTreeSet::from([*kind]), vocabulary)?;
             }
             if let ResolvedPartSpec::BlockingRestriction(
-                BlockingRestriction::CannotBlockMatching(filter)
+                BlockingRestriction::CannotBlockMatching(filter, _)
                 | BlockingRestriction::CannotBeBlockedByMatching(filter)
                 | BlockingRestriction::OnlyBlockedByMatching(filter)
                 | BlockingRestriction::CanBlockOnlyMatching(filter)
@@ -2847,6 +2850,14 @@ impl ResolvedPartsSpec {
                     ResolvedPartSpec::CannotAttackResolvingPlayer(_) => {
                         ResolvedPart::BlockingRestriction(BlockingRestriction::CannotAttackPlayer(
                             resolving_controller,
+                        ))
+                    }
+                    ResolvedPartSpec::BlockingRestriction(
+                        BlockingRestriction::CannotBlockMatching(filter, None),
+                    ) => {
+                        ResolvedPart::BlockingRestriction(BlockingRestriction::CannotBlockMatching(
+                            *filter,
+                            Some(resolving_controller),
                         ))
                     }
                     ResolvedPartSpec::BlockingRestriction(value) => {

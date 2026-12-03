@@ -678,30 +678,55 @@ impl EffectWindow {
                         _ => false,
                     })
                 });
+                let attacker_ctrl = current.get(attacker).and_then(|p| p.controller);
                 let target_cannot_be_attacked = match target {
-                    TargetRef::Object(pw_id) => current.objects.values().any(|rule_perm| {
-                        rule_perm.zone == ObjectZone::Battlefield
-                            && rule_perm.controller.is_some_and(|rule_ctrl| {
-                                rule_perm.active_battlefield_rules().any(|ab| {
-                                    matches!(
-                                        ab,
+                    TargetRef::Object(pw_id) => {
+                        current.objects.values().any(|rule_perm| {
+                            rule_perm.zone == ObjectZone::Battlefield
+                                && rule_perm.controller.is_some_and(|rule_ctrl| {
+                                    rule_perm.active_battlefield_rules().any(|ab| {
+                                        matches!(
+                                            ab,
+                                            crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                                selector,
+                                                rule: crate::characteristics::CombatTargetRule::CannotBeAttacked,
+                                                ..
+                                            } if crate::characteristics::selector_matches_permanent(
+                                                self.window.cards(),
+                                                current,
+                                                rule_perm.object,
+                                                rule_ctrl,
+                                                selector,
+                                                pw_id,
+                                                &self.name_rules,
+                                            )
+                                        )
+                                    })
+                                })
+                        }) || self.temporary_rules.iter().any(|active| {
+                            (active.resolved_players.is_empty()
+                                || attacker_ctrl
+                                    .is_some_and(|ctrl| active.resolved_players.contains(&ctrl)))
+                                && matches!(
+                                    self.active_temporary_static(active, current),
+                                    Some(
                                         crate::characteristics::StaticContinuousAbility::CombatTargetRule {
                                             selector,
                                             rule: crate::characteristics::CombatTargetRule::CannotBeAttacked,
                                             ..
-                                        } if crate::characteristics::selector_matches_permanent(
-                                            self.window.cards(),
-                                            current,
-                                            rule_perm.object,
-                                            rule_ctrl,
-                                            selector,
-                                            pw_id,
-                                            &self.name_rules,
-                                        )
+                                        }
+                                    ) if crate::characteristics::selector_matches_permanent(
+                                        self.window.cards(),
+                                        current,
+                                        active.source_object.unwrap_or(pw_id),
+                                        active.controller,
+                                        selector,
+                                        pw_id,
+                                        &self.name_rules,
                                     )
-                                })
-                            })
-                    }),
+                                )
+                        })
+                    }
                     _ => false,
                 };
                 let blocked_by_temp_rule = matches!(

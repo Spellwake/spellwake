@@ -12247,7 +12247,7 @@ fn lower_combat_rule_to_static_parts(
             )]),
             v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
                 Ok(vec![StaticPart::BlockingRestriction(
-                    BlockingRestriction::CannotBlockMatching(lower_object_filter(f, ctx)?),
+                    BlockingRestriction::CannotBlockMatching(lower_object_filter(f, ctx)?, None),
                 )])
             }
             _ => Err(LoweringError::Unsupported("v2:static-cant-block-subject")),
@@ -12255,7 +12255,7 @@ fn lower_combat_rule_to_static_parts(
         v2::RuleRestrictionKind::CantBlockOrBeBlockedBy(f) => {
             let ef = lower_object_filter(f, ctx)?;
             Ok(vec![
-                StaticPart::BlockingRestriction(BlockingRestriction::CannotBlockMatching(ef)),
+                StaticPart::BlockingRestriction(BlockingRestriction::CannotBlockMatching(ef, None)),
                 StaticPart::BlockingRestriction(BlockingRestriction::CannotBeBlockedByMatching(ef)),
             ])
         }

@@ -164,6 +164,7 @@ pub(crate) fn lower_activated_ability(
     let mut inline_target_cost_reduction: Option<(ObjectFilter, u8)> = None;
     let mut spend_only_color_on_x: Option<ManaType> = None;
     let mut x_cant_be_zero = false;
+    let mut cant_be_copied = false;
     let mut x_equals_any_opponent_val: Option<EngineValueExpr> = None;
     let mut only_spend_entry_chosen_color = false;
     let mut max_per_turn_values: Vec<EngineValueExpr> = Vec::new();
@@ -209,6 +210,15 @@ pub(crate) fn lower_activated_ability(
             }
         ) {
             x_cant_be_zero = true;
+        } else if matches!(
+            eff,
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::SelfObject,
+                mutation: v2::ObjectMutation::ApplyRule(v2::RuleRestrictionKind::CantBeCopied),
+                ..
+            }
+        ) {
+            cant_be_copied = true;
         } else if let v2::Effect::MutatePlayer {
             player: v2::PlayerRef::You,
             mutation: v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendOnlyColorOnX(mask)),
@@ -590,6 +600,12 @@ pub(crate) fn lower_activated_ability(
             restriction = Some(combine_restrictions(
                 restriction,
                 EngineActivationRestriction::XNonZero,
+            ));
+        }
+        if cant_be_copied {
+            restriction = Some(combine_restrictions(
+                restriction,
+                EngineActivationRestriction::CantBeCopied,
             ));
         }
         if let Some(opp_val) = x_equals_any_opponent_val {

@@ -633,6 +633,10 @@ impl EffectWindow {
                 if matches!(spec.op, crate::toolbox::StackOpKind::CopyCapturedAbility)
         ) {
             let source = self.delayed_ability_source(entry.id())?;
+            if source.entry.cannot_be_copied {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
             if !source.entry.targets().targets().is_empty() {
                 let frame = EffectDecision::CopyTargets(self.copy_resolution_frame()?);
                 return Ok(StepOutcome::Pending(frame));
@@ -2629,6 +2633,24 @@ impl EffectWindow {
                     }
                     return Err(EffectError::InconsistentProgram);
                 };
+                if matches!(spec.op, crate::toolbox::StackOpKind::Copy { .. }) {
+                    let is_spell = matches!(
+                        source.kind(),
+                        crate::stack_window::StackKind::CardSpell(_)
+                            | crate::stack_window::StackKind::SpellCopy { .. }
+                    );
+                    let copy_prohibited = source.cannot_be_copied
+                        || (is_spell
+                            && self
+                                .window
+                                .spell_object(source)
+                                .and_then(|obj| self.copiable_program(obj))
+                                .is_some_and(|program| program.cannot_be_copied));
+                    if copy_prohibited {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    }
+                }
                 if is_change_only
                     && !self.can_change_only_target(source, required_filter, entry.controller())?
                 {
@@ -3232,6 +3254,13 @@ impl EffectWindow {
                                 Some(TargetRef::Object(obj)) => BTreeSet::from([obj]),
                                 _ => BTreeSet::new(),
                             }
+                        }
+                        TemporaryRuleKind::TemporaryStatic { .. } if locked_objects.is_some() => {
+                            let objs = locked_objects.unwrap_or_default();
+                            if objs.is_empty() {
+                                return Ok(());
+                            }
+                            objs
                         }
                         TemporaryRuleKind::IgnoreShroudForPlayer { target, .. } => {
                             let affected: BTreeSet<ObjectId> =

@@ -10343,6 +10343,18 @@ impl ExecutableBody {
                         .validate(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
                     amount.validate_amount(defined_slots, context, facts, vocabulary)?;
+                } else if matches!(
+                    ability.as_ref(),
+                    crate::characteristics::StaticContinuousAbility::Restriction {
+                        rule: crate::characteristics::StaticRestriction::PreventCounters {
+                            selector: None,
+                            players: None,
+                            ..
+                        },
+                        ..
+                    }
+                ) {
+                    // Valid when scoped by `TemporaryStatic.players` or `ApplyContinuousSpec.selector`.
                 } else {
                     ability
                         .validate(vocabulary)

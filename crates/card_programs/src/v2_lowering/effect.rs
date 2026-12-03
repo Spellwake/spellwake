@@ -12851,6 +12851,53 @@ fn try_lower_player_object_mutation(
         return Ok(true);
     }
 
+    // 3. Player "can't get counters" for a duration (e.g. Suncleanser).
+    if matches!(
+        obj_mut,
+        v2::ObjectMutation::ApplyRule(v2::RuleRestrictionKind::CantHaveCountersPutOn)
+    ) {
+        let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+        let affected = match subject {
+            v2::SubjectRef::TargetPlayer {
+                opponent_only,
+                count: v2::TargetCount::Exact(1),
+            } => {
+                acc.register_target(
+                    BodyTarget::Player {
+                        opponents_only: *opponent_only,
+                    },
+                    v2::TargetCount::Exact(1),
+                )?;
+                ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                AffectedPlayers::One(ResolvingPlayer::TargetPlayer)
+            }
+            v2::SubjectRef::Player(v2::PlayerRef::EachPlayer) => AffectedPlayers::EachPlayer,
+            v2::SubjectRef::Player(v2::PlayerRef::EachOpponent) => AffectedPlayers::EachOpponent,
+            v2::SubjectRef::Player(p) => {
+                let rp = atoms::lower_resolving_player(*p, acc, ctx)?;
+                AffectedPlayers::One(rp)
+            }
+            _ => return Ok(false),
+        };
+        let ability = spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
+            id: ctx.alloc_static_id(),
+            rule: spellwake_engine::characteristics::StaticRestriction::PreventCounters {
+                selector: None,
+                players: None,
+                counter_kind: None,
+                prevent_removal: false,
+                max_counters: None,
+            },
+        };
+        acc.push(Instruction::ApplyContinuous(Box::new(
+            ApplyContinuousSpec::temporary_rule(
+                TemporaryRuleKind::temporary_static_for_players(ability, affected),
+                dur,
+            ),
+        )));
+        return Ok(true);
+    }
+
     Ok(false)
 }
 

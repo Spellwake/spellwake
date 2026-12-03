@@ -702,12 +702,13 @@ fn prohibit_casting_chosen_color_and_name_and_blocking_compare_anchor() {
         id: StaticAbilityId(1),
         selector: self_selector(),
         parts: StaticParts(vec![StaticPart::BlockingRestriction(
-            BlockingRestriction::CannotBlockMatching(ObjectFilter::creature().with_power(
-                PowerFilter::CompareAnchor {
+            BlockingRestriction::CannotBlockMatching(
+                ObjectFilter::creature().with_power(PowerFilter::CompareAnchor {
                     op: Comparison::Greater,
                     anchor: DynamicStatAnchor::SourcePower,
-                },
-            )),
+                }),
+                None,
+            ),
         )]),
     });
     let handler = validated(handler, &vocab);
