@@ -1851,32 +1851,70 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
 
-        // Reconfigure <cost>
+        // Reconfigure <cost> (supports general activation costs and disjunctive Or costs)
         v2::KeywordKind::Reconfigure => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:reconfigure-cost")?;
-            program.activated.push(ActivatedAbility {
-                id: ctx.alloc_activated_id(),
-                mana_cost: mana.clone(),
-                source_cost: SourceCost::None,
-                body: ExecutableBody::new(
-                    BodyTarget::SINGLE_CREATURE,
-                    vec![Instruction::MutateObject(Box::new(
-                        MutateObjectSpec::attach_ability(AttachAbility::Reconfigure),
-                    ))],
-                ),
-            });
-            program.activated.push(ActivatedAbility {
-                id: ctx.alloc_activated_id(),
-                mana_cost: mana,
-                source_cost: SourceCost::None,
-                body: ExecutableBody::new(
-                    BodyTarget::None,
-                    vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
-                        ObjectQuery::Source,
-                        ObjectMutation::Attach(spellwake_engine::toolbox::AttachOp::Unattach),
-                    )))],
-                ),
-            });
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:reconfigure-cost"));
+            };
+            let alternatives: Vec<Vec<v2::Cost>> = match costs.as_slice() {
+                [v2::Cost::Or(left, right)] => {
+                    vec![vec![(**left).clone()], vec![(**right).clone()]]
+                }
+                _ => vec![costs.clone()],
+            };
+            for alt in &alternatives {
+                let (mana, hybrids, extra_costs) =
+                    extract_keyword_activation_cost(alt, ctx, "v2:kw:reconfigure-cost")?;
+                let attach_id = ctx.alloc_activated_id();
+                if !hybrids.is_empty() {
+                    program
+                        .activation_tables
+                        .hybrid_symbols
+                        .insert(attach_id, hybrids.clone());
+                }
+                if !extra_costs.is_empty() {
+                    program
+                        .activation_tables
+                        .extra_costs
+                        .insert(attach_id, extra_costs.clone());
+                }
+                program.activated.push(ActivatedAbility {
+                    id: attach_id,
+                    mana_cost: mana.clone(),
+                    source_cost: SourceCost::None,
+                    body: ExecutableBody::new(
+                        BodyTarget::SINGLE_CREATURE,
+                        vec![Instruction::MutateObject(Box::new(
+                            MutateObjectSpec::attach_ability(AttachAbility::Reconfigure),
+                        ))],
+                    ),
+                });
+                let unattach_id = ctx.alloc_activated_id();
+                if !hybrids.is_empty() {
+                    program
+                        .activation_tables
+                        .hybrid_symbols
+                        .insert(unattach_id, hybrids);
+                }
+                if !extra_costs.is_empty() {
+                    program
+                        .activation_tables
+                        .extra_costs
+                        .insert(unattach_id, extra_costs);
+                }
+                program.activated.push(ActivatedAbility {
+                    id: unattach_id,
+                    mana_cost: mana,
+                    source_cost: SourceCost::None,
+                    body: ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                            ObjectQuery::Source,
+                            ObjectMutation::Attach(spellwake_engine::toolbox::AttachOp::Unattach),
+                        )))],
+                    ),
+                });
+            }
             Ok(())
         }
 
