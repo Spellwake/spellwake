@@ -6871,9 +6871,22 @@ fn lower_player_replacement_static(
             if *basic_only {
                 selector.required_supertypes.insert(Supertype::Basic);
             }
-            Err(LoweringError::Unsupported(
-                "v2:replacement-player-mana-multiply",
-            ))
+            let player_rel = lower_replacement_player_relation(player)?;
+            Ok(StaticContinuousAbility::ManaReplacement {
+                id: ctx.alloc_static_id(),
+                rule: Box::new(
+                    spellwake_engine::characteristics::ManaProductionReplacement {
+                        source_filter: Some(selector),
+                        player: player_rel,
+                        min_mana: None,
+                        tap_only: true,
+                        target_object: false,
+                        effect: spellwake_engine::characteristics::ManaReplacementEffect::Multiply(
+                            *factor,
+                        ),
+                    },
+                ),
+            })
         }
         v2::PlayerReplacementKind::RollDicePlusOneIgnoreLowest => {
             let affected = lower_world_affected_players(player, ctx)?;
@@ -7039,9 +7052,20 @@ fn lower_player_replacement_static(
                 rule: StaticDrawRule::OptionalSkipDraw { player: affected },
             })
         }
-        v2::PlayerReplacementKind::PoisonCapOnePerTurn => Err(LoweringError::Unsupported(
-            "v2:replacement-poison-cap-one-per-turn",
-        )),
+        v2::PlayerReplacementKind::PoisonCapOnePerTurn => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::PutCounters {
+                    selector: None,
+                    players: Some(affected),
+                    kind: Some(spellwake_engine::effects::CounterKind::Poison),
+                    modular_only: false,
+                },
+                condition: None,
+                action: StaticReplacementAction::CapPerTurn { max: 1 },
+            })
+        }
         v2::PlayerReplacementKind::DrawRevealOptionalPayDiscard {
             cost,
             otherwise_draw,

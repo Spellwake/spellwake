@@ -96765,3 +96765,371 @@ fn wave_a45_apocalypse_hydra_conditional_self_entry_counters() {
     g = resolve_top(&g);
     assert_eq!(plus_one_of(&g, 2), 10.into());
 }
+
+// =========================================================================
+// Lane B - Wave B51: Tap-Land Mana Multiplication & Per-Turn Poison Counter Cap
+// =========================================================================
+
+#[test]
+fn wave_b51_virtue_of_strength_tap_basic_land_mana_multiply() {
+    let vocab = test_vocab();
+    let virtue = compile_card(
+        &vocab,
+        "Virtue of Strength",
+        "Enchantment",
+        Some("{5}{G}{G}"),
+        None,
+        "If you tap a basic land for mana, it produces three times as much of that mana instead.",
+    );
+    assert!(
+        virtue.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::ManaReplacement { rule, .. }
+                if rule.tap_only
+                    && rule.player == spellwake_engine::program::PlayerRelation::Controller
+                    && rule.effect
+                        == spellwake_engine::characteristics::ManaReplacementEffect::Multiply(3)
+                    && rule.source_filter.as_ref().is_some_and(|sel| {
+                        sel.required_types
+                            .contains(&spellwake_engine::characteristics::CardType::Land)
+                            && !sel.required_supertypes.is_empty()
+                    })
+        )),
+        "Virtue of Strength must lower to ManaReplacement Multiply(3) on Basic Land"
+    );
+
+    let basic_forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let nonbasic_land = compile_card(
+        &vocab,
+        "Okina, Temple to the Grandfathers",
+        "Legendary Land",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let nonbasic_mana_id = nonbasic_land.mana[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: virtue,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: basic_forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: nonbasic_land,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: basic_forest,
+            },
+        ],
+        &[],
+    );
+
+    // Case A: Alice taps her basic Forest -> produces 3 {G} (tripled!).
+    let alice_forest = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: alice_forest,
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Forest,
+            ),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Green),
+        3.into(),
+        "Virtue of Strength must triple mana from Alice's basic Forest (1 -> 3)"
+    );
+
+    // Case B (negative): Alice taps a nonbasic land for {G} -> produces 1 {G} (total 4, NOT 6).
+    let alice_nonbasic = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: alice_nonbasic,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(nonbasic_mana_id),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Green),
+        4.into(),
+        "Virtue of Strength must NOT multiply mana from a nonbasic land"
+    );
+
+    // Case C (negative): Pass to Bob; Bob taps his basic Forest -> produces 1 {G} (NOT tripled).
+    g = pass(&g);
+    let bob_forest = object(&g, 4).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateMana {
+            source: bob_forest,
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Forest,
+            ),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().mana(BOB, ManaType::Green),
+        1.into(),
+        "Virtue of Strength must NOT multiply mana from an opponent's basic Forest"
+    );
+}
+
+#[test]
+fn wave_b51_melira_living_cure_poison_cap_one_per_turn() {
+    let vocab = test_vocab();
+    let melira = compile_card(
+        &vocab,
+        "Melira, the Living Cure",
+        "Legendary Creature — Human Scout",
+        Some("{G}{W}"),
+        Some(("3", "3")),
+        "If you would get one or more poison counters, instead you get one poison counter and you can't get additional poison counters this turn.\nExile Melira, the Living Cure: Choose another target creature or artifact. When it's put into a graveyard this turn, return that card to the battlefield under its owner's control.",
+    );
+    assert!(
+        melira.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
+                event: spellwake_engine::characteristics::ReplaceableEvent::PutCounters {
+                    selector: None,
+                    players: Some(spellwake_engine::program::AffectedPlayers::One(
+                        spellwake_engine::program::ResolvingPlayer::Controller
+                    )),
+                    kind: Some(spellwake_engine::effects::CounterKind::Poison),
+                    modular_only: false,
+                },
+                action: spellwake_engine::characteristics::StaticReplacementAction::CapPerTurn {
+                    max: 1,
+                },
+                ..
+            }
+        )),
+        "Melira must lower to PutCounters(Poison) CapPerTurn {{ max: 1 }}"
+    );
+
+    let poison_three = compile_card(
+        &vocab,
+        "Poison Volley",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Target player gets three poison counters.",
+    );
+    let poison_two = compile_card(
+        &vocab,
+        "Poison Dart",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Target player gets two poison counters.",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: melira,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: poison_three,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: poison_two.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: poison_two,
+            },
+        ],
+        &[(BOB, ManaType::Black, 5), (BOB, ManaType::Colourless, 1)],
+    );
+
+    // Pass priority to Bob so Bob can cast instants.
+    g = pass(&g);
+
+    // Case A: Bob gives Alice 3 poison counters -> Melira caps it to 1!
+    let p3 = object(&g, 2).id();
+    g = wave_b50_cast(
+        &g,
+        BOB,
+        p3,
+        Some(TargetRef::Player(ALICE)),
+        &[(ManaType::Black, 1)],
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().poison_counters(ALICE),
+        1.into(),
+        "Melira must cap 3 poison counters down to 1"
+    );
+
+    // Case B: Bob destroys Melira in the same turn, then casts Poison Dart (2 poison) at Alice.
+    // Because Melira's replacement installed "can't get additional poison counters this turn",
+    // Alice must still get 0 additional poison counters even after Melira leaves the battlefield!
+    g = pass(&g);
+    let melira_id = object(&g, 1).id();
+    let murder_id = object(&g, 3).id();
+    g = wave_b50_cast(
+        &g,
+        BOB,
+        murder_id,
+        Some(TargetRef::Object(melira_id)),
+        &[(ManaType::Black, 2), (ManaType::Colourless, 1)],
+    );
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    g = pass(&g);
+    let p2_same_turn = object(&g, 4).id();
+    g = wave_b50_cast(
+        &g,
+        BOB,
+        p2_same_turn,
+        Some(TargetRef::Player(ALICE)),
+        &[(ManaType::Black, 1)],
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().poison_counters(ALICE),
+        1.into(),
+        "Alice must NOT get additional poison counters later in the same turn even after Melira dies"
+    );
+}
+
+#[test]
+fn wave_b51_melira_living_cure_exile_delayed_return() {
+    let vocab = test_vocab();
+    let melira = compile_card(
+        &vocab,
+        "Melira, the Living Cure",
+        "Legendary Creature — Human Scout",
+        Some("{G}{W}"),
+        Some(("3", "3")),
+        "If you would get one or more poison counters, instead you get one poison counter and you can't get additional poison counters this turn.\nExile Melira, the Living Cure: Choose another target creature or artifact. When it's put into a graveyard this turn, return that card to the battlefield under its owner's control.",
+    );
+    let melira_ab = melira.activated[0].id;
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: melira,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[(BOB, ManaType::Black, 2), (BOB, ManaType::Colourless, 1)],
+    );
+
+    let melira_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    // Alice activates "Exile Melira: Choose another target creature or artifact..." targeting Grizzly Bears.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: melira_id,
+            ability: melira_ab,
+            target: TargetRef::Object(bear_id),
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Exile);
+    g = resolve_top(&g);
+
+    // Bob casts Murder targeting Grizzly Bears -> Bears dies, Melira's delayed trigger returns it to the battlefield!
+    g = pass(&g);
+    let murder_id = object(&g, 3).id();
+    g = wave_b50_cast(
+        &g,
+        BOB,
+        murder_id,
+        Some(TargetRef::Object(bear_id)),
+        &[(ManaType::Black, 2), (ManaType::Colourless, 1)],
+    );
+    g = resolve_top(&g);
+    // Resolve the delayed trigger on the stack.
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Melira's delayed trigger must return the chosen creature to the battlefield when put into a graveyard this turn"
+    );
+}

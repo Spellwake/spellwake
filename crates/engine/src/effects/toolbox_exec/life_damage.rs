@@ -1611,6 +1611,11 @@ impl EffectWindow {
                             entry.id(),
                             source_id,
                             controller,
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            ctx.append,
                         )? {
                             occurrences.push(occ);
                         }

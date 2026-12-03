@@ -1409,7 +1409,8 @@ impl EffectWindow {
             | StaticReplacementAction::RemoveAllMarkedDamage
             | StaticReplacementAction::ExileAndPlayWithoutPaying
             | StaticReplacementAction::FlipTwoCoinsIgnoreOne
-            | StaticReplacementAction::ForceCoinFlipWin { .. } => Ok(false),
+            | StaticReplacementAction::ForceCoinFlipWin { .. }
+            | StaticReplacementAction::CapPerTurn { .. } => Ok(false),
         }
     }
 
@@ -1602,7 +1603,8 @@ impl EffectWindow {
                 | StaticReplacementAction::RemoveAllMarkedDamage
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
-                | StaticReplacementAction::ForceCoinFlipWin { .. } => {}
+                | StaticReplacementAction::ForceCoinFlipWin { .. }
+                | StaticReplacementAction::CapPerTurn { .. } => {}
             }
             Ok(None)
         };
@@ -1682,6 +1684,7 @@ impl EffectWindow {
         let excluded_subtypes = BTreeSet::new();
         let mut amount = base.clone();
         let mut skip = false;
+        let mut cap_per_turn: Option<(Option<ObjectId>, u8)> = None;
         let mut body_rep: Option<EventBodyReplacement> = None;
 
         let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
@@ -1808,6 +1811,12 @@ impl EffectWindow {
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
                 | StaticReplacementAction::ForceCoinFlipWin { .. } => {}
+                StaticReplacementAction::CapPerTurn { max } => {
+                    cap_per_turn = Some(match cap_per_turn {
+                        Some((prev_src, prev_max)) if prev_max <= *max => (prev_src, prev_max),
+                        _ => (src, *max),
+                    });
+                }
             }
         };
 
@@ -1853,6 +1862,42 @@ impl EffectWindow {
         }
         if skip || !amount.is_positive() {
             return Ok(None);
+        }
+        if let Some((cap_src, max)) = cap_per_turn {
+            let max_int = RulesInteger::from(i64::from(max));
+            if amount > max_int {
+                amount = max_int;
+            }
+            if target_object.is_none() && amount.is_positive() {
+                let id = self.next_temp_rule_id;
+                self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
+                let ability = StaticContinuousAbility::Restriction {
+                    id: crate::characteristics::StaticAbilityId(1),
+                    rule: crate::characteristics::StaticRestriction::PreventCounters {
+                        selector: None,
+                        players: Some(crate::program::PlayerRelation::Controller),
+                        counter_kind: Some(kind),
+                        prevent_removal: false,
+                        max_counters: None,
+                    },
+                };
+                self.temporary_rules.push(super::ActiveTemporaryRule {
+                    id,
+                    controller: affected_player,
+                    source_object: cap_src,
+                    source_damage: None,
+                    source_entry: None,
+                    rule: crate::program::TemporaryRuleKind::temporary_static(ability),
+                    duration: crate::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    resolved_players: BTreeSet::new(),
+                    resolved_objects: BTreeSet::new(),
+                    target: None,
+                    second_target: None,
+                    consumed: false,
+                    spell_cast_baselines: BTreeMap::new(),
+                    chosen_card_name: None,
+                });
+            }
         }
         Ok(Some(amount))
     }
@@ -2637,7 +2682,8 @@ impl EffectWindow {
                 | StaticReplacementAction::RemoveAllMarkedDamage
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
-                | StaticReplacementAction::ForceCoinFlipWin { .. } => {}
+                | StaticReplacementAction::ForceCoinFlipWin { .. }
+                | StaticReplacementAction::CapPerTurn { .. } => {}
             }
         };
 

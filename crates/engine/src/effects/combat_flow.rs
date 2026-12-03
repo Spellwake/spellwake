@@ -204,13 +204,25 @@ impl EffectWindow {
                 )? {
                     return Ok(());
                 }
+                let Some(effective_amount) = self.apply_put_counters_event_replacement(
+                    &before.view().evaluated,
+                    None,
+                    player,
+                    CounterKind::Poison,
+                    amount,
+                    EventCause::Instruction { entry, instruction },
+                    append,
+                )?
+                else {
+                    return Ok(());
+                };
                 let value = self.apply_poison(
                     player,
                     vec![crate::occurrence::PoisonContribution {
                         origin: crate::occurrence::PoisonOrigin::Poisonous(entry),
                         source: crate::damage::DamageSourceId::Object(source),
                         controller,
-                        amount: amount.clone(),
+                        amount: effective_amount,
                     }],
                 );
                 return self.emit_from(

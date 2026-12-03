@@ -2180,13 +2180,50 @@ impl EffectWindow {
             self.damage.insert(object, previous.plus(amount));
         }
         let mut poison_results = Vec::new();
-        for (player, contributions) in poison {
+        for (player, mut contributions) in poison {
             if !self.player_counter_prevented(
                 &before.view().evaluated,
                 player,
                 CounterKind::Poison,
             )? {
-                poison_results.push(self.apply_poison(player, contributions));
+                let raw_total = contributions
+                    .iter()
+                    .fold(RulesInteger::from(0), |acc, c| acc.plus(&c.amount));
+                if let Some(effective_total) = self.apply_put_counters_event_replacement(
+                    &before.view().evaluated,
+                    None,
+                    player,
+                    CounterKind::Poison,
+                    &raw_total,
+                    EventCause::DamageResults { batch: id },
+                    append,
+                )? {
+                    if effective_total < raw_total {
+                        let mut remaining = effective_total;
+                        let mut trimmed = Vec::new();
+                        for mut c in contributions {
+                            if !remaining.is_positive() {
+                                break;
+                            }
+                            if c.amount <= remaining {
+                                remaining = remaining.minus(&c.amount);
+                                trimmed.push(c);
+                            } else {
+                                c.amount = remaining;
+                                remaining = 0.into();
+                                trimmed.push(c);
+                            }
+                        }
+                        contributions = trimmed;
+                    } else if effective_total > raw_total
+                        && let Some(first) = contributions.first_mut()
+                    {
+                        first.amount = first.amount.plus(&effective_total.minus(&raw_total));
+                    }
+                    if !contributions.is_empty() {
+                        poison_results.push(self.apply_poison(player, contributions));
+                    }
+                }
             }
         }
         let mut applied_minus_counters = false;

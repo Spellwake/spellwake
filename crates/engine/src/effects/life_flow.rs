@@ -302,7 +302,8 @@ impl EffectWindow {
                                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
                                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
                                         | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
-                                        | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. } => {}
+                                        | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
+                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. } => {}
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }
@@ -532,7 +533,8 @@ impl EffectWindow {
                                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
                                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
                                         | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
-                                        | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. } => {}
+                                        | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
+                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. } => {}
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }

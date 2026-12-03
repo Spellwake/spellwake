@@ -1882,6 +1882,14 @@ impl EffectWindow {
                             .and_then(|b| b.trigger.as_ref())
                             .map(|t| t.source.clone())
                     })
+                    .or_else(|| match entry.kind() {
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => source
+                            .card_id()
+                            .and_then(|cid| self.window.cards().current_identity(cid))
+                            .and_then(|cur| snapshot.view().appearance(cur)),
+                        _ => None,
+                    })
                     .ok_or(EffectError::InconsistentProgram)?;
                 for bound_target in bound_targets {
                     self.triggers.delay_event_trigger(
