@@ -175,6 +175,7 @@ pub(crate) fn build_base_program(
             types.land_subtypes,
             ProgramKind::Permanent(PermanentDefinition {
                 as_enters_body: None,
+                entry_tap_unless_pay_life: None,
                 entry_tap: types.is_siege.then_some(EntryTap::SiegeProtector),
                 attachment,
                 printed_pt,

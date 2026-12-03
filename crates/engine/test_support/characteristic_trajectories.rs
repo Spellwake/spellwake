@@ -83,6 +83,7 @@ pub(crate) fn permanent(
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
             entry_tap: None,
             attachment: None,
             printed_pt: printed_pt.map(|(power, toughness)| pt(power, toughness).into()),

@@ -33,6 +33,7 @@ pub(super) struct EntryCopyPool {
     world: Option<Arc<CopyWorldSnapshot>>,
     all_battlefield: Vec<ObjectId>,
     all_graveyard: Vec<ObjectId>,
+    all_exile: Vec<ObjectId>,
     graves: Vec<ObjectId>,
     creatures: Vec<ObjectId>,
     controlled_creatures: BTreeMap<SeatId, Vec<ObjectId>>,
@@ -91,6 +92,9 @@ impl EntryCopyPool {
                     if card.is_creature() {
                         pool.graves.push(object.id());
                     }
+                }
+                ObjectZone::Exile if object.card_id().is_some() => {
+                    pool.all_exile.push(object.id());
                 }
                 ObjectZone::Battlefield => {
                     pool.all_battlefield.push(object.id());
@@ -203,6 +207,9 @@ impl EntryCopyPool {
             crate::program::EntryCopyZone::OwnGraveyard
             | crate::program::EntryCopyZone::AnyGraveyard
             | crate::program::EntryCopyZone::OpponentGraveyard => &self.all_graveyard,
+            crate::program::EntryCopyZone::OwnExile
+            | crate::program::EntryCopyZone::AnyExile
+            | crate::program::EntryCopyZone::OpponentExile => &self.all_exile,
         };
         let excluded = BTreeSet::new();
         let matches_clause = |clause: crate::program::ObjectClause,
@@ -257,6 +264,13 @@ impl EntryCopyPool {
                 }
                 if zone == crate::program::EntryCopyZone::OpponentGraveyard
                     && !matches!(snap.zone, ObjectZone::Graveyard(owner) if owner != controller)
+                {
+                    return false;
+                }
+                if zone == crate::program::EntryCopyZone::OwnExile && snap.owner != controller {
+                    return false;
+                }
+                if zone == crate::program::EntryCopyZone::OpponentExile && snap.owner == controller
                 {
                     return false;
                 }

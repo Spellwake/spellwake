@@ -183,6 +183,7 @@ fn planeswalker(subtype: PlaneswalkerSubtype, loyalty: i64) -> Program {
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
             entry_tap: None,
             attachment: None,
             printed_pt: None,

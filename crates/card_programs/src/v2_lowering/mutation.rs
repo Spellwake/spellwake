@@ -11462,6 +11462,7 @@ fn build_empower_jace_token_def(vocab: &CreatureTypeVocabulary) -> LowerResult<T
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
             entry_tap: None,
             attachment: None,
             printed_pt: None,

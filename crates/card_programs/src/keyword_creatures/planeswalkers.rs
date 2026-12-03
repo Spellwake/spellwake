@@ -1099,6 +1099,7 @@ fn planeswalker_face(line: &str, cost: Option<ManaCost>, loyalty: u16) -> Option
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
             entry_tap: None,
             attachment: None,
             printed_pt: None,

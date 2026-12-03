@@ -672,6 +672,7 @@ fn exact_mana_cost_one_of_matches_only_zero_or_one_generic() {
                 BTreeSet::new(),
                 ProgramKind::Permanent(PermanentDefinition {
                     as_enters_body: None,
+                    entry_tap_unless_pay_life: None,
                     entry_tap: None,
                     attachment: None,
                     printed_pt: None,

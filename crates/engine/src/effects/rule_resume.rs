@@ -1093,10 +1093,24 @@ impl EffectWindow {
                 }
                 let mut next = self.clone();
                 next.revision = revision;
+                let primary_is_pay_life = match &next.pending_work {
+                    Some(PendingWork::LandPlay(w)) => next
+                        .prospective_definition(w.land)
+                        .and_then(Program::permanent)
+                        .and_then(|p| p.entry_tap)
+                        .is_some_and(|t| matches!(t, crate::land::EntryTap::UnlessPayLife(_))),
+                    _ => false,
+                };
                 let Some(PendingWork::LandPlay(work)) = &mut next.pending_work else {
                     return Err(EffectError::WrongResolutionFrame);
                 };
-                work.choice = Some(choice);
+                if let crate::land::EntryChoice::PayLife(pay) = choice
+                    && (work.choice.is_some() || !primary_is_pay_life)
+                {
+                    work.pay_life_choice = Some(pay);
+                } else {
+                    work.choice = Some(choice);
+                }
                 next.progress_land_play()
             }
             EffectDecision::EntryChoice(bound) => {

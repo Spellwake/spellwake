@@ -2266,7 +2266,19 @@ fn lower_as_enters(
             && is_self_enters_tapped_body(else_body)
         {
             if let Some(life) = extract_optional_pay_life_u8(opt_body) {
-                set_entry_tap(program, EntryTap::UnlessPayLife(life))?;
+                if let Err(LoweringError::Unsupported("v2:replacement-entry-tap-conflict")) =
+                    set_entry_tap(program, EntryTap::UnlessPayLife(life))
+                {
+                    if let ProgramKind::Permanent(perm) = &mut program.kind
+                        && perm.entry_tap_unless_pay_life.is_none()
+                    {
+                        perm.entry_tap_unless_pay_life = Some(life);
+                    } else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:replacement-entry-tap-conflict",
+                        ));
+                    }
+                }
                 i += 2;
                 continue;
             }
@@ -4785,6 +4797,28 @@ fn lower_enter_as_copy(
                 owner: v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
             },
         ] => EntryCopyZone::AnyGraveyard,
+        [
+            v2::ZoneRef {
+                zone: v2::ZoneKind::Exile,
+                owner: v2::ZoneOwner::You,
+            },
+        ] => EntryCopyZone::OwnExile,
+        [
+            v2::ZoneRef {
+                zone: v2::ZoneKind::Exile,
+                owner: v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents,
+            },
+        ] => EntryCopyZone::OpponentExile,
+        [
+            v2::ZoneRef {
+                zone: v2::ZoneKind::Exile,
+                owner:
+                    v2::ZoneOwner::Default
+                    | v2::ZoneOwner::Any
+                    | v2::ZoneOwner::All
+                    | v2::ZoneOwner::EachPlayer,
+            },
+        ] => EntryCopyZone::AnyExile,
         _ => {
             return Err(LoweringError::Unsupported("v2:replacement-enter-copy-zone"));
         }

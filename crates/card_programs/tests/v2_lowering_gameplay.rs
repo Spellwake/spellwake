@@ -93890,3 +93890,251 @@ fn qa_wave9_cr605_three_tree_city_chosen_color_scaled_expr_no_stack() {
         mana_abs.len()
     );
 }
+
+#[test]
+fn wave_b49_exile_entry_copy_the_master_formed_anew_live_gameplay() {
+    let vocab = test_vocab();
+    let master = compile_card(
+        &vocab,
+        "The Master, Formed Anew",
+        "Legendary Creature — Rogue",
+        Some("{U}{B}"),
+        Some(("0", "1")),
+        "Body Thief — When you cast this spell, you may exile a creature you control and put a takeover counter on it.\nYou may have The Master enter as a copy of a creature card in exile with a takeover counter on it.",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    assert_eq!(master.triggered.len(), 1, "cast trigger must lower");
+    assert!(master.entry_copy.is_some(), "exile entry_copy must lower");
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: master,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giant,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Black, 1)],
+    );
+
+    let master_hand_id = object(&g, 1).id();
+    let giant_bf_id = object(&g, 2).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: master_hand_id,
+            payment: pay_mana(&[(ManaType::Blue, 1), (ManaType::Black, 1)]),
+        },
+    )
+    .into_state();
+
+    // Body Thief cast trigger resolves first: accept optional exile of Hill Giant.
+    g = resolve_top(&g);
+    if let Some(dec) = g.pending_decision() {
+        assert_eq!(dec.chooser(), ALICE);
+        if matches!(dec.frame(), RuleFrame::OptionalEffect(_)) {
+            g = reply(
+                &g,
+                DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+            );
+        }
+    }
+    if let Some(dec) = g.pending_decision() {
+        assert_eq!(dec.chooser(), ALICE);
+        if matches!(dec.frame(), RuleFrame::ResolutionSelect(_)) {
+            g = reply(&g, DecisionReply::SelectResolution(vec![giant_bf_id]));
+        }
+    }
+
+    // Hill Giant should now be in exile with a takeover counter.
+    let exiled_giant = object(&g, 2);
+    assert_eq!(
+        exiled_giant.zone(),
+        ObjectZone::Exile,
+        "Body Thief cast trigger must exile Hill Giant"
+    );
+    let exiled_giant_id = exiled_giant.id();
+
+    // Resolve The Master, Formed Anew: EntryCopy must offer exiled Hill Giant!
+    g = resolve_top(&g);
+    let dec = g
+        .pending_decision()
+        .expect("The Master must prompt EntryCopy choice from exile");
+    assert_eq!(dec.chooser(), ALICE);
+    let copy_reply = match dec.frame() {
+        RuleFrame::ZoneReplacement(frame) => {
+            if let spellwake_engine::effects::ZoneReplacementRequest::EntryCopy { donors, .. } =
+                frame.request()
+            {
+                assert!(
+                    donors.contains(&exiled_giant_id),
+                    "exiled Hill Giant with takeover counter must be in entry copy donors: {donors:?}"
+                );
+                DecisionReply::ZoneReplacement(
+                    spellwake_engine::effects::ZoneReplacementReply::EntryCopy(Some(
+                        exiled_giant_id,
+                    )),
+                )
+            } else {
+                panic!("expected EntryCopy request, got {:?}", frame.request());
+            }
+        }
+        other => panic!("expected ZoneReplacement EntryCopy decision, got {other:?}"),
+    };
+    g = reply(&g, copy_reply);
+
+    let master_bf = object(&g, 1);
+    assert_eq!(master_bf.zone(), ObjectZone::Battlefield);
+    let pt = g
+        .execution()
+        .current_characteristics(master_bf.id())
+        .expect("eval")
+        .expect("chars")
+        .power_toughness
+        .expect("pt");
+    assert_eq!(
+        (pt.derived.power, pt.derived.toughness),
+        (3.into(), 3.into()),
+        "The Master, Formed Anew entering as a copy of exiled Hill Giant must be 3/3"
+    );
+}
+
+#[test]
+fn wave_b49_combined_entry_choice_pay_life_multiversal_passage_live_gameplay() {
+    let vocab = test_vocab();
+    let passage = compile_card(
+        &vocab,
+        "Multiversal Passage",
+        "Land",
+        None,
+        None,
+        "As this land enters, choose a basic land type. Then you may pay 2 life. If you don't, it enters tapped.\nThis land is the chosen type.",
+    );
+
+    let perm = passage.permanent().expect("permanent");
+    assert_eq!(
+        perm.entry_tap,
+        Some(spellwake_engine::land::EntryTap::ChooseBasicLandType)
+    );
+    assert_eq!(perm.entry_tap_unless_pay_life, Some(2));
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: passage.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: passage,
+            },
+        ],
+        &[],
+    );
+
+    // Case A: Alice plays Multiversal Passage, chooses Island (index 1), pays 2 life -> enters UNTAPPED, life 18.
+    let alice_land = object(&g, 1).id();
+    g = advance(&g, ALICE, GameCommand::PlayLand { land: alice_land }).into_state();
+    let dec1 = g
+        .pending_decision()
+        .expect("must prompt ChooseBasicLandType");
+    assert_eq!(dec1.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::OptionIndex(1)),
+    );
+    let dec2 = g.pending_decision().expect("must prompt UnlessPayLife(2)");
+    assert_eq!(dec2.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::PayLife(true)),
+    );
+
+    let alice_bf = object(&g, 1);
+    assert_eq!(alice_bf.zone(), ObjectZone::Battlefield);
+    assert!(
+        alice_bf.tapped() == Some(false),
+        "Paying 2 life must let Multiversal Passage enter untapped"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        18.into(),
+        "Paying 2 life must reduce Alice's life from 20 to 18"
+    );
+    let alice_chars = g
+        .execution()
+        .current_characteristics(alice_bf.id())
+        .expect("eval")
+        .expect("chars");
+    assert!(
+        alice_chars
+            .current_land_subtypes
+            .contains(&spellwake_engine::land::LandType::Island),
+        "Multiversal Passage must gain chosen basic land type Island"
+    );
+
+    // Advance to Bob's PrecombatMain.
+    while !(g.execution().window().active_player() == BOB
+        && g.turn().expect("turn").position().step == Step::PrecombatMain)
+    {
+        g = pass(&g);
+    }
+
+    // Case B: Bob plays Multiversal Passage, chooses Mountain (index 3), declines paying life -> enters TAPPED, life 20.
+    let bob_land = object(&g, 2).id();
+    g = advance(&g, BOB, GameCommand::PlayLand { land: bob_land }).into_state();
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::OptionIndex(3)),
+    );
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::PayLife(false)),
+    );
+
+    let bob_bf = object(&g, 2);
+    assert_eq!(bob_bf.zone(), ObjectZone::Battlefield);
+    assert!(
+        bob_bf.tapped() == Some(true),
+        "Declining to pay 2 life must make Multiversal Passage enter tapped"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        20.into(),
+        "Declining to pay 2 life must leave Bob's life at 20"
+    );
+    let bob_chars = g
+        .execution()
+        .current_characteristics(bob_bf.id())
+        .expect("eval")
+        .expect("chars");
+    assert!(
+        bob_chars
+            .current_land_subtypes
+            .contains(&spellwake_engine::land::LandType::Mountain),
+        "Multiversal Passage must gain chosen basic land type Mountain"
+    );
+}

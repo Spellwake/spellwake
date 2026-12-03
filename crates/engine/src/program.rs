@@ -2661,6 +2661,9 @@ pub enum EntryCopyZone {
     OwnGraveyard,
     AnyGraveyard,
     OpponentGraveyard,
+    OwnExile,
+    AnyExile,
+    OpponentExile,
 }
 
 /// Generalized clone replacement rule (CR 707.9).
@@ -10879,6 +10882,9 @@ pub struct PermanentDefinition {
     pub casting_cost: Option<ManaCost>,
     /// Optional generalized "as this enters" replacement body and condition.
     pub as_enters_body: Option<Box<AsEntersSpec>>,
+    /// Independent "you may pay N life; if you don't, this enters tapped" replacement
+    /// alongside a primary `entry_tap` choice (e.g. Multiversal Passage).
+    pub entry_tap_unless_pay_life: Option<u8>,
 }
 /// Dynamic mode selection count for modal spells and modal option prompts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12304,6 +12310,7 @@ impl Program {
                 printed_pt: Some(PowerToughness { power, toughness }.into()),
                 casting_cost,
                 as_enters_body: None,
+                entry_tap_unless_pay_life: None,
             }),
         )
     }
@@ -12363,6 +12370,7 @@ impl Program {
                     printed_pt: None,
                     casting_cost,
                     as_enters_body: None,
+                    entry_tap_unless_pay_life: None,
                 }),
             )
         }
@@ -12486,6 +12494,7 @@ impl Program {
                 printed_pt: None,
                 casting_cost,
                 as_enters_body: None,
+                entry_tap_unless_pay_life: None,
             }),
         )
     }
@@ -12504,6 +12513,7 @@ impl Program {
                     printed_pt: None,
                     casting_cost: None,
                     as_enters_body: None,
+                    entry_tap_unless_pay_life: None,
                 }),
             )
         }
@@ -15241,6 +15251,7 @@ mod mega_wave_c2_tests {
             printed_pt: None,
             casting_cost: None,
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
         }
     }
 
