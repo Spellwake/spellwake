@@ -1288,6 +1288,13 @@ pub enum ManaSideEffect {
     GainLife(RulesInteger),
     /// Source deals this much noncombat damage to its controller.
     DamageController(RulesInteger),
+    /// Source doesn't untap during its controller's next untap step.
+    SkipNextUntap,
+    /// Put `count` counters of `kind` on the source (applied before dynamic counter mana reads).
+    AddCounter {
+        kind: crate::effects::CounterKind,
+        count: u8,
+    },
 }
 
 /// Orthogonal cost, condition, restriction, spend-effect, or side-effect modifier wrapping a [`ManaOutput`].
@@ -1341,6 +1348,8 @@ pub enum CounterManaYield {
         kind: crate::effects::CounterKind,
         mana_type: ManaType,
     },
+    /// Tap to choose a color and add one mana of that color for each counter of `kind` on the source.
+    SourceCountersChosenColor(crate::effects::CounterKind),
 }
 
 /// Color-domain mana production modes derived from game state or recipient choice.
@@ -1734,6 +1743,10 @@ impl ManaOutput {
                     ManaOutputModifier::SideEffect(
                         ManaSideEffect::GainLife(n) | ManaSideEffect::DamageController(n),
                     ) => n.is_positive(),
+                    ManaOutputModifier::SideEffect(ManaSideEffect::SkipNextUntap) => true,
+                    ManaOutputModifier::SideEffect(ManaSideEffect::AddCounter {
+                        count, ..
+                    }) => *count > 0,
                     ManaOutputModifier::ActivationCondition(restriction) => {
                         restriction.validate(vocabulary).is_ok()
                     }

@@ -3478,6 +3478,41 @@ fn try_lower_pure_mana_abilities(
                 }
                 side_effect = Some(ManaSideEffect::DamageController(i64::from(*n).into()));
             }
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::Color),
+            } => {}
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::SelfObject,
+                mutation:
+                    v2::ObjectMutation::StateAction(v2::ObjectStateAction::DoesntUntapNextUntap),
+                ..
+            } => {
+                if side_effect.is_some() {
+                    return Ok(None);
+                }
+                side_effect = Some(ManaSideEffect::SkipNextUntap);
+            }
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::SelfObject,
+                mutation:
+                    v2::ObjectMutation::PutCounters {
+                        kind,
+                        count: v2::ValueExpr::Const(n),
+                    },
+                ..
+            } if *n > 0 && *n <= i32::from(u8::MAX) => {
+                if side_effect.is_some() {
+                    return Ok(None);
+                }
+                let Ok(ck) = super::atoms::lower_counter_kind(kind) else {
+                    return Ok(None);
+                };
+                side_effect = Some(ManaSideEffect::AddCounter {
+                    kind: ck,
+                    count: *n as u8,
+                });
+            }
             _ => return Ok(None),
         }
     }
@@ -4046,24 +4081,39 @@ fn try_lower_mana_spec_outputs(
                     _ => Ok(None),
                 }
             }
-            v2::ValueExpr::CounterCount {
-                subject,
-                kind: v2::CounterKind::Charge,
-            } if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) => match base.as_ref() {
-                v2::ManaSpec::Exact(mc) => {
-                    let Ok(bundle) = lower_v2_mana_bundle(mc) else {
-                        return Ok(None);
-                    };
-                    if bundle.len() == 1 && bundle.get(&ManaType::Colourless) == Some(&1.into()) {
-                        Ok(Some(vec![ManaOutput::CounterBased(
-                            CounterManaYield::SourceChargeCounters,
-                        )]))
-                    } else {
-                        Ok(None)
+            v2::ValueExpr::CounterCount { subject, kind }
+                if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) =>
+            {
+                match base.as_ref() {
+                    v2::ManaSpec::Exact(mc) if *kind == v2::CounterKind::Charge => {
+                        let Ok(bundle) = lower_v2_mana_bundle(mc) else {
+                            return Ok(None);
+                        };
+                        if bundle.len() == 1 && bundle.get(&ManaType::Colourless) == Some(&1.into())
+                        {
+                            Ok(Some(vec![ManaOutput::CounterBased(
+                                CounterManaYield::SourceChargeCounters,
+                            )]))
+                        } else {
+                            Ok(None)
+                        }
                     }
+                    v2::ManaSpec::AnyColor {
+                        amount: v2::ValueExpr::Const(1),
+                        single_color: true,
+                    }
+                    | v2::ManaSpec::ThatColor(v2::ValueExpr::Const(1))
+                    | v2::ManaSpec::ChosenColor(v2::ValueExpr::Const(1)) => {
+                        let Ok(ck) = super::atoms::lower_counter_kind(kind) else {
+                            return Ok(None);
+                        };
+                        Ok(Some(vec![ManaOutput::CounterBased(
+                            CounterManaYield::SourceCountersChosenColor(ck),
+                        )]))
+                    }
+                    _ => Ok(None),
                 }
-                _ => Ok(None),
-            },
+            }
             other_scale => {
                 if let v2::ManaSpec::Exact(mc) = base.as_ref()
                     && let Ok(bundle) = lower_v2_mana_bundle(mc)

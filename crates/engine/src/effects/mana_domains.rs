@@ -270,6 +270,17 @@ impl EffectWindow {
             ManaOutput::TwoColors { .. } => colored_mana(),
             ManaOutput::CounterBased(kind) => match kind {
                 CounterManaYield::RemoveChargeForColor => colored_mana(),
+                CounterManaYield::SourceCountersChosenColor(ck) => {
+                    if self
+                        .characteristics
+                        .permanent_counter_count(source, *ck)
+                        .is_positive()
+                    {
+                        colored_mana()
+                    } else {
+                        BTreeSet::new()
+                    }
+                }
                 CounterManaYield::RemoveCounter { mana_type, .. } => BTreeSet::from([*mana_type]),
                 CounterManaYield::RemoveStorageCounters => BTreeSet::from([ManaType::Colourless]),
                 CounterManaYield::SourceChargeCounters => self

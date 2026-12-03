@@ -15064,7 +15064,10 @@ impl EffectWindow {
             }
             ManaOutput::Triggered(_)
             | ManaOutput::TwoColors { .. }
-            | ManaOutput::CounterBased(CounterManaYield::RemoveChargeForColor)
+            | ManaOutput::CounterBased(
+                CounterManaYield::RemoveChargeForColor
+                | CounterManaYield::SourceCountersChosenColor(_),
+            )
             | ManaOutput::SpecialColor(
                 SpecialColorYield::CommanderColorIdentity
                 | SpecialColorYield::OpponentsLandColors
