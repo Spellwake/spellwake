@@ -12947,7 +12947,7 @@ fn is_chosen_damage_source_filter(
     None
 }
 
-fn lower_turn_prevention_recipient(
+pub(super) fn lower_turn_prevention_recipient(
     target: Option<&v2::SubjectRef>,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
@@ -13166,22 +13166,9 @@ fn try_lower_turn_prevention_spec(
         return Ok(true);
     }
 
-    // Case 1b: `"Prevent all [combat] damage target <spell> would deal this turn"` (e.g. Dromoka's Command).
-    if let Some(src @ v2::SubjectRef::TargetObject { .. }) = source
-        && let Ok((bt @ BodyTarget::Spell { .. }, tc)) = atoms::lower_subject_to_target(src, ctx)
-        && matches!(tc, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1))
-        && let Some(recipient) = lower_turn_prevention_recipient(target, acc, ctx)?
-        && !matches!(recipient, PreventionRecipientSpec::Target)
+    // Cases 1b & 1c: target spell or creatures other than target / self.
+    if replacement::try_lower_scoped_turn_prevention_source(combat_only, source, target, acc, ctx)?
     {
-        acc.register_target(bt, tc)?;
-        acc.push(Instruction::ApplyContinuous(Box::new(
-            ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
-                combat_only,
-                source: PreventionSourceSpec::TargetSpell,
-                recipient,
-                both_directions: false,
-            }),
-        )));
         return Ok(true);
     }
 

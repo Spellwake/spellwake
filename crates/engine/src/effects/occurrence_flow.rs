@@ -4033,6 +4033,11 @@ impl EffectWindow {
                                 .entry(dealer)
                                 .or_default()
                                 .insert(player);
+                            if *kind == crate::damage::DamageKind::Combat {
+                                self.characteristics
+                                    .combat_damage_dealt_to_player_this_turn
+                                    .insert(dealer);
+                            }
                         }
                         let (source_controller, source_types, source_colors, source_subtypes) =
                             if let Some(obj) = before.evaluated.get(dealer) {

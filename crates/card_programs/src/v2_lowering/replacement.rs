@@ -10254,3 +10254,129 @@ pub(crate) fn lower_next_time_replacement_ext(
         "v2:effect-next-time-replacement",
     ))
 }
+
+fn is_plain_creature_filter_with_single_exclude(flt: &v2::ObjectFilter) -> Option<&v2::SubjectRef> {
+    let only_creatures = (flt.any_types == AstCardTypeMask::CREATURE && flt.all_types.is_empty())
+        || (flt.all_types == AstCardTypeMask::CREATURE && flt.any_types.is_empty());
+    if !only_creatures
+        || !flt.forbidden_types.is_empty()
+        || !flt.required_supertypes.is_empty()
+        || !flt.forbidden_supertypes.is_empty()
+        || !flt.subtypes.is_empty()
+        || !flt.forbidden_subtypes.is_empty()
+        || !flt.any_colors.is_empty()
+        || !flt.forbidden_colors.is_empty()
+        || flt.color_arity.is_some()
+        || flt.controller.is_some()
+        || flt.owner.is_some()
+        || !flt.zones.is_empty()
+        || flt.combat.is_some()
+        || flt.tapped.is_some()
+        || flt.token.is_some()
+        || !flt.required_keywords.is_empty()
+        || !flt.forbidden_keywords.is_empty()
+        || !flt.stat_bounds.is_empty()
+        || !flt.flags.is_empty()
+        || flt.any_permanent
+        || flt.any_card
+        || flt.any_spell
+        || flt.is_ability
+    {
+        return None;
+    }
+    match flt.predicates.as_slice() {
+        [v2::FilterPredicate::Exclude(excluded)] => Some(excluded),
+        _ => None,
+    }
+}
+
+/// Lower turn-long damage prevention whose source is either a single target spell
+/// (`TargetSpell`) or `"creatures other than target creature / <self>"`
+/// (`CreaturesOtherThanTarget` / `CreaturesOtherThanAbilitySource`).
+pub(super) fn try_lower_scoped_turn_prevention_source(
+    combat_only: bool,
+    source: Option<&v2::SubjectRef>,
+    target: Option<&v2::SubjectRef>,
+    acc: &mut super::ctx::BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    use spellwake_engine::damage::{
+        PreventionRecipientSpec, PreventionSourceSpec, TurnPreventionSpec,
+    };
+    use spellwake_engine::program::TargetZone;
+
+    // Case 1b: `"Prevent all [combat] damage target <spell> would deal this turn"` (e.g. Dromoka's Command).
+    if let Some(src @ v2::SubjectRef::TargetObject { .. }) = source
+        && let Ok((bt @ BodyTarget::Spell { .. }, tc)) =
+            crate::v2_lowering::atoms::lower_subject_to_target(src, ctx)
+        && matches!(tc, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1))
+        && let Some(recipient) =
+            crate::v2_lowering::effect::lower_turn_prevention_recipient(target, acc, ctx)?
+        && !matches!(recipient, PreventionRecipientSpec::Target)
+    {
+        acc.register_target(bt, tc)?;
+        acc.push(Instruction::ApplyContinuous(Box::new(
+            ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+                combat_only,
+                source: PreventionSourceSpec::TargetSpell,
+                recipient,
+                both_directions: false,
+            }),
+        )));
+        return Ok(true);
+    }
+
+    // Case 1c: `"Prevent all [combat] damage that would be dealt by creatures other than target creature / <self> this turn"`.
+    if let Some(v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt)) =
+        source
+        && let Some(excluded) = is_plain_creature_filter_with_single_exclude(flt)
+    {
+        match excluded {
+            v2::SubjectRef::TargetObject { .. }
+                if let Ok((
+                    bt @ BodyTarget::Object {
+                        zone: TargetZone::Battlefield,
+                        ..
+                    },
+                    tc,
+                )) = crate::v2_lowering::atoms::lower_subject_to_target(excluded, ctx)
+                    && matches!(tc, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)) =>
+            {
+                if let Some(recipient) =
+                    crate::v2_lowering::effect::lower_turn_prevention_recipient(target, acc, ctx)?
+                    && !matches!(recipient, PreventionRecipientSpec::Target)
+                {
+                    acc.register_target(bt, tc)?;
+                    ctx.has_object_target = true;
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+                            combat_only,
+                            source: PreventionSourceSpec::CreaturesOtherThanTarget,
+                            recipient,
+                            both_directions: false,
+                        }),
+                    )));
+                    return Ok(true);
+                }
+            }
+            v2::SubjectRef::SelfObject if !ctx.is_spell_body => {
+                if let Some(recipient) =
+                    crate::v2_lowering::effect::lower_turn_prevention_recipient(target, acc, ctx)?
+                {
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::prevent_damage(TurnPreventionSpec {
+                            combat_only,
+                            source: PreventionSourceSpec::CreaturesOtherThanAbilitySource,
+                            recipient,
+                            both_directions: false,
+                        }),
+                    )));
+                    return Ok(true);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok(false)
+}

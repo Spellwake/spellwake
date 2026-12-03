@@ -56,6 +56,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Angel".to_string(),
         "Army".to_string(),
         "Centaur".to_string(),
+        "Citizen".to_string(),
         "Cleric".to_string(),
         "Construct".to_string(),
         "Demon".to_string(),
@@ -68214,5 +68215,497 @@ fn wave_b32_within_range_per_opponent_attacking_creatures_life_loss() {
         life(&g, ALICE),
         20.into(),
         "Alice must not lose life from Within Range"
+    );
+}
+
+#[test]
+fn wave_b33_terrifying_presence_prevents_combat_damage_from_other_creatures() {
+    let vocab = test_vocab();
+    let terrifying_presence = compile_card(
+        &vocab,
+        "Terrifying Presence",
+        "Instant",
+        Some("{1}{G}"),
+        None,
+        "Prevent all combat damage that would be dealt by creatures other than target creature this turn.",
+    );
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: terrifying_presence,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hill_giant.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hill_giant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+        ],
+        &[],
+    );
+    g = advance_to_next_alice_main(g);
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = pass(&g);
+    }
+    let giant1 = object(&g, 2).id();
+    let giant2 = object(&g, 3).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: giant1,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: giant2,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    while g.turn().expect("turn").position().step != Step::DeclareBlockers {
+        g = pass(&g);
+    }
+    if g.pending_decision().is_some() {
+        g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+    }
+    // Pass priority from Alice to Bob in DeclareBlockers so Bob can cast Terrifying Presence.
+    while !matches!(
+        g.execution().window().phase(),
+        WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == BOB
+    ) {
+        g = pass(&g);
+    }
+    for land_card in [4u64, 5u64] {
+        let land_id = object(&g, land_card).id();
+        let mana_ab = g
+            .execution()
+            .current_characteristics(land_id)
+            .expect("eval")
+            .expect("view")
+            .mana_abilities()
+            .into_iter()
+            .next()
+            .expect("land mana ability");
+        g = advance(
+            &g,
+            BOB,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: mana_ab,
+            },
+        )
+        .into_state();
+    }
+    let tp_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: tp_id,
+            target: Some(TargetRef::Object(giant1)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        g = pass(&g);
+    }
+    assert_eq!(
+        life(&g, BOB),
+        17.into(),
+        "Bob must take exactly 3 combat damage from targeted giant1 (giant2 prevented): 20 -> 17"
+    );
+}
+
+#[test]
+fn wave_b33_flame_sweep_deals_damage_except_own_flyers() {
+    let vocab = test_vocab();
+    let flame_sweep = compile_card(
+        &vocab,
+        "Flame Sweep",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "Flame Sweep deals 2 damage to each creature except for creatures you control with flying.",
+    );
+    let flyer = compile_card(
+        &vocab,
+        "Wind Drake",
+        "Creature — Bird",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let courser = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature — Centaur",
+        Some("{2}{G}"),
+        Some(("2", "3")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flame_sweep,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: flyer.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: flyer,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: courser,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3)],
+    );
+    let fs_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: fs_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Alice's creature with flying must survive Flame Sweep"
+    );
+    assert_eq!(
+        g.execution().battlefield_marked_damage(object(&g, 2).id()),
+        Some(0.into()),
+        "Alice's creature with flying must take 0 damage from Flame Sweep"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Alice's creature without flying must take 2 damage and die"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's creature with flying must still take 2 damage and die"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Battlefield,
+        "Bob's 2/3 non-flyer survives 2 damage"
+    );
+    assert_eq!(
+        g.execution().battlefield_marked_damage(object(&g, 5).id()),
+        Some(2.into()),
+        "Bob's 2/3 non-flyer must take 2 damage from Flame Sweep"
+    );
+}
+
+#[test]
+fn wave_b33_indulge_excess_counts_creatures_dealt_combat_damage_to_player() {
+    let vocab = test_vocab();
+    let indulge_excess_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-000000000001".to_string()),
+        name: "Indulge // Excess".to_string(),
+        layout: "split".to_string(),
+        faces: vec![
+            CatalogFace {
+                name: "Indulge".to_string(),
+                type_line: Some("Sorcery".to_string()),
+                oracle_text: Some(
+                    "Whenever a creature you control attacks this turn, create a 1/1 green and white Citizen creature token that's tapped and attacking."
+                        .to_string(),
+                ),
+                mana_cost: Some("{1}{W}".to_string()),
+                power: None,
+                toughness: None,
+            },
+            CatalogFace {
+                name: "Excess".to_string(),
+                type_line: Some("Sorcery".to_string()),
+                oracle_text: Some(
+                    "Aftermath (Cast this spell only from your graveyard. Then exile it.)\nCreate a Treasure token for each creature you controlled that dealt combat damage to a player this turn."
+                        .to_string(),
+                ),
+                mana_cost: Some("{1}{R}{G}".to_string()),
+                power: None,
+                toughness: None,
+            },
+        ],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let excess = compile_v2_with_reason(&indulge_excess_card, &vocab)
+        .unwrap_or_else(|e| panic!("failed to compile Indulge // Excess: {e:?}"));
+    excess
+        .validate(&vocab)
+        .unwrap_or_else(|e| panic!("failed to validate Indulge // Excess: {e:?}"));
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let blocker = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature — Centaur",
+        Some("{2}{G}"),
+        Some(("2", "3")),
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: excess,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: blocker,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[],
+    );
+    g = advance_to_next_alice_main(g);
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = pass(&g);
+    }
+    let bear_unblocked = object(&g, 2).id();
+    let bear_blocked = object(&g, 3).id();
+    let bob_blocker = object(&g, 5).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: bear_unblocked,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: bear_blocked,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    while g.turn().expect("turn").position().step != Step::DeclareBlockers {
+        g = pass(&g);
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: bob_blocker,
+            attacker: bear_blocked,
+        }]),
+    );
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        g = pass(&g);
+    }
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Bob took 2 combat damage from bear_unblocked"
+    );
+
+    for land_card in [6u64, 7u64, 8u64] {
+        let land_id = object(&g, land_card).id();
+        let mana_ab = g
+            .execution()
+            .current_characteristics(land_id)
+            .expect("eval")
+            .expect("view")
+            .mana_abilities()
+            .into_iter()
+            .next()
+            .expect("land mana ability");
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: mana_ab,
+            },
+        )
+        .into_state();
+    }
+    let excess_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: excess_id,
+            target: None,
+            payment: CastingPayment {
+                split_half: Some(spellwake_engine::program::SplitHalf::Right),
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let tokens = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| {
+            o.zone() == ObjectZone::Battlefield && o.controller() == Some(ALICE) && o.is_token()
+        })
+        .count();
+    assert_eq!(
+        tokens, 1,
+        "Excess must create exactly 1 Treasure token (only bear_unblocked dealt combat damage to a player)"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Exile,
+        "Aftermath spell Excess must be exiled after resolving from graveyard"
     );
 }
