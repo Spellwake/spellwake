@@ -6818,12 +6818,6 @@ fn try_split_conjunctive_exclude_factors(
     {
         return None;
     }
-    if (ex.flags.contains(v2::FilterFlags::ENCHANTED)
-        || ex.flags.contains(v2::FilterFlags::EQUIPPED))
-        && (!ex.all_types.is_empty() || !ex.any_types.is_empty())
-    {
-        return None;
-    }
 
     let guaranteed_type_bits = clause.required_types.bits()
         | if clause.any_types.bits().count_ones() == 1 {
