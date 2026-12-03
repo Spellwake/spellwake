@@ -70,6 +70,34 @@ pub(crate) fn lower_token_creation(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if controller == v2::PlayerRef::EachPlayer
+        && !ctx.in_loop_player
+        && ctx.per_player_life_paid_track.is_some()
+        && matches!(
+            count,
+            v2::ValueExpr::PriorActionCount(v2::PriorActionKind::LifeLostThisWay)
+        )
+    {
+        let prev_loop = ctx.in_loop_player;
+        ctx.in_loop_player = true;
+        let mut sub_acc = BodyAcc::new();
+        let res = lower_token_creation(
+            v2::PlayerRef::ThatPlayer,
+            count,
+            spec,
+            modifiers,
+            &mut sub_acc,
+            ctx,
+        );
+        ctx.in_loop_player = prev_loop;
+        res?;
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+            bind_player: BindingId::LOOP_PLAYER,
+            body: Box::new(ExecutableBody::new(BodyTarget::None, sub_acc.instructions)),
+        });
+        return Ok(());
+    }
     match spec {
         v2::TokenSpec::CopyOf { source, exceptions } => lower_copy_object_inner(
             controller, source, count, modifiers, exceptions, false, acc, ctx,

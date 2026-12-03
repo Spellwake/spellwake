@@ -13628,3 +13628,184 @@ pub(super) fn rewrite_offer_cost_effects(
         })
         .collect()
 }
+
+/// Lower `[StartingWith(start_player, [Optional(EachPlayer, [MutatePlayer(EachPlayer, PayCost(PayAnyAmountLife))])]), RepeatProcess(until: Not(PlayerPaysCost(AnyPlayer, PayAnyAmountLife)))]`
+/// (e.g. Plague of Vermin): resets a per-player cumulative life-paid track, then loops in turn order
+/// starting with `start_player` prompting each player to pay 0..=max(0, life) until a full round
+/// completes with no player paying life. Records `ctx.per_player_life_paid_track` for follow-up
+/// `PriorActionCount(LifeLostThisWay)` expressions.
+pub(crate) fn try_lower_repeat_starting_with_pay_life_loop(
+    process: &[v2::Effect],
+    until_cond: &v2::ConditionExpr,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let v2::ConditionExpr::Not(inner_until) = until_cond else {
+        return Ok(false);
+    };
+    if !matches!(
+        inner_until.as_ref(),
+        v2::ConditionExpr::PlayerPaysCost {
+            player: v2::PlayerRef::AnyPlayer,
+            cost,
+            scale: None,
+        } if matches!(cost.as_ref(), v2::Cost::PayAnyAmountLife)
+    ) {
+        return Ok(false);
+    }
+    let [
+        v2::Effect::StartingWith {
+            player: start_player,
+            body: start_body,
+        },
+    ] = process
+    else {
+        return Ok(false);
+    };
+    let [
+        v2::Effect::Optional {
+            actor: v2::PlayerRef::EachPlayer,
+            body: opt_body,
+        },
+    ] = start_body.as_slice()
+    else {
+        return Ok(false);
+    };
+    let [
+        v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::EachPlayer,
+            mutation: v2::PlayerMutation::PayCost(v2::Cost::PayAnyAmountLife),
+            duration: v2::Duration::Instant,
+        },
+    ] = opt_body.as_slice()
+    else {
+        return Ok(false);
+    };
+    let players_order = match start_player {
+        v2::PlayerRef::You => PlayerSelector::Union(vec![
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            PlayerSelector::Group(AffectedPlayers::EachOpponent),
+        ]),
+        v2::PlayerRef::ActivePlayer => PlayerSelector::Group(AffectedPlayers::EachPlayer),
+        _ => return Ok(false),
+    };
+
+    let track_id = ctx.alloc_binding()?;
+    let player_track_name = format!("v2:bid_life_paid:{}", track_id.0);
+    let round_track_name = format!("v2:bid_life_round:{}", track_id.0);
+    let loop_ps = PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer);
+    let player_track_key = spellwake_engine::toolbox::StateTrackKeySpec {
+        scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(loop_ps.clone())),
+        name: player_track_name.clone(),
+    };
+    let round_track_key = spellwake_engine::toolbox::StateTrackKeySpec {
+        scope: spellwake_engine::toolbox::StateTrackScope::Global,
+        name: round_track_name,
+    };
+
+    // Reset per-player cumulative track before the bidding loop so repeat casts start fresh.
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::UpdateStateTrack {
+                key: Box::new(player_track_key.clone()),
+                op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                    EngineValueExpr::literal(0),
+                )),
+            }],
+        )),
+    });
+
+    // Per-player step: choose 0..=max(0, life); if > 0, pay that much life and accumulate tracks.
+    let choice_slot = ctx.alloc_binding()?;
+    let life_expr =
+        EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerLife(ResolvingPlayer::LoopPlayer));
+    let max_life_expr = EngineValueExpr::conditional(
+        life_expr.clone(),
+        Comparison::Greater,
+        EngineValueExpr::literal(0),
+        life_expr,
+        EngineValueExpr::literal(0),
+    );
+    let mut per_player_ops = Vec::with_capacity(5);
+    per_player_ops.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser: loop_ps.clone(),
+        domain: PromptDomain::Number {
+            min: Box::new(EngineValueExpr::literal(0)),
+            max: Box::new(max_life_expr),
+        },
+        category: ChoiceCategory::Generic,
+        bind_to: choice_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: true,
+        option_branches: Vec::new(),
+    })));
+    let branch_idx = per_player_ops.len();
+    per_player_ops.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+            spellwake_engine::program::ResolutionCondition {
+                left: EngineValueExpr::BoundInt(choice_slot),
+                comparison: Comparison::Greater,
+                right: EngineValueExpr::literal(0),
+            },
+        ))),
+        destination: 0,
+    });
+    let mut pay_spec = AdjustLifeSpec::pay(loop_ps, EngineValueExpr::BoundInt(choice_slot));
+    pay_spec.bind_amount = Some(choice_slot);
+    per_player_ops.push(Instruction::AdjustLife(Box::new(pay_spec)));
+    per_player_ops.push(Instruction::UpdateStateTrack {
+        key: Box::new(player_track_key),
+        op: spellwake_engine::toolbox::StateTrackOp::AddInt(Box::new(EngineValueExpr::BoundInt(
+            choice_slot,
+        ))),
+    });
+    per_player_ops.push(Instruction::UpdateStateTrack {
+        key: Box::new(round_track_key.clone()),
+        op: spellwake_engine::toolbox::StateTrackOp::AddInt(Box::new(EngineValueExpr::BoundInt(
+            choice_slot,
+        ))),
+    });
+    let end_idx = per_player_ops.len();
+    if let Instruction::BranchCondition { destination, .. } = &mut per_player_ops[branch_idx] {
+        *destination = end_idx;
+    }
+
+    let round_body = ExecutableBody::new(
+        BodyTarget::None,
+        vec![
+            Instruction::UpdateStateTrack {
+                key: Box::new(round_track_key.clone()),
+                op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(
+                    EngineValueExpr::literal(0),
+                )),
+            },
+            Instruction::ForEachPlayerQuery {
+                selector: Box::new(players_order),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(ExecutableBody::new(BodyTarget::None, per_player_ops)),
+            },
+        ],
+    );
+    acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+        body: round_body,
+        count: None,
+        continue_if: Some(EngineConditionExpr::Resolution(Box::new(
+            spellwake_engine::program::ResolutionCondition {
+                left: EngineValueExpr::StateTrackInt(Box::new(round_track_key)),
+                comparison: Comparison::Greater,
+                right: EngineValueExpr::literal(0),
+            },
+        ))),
+        check_before_first: false,
+        optional_repeat_by: None,
+        reset_continue_slot: None,
+        max_iterations: 256,
+        completed_iterations: 0,
+    })));
+    ctx.per_player_life_paid_track = Some(player_track_name);
+    Ok(true)
+}

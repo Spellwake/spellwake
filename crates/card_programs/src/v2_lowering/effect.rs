@@ -10846,20 +10846,7 @@ fn can_record_optional_succeeded(actor: v2::PlayerRef, ctx: &LowerCtx<'_>) -> bo
     !matches!(
         actor,
         v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyOtherPlayer
-    ) && (ctx.in_loop_player
-        || !matches!(
-            actor,
-            v2::PlayerRef::EachPlayer
-                | v2::PlayerRef::EachOpponent
-                | v2::PlayerRef::EachOtherPlayer
-                | v2::PlayerRef::EachOtherOpponent
-                | v2::PlayerRef::ThatPlayersOpponents
-                | v2::PlayerRef::ItsControllersOpponents
-                | v2::PlayerRef::Targeted {
-                    count: v2::PlayerTargetCount::AnyNumber,
-                    ..
-                }
-        ))
+    ) && (ctx.in_loop_player || !atoms::is_multi_player_optional_actor(actor))
 }
 
 fn lower_optional_with_if_previous(
@@ -16556,23 +16543,7 @@ fn lower_optional_core(
         }
         return lower_offer_any_player(actor, body, None, None, acc, ctx);
     }
-    if !ctx.in_loop_player
-        && matches!(
-            actor,
-            v2::PlayerRef::EachPlayer
-                | v2::PlayerRef::EachOpponent
-                | v2::PlayerRef::EachOtherPlayer
-                | v2::PlayerRef::EachOtherOpponent
-                | v2::PlayerRef::ThatPlayersOpponents
-                | v2::PlayerRef::ItsControllersOpponents
-                | v2::PlayerRef::Targeted {
-                    count: v2::PlayerTargetCount::AnyNumber,
-                    ..
-                }
-                | v2::PlayerRef::ThosePlayers
-                | v2::PlayerRef::ThoseOpponents
-        )
-    {
+    if !ctx.in_loop_player && atoms::is_multi_player_optional_actor(actor) {
         if record_succeeded {
             return Err(LoweringError::Unsupported(
                 "v2:optional-nested-control-flow",
@@ -29635,6 +29606,8 @@ fn try_lower_repeat_process_segment(
                 if try_lower_repeat_exile_until_hand_or_duplicate_name(
                     process, until_cond, acc, ctx,
                 )? || zone_op::try_lower_repeat_exiled_pool_round_robin(
+                    process, until_cond, acc, ctx,
+                )? || mutation::try_lower_repeat_starting_with_pay_life_loop(
                     process, until_cond, acc, ctx,
                 )? {
                     return Ok(Some(k + 1));

@@ -86541,3 +86541,275 @@ fn wave_a40_close_encounter_choose_battlefield_or_warped_exile_creature() {
         "Bob's 6/5 dies to 5 damage equal to the warped 5/5 creature card's power in exile"
     );
 }
+
+// ===========================================================================
+// Wave B44: OpponentMaxCount hand stat (Adamaro) and StartingWith +
+// RepeatProcess life-bidding loop (Plague of Vermin)
+// ===========================================================================
+
+#[test]
+fn wave_b44_adamaro_opponent_max_hand_size_cda() {
+    let vocab = test_vocab();
+    let adamaro = compile_card(
+        &vocab,
+        "Adamaro, First to Desire",
+        "Legendary Creature — Spirit",
+        Some("{1}{R}{R}"),
+        Some(("*", "*")),
+        "Adamaro's power and toughness are each equal to the number of cards in the hand of the opponent with the most cards in hand.",
+    );
+
+    let draw_spell = compile_card(
+        &vocab,
+        "Test Draw",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Target player draws a card.",
+    );
+    let filler = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: adamaro,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: draw_spell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: filler,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+    );
+
+    assert_eq!(hand_count(&g, BOB), 4, "Bob starts with 4 cards in hand");
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let adamaro_id = object(&g, 1).id();
+    let adamaro_eval = eval.get(adamaro_id).expect("Adamaro evaluated");
+    assert_eq!(
+        adamaro_eval
+            .power_toughness
+            .as_ref()
+            .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone())),
+        Some((4.into(), 4.into())),
+        "Adamaro must be 4/4 when opponent has 4 cards in hand"
+    );
+
+    // Bob draws a 5th card -> Adamaro dynamically becomes 5/5.
+    let draw2 = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: draw2,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(hand_count(&g, BOB), 5);
+    let eval2 = g.execution().evaluated_characteristics().expect("eval2");
+    let adamaro_eval2 = eval2.get(adamaro_id).expect("Adamaro evaluated after draw");
+    assert_eq!(
+        adamaro_eval2
+            .power_toughness
+            .as_ref()
+            .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone())),
+        Some((5.into(), 5.into())),
+        "Adamaro must dynamically update to 5/5 when opponent draws to 5 cards"
+    );
+}
+
+#[test]
+fn wave_b44_plague_of_vermin_life_bidding_repeat_loop() {
+    let vocab = test_vocab();
+    let plague = compile_card(
+        &vocab,
+        "Plague of Vermin",
+        "Sorcery",
+        Some("{6}{B}"),
+        None,
+        "Starting with you, each player may pay any amount of life. Repeat this process until no one pays life. Each player creates a 1/1 black Rat creature token for each 1 life they paid this way.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: plague,
+        }],
+        &[(ALICE, ManaType::Black, 7)],
+    );
+
+    let plague_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: plague_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 7)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Round 1: Alice pays 2, Bob pays 3.
+    let p1 = g.pending_decision().expect("Round 1 Alice prompt");
+    assert_eq!(
+        p1.chooser(),
+        ALICE,
+        "Bidding must start with controller (Alice)"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(2.into())),
+    );
+    assert_eq!(life(&g, ALICE), 18.into(), "Alice paid 2 life in Round 1");
+
+    let p2 = g.pending_decision().expect("Round 1 Bob prompt");
+    assert_eq!(p2.chooser(), BOB, "Bob must bid second in Round 1");
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(3.into())),
+    );
+    assert_eq!(life(&g, BOB), 17.into(), "Bob paid 3 life in Round 1");
+
+    // Round 2 (since someone paid in Round 1): Alice pays 1, Bob pays 0.
+    let p3 = g.pending_decision().expect("Round 2 Alice prompt");
+    assert_eq!(p3.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(1.into())),
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        17.into(),
+        "Alice paid 1 more life in Round 2"
+    );
+
+    let p4 = g.pending_decision().expect("Round 2 Bob prompt");
+    assert_eq!(p4.chooser(), BOB);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(0.into())),
+    );
+    assert_eq!(life(&g, BOB), 17.into(), "Bob declined (0 life) in Round 2");
+
+    // Round 3 (since Alice paid in Round 2): Alice pays 0, Bob pays 0 -> loop ends!
+    let p5 = g.pending_decision().expect("Round 3 Alice prompt");
+    assert_eq!(p5.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(0.into())),
+    );
+
+    let p6 = g.pending_decision().expect("Round 3 Bob prompt");
+    assert_eq!(p6.chooser(), BOB);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(0.into())),
+    );
+
+    // Drain any simultaneous-entry TimestampOrder decisions for the created Rat token batches.
+    while let Some(dec) = g.pending_decision() {
+        match dec.frame() {
+            RuleFrame::TimestampOrder(order) => {
+                let members: Vec<_> = order.members().iter().map(|m| m.member).collect();
+                g = reply(&g, DecisionReply::TimestampOrder(members));
+            }
+            other => panic!("Unexpected pending decision after bidding loop ended: {other:?}"),
+        }
+    }
+    assert_eq!(life(&g, ALICE), 17.into());
+    assert_eq!(life(&g, BOB), 17.into());
+
+    // Count 1/1 black Rat tokens controlled by Alice (2 + 1 = 3) and Bob (3 + 0 = 3).
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval after Plague of Vermin");
+    let alice_rats: Vec<_> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
+        .filter_map(|o| eval.get(o.id()))
+        .filter(|c| c.controller == Some(ALICE))
+        .collect();
+    let bob_rats: Vec<_> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
+        .filter_map(|o| eval.get(o.id()))
+        .filter(|c| c.controller == Some(BOB))
+        .collect();
+
+    assert_eq!(
+        alice_rats.len(),
+        3,
+        "Alice must create 3 Rat tokens (2 + 1 life paid)"
+    );
+    assert_eq!(
+        bob_rats.len(),
+        3,
+        "Bob must create 3 Rat tokens (3 + 0 life paid)"
+    );
+    for rat in alice_rats.iter().chain(bob_rats.iter()) {
+        assert_eq!(
+            rat.power_toughness
+                .as_ref()
+                .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone())),
+            Some((1.into(), 1.into())),
+            "Each Rat token must be 1/1"
+        );
+    }
+}

@@ -70,6 +70,7 @@ pub(crate) struct LowerCtx<'a> {
     pub in_loop_object: Option<BindingId>,
     pub bound_x_slot: Option<BindingId>,
     pub last_moved_binding: Option<BindingId>,
+    pub per_player_life_paid_track: Option<String>,
     /// Most recent binding of cards moved into a player's hand (survives subsequent "put the rest into your graveyard" moves).
     pub last_put_into_hand_binding: Option<BindingId>,
     pub last_unchosen_binding: Option<BindingId>,
@@ -278,6 +279,7 @@ impl<'a> LowerCtx<'a> {
             in_loop_object: None,
             bound_x_slot: None,
             last_moved_binding: None,
+            per_player_life_paid_track: None,
             last_put_into_hand_binding: None,
             last_unchosen_binding: None,
             source_is_aura: false,
