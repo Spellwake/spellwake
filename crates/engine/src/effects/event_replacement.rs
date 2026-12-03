@@ -1144,10 +1144,10 @@ impl EffectWindow {
         rep: &EventBodyReplacement,
         cause: EventCause,
         append: &mut RulesJournal,
-    ) -> Result<Option<crate::program::PublicZoneDestination>, EffectError> {
+    ) -> Result<(Option<crate::program::PublicZoneDestination>, bool), EffectError> {
         let key = (rep.source, rep.ability);
         if !self.active_event_replacements.insert(key) {
-            return Ok(None);
+            return Ok((None, false));
         }
         let result =
             self.run_inline_replacement_body_with_redirect(rep, None, None, None, cause, append);
@@ -2938,7 +2938,7 @@ impl EffectWindow {
         event_amount: Option<&RulesInteger>,
         cause: EventCause,
         append: &mut RulesJournal,
-    ) -> Result<Option<crate::program::PublicZoneDestination>, EffectError> {
+    ) -> Result<(Option<crate::program::PublicZoneDestination>, bool), EffectError> {
         let mut inline_env = InlineReplacementEnv {
             subject,
             target,
@@ -2960,7 +2960,10 @@ impl EffectWindow {
             &mut inline_env,
             &mut steps,
         )?;
-        Ok(inline_env.entry_redirect)
+        Ok((
+            inline_env.entry_redirect,
+            inline_env.last_action_count.is_some_and(|n| n > 0),
+        ))
     }
 
     #[allow(clippy::too_many_arguments)]

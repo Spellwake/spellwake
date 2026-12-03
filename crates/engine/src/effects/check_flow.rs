@@ -1354,6 +1354,7 @@ impl EffectWindow {
         }
         body.permanent_target_bounds()
             .or_else(|| body.ordered_any_target_bounds())
+            .or_else(|| body.is_up_to_one_target().then_some((0, 1)))
     }
 
     fn has_legal_multi_target_pair(
