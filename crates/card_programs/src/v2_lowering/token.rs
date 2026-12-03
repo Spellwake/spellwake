@@ -1857,10 +1857,23 @@ fn apply_copy_exceptions_to_token_copy(
                     CopyPtTransform::HalfRoundDown
                 });
             }
-            v2::CopyException::TotalPowerToughnessOf(_) => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:token-copy-total-power-toughness-of",
-                ));
+            v2::CopyException::TotalPowerToughnessOf(subj) => {
+                if matches!(
+                    subj.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::ThoseCreatures
+                            | v2::AnaphoraRef::Them
+                            | v2::AnaphoraRef::ThosePermanents
+                    )
+                ) && let Some(pool_slot) =
+                    ctx.resolve_one_of_them_binding().or(ctx.last_moved_binding)
+                {
+                    spec.mod_ext.pt_transform = Some(CopyPtTransform::TotalOfBinding(pool_slot));
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:token-copy-total-power-toughness-of",
+                    ));
+                }
             }
             v2::CopyException::StartingLoyalty(val_expr) => {
                 let Some(n) = value::lower_value_const(val_expr) else {

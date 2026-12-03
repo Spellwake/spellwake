@@ -2331,6 +2331,7 @@ pub enum CastTimingRestriction {
     Sorcery,
     DuringCombat,
     DuringCombatBeforeBlockers,
+    BeforeAttackersDeclared,
     BeforeCombatDamage,
     DuringCombatAfterBlockers,
     DuringDeclareAttackers,
@@ -2378,6 +2379,7 @@ impl CastTimingRestriction {
             Self::Sorcery
             | Self::DuringCombat
             | Self::DuringCombatBeforeBlockers
+            | Self::BeforeAttackersDeclared
             | Self::BeforeCombatDamage
             | Self::DuringCombatAfterBlockers
             | Self::DuringDeclareAttackers
@@ -2469,11 +2471,12 @@ pub enum AttackRequirement {
     /// (Left or Right) and planeswalkers controlled by that opponent (Pramikon, Mystic Barrier).
     AttackOnlyChosenDirection,
 }
-/// A resolving attack trigger alters declaration choices for this combat.
+/// A resolving effect alters combat declaration chooser rules for this combat or turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockDeclarationRule {
     EachOpponentOneBlocker,
     ControllerChooses,
+    ControllerChoosesAttackers,
 }
 /// Recipients of a resolving instruction that grants protection from one chosen color.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -309,7 +309,12 @@ impl EffectWindow {
                 .collect();
         Ok(
             BlockersDecision::new(self.revision, actor, attackers, choices, minimums)
-                .chosen_by(combat.blocking_chooser.unwrap_or(actor))
+                .chosen_by(
+                    combat
+                        .blocking_chooser
+                        .or(self.turn_blocking_chooser)
+                        .unwrap_or(actor),
+                )
                 .with_single_blocker(single_blocker)
                 .with_max_blockers(max_blockers)
                 .with_at_most_one_blocker(at_most_one_blocker)

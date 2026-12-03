@@ -772,21 +772,25 @@ impl EffectWindow {
                     |_, _, _| Ok(vec![RulesOccurrence::DamageEffectCreated(created.clone())]),
                 )?;
             }
-            ContinuousPayload::BlockDeclarations(rule) => {
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)?;
-                if let Some(combat) = &mut self.combat {
-                    match rule {
-                        crate::program::BlockDeclarationRule::EachOpponentOneBlocker => {
-                            combat.one_blocker_for.extend(opponents)
-                        }
-                        crate::program::BlockDeclarationRule::ControllerChooses => {
-                            combat.blocking_chooser = Some(controller)
-                        }
+            ContinuousPayload::BlockDeclarations(rule) => match rule {
+                crate::program::BlockDeclarationRule::EachOpponentOneBlocker => {
+                    let opponents = self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?;
+                    if let Some(combat) = &mut self.combat {
+                        combat.one_blocker_for.extend(opponents);
                     }
                 }
-            }
+                crate::program::BlockDeclarationRule::ControllerChooses => {
+                    self.turn_blocking_chooser = Some(controller);
+                    if let Some(combat) = &mut self.combat {
+                        combat.blocking_chooser = Some(controller);
+                    }
+                }
+                crate::program::BlockDeclarationRule::ControllerChoosesAttackers => {
+                    self.turn_attacking_chooser = Some(controller);
+                }
+            },
             ContinuousPayload::ChosenColorProtection { recipients } => {
                 use crate::characteristics::Color;
                 let vote_colors = self.resolution_cursor_mut().map_or(

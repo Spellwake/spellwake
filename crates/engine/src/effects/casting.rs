@@ -5421,6 +5421,16 @@ impl EffectWindow {
                 step,
                 Some(Step::BeginningCombat | Step::DeclareAttackers)
             )),
+            R::BeforeAttackersDeclared => Ok(matches!(
+                step,
+                Some(
+                    Step::Untap
+                        | Step::Upkeep
+                        | Step::Draw
+                        | Step::PrecombatMain
+                        | Step::BeginningCombat
+                )
+            )),
             R::BeforeCombatDamage => Ok(matches!(
                 step,
                 Some(

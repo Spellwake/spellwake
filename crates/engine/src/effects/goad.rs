@@ -489,7 +489,7 @@ impl EffectWindow {
                         must_attack_controller,
                     } => {
                         if let Some(controller) = p.controller
-                            && controller != frame.chooser()
+                            && controller != self.window.active_player()
                         {
                             frame
                                 .must_attack_with_at_least_one
@@ -562,7 +562,7 @@ impl EffectWindow {
         if !active_directions.is_empty() {
             let at = seats
                 .iter()
-                .position(|player| *player == frame.chooser())
+                .position(|player| *player == self.window.active_player())
                 .ok_or(EffectError::InconsistentProgram)?;
             for direction in &active_directions {
                 let nearest = (1..seats.len())

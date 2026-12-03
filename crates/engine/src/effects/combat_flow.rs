@@ -567,7 +567,8 @@ impl EffectWindow {
             .filter(|view| view.has_type(CardType::Battle))
             .map(|view| view.object)
             .collect();
-        let mut frame = AttackersDecision::new(revision, player, eligible, defenders)
+        let attacker_chooser = self.turn_attacking_chooser.unwrap_or(player);
+        let mut frame = AttackersDecision::new(revision, attacker_chooser, eligible, defenders)
             .with_planeswalkers(planeswalkers)
             .with_battles(battles);
         if self.window.active_participant().is_some() {
@@ -1425,13 +1426,14 @@ impl EffectWindow {
             (CombatDecision::Attackers(bound), DecisionReply::DeclareAttackers(mut selected)) => {
                 bound.validate_bands(&selected, &bands)?;
                 self.require_combat_work(turn, TurnWork::DeclareAttackers)?;
-                if actor != self.window.active_player() || self.combat.is_some() {
+                let attacking_player = self.window.active_player();
+                if actor != bound.chooser() || self.combat.is_some() {
                     return Err(CombatError::InvalidContext.into());
                 }
-                let eligible = self.eligible_attackers(actor)?;
+                let eligible = self.eligible_attackers(attacking_player)?;
                 let defenders = self
                     .combat_rules
-                    .opponents(self.window.participants(), actor)?;
+                    .opponents(self.window.participants(), attacking_player)?;
                 let mut seen = BTreeSet::new();
                 for declaration in &selected {
                     if !seen.insert(declaration.attacker) {
@@ -1576,9 +1578,11 @@ impl EffectWindow {
                     })
                     .map(|declaration| declaration.attacker)
                     .collect();
-                let (window, changes) =
-                    self.window
-                        .record_declaration_taps(self.window.revision(), actor, &objects)?;
+                let (window, changes) = self.window.record_declaration_taps(
+                    self.window.revision(),
+                    attacking_player,
+                    &objects,
+                )?;
                 let mut next = self.clone();
                 next.revision = revision;
                 next.window = window;
@@ -1591,7 +1595,7 @@ impl EffectWindow {
                     next.emit_from(
                         EventCause::AttackTaps {
                             position: turn.position(),
-                            actor,
+                            actor: attacking_player,
                         },
                         &before_taps,
                         Some(turn),
@@ -1632,19 +1636,26 @@ impl EffectWindow {
                     if only_extra_costs {
                         let cause = EventCause::AttackCostPaid {
                             position: turn.position(),
-                            player: actor,
+                            player: attacking_player,
                         };
                         let declared: BTreeSet<ObjectId> =
                             selected.iter().map(|a| a.attacker).collect();
                         next.pay_combat_extra_costs(
-                            actor,
+                            attacking_player,
                             &cost.extra_costs,
                             &declared,
                             &cause,
                             Some(turn),
                             &mut append,
                         )?;
-                        return next.finish_paid_attack(actor, selected, bands, taps, turn, append);
+                        return next.finish_paid_attack(
+                            attacking_player,
+                            selected,
+                            bands,
+                            taps,
+                            turn,
+                            append,
+                        );
                     }
                     let mut offered = bound.at_revision(revision);
                     offered.payment = Some(cost);
@@ -1670,7 +1681,7 @@ impl EffectWindow {
                     }));
                     return Ok(next.await_attack_payment(frame, append));
                 }
-                next.finish_paid_attack(actor, selected, bands, taps, turn, append)
+                next.finish_paid_attack(attacking_player, selected, bands, taps, turn, append)
             }
             (CombatDecision::Blockers(bound), DecisionReply::DeclareBlockers(mut selected)) => {
                 self.require_combat_work(turn, TurnWork::DeclareBlockers)?;

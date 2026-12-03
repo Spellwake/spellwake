@@ -81837,3 +81837,604 @@ fn wave_b40_protection_from_ring_bearers_lord_of_the_nazgul() {
         Step::DeclareBlockers
     );
 }
+
+#[test]
+fn wave_c43_master_warcraft_controls_attackers_and_blockers() {
+    let vocab = test_vocab();
+    let master_warcraft = compile_card(
+        &vocab,
+        "Master Warcraft",
+        "Instant",
+        Some("{2}{R/W}{R/W}"),
+        None,
+        "Cast this spell only before attackers are declared.\nYou choose which creatures attack this turn.\nYou choose which creatures block this turn and how those creatures block.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "Haste",
+    );
+    let elf = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature \u{2014} Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    // Bob casts Master Warcraft during Alice's Precombat Main (before combat exists).
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: master_warcraft,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: elf,
+            },
+        ],
+        &[(BOB, ManaType::Red, 4)],
+    );
+    let mw_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let elf_id = object(&g, 4).id();
+
+    // Alice passes priority in Precombat Main so Bob can cast Master Warcraft.
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: mw_id,
+            target: None,
+            payment: CastingPayment {
+                hybrid_choices: vec![
+                    spellwake_engine::mana::HybridSide::First,
+                    spellwake_engine::mana::HybridSide::First,
+                ],
+                mana: pay_mana(&[(ManaType::Red, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Advance into DeclareAttackers: Bob (not active player Alice) must be the chooser!
+    for _ in 0..20 {
+        if g.pending_decision().is_some() {
+            break;
+        }
+        g = pass(&g);
+    }
+    let pending = g
+        .pending_decision()
+        .expect("expected DeclareAttackers decision");
+    assert_eq!(
+        g.execution().window().active_player(),
+        ALICE,
+        "DeclareAttackers must still be during Alice's turn"
+    );
+    assert_eq!(
+        pending.chooser(),
+        BOB,
+        "Master Warcraft controller (Bob) must choose which of Alice's creatures attack"
+    );
+    assert!(matches!(
+        pending.frame(),
+        RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_))
+    ));
+
+    // Bob forces Alice's 2/2 Bear to attack Bob and holds back Alice's 3/3 Hill Giant.
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(true),
+        "declared attacker must tap under Alice's control"
+    );
+    assert_eq!(
+        object(&g, 3).tapped(),
+        Some(false),
+        "non-attacking Hill Giant must remain untapped"
+    );
+
+    // Advance into DeclareBlockers: Bob must also be the blocker chooser and blocks Bear with Elf.
+    for _ in 0..20 {
+        if g.pending_decision().is_some() {
+            break;
+        }
+        g = pass(&g);
+    }
+    let blk_pending = g
+        .pending_decision()
+        .expect("expected DeclareBlockers decision");
+    assert_eq!(
+        blk_pending.chooser(),
+        BOB,
+        "Master Warcraft controller (Bob) must choose blockers"
+    );
+    assert!(matches!(
+        blk_pending.frame(),
+        RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_))
+    ));
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: elf_id,
+            attacker: bear_id,
+        }]),
+    );
+    assert!(
+        g.execution()
+            .combat()
+            .is_some_and(|c| c.blockers().any(|b| b.combatant().object() == elf_id)),
+        "Bob's Elf must be declared blocking Alice's Bear"
+    );
+}
+
+#[test]
+fn wave_c43_benthic_anomaly_token_copy_sums_chosen_creatures_pt() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c43-benthic".to_string(),
+            [0u8; 32],
+            ["Beast", "Drake", "Eldrazi", "Serpent"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let benthic = compile_card(
+        &vocab,
+        "Benthic Anomaly",
+        "Creature \u{2014} Eldrazi Serpent",
+        Some("{6}{U}"),
+        Some(("7", "8")),
+        "Devoid (This card has no color.)\nWhen you cast this spell, for each opponent, choose a creature that player controls. Create a token that's a copy of one of those creatures, except its power is equal to the total power of those creatures, its toughness is equal to the total toughness of those creatures, and it's a colorless Eldrazi creature.",
+    );
+    let drake = compile_card(
+        &vocab,
+        "Wind Drake",
+        "Creature \u{2014} Drake",
+        Some("{2}{U}"),
+        Some(("2", "3")),
+        "Flying",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Timber Beast",
+        "Creature \u{2014} Beast",
+        Some("{3}{G}"),
+        Some(("4", "5")),
+        "",
+    );
+    let filler = compile_card(&vocab, "Wastes", "Basic Land", None, None, "");
+    let charlie = SeatId(3);
+
+    let mut cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: benthic,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: drake,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: charlie,
+            destination: ObjectDestination::Battlefield {
+                controller: charlie,
+            },
+            program: beast,
+        },
+    ];
+    let mut next_id = 100u64;
+    for seat in [ALICE, BOB, charlie] {
+        for _ in 0..5 {
+            cards.push(SeedCard {
+                card: CardId(next_id),
+                owner: seat,
+                destination: ObjectDestination::LibraryBottom,
+                program: filler.clone(),
+            });
+            next_id += 1;
+        }
+    }
+
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB, charlie],
+        ALICE,
+        cards,
+        vec![CardId(2), CardId(3)],
+        vec![FloatingMana {
+            player: ALICE,
+            mana_type: ManaType::Blue,
+            amount: 7.into(),
+        }],
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    let mut g = GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("init 3p game")
+    .into_state();
+
+    let benthic_id = object(&g, 1).id();
+    let drake_id = object(&g, 2).id();
+    let beast_id = object(&g, 3).id();
+
+    // Alice casts Benthic Anomaly -> cast trigger goes on the stack above it.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: benthic_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 7)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Benthic Anomaly spell + cast trigger must be on the stack"
+    );
+
+    // Resolve the cast trigger (all 3 players pass priority).
+    for _ in 0..3 {
+        g = pass(&g);
+    }
+
+    // Handle the prompts: choose Bob's Wind Drake, choose Charlie's Timber Beast,
+    // then choose Wind Drake as the creature to copy.
+    for _ in 0..10 {
+        let Some(pending) = g.pending_decision() else {
+            break;
+        };
+        let RuleFrame::PromptChoice(choice) = pending.frame() else {
+            panic!("unexpected pending frame: {:?}", pending.frame());
+        };
+        let spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } =
+            &choice.domain
+        else {
+            panic!("unexpected prompt domain: {:?}", choice.domain);
+        };
+        let pick = if candidates.contains(&drake_id) {
+            drake_id
+        } else if candidates.contains(&beast_id) {
+            beast_id
+        } else {
+            candidates[0]
+        };
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pick])),
+        );
+    }
+
+    // Find the created token copy under Alice's control.
+    let eldrazi_id = vocab.resolve_label("Eldrazi").expect("Eldrazi subtype");
+    let token_chars = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .objects
+        .values()
+        .find(|o| {
+            o.zone == ObjectZone::Battlefield
+                && o.controller == Some(ALICE)
+                && o.object != drake_id
+                && o.object != beast_id
+        })
+        .cloned()
+        .expect("Benthic Anomaly must create a token copy under Alice's control");
+
+    assert!(
+        token_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "token copy of Wind Drake must inherit Flying"
+    );
+    let pt = token_chars
+        .power_toughness
+        .expect("token must have power/toughness");
+    assert_eq!(
+        pt.derived.power,
+        6.into(),
+        "token power must equal total power of chosen creatures (2 + 4 = 6)"
+    );
+    assert_eq!(
+        pt.derived.toughness,
+        8.into(),
+        "token toughness must equal total toughness of chosen creatures (3 + 5 = 8)"
+    );
+    assert!(
+        token_chars.defined.colors.is_empty(),
+        "Benthic Anomaly token copy must be colorless"
+    );
+    assert!(
+        token_chars.defined.creature_subtypes.contains(&eldrazi_id)
+            && token_chars.defined.creature_subtypes.len() == 1,
+        "Benthic Anomaly token copy must be an Eldrazi and no other creature types: {:?}",
+        token_chars.defined.creature_subtypes
+    );
+}
+
+#[test]
+fn wave_c43_guild_feud_replays_reveal_put_and_fights_both_creatures() {
+    let vocab = test_vocab();
+    let guild_feud = compile_card(
+        &vocab,
+        "Guild Feud",
+        "Enchantment",
+        Some("{5}{R}"),
+        None,
+        "At the beginning of your upkeep, target opponent reveals the top three cards of their library, may put a creature card from among them onto the battlefield, then puts the rest into their graveyard. You do the same with the top three cards of your library. If two creatures are put onto the battlefield this way, those creatures fight each other.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "Haste",
+    );
+    let land = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+
+    let mut cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: guild_feud,
+        },
+        // Bob's top 3 library cards: Bear + 2 Mountains
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: bear,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: land.clone(),
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: land.clone(),
+        },
+        // Alice's top 3 library cards: Hill Giant + 2 Mountains
+        SeedCard {
+            card: CardId(5),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: giant,
+        },
+        SeedCard {
+            card: CardId(6),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: land.clone(),
+        },
+        SeedCard {
+            card: CardId(7),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: land.clone(),
+        },
+    ];
+    for extra in 10u64..15 {
+        cards.push(SeedCard {
+            card: CardId(extra),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: land.clone(),
+        });
+        cards.push(SeedCard {
+            card: CardId(extra + 100),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: land.clone(),
+        });
+    }
+
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        BOB,
+        cards,
+        vec![CardId(1)],
+        vec![],
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    let mut g = GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::End,
+        },
+    )
+    .expect("init end step game")
+    .into_state();
+
+    // Advance out of Bob's End step into Alice's Upkeep -> Guild Feud triggers!
+    let mut saw_trigger_target = false;
+    for _ in 0..30 {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::TriggerTarget(_) => {
+                    saw_trigger_target = true;
+                    g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+                }
+                RuleFrame::OptionalEffect(_) => {
+                    g = reply(
+                        &g,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                    );
+                }
+                RuleFrame::PromptChoice(choice) => {
+                    let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates, ..
+                    } = &choice.domain
+                    else {
+                        panic!("unexpected prompt domain: {:?}", choice.domain);
+                    };
+                    let pick = candidates[0];
+                    g = reply(
+                        &g,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pick])),
+                    );
+                }
+                other => panic!("unexpected pending frame during Guild Feud: {other:?}"),
+            }
+            continue;
+        }
+        if saw_trigger_target && g.execution().window().entries().is_empty() {
+            break;
+        }
+        g = pass(&g);
+    }
+    assert!(
+        saw_trigger_target,
+        "Guild Feud must trigger at the beginning of Alice's upkeep and prompt for target opponent"
+    );
+
+    // Bob's 2/2 Bear and Alice's 3/3 Hill Giant both entered and fought:
+    // Bear took 3 damage and died to SBA -> Bob's graveyard.
+    // Hill Giant took 2 damage and survived on Alice's battlefield!
+    // The 2 non-creature cards from each player's top 3 went to their respective graveyards.
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 2/2 Grizzly Bears must die after fighting Alice's 3/3 Hill Giant"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's remaining revealed card must go to Bob's graveyard"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's remaining revealed card must go to Bob's graveyard"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Battlefield,
+        "Alice's 3/3 Hill Giant must survive fighting Bob's 2/2 Grizzly Bears"
+    );
+    let giant_id = object(&g, 5).id();
+    assert_eq!(
+        g.execution().battlefield_marked_damage(giant_id),
+        Some(2.into()),
+        "Alice's 3/3 Hill Giant must have 2 marked damage from fighting the 2/2 Bear"
+    );
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Alice's remaining revealed card must go to Alice's graveyard"
+    );
+    assert_eq!(
+        object(&g, 7).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Alice's remaining revealed card must go to Alice's graveyard"
+    );
+}
