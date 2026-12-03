@@ -159,10 +159,12 @@ pub enum HybridSide {
 }
 
 /// One card revealed from hand for splice. List order is the chosen resolution order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpliceChoice {
     pub card: ObjectId,
     pub target: Option<crate::targets::TargetRef>,
+    /// Additional targets for spliced spells with a multi-target permanent clause.
+    pub extra_targets: Vec<crate::targets::TargetRef>,
 }
 
 /// Mana allocation and the ordered object payments chosen during casting.

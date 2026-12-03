@@ -4526,35 +4526,44 @@ impl TriggerState {
                         continue;
                     };
                     let causes = TriggerCauseSet::new(event.id, cause_key, group)?;
-                    let instance = TriggerInstanceId(self.next_instance);
-                    self.next_instance = self
-                        .next_instance
-                        .checked_add(1)
-                        .ok_or(TriggerError::InstanceIdentityExhausted)?;
-                    let trigger_binding = TriggerBinding {
-                        instance,
-                        definition: ability.id,
-                        granting_effect: None,
-                        causes,
-                        source: synth.clone(),
-                        upkeep_keyword: None,
-                        mana_produced: None,
-                    };
-                    self.emblem_waiting.insert(
-                        instance,
-                        WaitingEmblem {
+                    let extra = additional_emblem_trigger_count(
+                        ability,
+                        emblem.controller,
+                        &causes,
+                        before,
+                        after,
+                    );
+                    for _ in 0..=extra {
+                        let instance = TriggerInstanceId(self.next_instance);
+                        self.next_instance = self
+                            .next_instance
+                            .checked_add(1)
+                            .ok_or(TriggerError::InstanceIdentityExhausted)?;
+                        let trigger_binding = TriggerBinding {
+                            instance,
+                            definition: ability.id,
+                            granting_effect: None,
+                            causes: causes.clone(),
+                            source: synth.clone(),
+                            upkeep_keyword: None,
+                            mana_produced: None,
+                        };
+                        self.emblem_waiting.insert(
+                            instance,
+                            WaitingEmblem {
+                                controller: emblem.controller,
+                                emblem: emblem.id,
+                                body: ability.body.clone(),
+                                trigger: Some(trigger_binding),
+                            },
+                        );
+                        discoveries.push(RulesRecord::EmblemTriggerDiscovered {
+                            instance,
                             controller: emblem.controller,
                             emblem: emblem.id,
-                            body: ability.body.clone(),
-                            trigger: Some(trigger_binding),
-                        },
-                    );
-                    discoveries.push(RulesRecord::EmblemTriggerDiscovered {
-                        instance,
-                        controller: emblem.controller,
-                        emblem: emblem.id,
-                        cause: first_cause,
-                    });
+                            cause: first_cause,
+                        });
+                    }
                 }
             }
         }
@@ -4578,12 +4587,41 @@ fn additional_trigger_count(
     before: &RulesView<'_>,
     after: &RulesView<'_>,
 ) -> usize {
-    use crate::characteristics::{
-        StaticContinuousAbility, StaticModifierRule, TriggerMultiplierEvent,
-    };
     if source.object.zone() != ObjectZone::Battlefield {
         return 0;
     }
+    additional_trigger_count_for(
+        ability,
+        Some(source.object.id()),
+        controller,
+        causes,
+        before,
+        after,
+    )
+}
+
+fn additional_emblem_trigger_count(
+    ability: &TriggeredAbility,
+    controller: SeatId,
+    causes: &TriggerCauseSet,
+    before: &RulesView<'_>,
+    after: &RulesView<'_>,
+) -> usize {
+    additional_trigger_count_for(ability, None, controller, causes, before, after)
+}
+
+fn additional_trigger_count_for(
+    ability: &TriggeredAbility,
+    source_object: Option<ObjectId>,
+    controller: SeatId,
+    causes: &TriggerCauseSet,
+    before: &RulesView<'_>,
+    after: &RulesView<'_>,
+) -> usize {
+    use crate::characteristics::{
+        StaticContinuousAbility, StaticModifierRule, TriggerMultiplierEvent,
+    };
+    let for_emblem = source_object.is_none();
     let cut = if ability.condition.is_lookback() {
         before
     } else {
@@ -4966,7 +5004,7 @@ fn additional_trigger_count(
                     rule: StaticModifierRule::AdditionalCreatureDeathTrigger,
                     ..
                 } => {
-                    if is_creature_death {
+                    if !for_emblem && is_creature_death {
                         total = total.saturating_add(1);
                     }
                 }
@@ -4974,24 +5012,33 @@ fn additional_trigger_count(
                     rule: StaticModifierRule::AdditionalTrigger(mult),
                     ..
                 } => {
-                    if mult.exclude_self && permanent.object == source.object.id() {
+                    if mult.target_owned_emblems != for_emblem {
+                        continue;
+                    }
+                    if let Some(source_id) = source_object
+                        && mult.exclude_self
+                        && permanent.object == source_id
+                    {
                         continue;
                     }
                     if mult.exclude_sacrifice_triggers && is_sacrifice_trigger {
                         continue;
                     }
-                    if let Some(sel) = &mult.triggering_source
-                        && !crate::characteristics::selector_matches_permanent(
+                    if let Some(sel) = &mult.triggering_source {
+                        let Some(source_id) = source_object else {
+                            continue;
+                        };
+                        if !crate::characteristics::selector_matches_permanent(
                             cut.cards,
                             &cut.evaluated,
                             permanent.object,
                             controller,
                             sel,
-                            source.object.id(),
+                            source_id,
                             cut.name_rules,
-                        )
-                    {
-                        continue;
+                        ) {
+                            continue;
+                        }
                     }
                     if check_ev(
                         &mult.event,
@@ -5018,7 +5065,7 @@ fn additional_trigger_count(
                 rule: StaticModifierRule::AdditionalCreatureDeathTrigger,
                 ..
             } => {
-                if is_creature_death {
+                if !for_emblem && is_creature_death {
                     total = total.saturating_add(1);
                 }
             }
@@ -5026,21 +5073,27 @@ fn additional_trigger_count(
                 rule: StaticModifierRule::AdditionalTrigger(mult),
                 ..
             } => {
+                if mult.target_owned_emblems != for_emblem {
+                    continue;
+                }
                 if mult.exclude_sacrifice_triggers && is_sacrifice_trigger {
                     continue;
                 }
-                if let Some(sel) = &mult.triggering_source
-                    && !crate::characteristics::selector_matches_permanent(
+                if let Some(sel) = &mult.triggering_source {
+                    let Some(source_id) = source_object else {
+                        continue;
+                    };
+                    if !crate::characteristics::selector_matches_permanent(
                         cut.cards,
                         &cut.evaluated,
                         ObjectId::SENTINEL,
                         controller,
                         sel,
-                        source.object.id(),
+                        source_id,
                         cut.name_rules,
-                    )
-                {
-                    continue;
+                    ) {
+                        continue;
+                    }
                 }
                 if check_ev(&mult.event, None, controller, causes, before, after, cut) {
                     total = total.saturating_add(usize::from(mult.additional));

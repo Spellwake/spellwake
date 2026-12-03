@@ -1698,6 +1698,7 @@ impl NativeScope<'_> {
                     splice.push(spellwake_engine::mana::SpliceChoice {
                         card: id,
                         target: target.as_ref().map(|t| self.target(t)).transpose()?,
+                        extra_targets: Vec::new(),
                     });
                     continue;
                 }

@@ -8497,9 +8497,10 @@ pub fn decode_for_owner(
                         }
                     }
                     ConditionalCostWire::ControlsCommander { cost } => ConditionalCastCost::ControlsCommander(cost.native()?),
-                    ConditionalCostWire::Surge { cost } => {
-                        ConditionalCastCost::Surge(cost.native()?)
-                    }
+                    ConditionalCostWire::Surge { cost } => ConditionalCastCost::Surge {
+                        mana: cost.native()?,
+                        x_symbols: 0,
+                    },
                     ConditionalCostWire::Escape {
                         cost,
                         exile,
@@ -13961,7 +13962,9 @@ pub fn printed_text(value: &PrintedText) -> Value {
             ConditionalCastCost::ControlsCommander(price) => {
                 json!({"tag":"ControlsCommander","cost":cost(price)})
             }
-            ConditionalCastCost::Surge(price) => json!({"tag":"Surge","cost":cost(price)}),
+            ConditionalCastCost::Surge { mana: price, .. } => {
+                json!({"tag":"Surge","cost":cost(price)})
+            }
             ConditionalCastCost::Escape {
                 mana,
                 exile,
@@ -14370,7 +14373,9 @@ pub fn view(value: &Program) -> Value {
             ConditionalCastCost::ControlsCommander(price) => {
                 json!({"tag":"ControlsCommander","cost":cost(price)})
             }
-            ConditionalCastCost::Surge(price) => json!({"tag":"Surge","cost":cost(price)}),
+            ConditionalCastCost::Surge { mana: price, .. } => {
+                json!({"tag":"Surge","cost":cost(price)})
+            }
             ConditionalCastCost::Escape {
                 mana,
                 exile,

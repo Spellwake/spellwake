@@ -82438,3 +82438,514 @@ fn wave_c43_guild_feud_replays_reveal_put_and_fights_both_creatures() {
         "Alice's remaining revealed card must go to Alice's graveyard"
     );
 }
+
+#[test]
+fn wave_b41_variable_x_surge_fall_of_the_titans() {
+    let vocab = test_vocab();
+    let fall = compile_card(
+        &vocab,
+        "Fall of the Titans",
+        "Instant",
+        Some("{X}{X}{R}"),
+        None,
+        "Surge {X}{R} (You may cast this spell for its surge cost if you or a teammate has cast another spell this turn.)\nFall of the Titans deals X damage to each of up to two targets.",
+    );
+    assert_eq!(fall.x_mana_symbols, 2);
+    assert!(matches!(
+        fall.conditional_cost,
+        Some(spellwake_engine::program::ConditionalCastCost::Surge { x_symbols: 1, .. })
+    ));
+
+    let opt = compile_card(
+        &vocab,
+        "Tiny Instant",
+        "Instant",
+        Some("{U}"),
+        None,
+        "You gain 1 life.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: fall,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+    );
+
+    let fall_id = object(&g, 1).id();
+    let opt_id = object(&g, 2).id();
+    let bear_id = object(&g, 3).id();
+
+    // Negative test: cannot cast Fall of the Titans via Surge before casting another spell this turn
+    let premature_surge = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: fall_id,
+            target: None,
+            payment: CastingPayment {
+                use_alternative: true,
+                chosen_x: Some(3.into()),
+                permanent_targets: vec![TargetRef::Player(BOB), TargetRef::Object(bear_id)],
+                mana: pay_mana(&[(ManaType::Colourless, 3), (ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        premature_surge.is_err(),
+        "Surge must be rejected before casting another spell this turn"
+    );
+
+    // Cast Tiny Instant first to enable Surge
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: opt_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 21.into());
+
+    // Now cast Fall of the Titans for its Surge cost {X}{R} with X = 3, paying only {3}{R} (not {6}{R})
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: fall_id,
+            target: None,
+            payment: CastingPayment {
+                use_alternative: true,
+                chosen_x: Some(3.into()),
+                permanent_targets: vec![TargetRef::Player(BOB), TargetRef::Object(bear_id)],
+                mana: pay_mana(&[(ManaType::Colourless, 3), (ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        17.into(),
+        "Fall of the Titans surged for X=3 must deal 3 damage to Bob"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Fall of the Titans surged for X=3 must deal 3 lethal damage to Bob's 2/2 Bear"
+    );
+}
+
+#[test]
+fn wave_b41_multi_target_splice_shifting_borders() {
+    let vocab = test_vocab();
+    let borders = compile_card(
+        &vocab,
+        "Shifting Borders",
+        "Instant — Arcane",
+        Some("{3}{U}"),
+        None,
+        "Exchange control of two target lands.\nSplice onto Arcane {3}{U} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)",
+    );
+    assert!(
+        borders.splice.is_some(),
+        "Shifting Borders must lower its Splice onto Arcane ability"
+    );
+
+    let ray = compile_card(
+        &vocab,
+        "Glacial Ray",
+        "Instant — Arcane",
+        Some("{1}{R}"),
+        None,
+        "Glacial Ray deals 2 damage to any target.",
+    );
+    let mountain = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+    let island = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ray,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: borders,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 4),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Blue, 1),
+        ],
+    );
+
+    let ray_id = object(&g, 1).id();
+    let borders_id = object(&g, 2).id();
+    let mountain_id = object(&g, 3).id();
+    let island_id = object(&g, 4).id();
+
+    // Negative test 1: splicing Shifting Borders with only 1 land target must fail (TargetRequired)
+    let one_target = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: ray_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                splice: vec![spellwake_engine::mana::SpliceChoice {
+                    card: borders_id,
+                    target: Some(TargetRef::Object(mountain_id)),
+                    extra_targets: Vec::new(),
+                }],
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 4),
+                    (ManaType::Red, 1),
+                    (ManaType::Blue, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        one_target.is_err(),
+        "Splicing Shifting Borders with only 1 land target must be rejected"
+    );
+
+    // Negative test 2: splicing Shifting Borders with the same land twice must fail (CR 115.3)
+    let dup_target = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: ray_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                splice: vec![spellwake_engine::mana::SpliceChoice {
+                    card: borders_id,
+                    target: Some(TargetRef::Object(mountain_id)),
+                    extra_targets: vec![TargetRef::Object(mountain_id)],
+                }],
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 4),
+                    (ManaType::Red, 1),
+                    (ManaType::Blue, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        dup_target.is_err(),
+        "Splicing Shifting Borders with duplicate land targets must be rejected"
+    );
+
+    // Positive test: splice Shifting Borders onto Glacial Ray targeting both lands
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ray_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                splice: vec![spellwake_engine::mana::SpliceChoice {
+                    card: borders_id,
+                    target: Some(TargetRef::Object(mountain_id)),
+                    extra_targets: vec![TargetRef::Object(island_id)],
+                }],
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 4),
+                    (ManaType::Red, 1),
+                    (ManaType::Blue, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Host Glacial Ray must deal 2 damage to Bob"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Spliced Shifting Borders must remain in Alice's hand (CR 702.47a)"
+    );
+    assert_eq!(
+        g.execution()
+            .current_characteristics(mountain_id)
+            .unwrap()
+            .unwrap()
+            .controller,
+        Some(BOB),
+        "Alice's Mountain must now be controlled by Bob after spliced Shifting Borders"
+    );
+    assert_eq!(
+        g.execution()
+            .current_characteristics(island_id)
+            .unwrap()
+            .unwrap()
+            .controller,
+        Some(ALICE),
+        "Bob's Island must now be controlled by Alice after spliced Shifting Borders"
+    );
+}
+
+#[test]
+fn wave_b41_emblem_trigger_multiplier_the_masamune() {
+    let vocab = test_vocab();
+    let masamune = compile_card(
+        &vocab,
+        "The Masamune",
+        "Legendary Artifact — Equipment",
+        Some("{3}"),
+        None,
+        "As long as equipped creature is attacking, it has first strike and must be blocked if able.\nEquipped creature has \"If a creature dying causes a triggered ability of this creature or an emblem you own to trigger, that ability triggers an additional time.\"\nEquip {2}",
+    );
+    assert!(
+        matches!(
+            masamune.continuous,
+            Some(spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
+                ref selector,
+                ..
+            }) if selector.attached_to_source
+        ),
+        "The Masamune's attacking first-strike ability must target the equipped creature (attached_to_source), not the Equipment itself"
+    );
+
+    let equipped_watcher = compile_card(
+        &vocab,
+        "Soul Watcher",
+        "Creature — Human",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "Whenever another creature dies, you gain 1 life.",
+    );
+    let other_watcher = compile_card(
+        &vocab,
+        "Bystander Watcher",
+        "Creature — Human",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "Whenever another creature dies, you gain 1 life.",
+    );
+    let fodder = compile_card(
+        &vocab,
+        "Fodder Goblin",
+        "Creature — Goblin",
+        Some("{R}"),
+        Some(("1", "1")),
+        "",
+    );
+    let emblem_maker = compile_card(
+        &vocab,
+        "Death Emblem Sorcery",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "You get an emblem with \"Whenever a creature dies, each opponent loses 2 life.\"",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: masamune,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: equipped_watcher,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: other_watcher,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fodder,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: emblem_maker,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 2),
+            (ALICE, ManaType::Red, 1),
+        ],
+    );
+
+    let masamune_id = object(&g, 1).id();
+    let equipped_id = object(&g, 2).id();
+    let fodder_id = object(&g, 4).id();
+    let emblem_spell_id = object(&g, 5).id();
+    let shock_id = object(&g, 6).id();
+
+    // 1. Create Alice's death-trigger emblem
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: emblem_spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // 2. Equip The Masamune to Soul Watcher (#2)
+    let equip_ability = g
+        .execution()
+        .current_characteristics(masamune_id)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .activated
+        .first()
+        .expect("The Masamune must have Equip {2}")
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: masamune_id,
+            ability: equip_ability,
+            target: TargetRef::Object(equipped_id),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // 3. Shock Fodder Goblin (#4) to trigger death abilities
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shock_id,
+            target: Some(TargetRef::Object(fodder_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g); // Shock resolves -> Fodder Goblin dies!
+
+    // Resolve all waiting triggers on the stack (2 from equipped Soul Watcher, 1 from unequipped Bystander Watcher, 2 from Alice's emblem)
+    while !g.execution().window().entries().is_empty() || g.pending_decision().is_some() {
+        if let Some(pending) = g.pending_decision().cloned() {
+            match pending.frame() {
+                RuleFrame::Triggers(order) => {
+                    g = reply(&g, DecisionReply::OrderTriggers(order.instances().to_vec()));
+                }
+                _ => {
+                    g = reply(&g, DecisionReply::OptionIndex(0));
+                }
+            }
+        } else {
+            g = resolve_top(&g);
+        }
+    }
+
+    assert_eq!(
+        life(&g, ALICE),
+        23.into(),
+        "Equipped Soul Watcher must trigger twice (+2) while unequipped Bystander Watcher triggers once (+1) -> 23 life"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Alice's death-trigger emblem must trigger an additional time (2 x 2 = 4 life lost -> 16 life)"
+    );
+}

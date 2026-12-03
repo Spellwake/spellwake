@@ -2780,7 +2780,7 @@ impl EffectWindow {
                     };
                     crate::characteristics::eval_world_condition(&ctx, condition)
                 }
-                ConditionalCastCost::Surge(_) => {
+                ConditionalCastCost::Surge { .. } => {
                     turn.is_some()
                         && self
                             .cast_history
@@ -2982,7 +2982,8 @@ impl EffectWindow {
                 | crate::program::ConditionalCastCost::Overload { x_symbols, .. }
                 | crate::program::ConditionalCastCost::Cleave { x_symbols, .. }
                 | crate::program::ConditionalCastCost::Bestow { x_symbols, .. }
-                | crate::program::ConditionalCastCost::Freerunning { x_symbols, .. },
+                | crate::program::ConditionalCastCost::Freerunning { x_symbols, .. }
+                | crate::program::ConditionalCastCost::Surge { x_symbols, .. },
             ) = &current_spell.printed_text.conditional_cost
         {
             *x_symbols
@@ -3376,7 +3377,7 @@ impl EffectWindow {
                         && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
-                            Some(ConditionalCastCost::Surge(_))
+                            Some(ConditionalCastCost::Surge { .. })
                         )
                 }
                 K::Plot | K::Morph => false,
