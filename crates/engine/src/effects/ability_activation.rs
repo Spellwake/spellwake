@@ -2740,6 +2740,12 @@ impl EffectWindow {
         let mut next = self.clone();
         next.revision = revision;
         next.window = announced;
+        if restriction
+            .as_ref()
+            .is_some_and(crate::activated::ActivationRestriction::is_cant_be_copied)
+        {
+            next.window.mark_entry_cannot_be_copied(entry);
+        }
         for key in consumed_first_each_turn {
             next.source_cast_uses.insert(key);
         }
@@ -4166,7 +4172,8 @@ impl EffectWindow {
             | ActivationRestriction::PowerUp
             | ActivationRestriction::ExtraGenericMana(_)
             | ActivationRestriction::TapToPayMana(_)
-            | ActivationRestriction::XNonZero => {}
+            | ActivationRestriction::XNonZero
+            | ActivationRestriction::CantBeCopied => {}
         }
         Ok(())
     }

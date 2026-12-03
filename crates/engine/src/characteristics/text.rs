@@ -175,7 +175,7 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
                 | BlockingRestriction::CannotBeBlockedBySubtype(value),
             ) => word(change, value),
             StaticPart::BlockingRestriction(
-                BlockingRestriction::CannotBlockMatching(filter)
+                BlockingRestriction::CannotBlockMatching(filter, _)
                 | BlockingRestriction::CannotBeBlockedByMatching(filter)
                 | BlockingRestriction::OnlyBlockedByMatching(filter)
                 | BlockingRestriction::CanBlockOnlyMatching(filter)
@@ -282,7 +282,7 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
                 | BlockingRestriction::CannotBeBlockedBySubtype(value),
             ) => word(change, value),
             ResolvedPartSpec::BlockingRestriction(
-                BlockingRestriction::CannotBlockMatching(filter)
+                BlockingRestriction::CannotBlockMatching(filter, _)
                 | BlockingRestriction::CannotBeBlockedByMatching(filter)
                 | BlockingRestriction::OnlyBlockedByMatching(filter)
                 | BlockingRestriction::CanBlockOnlyMatching(filter)

@@ -3068,7 +3068,7 @@ impl StaticContinuousAbility {
                     validate_subtypes(&BTreeSet::from([*kind]), vocabulary)?;
                 }
                 StaticPart::BlockingRestriction(
-                    BlockingRestriction::CannotBlockMatching(filter)
+                    BlockingRestriction::CannotBlockMatching(filter, _)
                     | BlockingRestriction::CannotBeBlockedByMatching(filter)
                     | BlockingRestriction::OnlyBlockedByMatching(filter)
                     | BlockingRestriction::CanBlockOnlyMatching(filter)

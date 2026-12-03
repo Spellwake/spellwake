@@ -99,6 +99,7 @@ pub struct StackEntry {
     sunburst_colors: u8,
     pub(crate) cast_summary: crate::mana::CastManaSummary,
     triggered_ability_id: Option<crate::program::TriggeredAbilityId>,
+    pub(crate) cannot_be_copied: bool,
     id: StackEntryId,
     controller: SeatId,
     kind: StackKind,
@@ -1324,6 +1325,7 @@ impl StackWindow {
             sunburst_colors: 0,
             cast_summary: crate::mana::CastManaSummary::default(),
             triggered_ability_id: None,
+            cannot_be_copied: false,
             id: StackEntryId(self.next_entry),
             controller,
             kind,
@@ -1331,6 +1333,13 @@ impl StackWindow {
         };
         self.next_entry = next;
         Ok(entry)
+    }
+
+    /// Mark an existing stack entry as unable to be copied (CR 707.10).
+    pub(crate) fn mark_entry_cannot_be_copied(&mut self, id: StackEntryId) {
+        if let Some(entry) = self.stack.iter_mut().find(|e| e.id == id) {
+            entry.cannot_be_copied = true;
+        }
     }
     /// Trusted continuation only after the caller actually settles checks/triggers.
     pub fn finish_checks(&self, expected: u64) -> Result<Self, StackWindowError> {

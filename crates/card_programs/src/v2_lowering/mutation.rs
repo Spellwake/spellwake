@@ -5916,6 +5916,12 @@ fn lower_apply_rule_mutation(
             v2::SubjectRef::SelfObject => vec![ResolvedPartSpec::BlockingRestriction(
                 BlockingRestriction::CannotBlockSource,
             )],
+            v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt) => {
+                let ef = filter::lower_object_filter(flt, ctx)?;
+                vec![ResolvedPartSpec::BlockingRestriction(
+                    BlockingRestriction::CannotBlockMatching(ef, None),
+                )]
+            }
             _ => {
                 return Err(LoweringError::Unsupported("v2:rule-cant-block-subject"));
             }
@@ -6191,6 +6197,70 @@ fn lower_apply_rule_mutation(
                         ResolvingPlayer::UniqueRelatedPlayer
                     };
                     vec![ResolvedPartSpec::CannotAttackResolvingPlayer(rp)]
+                } else if matches!(
+                    target.as_ref(),
+                    v2::SubjectRef::Group(_) | v2::SubjectRef::All(_) | v2::SubjectRef::Each(_)
+                ) && let Ok(def_sel) =
+                    super::static_ability::lower_subject_to_permanent_selector(target, ctx)
+                    && let v2::SubjectRef::Group(att_flt)
+                    | v2::SubjectRef::All(att_flt)
+                    | v2::SubjectRef::Each(att_flt) = subject
+                    && att_flt.any_types.0 == ast::CardTypeMask::CREATURE.0
+                    && att_flt.all_types.0 == 0
+                    && att_flt.forbidden_types.0 == 0
+                    && att_flt.required_supertypes.0 == 0
+                    && att_flt.forbidden_supertypes.0 == 0
+                    && att_flt.subtypes.is_empty()
+                    && att_flt.forbidden_subtypes.is_empty()
+                    && att_flt.any_colors.0 == 0
+                    && att_flt.forbidden_colors.0 == 0
+                    && att_flt.color_arity.is_none()
+                    && att_flt.owner.is_none()
+                    && att_flt.zones.is_empty()
+                    && att_flt.combat.is_none()
+                    && att_flt.tapped.is_none()
+                    && att_flt.token.is_none()
+                    && att_flt.required_keywords.is_empty()
+                    && att_flt.forbidden_keywords.is_empty()
+                    && att_flt.stat_bounds.is_empty()
+                    && att_flt.flags.0 == 0
+                    && att_flt.predicates.is_empty()
+                {
+                    let attacker_players: Option<AffectedPlayers> = match att_flt.controller {
+                        None => None,
+                        Some(ast::ControllerRelation::You) => {
+                            Some(AffectedPlayers::One(ResolvingPlayer::Controller))
+                        }
+                        Some(
+                            ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents,
+                        ) => Some(AffectedPlayers::EachOpponent),
+                        Some(ast::ControllerRelation::ThatPlayer) => {
+                            Some(AffectedPlayers::One(if ctx.in_loop_player {
+                                ResolvingPlayer::LoopPlayer
+                            } else {
+                                ResolvingPlayer::UniqueRelatedPlayer
+                            }))
+                        }
+                        _ => {
+                            return Err(LoweringError::Unsupported("v2:rule-cant-attack-target"));
+                        }
+                    };
+                    let ability =
+                        spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                            id: ctx.alloc_static_id(),
+                            selector: def_sel,
+                            rule: spellwake_engine::characteristics::CombatTargetRule::CannotBeAttacked,
+                        };
+                    let rule_kind = match attacker_players {
+                        Some(players) => {
+                            TemporaryRuleKind::temporary_static_for_players(ability, players)
+                        }
+                        None => TemporaryRuleKind::temporary_static(ability),
+                    };
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::temporary_rule(rule_kind, dur),
+                    )));
+                    return Ok(());
                 } else {
                     return Err(LoweringError::Unsupported("v2:rule-cant-attack-target"));
                 }
@@ -6270,9 +6340,49 @@ fn lower_apply_rule_mutation(
             return Err(LoweringError::Unsupported("v2:rule-cant-enter-battlefield"));
         }
         v2::RuleRestrictionKind::CantHaveCountersPutOn => {
-            return Err(LoweringError::Unsupported(
-                "v2:rule-cant-have-counters-put-on",
-            ));
+            if matches!(subject, v2::SubjectRef::Group(_) | v2::SubjectRef::All(_))
+                && let Ok(sel) =
+                    super::static_ability::lower_subject_to_permanent_selector(subject, ctx)
+            {
+                let ability =
+                    spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
+                        id: ctx.alloc_static_id(),
+                        rule:
+                            spellwake_engine::characteristics::StaticRestriction::PreventCounters {
+                                selector: Some(Box::new(sel)),
+                                players: None,
+                                counter_kind: None,
+                                prevent_removal: false,
+                                max_counters: None,
+                            },
+                    };
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::temporary_static(ability),
+                        dur,
+                    ),
+                )));
+            } else {
+                let ability =
+                    spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
+                        id: ctx.alloc_static_id(),
+                        rule:
+                            spellwake_engine::characteristics::StaticRestriction::PreventCounters {
+                                selector: None,
+                                players: None,
+                                counter_kind: None,
+                                prevent_removal: false,
+                                max_counters: None,
+                            },
+                    };
+                let mut spec = ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static(ability),
+                    dur,
+                );
+                spec.selector = Some(query);
+                acc.push(Instruction::ApplyContinuous(Box::new(spec)));
+            }
+            return Ok(());
         }
         v2::RuleRestrictionKind::CanBeTargetedWithoutHexproof => {
             return Err(LoweringError::Unsupported(

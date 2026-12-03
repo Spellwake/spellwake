@@ -3840,6 +3840,11 @@ fn generate(
                         ) => ResolvedPart::BlockingRestriction(
                             BlockingRestriction::CannotAttackPlayer(controller),
                         ),
+                        StaticPart::BlockingRestriction(
+                            BlockingRestriction::CannotBlockMatching(filter, None),
+                        ) => ResolvedPart::BlockingRestriction(
+                            BlockingRestriction::CannotBlockMatching(*filter, Some(controller)),
+                        ),
                         StaticPart::BlockingRestriction(value) => {
                             ResolvedPart::BlockingRestriction(value.clone())
                         }
@@ -4627,6 +4632,11 @@ fn generate(
                             BlockingRestriction::CannotAttackSourceController,
                         ) => ResolvedPart::BlockingRestriction(
                             BlockingRestriction::CannotAttackPlayer(controller),
+                        ),
+                        StaticPart::BlockingRestriction(
+                            BlockingRestriction::CannotBlockMatching(filter, None),
+                        ) => ResolvedPart::BlockingRestriction(
+                            BlockingRestriction::CannotBlockMatching(*filter, Some(controller)),
                         ),
                         StaticPart::BlockingRestriction(value) => {
                             ResolvedPart::BlockingRestriction(value.clone())

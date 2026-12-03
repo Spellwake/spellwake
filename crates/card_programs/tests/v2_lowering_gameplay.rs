@@ -91939,3 +91939,912 @@ fn wave_b48_connive_replacement_leader_super_genius_live_gameplay() {
         "Connive discarding a nonland card must put a +1/+1 counter on Grizzly Bears (2/2 -> 3/3)"
     );
 }
+
+#[test]
+fn wave_c47_jace_multiverse_architect_cant_attack_jaces() {
+    let vocab = test_vocab();
+    let jace_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-000000000010".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-000000000011".to_string()),
+        name: "Jace, Multiverse Architect".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Jace, Multiverse Architect".to_string(),
+            mana_cost: Some("{1}{W}{U}{B}{R}".to_string()),
+            type_line: Some("Legendary Planeswalker — Jace".to_string()),
+            oracle_text: Some(
+                "At the beginning of combat on each opponent's turn, they may pay {2}. If they don't, creatures they control can't attack Jaces you control this turn.\n+1: Draw two cards, then put a card from your hand on the bottom of your library.\n−3: Exile another target planeswalker or creature you control. Reveal cards from the top of your library until you reveal a creature or planeswalker card. Put that card onto the battlefield and the rest on the bottom of your library in a random order.\nJace, Multiverse Architect can be your commander."
+                    .to_string(),
+            ),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let inv = spellwake_content::Inventory::single_custom(
+        jace_card,
+        vec![Some("5".to_string())],
+        vec![None],
+        None,
+        vec![
+            "W".to_string(),
+            "U".to_string(),
+            "B".to_string(),
+            "R".to_string(),
+        ],
+    );
+    let jace = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &inv.cards[0],
+        Some(&inv),
+        &vocab,
+        true,
+    )
+    .expect("compile Jace, Multiverse Architect");
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: jace,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bears,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        12,
+    );
+
+    // Cast Jace so it enters the battlefield with 5 loyalty counters.
+    let jace_spell = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: jace_spell,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 1),
+                    (ManaType::Blue, 1),
+                    (ManaType::Black, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Colourless, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Advance to Bob's turn BeginningOfCombat where Jace triggers.
+    loop {
+        if g.execution().window().active_player() == BOB
+            && !g.execution().window().entries().is_empty()
+        {
+            break;
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        g = pass(&g);
+    }
+    // Resolve Jace's trigger: Bob declines to pay {2} -> temporary CombatTargetRule installed.
+    g = pass(&g);
+    g = pass(&g);
+    assert!(matches!(
+        g.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::ResolutionPayment(_))
+    ));
+    g = reply(
+        &g,
+        DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline),
+    );
+
+    // Advance to Bob's DeclareAttackers decision.
+    while !matches!(
+        g.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        g = pass(&g);
+    }
+
+    let jace_id = object(&g, 1).id();
+    let bob_bears = object(&g, 2).id();
+    let decision_id = g.pending_decision().expect("attackers decision").id();
+
+    // Attacking Jace with Bob's Grizzly Bears must be rejected.
+    let err_attack_jace = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::Reply {
+            decision: decision_id,
+            choice: DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bob_bears,
+                    defender: ALICE,
+                    defending_planeswalker: Some(jace_id),
+                },
+            ]),
+        },
+    });
+    assert!(
+        err_attack_jace.is_err(),
+        "Bob's Grizzly Bears must not be allowed to attack Jace after declining to pay {{2}}"
+    );
+
+    // Attacking Alice directly must remain legal.
+    let ok_attack_alice = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::Reply {
+            decision: decision_id,
+            choice: DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bob_bears,
+                    defender: ALICE,
+                    defending_planeswalker: None,
+                },
+            ]),
+        },
+    });
+    assert!(
+        ok_attack_alice.is_ok(),
+        "Bob's Grizzly Bears must still be allowed to attack Alice directly"
+    );
+}
+
+#[test]
+fn wave_c47_immortal_obligation_duty_counter_restrictions() {
+    use spellwake_engine::effects::CounterKind;
+    let vocab = test_vocab();
+    let obligation = compile_card(
+        &vocab,
+        "Immortal Obligation",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "Return target creature card from an opponent's graveyard to the battlefield under their control with a duty counter on it. For as long as that creature has a duty counter on it, it is goaded, can't attack you or a permanent you control, and can't block creatures you control.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let fervor = compile_card(
+        &vocab,
+        "Fervor",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "Creatures you control have haste.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: obligation,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bears.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fervor,
+            },
+        ],
+        &[(ALICE, ManaType::White, 2)],
+        12,
+    );
+
+    // Alice casts Immortal Obligation targeting Grizzly Bears in Bob's graveyard.
+    let spell_id = object(&g, 1).id();
+    let gy_bears = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spell_id,
+            target: Some(TargetRef::Object(gy_bears)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let bf_bears = object(&g, 2).id();
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 2).controller(), Some(BOB));
+    assert_eq!(
+        g.execution().counters_of_kind(
+            bf_bears,
+            CounterKind::from_oracle_label("duty").expect("duty counter")
+        ),
+        1.into(),
+        "Immortal Obligation must return Grizzly Bears with a duty counter"
+    );
+
+    // Advance to Alice's DeclareAttackers and attack Bob with Hill Giant.
+    while !matches!(
+        g.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        g = pass(&g);
+    }
+    let giant_id = object(&g, 3).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: giant_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while !matches!(
+        g.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Blockers(_)
+        ))
+    ) {
+        g = pass(&g);
+    }
+
+    // Bob's Grizzly Bears (with duty counter) must NOT be able to block Alice's Hill Giant.
+    let block_decision = g.pending_decision().expect("blockers decision").id();
+    let err_block = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::Reply {
+            decision: block_decision,
+            choice: DecisionReply::DeclareBlockers(vec![
+                spellwake_engine::combat::BlockDeclaration {
+                    blocker: bf_bears,
+                    attacker: giant_id,
+                },
+            ]),
+        },
+    });
+    assert!(
+        err_block.is_err(),
+        "Grizzly Bears with a duty counter must not be allowed to block creatures Alice controls"
+    );
+    g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+
+    // Advance to Bob's DeclareAttackers: Grizzly Bears must NOT be able to attack Alice.
+    loop {
+        if g.execution().window().active_player() == BOB
+            && matches!(
+                g.pending_decision().map(|p| p.frame()),
+                Some(RuleFrame::Combat(
+                    spellwake_engine::combat::CombatDecision::Attackers(_)
+                ))
+            )
+        {
+            break;
+        }
+        g = pass(&g);
+    }
+    let bob_attack_decision = g.pending_decision().expect("bob attackers decision").id();
+    let err_attack = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::Reply {
+            decision: bob_attack_decision,
+            choice: DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bf_bears,
+                    defender: ALICE,
+                    defending_planeswalker: None,
+                },
+            ]),
+        },
+    });
+    assert!(
+        err_attack.is_err(),
+        "Grizzly Bears with a duty counter must not be allowed to attack Alice"
+    );
+}
+
+#[test]
+fn wave_c47_suncleanser_prevents_counters_on_permanent_and_player() {
+    use spellwake_engine::effects::CounterKind;
+    let vocab = test_vocab();
+    let suncleanser = compile_card(
+        &vocab,
+        "Suncleanser",
+        "Creature — Human Cleric",
+        Some("{1}{W}"),
+        Some(("1", "4")),
+        "When this creature enters, choose one —\n• Remove all counters from target creature. It can't have counters put on it for as long as this creature remains on the battlefield.\n• Target opponent loses all counters. That player can't get counters for as long as this creature remains on the battlefield.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let battlegrowth = compile_card(
+        &vocab,
+        "Battlegrowth",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Put a +1/+1 counter on target creature.",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let prologue = compile_card(
+        &vocab,
+        "Prologue to Phyresis",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Each opponent gets a poison counter.\nDraw a card.",
+    );
+
+    // Part A: Mode 1 prevents counters on target creature while Suncleanser is on the battlefield.
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: suncleanser.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: battlegrowth.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: battlegrowth.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: battlegrowth,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Green, 3),
+            (ALICE, ManaType::Black, 3),
+        ],
+        12,
+    );
+
+    let bob_bears = object(&g, 2).id();
+    // Put a +1/+1 counter on Bob's Bears first.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(bob_bears)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(bob_bears, CounterKind::PlusOne),
+        1.into()
+    );
+
+    // Cast Suncleanser and choose Mode 0 targeting Bob's Bears.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = reply(
+        &g,
+        DecisionReply::TriggerModes(vec![spellwake_engine::mana::CastMode {
+            mode: 0,
+            target: Some(TargetRef::Object(bob_bears)),
+            targets: Vec::new(),
+        }]),
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(bob_bears, CounterKind::PlusOne),
+        0.into(),
+        "Suncleanser Mode 1 must remove all counters from target creature"
+    );
+
+    // While Suncleanser is on the battlefield, Battlegrowth cannot put a counter on Bob's Bears.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(bob_bears)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(bob_bears, CounterKind::PlusOne),
+        0.into(),
+        "Bob's Bears must not get counters while Suncleanser remains on the battlefield"
+    );
+
+    // Destroy Suncleanser -> counter prevention must expire.
+    let sc_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 6).id(),
+            target: Some(TargetRef::Object(sc_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Object(bob_bears)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(bob_bears, CounterKind::PlusOne),
+        1.into(),
+        "Bob's Bears must receive counters again after Suncleanser leaves the battlefield"
+    );
+
+    // Part B: Mode 2 removes all counters from target opponent and prevents them getting counters.
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: suncleanser,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: prologue.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: prologue.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: prologue,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 2),
+            (ALICE, ManaType::Blue, 6),
+            (ALICE, ManaType::Black, 3),
+        ],
+        12,
+    );
+
+    // Give Bob a poison counter first.
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        g2.execution()
+            .player_counters_of_kind(BOB, CounterKind::Poison),
+        1.into()
+    );
+
+    // Cast Suncleanser and choose Mode 1 targeting Bob.
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::TriggerModes(vec![spellwake_engine::mana::CastMode {
+            mode: 1,
+            target: Some(TargetRef::Player(BOB)),
+            targets: Vec::new(),
+        }]),
+    );
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        g2.execution()
+            .player_counters_of_kind(BOB, CounterKind::Poison),
+        0.into(),
+        "Suncleanser Mode 2 must remove all counters from target opponent"
+    );
+
+    // Casting Prologue to Phyresis while Suncleanser is on the battlefield must NOT give Bob poison.
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        g2.execution()
+            .player_counters_of_kind(BOB, CounterKind::Poison),
+        0.into(),
+        "Bob must not get poison counters while Suncleanser remains on the battlefield"
+    );
+
+    // Destroy Suncleanser -> Bob can get poison counters again.
+    let sc2_id = object(&g2, 1).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 5).id(),
+            target: Some(TargetRef::Object(sc2_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        g2.execution()
+            .player_counters_of_kind(BOB, CounterKind::Poison),
+        1.into(),
+        "Bob must receive poison counters again after Suncleanser leaves the battlefield"
+    );
+}
+
+#[test]
+fn wave_c47_gogo_master_of_mimicry_x_nonzero_and_cant_be_copied() {
+    let vocab = test_vocab();
+    let gogo = compile_card(
+        &vocab,
+        "Gogo, Master of Mimicry",
+        "Legendary Creature — Wizard",
+        Some("{2}{U}"),
+        Some(("2", "4")),
+        "{X}{X}, {T}: Copy target activated or triggered ability you control X times. You may choose new targets for the copies. This ability can't be copied and X can't be 0. (Mana abilities can't be targeted.)",
+    );
+    let pyromancer = compile_card(
+        &vocab,
+        "Prodigal Pyromancer",
+        "Creature — Human Wizard",
+        Some("{2}{R}"),
+        Some(("1", "1")),
+        "{T}: This creature deals 1 damage to any target.",
+    );
+    let lithoform = compile_card(
+        &vocab,
+        "Lithoform Engine",
+        "Legendary Artifact",
+        Some("{4}"),
+        None,
+        "{2}, {T}: Copy target activated or triggered ability you control. You may choose new targets for the copy.",
+    );
+
+    let fervor = compile_card(
+        &vocab,
+        "Fervor",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "Creatures you control have haste.",
+    );
+
+    let gogo_ab = gogo
+        .activated
+        .first()
+        .expect("Gogo must have an activated ability")
+        .id;
+    let pyro_ab = pyromancer
+        .activated
+        .first()
+        .expect("Pyromancer must have an activated ability")
+        .id;
+    let litho_ab = lithoform
+        .activated
+        .first()
+        .expect("Lithoform Engine must have an activated ability")
+        .id;
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: gogo,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pyromancer,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: lithoform,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fervor,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 6)],
+        12,
+    );
+
+    let gogo_id = object(&g, 1).id();
+    let pyro_id = object(&g, 2).id();
+    let litho_id = object(&g, 3).id();
+
+    // Activate Prodigal Pyromancer targeting Bob (1 damage).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: pyro_id,
+            ability: pyro_ab,
+            target: TargetRef::Player(BOB),
+            payment: None,
+        },
+    )
+    .into_state();
+    let pyro_entry = g.execution().window().entries().last().unwrap().id();
+
+    // 1. Activating Gogo with X = 0 must be rejected.
+    let err_zero = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateWithRestrictedMana {
+            source: gogo_id,
+            ability: gogo_ab,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Targeted(TargetRef::Stack(
+                pyro_entry,
+            )),
+            chosen_x: Some(0.into()),
+            payment: None,
+            restricted_mana: Vec::new(),
+        },
+    });
+    assert!(
+        err_zero.is_err(),
+        "Gogo's ability must reject X = 0 (ActivationRestriction::XNonZero)"
+    );
+
+    // 2. Activate Gogo with X = 2 (paying {4}) targeting Pyromancer's ability.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: gogo_id,
+            ability: gogo_ab,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Targeted(TargetRef::Stack(
+                pyro_entry,
+            )),
+            chosen_x: Some(2.into()),
+            payment: pay_mana(&[(ManaType::Colourless, 4)]),
+            restricted_mana: Vec::new(),
+        },
+    )
+    .into_state();
+    let gogo_entry = g.execution().window().entries().last().unwrap().id();
+
+    // 3. Activate Lithoform Engine targeting Gogo's ability on the stack -> must NOT copy Gogo's ability.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: litho_id,
+            ability: litho_ab,
+            target: TargetRef::Stack(gogo_entry),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    // Resolve Lithoform Engine: Gogo's ability cannot be copied, so stack shrinks back to [pyro, gogo].
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Lithoform Engine must not create a copy of Gogo's uncopiable activated ability"
+    );
+
+    // Resolve Gogo's ability (creates 2 copies of Pyromancer's ability) + all 3 pings -> 3 damage to Bob.
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+    assert_eq!(
+        life(&g, BOB),
+        17.into(),
+        "Pyromancer + 2 copies from Gogo (X=2) must deal 3 total damage to Bob (20 -> 17)"
+    );
+}

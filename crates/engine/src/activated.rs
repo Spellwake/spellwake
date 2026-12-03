@@ -56,6 +56,8 @@ pub enum ActivationRestriction {
     OnlySpendEntryChosenColor,
     /// Activate only if announced X is strictly greater than zero.
     XNonZero,
+    /// This activated ability cannot be copied while on the stack (CR 707.10, e.g. Gogo, Master of Mimicry).
+    CantBeCopied,
     /// Activate only if announced X equals this world-evaluable value expression
     /// evaluated from some opponent's perspective (e.g. Bargaining Table).
     XEqualsAnyOpponentValue(Box<crate::program::ValueExpr>),
@@ -133,6 +135,16 @@ impl ActivationRestriction {
         match self {
             Self::Exhaust | Self::PowerUp => true,
             Self::All(items) => items.iter().any(Self::has_exhaust),
+            _ => false,
+        }
+    }
+
+    /// Whether this activated ability cannot be copied while on the stack.
+    #[must_use]
+    pub fn is_cant_be_copied(&self) -> bool {
+        match self {
+            Self::CantBeCopied => true,
+            Self::All(items) => items.iter().any(Self::is_cant_be_copied),
             _ => false,
         }
     }

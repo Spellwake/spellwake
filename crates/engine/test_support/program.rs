@@ -2435,7 +2435,7 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
         BlockingRestriction::CannotBeBlockedIfPowerOrToughnessAtMostOne => {
             json!({"tag":"CannotBeBlockedIfPowerOrToughnessAtMostOne"})
         }
-        BlockingRestriction::CannotBlockMatching(filter) => {
+        BlockingRestriction::CannotBlockMatching(filter, _) => {
             json!({"tag":"CannotBlockMatching","filter":format!("{filter:?}")})
         }
         BlockingRestriction::CannotBeBlockedByMatching(filter) => {

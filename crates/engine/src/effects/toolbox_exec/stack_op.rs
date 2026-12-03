@@ -532,12 +532,13 @@ impl EffectWindow {
                         target_entry.kind(),
                         StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
                     );
-                    let copy_prohibited = is_spell
-                        && self
-                            .window
-                            .spell_object(&target_entry)
-                            .and_then(|obj| self.copiable_program(obj))
-                            .is_some_and(|program| program.cannot_be_copied);
+                    let copy_prohibited = target_entry.cannot_be_copied
+                        || (is_spell
+                            && self
+                                .window
+                                .spell_object(&target_entry)
+                                .and_then(|obj| self.copiable_program(obj))
+                                .is_some_and(|program| program.cannot_be_copied));
                     if single_target
                         && !copy_prohibited
                         && *interactive_retarget
@@ -776,12 +777,13 @@ impl EffectWindow {
                             target_entry.kind(),
                             StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
                         );
-                        let copy_prohibited = is_spell
-                            && self
-                                .window
-                                .spell_object(target_entry)
-                                .and_then(|obj| self.copiable_program(obj))
-                                .is_some_and(|program| program.cannot_be_copied);
+                        let copy_prohibited = target_entry.cannot_be_copied
+                            || (is_spell
+                                && self
+                                    .window
+                                    .spell_object(target_entry)
+                                    .and_then(|obj| self.copiable_program(obj))
+                                    .is_some_and(|program| program.cannot_be_copied));
                         if copy_prohibited {
                             continue;
                         }
@@ -919,12 +921,13 @@ impl EffectWindow {
                         target_entry.kind(),
                         StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
                     );
-                    let copy_prohibited = is_spell
-                        && self
-                            .window
-                            .spell_object(&target_entry)
-                            .and_then(|obj| self.copiable_program(obj))
-                            .is_some_and(|program| program.cannot_be_copied);
+                    let copy_prohibited = target_entry.cannot_be_copied
+                        || (is_spell
+                            && self
+                                .window
+                                .spell_object(&target_entry)
+                                .and_then(|obj| self.copiable_program(obj))
+                                .is_some_and(|program| program.cannot_be_copied));
                     let bound_targets = target_entry.targets().targets();
                     if !copy_prohibited && bound_targets.len() == 1 {
                         let current_choice = bound_targets[0].choice();
