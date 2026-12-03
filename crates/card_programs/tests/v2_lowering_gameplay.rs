@@ -99302,3 +99302,166 @@ fn wave_b53_island_sanctuary_optional_skip_draw_and_attack_restriction() {
         "Ground creature must be able to attack Alice once Island Sanctuary's until-next-turn rule expires"
     );
 }
+
+#[test]
+fn qa_wave12_cr702_179e_swiftwing_assailant_max_speed_not_active_below_speed_4() {
+    // Swiftwing Assailant: "Flying\nStart your engines!\nMax speed — This creature gets +1/+1 and has vigilance."
+    // Under CR 702.179e, Max speed static buffs must NOT apply while controller's speed is < 4.
+    let vocab = test_vocab();
+    let assailant = compile_card(
+        &vocab,
+        "Swiftwing Assailant",
+        "Creature — Bird Soldier",
+        Some("{3}{W}"),
+        Some(("2", "3")),
+        "Flying\nStart your engines!\nMax speed — This creature gets +1/+1 and has vigilance.",
+    );
+    let g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: assailant,
+        }],
+        &[],
+    );
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval characteristics");
+    let view = eval.get(object(&g, 1).id()).expect("assailant on bf");
+    let pt = view.power_toughness.as_ref().expect("creature pt");
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (2.into(), 3.into()),
+        "CR 702.179e: Swiftwing Assailant must be 2/3 (not 3/4) before reaching max speed"
+    );
+    assert!(
+        !view.has_keyword(spellwake_engine::characteristics::KeywordAbility::Vigilance),
+        "CR 702.179e: Swiftwing Assailant must NOT have vigilance before reaching max speed"
+    );
+    assert!(
+        view.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Swiftwing Assailant must still have flying"
+    );
+}
+
+#[test]
+fn qa_wave12_cr702_179e_streaking_oilgorger_max_speed_lifelink_not_active_below_4() {
+    // Streaking Oilgorger: "Flying, haste\nStart your engines!\nMax speed — This creature has lifelink."
+    // Under CR 702.179e, lifelink must NOT apply while controller's speed is < 4.
+    let vocab = test_vocab();
+    let oilgorger = compile_card(
+        &vocab,
+        "Streaking Oilgorger",
+        "Creature — Vampire",
+        Some("{4}{B}"),
+        Some(("3", "3")),
+        "Flying, haste\nStart your engines!\nMax speed — This creature has lifelink.",
+    );
+    let g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: oilgorger,
+        }],
+        &[],
+    );
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval characteristics");
+    let view = eval.get(object(&g, 1).id()).expect("oilgorger on bf");
+    assert!(
+        !view.has_keyword(spellwake_engine::characteristics::KeywordAbility::Lifelink),
+        "CR 702.179e: Streaking Oilgorger must NOT have lifelink before reaching max speed"
+    );
+}
+
+#[test]
+fn qa_wave12_cr113_6m_torrent_elemental_exile_ability_rejected_on_battlefield_allowed_in_exile() {
+    // Torrent Elemental: "{3}{B/G}{B/G}: Put this card from exile onto the battlefield tapped.
+    // Activate only as a sorcery."
+    // Under CR 113.6m, this ability can ONLY be activated while Torrent Elemental is in exile,
+    // never while it is on the battlefield.
+    let vocab = test_vocab();
+    let elemental = compile_card(
+        &vocab,
+        "Torrent Elemental",
+        "Creature — Elemental",
+        Some("{4}{U}"),
+        Some(("3", "5")),
+        "Flying\n{3}{B/G}{B/G}: Put this card from exile onto the battlefield tapped. Activate only as a sorcery.",
+    );
+    let ab_id = elemental.activated[0].id;
+    let g_bf = start_game(
+        vocab.clone(),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: elemental.clone(),
+        }],
+        &[(ALICE, ManaType::Black, 5)],
+    );
+    let bf_err = g_bf.advance(GameInput {
+        basis: g_bf.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: object(&g_bf, 1).id(),
+            ability: ab_id,
+            payment: Some(ManaPayment {
+                from_lots: std::collections::BTreeMap::new(),
+                spend: vec![ManaSpend {
+                    mana_type: ManaType::Black,
+                    amount: 5.into(),
+                }],
+            }),
+        },
+    });
+    assert!(
+        bf_err.is_err(),
+        "CR 113.6m: Torrent Elemental's exile-return ability must be rejected when on the battlefield"
+    );
+
+    let g_exile = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Exile,
+            program: elemental,
+        }],
+        &[(ALICE, ManaType::Black, 5)],
+    );
+    let g_act = advance(
+        &g_exile,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g_exile, 1).id(),
+            ability: ab_id,
+            payment: Some(ManaPayment {
+                from_lots: std::collections::BTreeMap::new(),
+                spend: vec![ManaSpend {
+                    mana_type: ManaType::Black,
+                    amount: 5.into(),
+                }],
+            }),
+        },
+    )
+    .into_state();
+    let g_done = resolve_top(&g_act);
+    assert_eq!(
+        object(&g_done, 1).zone(),
+        ObjectZone::Battlefield,
+        "CR 113.6m: Torrent Elemental activated from exile must enter the battlefield"
+    );
+    assert_eq!(
+        object(&g_done, 1).tapped(),
+        Some(true),
+        "Torrent Elemental returned from exile must enter tapped"
+    );
+}

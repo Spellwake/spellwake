@@ -965,7 +965,11 @@ impl EffectWindow {
             let extra_from_hand = extra_activation_costs
                 .iter()
                 .any(crate::activated::ExtraActivationCost::is_from_hand);
-            if selected.source_cost.is_from_graveyard() || extra_from_gy {
+            if restriction.as_ref().is_some_and(|r| r.is_only_from_exile()) {
+                if card.zone() != ObjectZone::Exile || card.owner() != actor {
+                    return Err(EffectError::NotAbilitySource);
+                }
+            } else if selected.source_cost.is_from_graveyard() || extra_from_gy {
                 if card.zone() != ObjectZone::Graveyard(actor) {
                     return Err(EffectError::NotAbilitySource);
                 }
@@ -4242,6 +4246,7 @@ impl EffectWindow {
             }
             ActivationRestriction::AnyPlayer
             | ActivationRestriction::OnlyOpponents
+            | ActivationRestriction::OnlyFromExile
             | ActivationRestriction::Instant
             | ActivationRestriction::OnlyPlayer(_)
             | ActivationRestriction::DiscountLegendaryCreaturesAndPlaneswalkers

@@ -29,6 +29,8 @@ pub enum ActivationRestriction {
     AnyPlayer,
     /// Only opponents of this permanent's controller may activate this battlefield ability.
     OnlyOpponents,
+    /// CR 113.6m: Activate only while this card is in exile owned by the activator (e.g. Torrent Elemental).
+    OnlyFromExile,
     /// Activate only as a sorcery.
     Sorcery,
     /// CR 605.3a: Activate only as an instant (requires priority; cannot activate during mana payment).
@@ -165,6 +167,14 @@ impl ActivationRestriction {
         match self {
             Self::OnlyOpponents => true,
             Self::All(items) => items.iter().any(Self::is_only_opponents),
+            _ => false,
+        }
+    }
+
+    pub fn is_only_from_exile(&self) -> bool {
+        match self {
+            Self::OnlyFromExile => true,
+            Self::All(items) => items.iter().any(Self::is_only_from_exile),
             _ => false,
         }
     }
