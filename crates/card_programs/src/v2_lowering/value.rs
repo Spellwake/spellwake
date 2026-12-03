@@ -2491,7 +2491,10 @@ fn lower_prior_action_count(
                     Ok(EngineValueExpr::EventValue(ev))
                 } else if ctx.last_energy_paid {
                     Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))
-                } else if matches!(ctx.trigger_event_kind, Some(TriggerEventKind::Counter)) {
+                } else if matches!(
+                    ctx.trigger_event_kind,
+                    Some(TriggerEventKind::Counter | TriggerEventKind::SpellCast)
+                ) {
                     Ok(EngineValueExpr::EventValue(
                         EventValueKind::TriggerEventCount,
                     ))

@@ -2619,7 +2619,44 @@ fn lower_face_v2_inner(
         let mut spell_x_max_bounds: Vec<spellwake_engine::program::ValueExpr> = Vec::new();
         for eff in &compiled.spell_effects {
             if let v2::Effect::Restriction(rs) = eff {
-                spell_restrictions.extend(rs.iter().cloned());
+                // Attach trailing activation-only player restrictions (e.g. "Only you may activate
+                // this ability." on Martyrdom) onto an immediately preceding granted activated
+                // ability rather than treating them as a spell cast restriction (CR 109.5).
+                let attached_to_grant = !rs.is_empty()
+                    && rs.iter().all(|r| {
+                        matches!(r, v2::ActivationRestriction::AllowedPlayer(v2::PlayerRef::You))
+                    })
+                    && spell_exec_effects.last_mut().is_some_and(|prev| {
+                        let face_opt = match prev {
+                            v2::Effect::MutateObject {
+                                mutation: v2::ObjectMutation::GrantAbility(face),
+                                ..
+                            } => Some(face.as_mut()),
+                            v2::Effect::ScopedDuration { body, .. } => match body.last_mut() {
+                                Some(v2::Effect::MutateObject {
+                                    mutation: v2::ObjectMutation::GrantAbility(face),
+                                    ..
+                                }) => Some(face.as_mut()),
+                                _ => None,
+                            },
+                            _ => None,
+                        };
+                        if let Some(face) = face_opt {
+                            let mut attached = false;
+                            for ab in &mut face.abilities {
+                                if let v2::Ability::Activated { restrictions, .. } = ab {
+                                    restrictions.extend(rs.iter().cloned());
+                                    attached = true;
+                                }
+                            }
+                            attached
+                        } else {
+                            false
+                        }
+                    });
+                if !attached_to_grant {
+                    spell_restrictions.extend(rs.iter().cloned());
+                }
             } else if let v2::Effect::MutatePlayer {
                 player: v2::PlayerRef::You,
                 mutation: v2::PlayerMutation::ManaRule(v2::ManaRuleKind::SpendOnlyColorOnX(mask)),

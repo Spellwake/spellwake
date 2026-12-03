@@ -19,6 +19,7 @@ pub(super) struct TokenEntryWork {
     attach_after_creation: Option<ObjectId>,
     timestamp_order: Vec<TokenBatchMember>,
     mobilize: bool,
+    from_embalm: bool,
     encore_defenders: Vec<SeatId>,
     defenders: BTreeMap<TargetRef, SeatId>,
     chosen_defenders: Vec<TargetRef>,
@@ -704,6 +705,16 @@ impl EffectWindow {
                 .find_map(|creation| creation.attacking_defender),
             _ => None,
         };
+        let from_embalm = matches!(
+            current_inst,
+            Instruction::MutateObject(spec)
+                if matches!(
+                    &spec.op,
+                    crate::toolbox::ObjectMutation::TokenAttach(
+                        crate::toolbox::TokenAttachOp::CreateCopy(copy)
+                    ) if copy.mod_ext.from_embalm
+                )
+        );
         let enters_attacking = mobilize
             || token_attacking_scope.is_some()
             || matches!(
@@ -930,6 +941,7 @@ impl EffectWindow {
             attach_after_creation,
             timestamp_order: Vec::new(),
             mobilize,
+            from_embalm,
             encore_defenders,
             defenders,
             chosen_defenders: Vec::new(),
@@ -1144,8 +1156,21 @@ impl EffectWindow {
                     .entry(*key)
                     .or_default()
                     .push(rule.clone());
+                let own_prog = work
+                    .original_definitions
+                    .get(key)
+                    .unwrap_or(&member.definition);
                 donor
-                    .map(|id| work.copy_pool.select(rule, frame.chooser(), id, previous))
+                    .map(|id| {
+                        work.copy_pool.select_for_token(
+                            rule,
+                            frame.chooser(),
+                            id,
+                            previous,
+                            own_prog,
+                            work.from_embalm,
+                        )
+                    })
                     .transpose()?
             }
             ZoneReplacementReply::EntryCopyFromPermanent(source) => {

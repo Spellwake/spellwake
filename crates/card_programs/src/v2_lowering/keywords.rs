@@ -4116,7 +4116,10 @@ pub(crate) fn apply_face_keyword(
                                 extra_supertypes: BTreeSet::new(),
                                 override_name: None,
                                 attach_to: None,
-                                mod_ext: TokenCopyModification::default(),
+                                mod_ext: TokenCopyModification {
+                                    from_embalm: !is_eternalize,
+                                    ..TokenCopyModification::default()
+                                },
                             }),
                         ),
                     ))],

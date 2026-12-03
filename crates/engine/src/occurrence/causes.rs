@@ -51,6 +51,9 @@ impl TriggerCauseMember {
     pub(crate) fn event_count(&self) -> spellwake_contracts::RulesInteger {
         match &self.related {
             TriggerRelated::CounterDelta { delta, .. } => delta.clone(),
+            TriggerRelated::SpellCast(cast) if cast.matched_target_count > 0 => {
+                spellwake_contracts::RulesInteger::from_usize(cast.matched_target_count)
+            }
             TriggerRelated::DeclaredSubtypeAttackers(ids) => {
                 spellwake_contracts::RulesInteger::from_usize(ids.len())
             }

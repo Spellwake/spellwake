@@ -947,12 +947,15 @@ impl EffectWindow {
                         let effect = if affected.is_empty() {
                             None
                         } else {
-                            Some(self.characteristics.add_effect_for_objects(
+                            let eff = self.characteristics.add_effect_for_objects(
                                 entry.id(),
                                 affected,
                                 parts,
                                 resolved_dur.clone(),
-                            )?)
+                            )?;
+                            self.characteristics
+                                .set_effect_creator_controller(eff.id, controller);
+                            Some(eff)
                         };
                         for &c in &chosen_colors {
                             self.characteristics
@@ -1051,6 +1054,8 @@ impl EffectWindow {
                             materialized,
                             spec.duration.clone(),
                         )?;
+                        self.characteristics
+                            .set_effect_creator_controller(effect.id, controller);
                         self.emit_from(
                             EventCause::Instruction {
                                 entry: entry.id(),
@@ -2275,6 +2280,15 @@ impl EffectWindow {
         if let Some(orig) = receiver_base {
             if exceptions.keep_name && exceptions.override_name.is_none() {
                 copied.names = orig.names.clone();
+            }
+            if exceptions.keep_colors && exceptions.override_colors.is_none() {
+                let own_colors = orig.defined_colors();
+                copied.color_indicator = if own_colors.is_empty() {
+                    None
+                } else {
+                    Some(own_colors.clone())
+                };
+                copied.effect_defined_colors = Some(own_colors);
             }
             if exceptions.keep_types {
                 copied.card_types.extend(orig.card_types.iter().copied());

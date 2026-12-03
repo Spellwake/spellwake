@@ -408,6 +408,8 @@ impl EffectWindow {
         let mut effect =
             self.characteristics
                 .add_effect_for_objects(entry.id(), affected, parts, duration)?;
+        self.characteristics
+            .set_effect_creator_controller(effect.id, entry.controller());
         if related_player.is_some() || trigger_subject.is_some() {
             self.characteristics.set_effect_trigger_context(
                 effect.id,

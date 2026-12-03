@@ -5233,20 +5233,16 @@ fn lower_enter_as_copy(
                 return Err(LoweringError::Unsupported("v2:entry-copy-remove-keywords"));
             }
             v2::CopyException::NoManaCost => {
-                return Err(LoweringError::Unsupported("v2:entry-copy-no-mana-cost"));
+                spec.no_mana_cost = true;
             }
             v2::CopyException::SetName(_) => {
                 return Err(LoweringError::Unsupported("v2:entry-copy-set-name"));
             }
             v2::CopyException::DontCopyColor => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:entry-copy-dont-copy-color",
-                ));
+                spec.keep_own_colors = true;
             }
             v2::CopyException::KeepSelfPowerToughness => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:entry-copy-keep-self-pt",
-                ));
+                spec.keep_own_pt = true;
             }
             v2::CopyException::HalfSourcePowerToughness { .. } => {
                 return Err(LoweringError::Unsupported(
@@ -5263,10 +5259,98 @@ fn lower_enter_as_copy(
                     "v2:stage4c:entry-copy-starting-loyalty",
                 ));
             }
-            v2::CopyException::ConditionalExceptions { .. } => {
-                return Err(LoweringError::Unsupported(
-                    "v2:stage4c:entry-copy-conditional-exceptions",
-                ));
+            v2::CopyException::ConditionalExceptions {
+                condition,
+                exceptions: inner_excs,
+            } => {
+                let mut cond_mod =
+                    spellwake_engine::program::ConditionalEntryCopyModifier::default();
+                if matches!(
+                    condition.as_ref(),
+                    v2::ConditionExpr::Flag(v2::ConditionFlag::WasEmbalmed)
+                ) {
+                    cond_mod.require_embalmed = true;
+                } else {
+                    let rc = lower_resolution_condition(condition, ctx)?;
+                    if !rc.is_world_evaluable() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:stage4c:entry-copy-conditional-exceptions",
+                        ));
+                    }
+                    cond_mod.condition = Some(rc);
+                }
+                for inner in inner_excs {
+                    match inner {
+                        v2::CopyException::NoManaCost => {
+                            cond_mod.no_mana_cost = true;
+                        }
+                        v2::CopyException::SetColor(colors) => {
+                            cond_mod.extra_colors.clear();
+                            cond_mod.override_colors = Some(lower_color_set(*colors));
+                        }
+                        v2::CopyException::SetColorWithKeep {
+                            colors,
+                            keep_existing,
+                        } => {
+                            let lowered = lower_color_set(*colors);
+                            if *keep_existing {
+                                if let Some(override_set) = &mut cond_mod.override_colors {
+                                    override_set.extend(lowered);
+                                } else {
+                                    cond_mod.extra_colors.extend(lowered);
+                                }
+                            } else {
+                                cond_mod.extra_colors.clear();
+                                cond_mod.override_colors = Some(lowered);
+                            }
+                        }
+                        v2::CopyException::AddSupertypes {
+                            supertypes,
+                            keep_existing_types: true,
+                        } => {
+                            cond_mod
+                                .extra_supertypes
+                                .extend(lower_supertype_set(*supertypes));
+                        }
+                        v2::CopyException::SetBasePTAndTypes {
+                            power,
+                            toughness,
+                            subtypes,
+                            types,
+                            keep_existing_types: true,
+                        } => {
+                            match (power, toughness) {
+                                (Some(p), Some(t)) => {
+                                    cond_mod.override_pt = Some((
+                                        RulesInteger::from(i64::from(*p)),
+                                        RulesInteger::from(i64::from(*t)),
+                                    ));
+                                }
+                                (None, None) => {}
+                                _ => {
+                                    return Err(LoweringError::Unsupported(
+                                        "v2:stage4c:entry-copy-conditional-exceptions",
+                                    ));
+                                }
+                            }
+                            cond_mod.extra_types.extend(lower_card_type_set(*types));
+                            for raw in subtypes {
+                                let Some(ct) = ctx.lookup_creature_type(raw) else {
+                                    return Err(LoweringError::Unsupported(
+                                        "v2:stage4c:entry-copy-conditional-exceptions",
+                                    ));
+                                };
+                                cond_mod.extra_creature_subtypes.insert(ct);
+                            }
+                        }
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:stage4c:entry-copy-conditional-exceptions",
+                            ));
+                        }
+                    }
+                }
+                spec.conditional_exceptions.push(cond_mod);
             }
             v2::CopyException::EntersWithAdditionalCountersOfOtherPower => {
                 return Err(LoweringError::Unsupported(
@@ -10768,6 +10852,24 @@ fn register_damage_subject_target(
 ) -> LowerResult<()> {
     match subj {
         v2::SubjectRef::TargetObject { .. } => {
+            let (bt, tc) = crate::v2_lowering::atoms::lower_subject_to_target(subj, ctx)?;
+            acc.register_target(bt, tc)?;
+            ctx.has_object_target = true;
+            Ok(())
+        }
+        v2::SubjectRef::Compound(parts)
+            if parts.len() == 2
+                && matches!(
+                    (&parts[0], &parts[1]),
+                    (
+                        v2::SubjectRef::TargetObject { .. },
+                        v2::SubjectRef::TargetPlayer { .. }
+                    ) | (
+                        v2::SubjectRef::TargetPlayer { .. },
+                        v2::SubjectRef::TargetObject { .. }
+                    )
+                ) =>
+        {
             let (bt, tc) = crate::v2_lowering::atoms::lower_subject_to_target(subj, ctx)?;
             acc.register_target(bt, tc)?;
             ctx.has_object_target = true;

@@ -11263,4 +11263,70 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             }
         }
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_b58_corpus_unlocks() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        for name in [
+            "Vesuvan Doppelganger",
+            "Hulking Metamorph",
+            "Vizier of Many Faces",
+            "Martyrdom",
+            "Arcee, Sharpshooter // Arcee, Acrobatic Coupe",
+        ] {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let dbg = format!("{prog:?}");
+            match name {
+                "Vesuvan Doppelganger" => {
+                    assert!(
+                        dbg.contains("keep_own_colors: true")
+                            && dbg.contains("keep_colors: true")
+                            && dbg.contains("keep_resolving_ability: true"),
+                        "Vesuvan Doppelganger: expected keep_own_colors, BecomeCopy keep_colors, and keep_resolving_ability"
+                    );
+                }
+                "Hulking Metamorph" => {
+                    assert!(
+                        dbg.contains("keep_own_pt: true") && dbg.contains("prototype: Some("),
+                        "Hulking Metamorph: expected keep_own_pt and prototype face"
+                    );
+                }
+                "Vizier of Many Faces" => {
+                    assert!(
+                        dbg.contains("require_embalmed: true")
+                            && dbg.contains("from_embalm: true")
+                            && dbg.contains("no_mana_cost: true"),
+                        "Vizier of Many Faces: expected require_embalmed conditional exception and from_embalm token copy"
+                    );
+                }
+                "Martyrdom" => {
+                    assert!(
+                        dbg.contains("GrantActivatedRestricted")
+                            && dbg.contains("OnlyPlayer(Controller)")
+                            && dbg.contains("RedirectNextDamage"),
+                        "Martyrdom: expected granted RedirectNextDamage with OnlyPlayer(Controller)"
+                    );
+                }
+                "Arcee, Sharpshooter // Arcee, Acrobatic Coupe" => {
+                    assert!(
+                        dbg.contains("or_artifact_subtype: Some(Vehicle)")
+                            && dbg.contains("TriggerEventCount")
+                            && dbg.contains("PaidNamedCounters"),
+                        "Arcee: expected or_artifact_subtype: Some(Vehicle), TriggerEventCount, and PaidNamedCounters"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
 }
