@@ -478,6 +478,240 @@ fn try_lower_meld_sequence(
     Ok(Some(consumed))
 }
 
+fn named_step_or_phase_option_to_steps(label: &str) -> Option<Vec<spellwake_engine::turn::Step>> {
+    use spellwake_engine::turn::Step;
+    match label.trim().to_ascii_lowercase().as_str() {
+        "untap step" | "untap" => Some(vec![Step::Untap]),
+        "upkeep step" | "upkeep" => Some(vec![Step::Upkeep]),
+        "draw step" | "draw" => Some(vec![Step::Draw]),
+        "beginning phase" => Some(vec![Step::Untap, Step::Upkeep, Step::Draw]),
+        "main phase" => Some(vec![Step::PrecombatMain, Step::PostcombatMain]),
+        "precombat main phase" => Some(vec![Step::PrecombatMain]),
+        "postcombat main phase" => Some(vec![Step::PostcombatMain]),
+        "combat phase" | "combat" => Some(vec![
+            Step::BeginningCombat,
+            Step::DeclareAttackers,
+            Step::DeclareBlockers,
+            Step::CombatDamage,
+            Step::EndCombat,
+        ]),
+        "end step" => Some(vec![Step::End]),
+        "cleanup step" => Some(vec![Step::Cleanup]),
+        "ending phase" => Some(vec![Step::End, Step::Cleanup]),
+        _ => None,
+    }
+}
+
+/// Lower `[ChooseFromNamedOptions(step/phase labels), SkipEachInstanceOfChosenStepOrPhase]`
+/// into a single `PromptChoice` whose `option_branches` register non-one-shot `SkipStep`
+/// continuous effects for every step in the chosen step or phase (CR 614.10; e.g. Fatespinner).
+fn try_lower_choose_and_skip_step_or_phase(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let [
+        v2::Effect::MutatePlayer {
+            player: choose_player,
+            mutation:
+                v2::PlayerMutation::ChooseFromNamedOptions {
+                    options,
+                    secret: false,
+                    unique_not_chosen,
+                },
+            duration: v2::Duration::Instant,
+        },
+        v2::Effect::MutatePlayer {
+            player: skip_player,
+            mutation: v2::PlayerMutation::SkipEachInstanceOfChosenStepOrPhase,
+            duration: skip_duration,
+        },
+        ..,
+    ] = effects
+    else {
+        return Ok(None);
+    };
+    if options.is_empty() || options.len() > usize::from(u8::MAX) {
+        return Ok(None);
+    }
+    let Some(step_groups) = options
+        .iter()
+        .map(|opt| named_step_or_phase_option_to_steps(opt))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Ok(None);
+    };
+    let chooser = atoms::lower_player_ref(*choose_player, acc, ctx)?;
+    let skip_players = atoms::lower_player_ref(*skip_player, acc, ctx)?;
+    let dur = atoms::lower_duration_with_ctx(skip_duration, ctx)?;
+    let bind_to = ctx.alloc_binding()?;
+    let option_branches = step_groups
+        .into_iter()
+        .map(|steps| {
+            let instrs = steps
+                .into_iter()
+                .map(|step| {
+                    let mut spec = ApplyContinuousSpec::skip_step(skip_players.clone(), step);
+                    spec.duration = dur.clone();
+                    Instruction::ApplyContinuous(Box::new(spec))
+                })
+                .collect();
+            ExecutableBody::new(BodyTarget::None, instrs)
+        })
+        .collect();
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser,
+        domain: PromptDomain::Options {
+            labels: options.clone(),
+            min: 1,
+            max: 1,
+            allow_repeat: false,
+            secret: false,
+            exclude_used_on_source: *unique_not_chosen,
+            dynamic_count: None,
+        },
+        category: ChoiceCategory::Generic,
+        bind_to,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches,
+    })));
+    Ok(Some(2))
+}
+
+/// Lower `[Fight(target1, target2), (BranchCondition { then: [BeforePriorFight(pre)] } | BeforePriorFight(pre))]`
+/// by hoisting `pre` onto `target1`'s `FixedTargetClause` before the fight executes (CR 701.12, 608.2b;
+/// e.g. Savage Punch).
+fn try_lower_fight_with_before_prior_fight(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if acc.target_set {
+        return Ok(None);
+    }
+    let [
+        v2::Effect::MutateObject {
+            subject: fight_first @ v2::SubjectRef::TargetObject { .. },
+            mutation: v2::ObjectMutation::Fight(fight_second),
+            duration: v2::Duration::Instant,
+        },
+        second_eff,
+        ..,
+    ] = effects
+    else {
+        return Ok(None);
+    };
+    if !matches!(fight_second.as_ref(), v2::SubjectRef::TargetObject { .. }) {
+        return Ok(None);
+    }
+    let (cond_opt, pre_effects): (Option<&v2::ConditionExpr>, &[v2::Effect]) = match second_eff {
+        v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } if else_body.is_empty() => match then_body.as_slice() {
+            [v2::Effect::BeforePriorFight(pre)] => (Some(condition), pre.as_slice()),
+            _ => return Ok(None),
+        },
+        v2::Effect::BeforePriorFight(pre) => (None, pre.as_slice()),
+        _ => return Ok(None),
+    };
+    let (bt1, tc1) = atoms::lower_subject_to_target(fight_first, ctx)?;
+    let (bt2, tc2) = atoms::lower_subject_to_target(fight_second, ctx)?;
+    if !matches!(
+        bt1,
+        BodyTarget::Object {
+            zone: TargetZone::Battlefield,
+            ..
+        }
+    ) || !matches!(
+        bt2,
+        BodyTarget::Object {
+            zone: TargetZone::Battlefield,
+            ..
+        }
+    ) || !matches!(tc1, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1))
+        || !matches!(tc2, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1))
+    {
+        return Ok(None);
+    }
+
+    let rewritten_pre: Vec<v2::Effect> = pre_effects
+        .iter()
+        .map(|eff| match eff {
+            v2::Effect::MutateObject {
+                subject: v2::SubjectRef::Group(_),
+                mutation,
+                duration,
+            } => v2::Effect::MutateObject {
+                subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                mutation: mutation.clone(),
+                duration: duration.clone(),
+            },
+            other => other.clone(),
+        })
+        .collect();
+    let pre_seq = if let Some(condition) = cond_opt {
+        vec![v2::Effect::BranchCondition {
+            condition: condition.clone(),
+            then_body: rewritten_pre,
+            else_body: Vec::new(),
+        }]
+    } else {
+        rewritten_pre
+    };
+
+    let mut c1 = BodyAcc::new();
+    c1.register_target(bt1.clone(), tc1)?;
+    c1.push(Instruction::MutateObject(Box::new(
+        MutateObjectSpec::remember_permanent_target(),
+    )));
+
+    let mut c2 = BodyAcc::new();
+    c2.register_target(bt2, tc2)?;
+    c2.push(Instruction::MutateObject(Box::new(
+        MutateObjectSpec::remember_permanent_target(),
+    )));
+
+    let b1 = c1.into_body()?;
+    let b2 = c2.into_body()?;
+    acc.push(Instruction::FixedTargetClause(Box::new(b1)));
+    acc.push(Instruction::FixedTargetClause(Box::new(b2)));
+
+    // Lower `pre_seq` into a temporary accumulator with a dummy battlefield target so `Anaphora(It)`
+    // lowers to `ObjectQuery::Targets`, then rewrite `ObjectQuery::Targets` -> `LinkedTarget { index: 0 }`
+    // and splice the instructions (with shifted jump targets) directly before the `Fight`.
+    let mut pre_acc = BodyAcc::new();
+    pre_acc.register_target(bt1, tc1)?;
+    sync_ctx_target_flags(&pre_acc, ctx);
+    let pre_res = lower_effects_into(&pre_seq, &mut pre_acc, ctx);
+    sync_ctx_target_flags(acc, ctx);
+    pre_res?;
+    let base_shift = isize::try_from(acc.instructions.len())
+        .map_err(|_| LoweringError::Unsupported("v2:stage4c:effect-before-prior-fight"))?;
+    for mut instr in pre_acc.instructions {
+        instr.shift_jumps(base_shift, 0);
+        match &mut instr {
+            Instruction::ApplyContinuous(spec) if spec.selector == Some(ObjectQuery::Targets) => {
+                spec.selector = Some(ObjectQuery::LinkedTarget { index: 0 });
+            }
+            Instruction::MutateObject(spec) if spec.source == ObjectQuery::Targets => {
+                spec.source = ObjectQuery::LinkedTarget { index: 0 };
+            }
+            _ => {}
+        }
+        acc.push(instr);
+    }
+
+    acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::fight(
+        ObjectQuery::LinkedTarget { index: 0 },
+        ObjectQuery::LinkedTarget { index: 1 },
+    ))));
+    Ok(Some(2))
+}
+
 pub(crate) fn lower_effects_into(
     effects: &[v2::Effect],
     acc: &mut BodyAcc,
@@ -487,6 +721,12 @@ pub(crate) fn lower_effects_into(
         return lower_effects_into(&effects[consumed..], acc, ctx);
     }
     if let Some(consumed) = mutation::try_lower_bidding_sequence(effects, acc, ctx)? {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
+    if let Some(consumed) = try_lower_choose_and_skip_step_or_phase(effects, acc, ctx)? {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
+    if let Some(consumed) = try_lower_fight_with_before_prior_fight(effects, acc, ctx)? {
         return lower_effects_into(&effects[consumed..], acc, ctx);
     }
     if let [
@@ -31584,7 +31824,7 @@ fn rewrite_instruction_target_refs(ins: &mut Instruction, slot: BindingId, is_pl
                 EngineLifeOp::ExchangeWithStat { object, .. } => {
                     rewrite_object_query_target_refs(object, slot, is_player_slot);
                 }
-                EngineLifeOp::LoseHalf { .. } => {}
+                EngineLifeOp::LoseHalf { .. } | EngineLifeOp::RedistributeTotals { .. } => {}
             }
         }
         Instruction::DealDamage(spec) => {

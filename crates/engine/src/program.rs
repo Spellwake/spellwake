@@ -5938,6 +5938,7 @@ impl ExecutableBody {
                                 )?,
                             }
                         }
+                        crate::toolbox::LifeOp::RedistributeTotals { .. } => None,
                     };
                     fam = toolbox_merge_family(fam, op_fam)?;
                     fam

@@ -14671,10 +14671,23 @@ impl EffectWindow {
                     Some(RulesInteger::from_usize(count))
                 }
                 DynamicBoundValue::LastMovedStatOffset { stat, offset } => {
-                    let base = self.resolution_cursor().and_then(|c| {
-                        let lki = c.results.last_action_lki.last()?;
-                        eval_object_stat(lki, stat, || Some(lki.defined.mana_value.clone()))
-                    });
+                    let base = self
+                        .resolution_cursor()
+                        .and_then(|c| c.results.last_action_lki.last())
+                        .or_else(|| {
+                            self.window
+                                .resolving()
+                                .and_then(|e| self.payloads.get(&e.id()))
+                                .and_then(|p| match p {
+                                    StackPayload::Instructions(payload) => {
+                                        payload.sacrificed_lki.as_deref()
+                                    }
+                                    _ => None,
+                                })
+                        })
+                        .and_then(|lki| {
+                            eval_object_stat(lki, stat, || Some(lki.defined.mana_value.clone()))
+                        });
                     base.map(|v| v.plus(&RulesInteger::from(i64::from(offset))))
                 }
                 DynamicBoundValue::TriggerSubjectStat(stat) => self

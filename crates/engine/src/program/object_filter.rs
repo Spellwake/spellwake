@@ -1556,6 +1556,8 @@ pub enum FilterStatKind {
     ObjectControllerCombatDamageSourcesOfSubtype(CreatureTypeId),
     /// Constant integer left-hand side (for example, `1 <= CandidateColorManaSymbols(Blue)`).
     Const(u8),
+    /// Number of distinct colors of the object (CR 105.2; 0 for colorless, 1..=5 for colored).
+    ColorCount,
 }
 
 /// Compositional, `Copy`-preserving right-hand-side value for [`DynamicStatBound`].

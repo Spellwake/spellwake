@@ -4773,7 +4773,6 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::NotAttackedBySelfLastCombat
             | v2::FilterPredicate::CanBlockAdditionalCreatures
             | v2::FilterPredicate::ManaCostPayableBySpentX
-            | v2::FilterPredicate::ExactColorsPlusOne
             | v2::FilterPredicate::WithVotesAtLeast(_)
             | v2::FilterPredicate::ChosenForOpponent
             | v2::FilterPredicate::PlayerStatComparison { .. }
@@ -4799,6 +4798,16 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::IsOpponentOfThatPlayer
             | v2::FilterPredicate::HistoricalBlockerZoneOwner { .. } => {
                 return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+            }
+            v2::FilterPredicate::ExactColorsPlusOne => {
+                clause.dynamic_stat_bound = Some(spellwake_engine::program::DynamicStatBound {
+                    stat: spellwake_engine::program::FilterStatKind::ColorCount,
+                    op: spellwake_engine::program::Comparison::Equal,
+                    value: spellwake_engine::program::DynamicBoundValue::LastMovedStatOffset {
+                        stat: spellwake_engine::program::FilterStatKind::ColorCount,
+                        offset: 1,
+                    },
+                });
             }
             v2::FilterPredicate::ActivatedAbilityOnly => {
                 return Err(LoweringError::Unsupported(

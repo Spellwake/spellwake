@@ -40,6 +40,11 @@ pub enum LifeOp {
         object: Box<ObjectQuery>,
         stat: crate::program::ObjectStatKind,
     },
+    /// Redistribute life totals among `spec.players` according to the ordered player permutation
+    /// bound at `assignment`: `players[i]` receives the current life total of `assigned[i]` (CR 701.10, 119.5).
+    RedistributeTotals {
+        assignment: BindingId,
+    },
 }
 
 impl LifeOp {
@@ -50,7 +55,7 @@ impl LifeOp {
             Self::Drain {
                 amount, gain_to, ..
             } => amount.uses_target() || gain_to.uses_target(),
-            Self::LoseHalf { .. } => false,
+            Self::LoseHalf { .. } | Self::RedistributeTotals { .. } => false,
             Self::ExchangeTotals { other } => other.uses_target(),
             Self::ExchangeWithStat { object, .. } => object.uses_target(),
         }
@@ -72,7 +77,7 @@ impl LifeOp {
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 gain_to.validate_vocabulary(vocabulary)
             }
-            Self::LoseHalf { .. } => Ok(()),
+            Self::LoseHalf { .. } | Self::RedistributeTotals { .. } => Ok(()),
             Self::ExchangeTotals { other } => other.validate_vocabulary(vocabulary),
             Self::ExchangeWithStat { object, .. } => object.validate_vocabulary(vocabulary),
         }
