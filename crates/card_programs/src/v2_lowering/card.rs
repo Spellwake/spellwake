@@ -5891,6 +5891,7 @@ fn lower_die_roll_table_rows(
         return Err(LoweringError::Unsupported("v2:ability:table-row"));
     };
     let mut bands = Vec::with_capacity(table_rows.len());
+    let mut prior_band_token: Option<v2::Effect> = None;
     let prev_in_trigger = ctx.in_trigger;
     ctx.in_trigger = in_trigger;
     for &(min, max_opt, open_ended, payload) in table_rows {
@@ -5907,14 +5908,78 @@ fn lower_die_roll_table_rows(
             ctx.in_trigger = prev_in_trigger;
             return Err(LoweringError::Unsupported("v2:ability:table-row"));
         };
-        let body = match lower_die_roll_band_body(effs, enclosing_target.clone(), ctx) {
+        let mut row_effs = effs.clone();
+        let mut roll_again = None;
+        if let Some(last) = row_effs.last() {
+            match last {
+                v2::Effect::Optional { body, .. }
+                    if matches!(
+                        body.as_slice(),
+                        [v2::Effect::MutatePlayer {
+                            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::RollAgain),
+                            ..
+                        }]
+                    ) =>
+                {
+                    row_effs.pop();
+                    roll_again = Some(true);
+                }
+                v2::Effect::MutatePlayer {
+                    mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::RollAgain),
+                    ..
+                } => {
+                    row_effs.pop();
+                    roll_again = Some(false);
+                }
+                _ => {}
+            }
+        }
+        let mut created_in_row = false;
+        for eff in &mut row_effs {
+            if let v2::Effect::CreateToken {
+                count,
+                spec: v2::TokenSpec::CopyOf { source, exceptions },
+                ..
+            } = eff
+                && matches!(
+                    source.as_ref(),
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatToken)
+                )
+                && exceptions.is_empty()
+                && !created_in_row
+                && let Some(v2::Effect::CreateToken {
+                    controller: prev_ctrl,
+                    spec: prev_spec,
+                    modifiers: prev_mods,
+                    ..
+                }) = &prior_band_token
+            {
+                let row_count = count.clone();
+                *eff = v2::Effect::CreateToken {
+                    controller: *prev_ctrl,
+                    count: row_count,
+                    spec: prev_spec.clone(),
+                    modifiers: prev_mods.clone(),
+                };
+                created_in_row = true;
+            } else if matches!(eff, v2::Effect::CreateToken { .. }) {
+                prior_band_token = Some(eff.clone());
+                created_in_row = true;
+            }
+        }
+        let body = match lower_die_roll_band_body(&row_effs, enclosing_target.clone(), ctx) {
             Ok(b) => b,
             Err(err) => {
                 ctx.in_trigger = prev_in_trigger;
                 return Err(err);
             }
         };
-        bands.push(DieRollBand { min, max, body });
+        bands.push(DieRollBand {
+            min,
+            max,
+            body,
+            roll_again,
+        });
     }
     ctx.in_trigger = prev_in_trigger;
 

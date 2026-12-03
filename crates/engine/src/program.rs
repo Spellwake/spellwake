@@ -1777,6 +1777,9 @@ pub struct DieRollBand {
     pub min: u16,
     pub max: u16,
     pub body: ExecutableBody,
+    /// When `Some(true)`, the roller may choose to roll again after executing `body`
+    /// (e.g. Delina, Wild Mage). When `Some(false)`, the roller must roll again.
+    pub roll_again: Option<bool>,
 }
 
 /// How coin flips are performed in `Instruction::FlipCoins`.

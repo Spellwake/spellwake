@@ -78,6 +78,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Giant".to_string(),
         "Goblin".to_string(),
         "Golem".to_string(),
+        "Gorgon".to_string(),
         "Lhurgoyf".to_string(),
         "Noble".to_string(),
         "Scout".to_string(),
@@ -91006,5 +91007,378 @@ fn wave_b47_conditional_enter_as_copy_protean_raider_live_gameplay() {
         (pt2.derived.power, pt2.derived.toughness),
         (4.into(), 4.into()),
         "Protean Raider with Raid met must enter as a 4/4 copy of Hill Giant"
+    );
+}
+
+#[test]
+fn wave_a42_escape_conditional_etb_pharikas_spawn() {
+    use spellwake_contracts::RulesInteger;
+    use spellwake_engine::effects::CounterKind;
+
+    let vocab = test_vocab();
+    let spawn = compile_card(
+        &vocab,
+        "Pharika's Spawn",
+        "Creature — Gorgon",
+        Some("{3}{B}"),
+        Some(("3", "4")),
+        "Escape\u{2014}{5}{B}, Exile three other cards from your graveyard. (You may cast this card from your graveyard for its escape cost.)\nThis creature escapes with two +1/+1 counters on it. When it enters this way, each opponent sacrifices a non-Gorgon creature of their choice.",
+    );
+    assert!(
+        !spawn.triggered.is_empty(),
+        "Pharika's Spawn must lower 'When it enters this way' into an ETB triggered ability"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let filler = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land — Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+
+    // Part A: Cast normally from hand -> 0 +1/+1 counters, Bob keeps his Bear.
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: spawn.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4)],
+        10,
+    );
+    let spawn_hand = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spawn_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let spawn_bf = object(&g, 1).id();
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(spawn_bf, CounterKind::PlusOne),
+        RulesInteger::from(0),
+        "Normal cast Pharika's Spawn must enter with 0 +1/+1 counters"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Normal cast Pharika's Spawn must NOT force Bob to sacrifice Grizzly Bears"
+    );
+
+    // Part B: Escape from graveyard -> 2 +1/+1 counters and Bob sacrifices his non-Gorgon Bear.
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: spawn,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: filler,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 6)],
+        10,
+    );
+    let spawn_gy = object(&g2, 1).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: spawn_gy,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 6)]),
+                use_alternative: true,
+                objects: vec![
+                    CastResource::Escape(object(&g2, 3).id()),
+                    CastResource::Escape(object(&g2, 4).id()),
+                    CastResource::Escape(object(&g2, 5).id()),
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    for _ in 0..8 {
+        if matches!(g2.execution().window().phase(), WindowPhase::Priority(_))
+            && g2.execution().window().entries().is_empty()
+            && g2.pending_decision().is_none()
+        {
+            break;
+        }
+        if let Some(pending) = g2.pending_decision() {
+            let bob_bear = object(&g2, 2).id();
+            match pending.frame() {
+                RuleFrame::PromptChoice(_) => {
+                    g2 = reply(
+                        &g2,
+                        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bob_bear])),
+                    );
+                }
+                other => panic!("unexpected decision during Pharika's Spawn ETB: {other:?}"),
+            }
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+    let escaped_bf = object(&g2, 1).id();
+    assert_eq!(
+        g2.execution()
+            .counters_of_kind(escaped_bf, CounterKind::PlusOne),
+        RulesInteger::from(2),
+        "Escaped Pharika's Spawn must enter with 2 +1/+1 counters"
+    );
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Escaped Pharika's Spawn ETB trigger must force Bob to sacrifice Grizzly Bears"
+    );
+}
+
+#[test]
+fn wave_a42_repeatable_die_roll_loop_delina_wild_mage() {
+    use spellwake_engine::combat::AttackDeclaration;
+
+    let vocab = test_vocab();
+    let delina = compile_card(
+        &vocab,
+        "Delina, Wild Mage",
+        "Legendary Creature — Elf Shaman",
+        Some("{3}{R}"),
+        Some(("3", "2")),
+        "Whenever Delina attacks, choose target creature you control, then roll a d20.\n1\u{2014}14 | Create a tapped and attacking token that's a copy of that creature, except it's not legendary and it has \"At end of combat, exile this token.\"\n15\u{2014}20 | Create one of those tokens. You may roll again.",
+    );
+    assert_eq!(
+        delina.triggered.len(),
+        1,
+        "Delina must have 1 attacks triggered ability"
+    );
+
+    let legendary_bear = compile_card(
+        &vocab,
+        "Ayula, Queen Among Bears",
+        "Legendary Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let fervor = compile_card(
+        &vocab,
+        "Fervor",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "Creatures you control have haste.",
+    );
+
+    // Entropy words: d20 roll = (word % 20) + 1.
+    // Word 1 = 16 -> roll 17 (15..=20: create token + may roll again).
+    // Word 2 = 5 -> roll 6 (1..=14: create token + stop).
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: delina,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: legendary_bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: fervor,
+            },
+        ],
+        &[],
+        vec![16, 5, 1, 2, 3, 4],
+    );
+
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = pass(&g);
+    }
+    let delina_id = object(&g, 1).id();
+    let ayula_id = object(&g, 2).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: delina_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    let mut saw_roll_again_prompt = false;
+    for _ in 0..24 {
+        if matches!(g.execution().window().phase(), WindowPhase::Priority(_))
+            && g.execution().window().entries().is_empty()
+            && g.pending_decision().is_none()
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::TriggerTarget(_) => {
+                    g = reply(
+                        &g,
+                        DecisionReply::TriggerTarget(TargetRef::Object(ayula_id)),
+                    );
+                }
+                RuleFrame::PromptChoice(pframe) => {
+                    if matches!(
+                        &pframe.domain,
+                        spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. }
+                            if labels.first().is_some_and(|l| l == "Roll again")
+                    ) {
+                        saw_roll_again_prompt = true;
+                        g = reply(
+                            &g,
+                            DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+                        );
+                    } else {
+                        panic!("unexpected PromptChoice during Delina: {pframe:?}");
+                    }
+                }
+                RuleFrame::TokenDefender(_) => {
+                    g = reply(&g, DecisionReply::TokenDefender(TargetRef::Player(BOB)));
+                }
+                other => panic!("unexpected decision during Delina: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    assert!(
+        saw_roll_again_prompt,
+        "Rolling 17 (15..=20) on Delina must prompt 'Roll again'"
+    );
+    let tokens: Vec<_> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.card_id().is_none())
+        .map(|o| o.id())
+        .collect();
+    assert_eq!(
+        tokens.len(),
+        2,
+        "Delina rolling 17 then 6 must create exactly 2 tapped-and-attacking nonlegendary copy tokens"
+    );
+    for &tok in &tokens {
+        let obj = g
+            .execution()
+            .window()
+            .cards()
+            .iter()
+            .find(|o| o.id() == tok)
+            .expect("token object");
+        assert_eq!(
+            obj.tapped(),
+            Some(true),
+            "Delina copy token must enter tapped"
+        );
+        let chars = g
+            .execution()
+            .current_characteristics(tok)
+            .expect("chars")
+            .expect("on bf");
+        assert!(
+            !chars
+                .defined
+                .supertypes
+                .contains(&spellwake_engine::program::Supertype::Legendary),
+            "Delina copy token must NOT be legendary"
+        );
+    }
+
+    // Advance past EndOfCombat: both tokens must be exiled by their granted end-of-combat trigger.
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+                }
+                RuleFrame::Triggers(t) => {
+                    let order = t.instances().to_vec();
+                    g = reply(&g, DecisionReply::OrderTriggers(order));
+                }
+                other => panic!("unexpected decision advancing past combat: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    let remaining_tokens = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.card_id().is_none())
+        .count();
+    assert_eq!(
+        remaining_tokens, 0,
+        "Both Delina copy tokens must be exiled at end of combat"
     );
 }

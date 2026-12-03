@@ -7027,6 +7027,7 @@ fn try_fuse_roll_die_parity_loops(
                 min: face,
                 max: face,
                 body: body.clone(),
+                roll_again: None,
             });
         }
     }
