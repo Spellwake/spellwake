@@ -4144,6 +4144,7 @@ impl EffectWindow {
                                         second_target: None,
                                         consumed: false,
                                         spell_cast_baselines: BTreeMap::new(),
+                                        chosen_card_name: None,
                                     });
                                 }
                                 _ => {}

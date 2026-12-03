@@ -517,6 +517,7 @@ fn cant_be_targeted_by_enforces_aura_only_and_color_mask_restrictions() {
             selector: Box::new(creature_selector.clone()),
             auras_only: true,
             colors: ColorMask::EMPTY,
+            spells_only: false,
         },
     });
     let aura = Program::aura(Some(ManaCost::free()), EnchantRestriction::Creature);
@@ -579,6 +580,7 @@ fn cant_be_targeted_by_enforces_aura_only_and_color_mask_restrictions() {
             selector: Box::new(creature_selector),
             auras_only: false,
             colors: ColorMask::WHITE,
+            spells_only: false,
         },
     });
 

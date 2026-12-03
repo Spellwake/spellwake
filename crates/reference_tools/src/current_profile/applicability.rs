@@ -1009,6 +1009,7 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::Color(_)
         | ResolvedPart::CannotBeTargetedByColors(_)
         | ResolvedPart::CannotBeTargetedBySpellsOfColors(_)
+        | ResolvedPart::CannotBeTargetedByPlayers(_)
         | ResolvedPart::SetPT(_)
         | ResolvedPart::SetPower(_)
         | ResolvedPart::SetToughness(_)

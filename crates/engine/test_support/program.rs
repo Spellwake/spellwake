@@ -8981,6 +8981,9 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 ResolvedPartSpec::CannotAttackResolvingPlayer(player) => {
                     json!({"tag":"CannotAttackResolvingPlayer","player":format!("{player:?}")})
                 }
+                ResolvedPartSpec::CannotBeTargetedByOpponents => {
+                    json!({"tag":"CannotBeTargetedByOpponents"})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -9054,6 +9057,9 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 }
                 ResolvedPart::CannotBeTargetedBySpellsOfColors(colors) => {
                     json!({"tag":"CannotBeTargetedBySpellsOfColors","colors":format!("{colors:?}")})
+                }
+                ResolvedPart::CannotBeTargetedByPlayers(players) => {
+                    json!({"tag":"CannotBeTargetedByPlayers","players":format!("{players:?}")})
                 }
                 ResolvedPart::GrantRestriction(restriction) => {
                     json!({"tag":"GrantRestriction","restriction":format!("{restriction:?}")})
@@ -10058,8 +10064,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     selector,
                     auras_only,
                     colors,
+                    spells_only,
                 } => {
-                    json!({"tag":"CantBeTargetedBy","id":id.0,"selector":format!("{selector:?}"),"auras_only":auras_only,"colors":format!("{colors:?}")})
+                    json!({"tag":"CantBeTargetedBy","id":id.0,"selector":format!("{selector:?}"),"auras_only":auras_only,"colors":format!("{colors:?}"),"spells_only":spells_only})
                 }
                 StaticRestriction::CantBeTargetedByExtended {
                     selector,

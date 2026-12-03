@@ -837,6 +837,9 @@ impl EffectWindow {
                         && object
                             .cannot_be_targeted_by_spells_of_colors
                             .matches_any(&source.colors))
+                    || source
+                        .controller
+                        .is_some_and(|ctrl| object.cannot_be_targeted_by_players.contains(&ctrl))
                     || object
                         .cannot_be_targeted_by_non_colors
                         .iter()

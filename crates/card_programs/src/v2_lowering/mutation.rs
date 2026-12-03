@@ -5870,11 +5870,59 @@ fn lower_apply_rule_mutation(
         v2::RuleRestrictionKind::CantBeTargetedBy(obj_filter) => {
             if is_pure_color_filter(obj_filter) {
                 let mask = atoms::lower_color_mask(obj_filter.any_colors);
-                if obj_filter.any_spell {
+                if matches!(subject, v2::SubjectRef::Group(_) | v2::SubjectRef::All(_))
+                    && let Ok(sel) =
+                        super::static_ability::lower_subject_to_permanent_selector(subject, ctx)
+                {
+                    // CR 611.2c: Rule-changing continuous effects ("creatures you control can't be
+                    // the targets of blue or black spells this turn") apply dynamically to matching
+                    // permanents throughout the duration, including ones entering later.
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::temporary_rule(
+                            TemporaryRuleKind::temporary_static(
+                                spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
+                                    id: ctx.alloc_static_id(),
+                                    rule: spellwake_engine::characteristics::StaticRestriction::CantBeTargetedBy {
+                                        selector: Box::new(sel),
+                                        auras_only: false,
+                                        colors: mask,
+                                        spells_only: obj_filter.any_spell,
+                                    },
+                                },
+                            ),
+                            dur,
+                        ),
+                    )));
+                    return Ok(());
+                } else if obj_filter.any_spell {
                     vec![ResolvedPartSpec::CannotBeTargetedBySpellsOfColors(mask)]
                 } else {
                     vec![ResolvedPartSpec::CannotBeTargetedByColors(mask)]
                 }
+            } else if matches!(
+                obj_filter.controller,
+                Some(
+                    spellwake_oracle_compiler::ast::ControllerRelation::Opponent
+                        | spellwake_oracle_compiler::ast::ControllerRelation::Opponents
+                )
+            ) && obj_filter.any_colors.0 == 0
+                && obj_filter.forbidden_colors.0 == 0
+                && obj_filter.any_types.0 == 0
+                && obj_filter.all_types.0 == 0
+                && obj_filter.forbidden_types.0 == 0
+                && obj_filter.required_supertypes.0 == 0
+                && obj_filter.forbidden_supertypes.0 == 0
+                && obj_filter.subtypes.is_empty()
+                && obj_filter.forbidden_subtypes.is_empty()
+                && obj_filter.required_keywords.is_empty()
+                && obj_filter.forbidden_keywords.is_empty()
+                && obj_filter.stat_bounds.is_empty()
+                && obj_filter.flags.0 == 0
+                && obj_filter.predicates.is_empty()
+                && obj_filter.any_spell
+                && obj_filter.is_ability
+            {
+                vec![ResolvedPartSpec::CannotBeTargetedByOpponents]
             } else if matches!(subject, v2::SubjectRef::Group(_) | v2::SubjectRef::All(_))
                 && matches!(
                     obj_filter.controller,
@@ -5931,6 +5979,7 @@ fn lower_apply_rule_mutation(
                             controller_only: true,
                             next_only: true,
                             target_spell: false,
+                            spells_only: false,
                         },
                         dur,
                     ),
@@ -5958,6 +6007,7 @@ fn lower_apply_rule_mutation(
                             controller_only: false,
                             next_only: false,
                             target_spell: true,
+                            spells_only: false,
                         },
                         dur,
                     ),
@@ -5978,6 +6028,7 @@ fn lower_apply_rule_mutation(
                             controller_only,
                             next_only: false,
                             target_spell: false,
+                            spells_only: false,
                         },
                         dur,
                     ),
@@ -5993,9 +6044,42 @@ fn lower_apply_rule_mutation(
                 "v2:rule-cant-block-or-be-blocked-by",
             ));
         }
-        v2::RuleRestrictionKind::CantBeCast => {
-            return Err(LoweringError::Unsupported("v2:rule-cant-be-cast"));
-        }
+        v2::RuleRestrictionKind::CantBeCast => match subject {
+            v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) => {
+                let players = match flt.controller {
+                    Some(spellwake_oracle_compiler::ast::ControllerRelation::You) => {
+                        AffectedPlayers::One(ResolvingPlayer::Controller)
+                    }
+                    Some(
+                        spellwake_oracle_compiler::ast::ControllerRelation::Opponent
+                        | spellwake_oracle_compiler::ast::ControllerRelation::Opponents,
+                    ) => AffectedPlayers::EachOpponent,
+                    None => AffectedPlayers::EachPlayer,
+                    _ => return Err(LoweringError::Unsupported("v2:rule-cant-be-cast")),
+                };
+                let ef = filter::lower_object_filter(flt, ctx)?;
+                let is_land_only = ((flt.any_types.0 & ast::CardTypeMask::LAND.0) != 0
+                    || (flt.all_types.0 & ast::CardTypeMask::LAND.0) != 0)
+                    && !flt.any_spell;
+                let rule_kind = if is_land_only {
+                    TemporaryRuleKind::CantPlayLands {
+                        players,
+                        filter: Some(ef),
+                    }
+                } else {
+                    TemporaryRuleKind::CantCastSpells {
+                        players,
+                        zone: None,
+                        filter: Some(ef),
+                    }
+                };
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(rule_kind, dur),
+                )));
+                return Ok(());
+            }
+            _ => return Err(LoweringError::Unsupported("v2:rule-cant-be-cast")),
+        },
         v2::RuleRestrictionKind::CantAttackTarget(target) => {
             let targets_controller_or_pw = match target.as_ref() {
                 v2::SubjectRef::Player(v2::PlayerRef::You) => true,
@@ -6193,10 +6277,25 @@ fn lower_apply_rule_mutation(
                     }
                 }
             }
+            if dur != ResolvedDuration::NoStatedDuration {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::TemporaryPlayerRestriction {
+                            players: AffectedPlayers::EachPlayer,
+                            kind: spellwake_engine::program::TempPlayerRestrictionKind::CantPhaseIn,
+                        },
+                        dur,
+                    ),
+                )));
+                return Ok(());
+            }
             return Err(LoweringError::Unsupported("v2:rule-cant-phase-in"));
         }
         v2::RuleRestrictionKind::CantBeSacrificed => {
-            return Err(LoweringError::Unsupported("v2:rule-cant-be-sacrificed"));
+            vec![ResolvedPartSpec::Abilities(AbilityChange {
+                cannot_be_sacrificed: true,
+                ..AbilityChange::default()
+            })]
         }
         v2::RuleRestrictionKind::CantTransform => {
             return Err(LoweringError::Unsupported("v2:rule-cant-transform"));
@@ -6220,8 +6319,73 @@ fn lower_apply_rule_mutation(
                 "v2:rule-cant-have-more-than-counters",
             ));
         }
-        v2::RuleRestrictionKind::CantBeCounteredBy(_) => {
-            return Err(LoweringError::Unsupported("v2:rule-cant-be-countered-by"));
+        v2::RuleRestrictionKind::CantBeCounteredBy(counter_filter) => {
+            if !is_pure_color_filter(counter_filter) {
+                return Err(LoweringError::Unsupported("v2:rule-cant-be-countered-by"));
+            }
+            let colors = atoms::lower_color_mask(counter_filter.any_colors);
+            let spells_only = counter_filter.any_spell && !counter_filter.is_ability;
+            match subject {
+                v2::SubjectRef::SelfObject => {
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::temporary_rule(
+                            TemporaryRuleKind::CantBeCountered {
+                                colors,
+                                filter: None,
+                                controller_only: true,
+                                next_only: true,
+                                target_spell: false,
+                                spells_only,
+                            },
+                            dur,
+                        ),
+                    )));
+                    return Ok(());
+                }
+                v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) => {
+                    let controller_only = matches!(
+                        flt.controller,
+                        Some(spellwake_oracle_compiler::ast::ControllerRelation::You)
+                    );
+                    let unconstrained_spell = flt.any_spell
+                        && flt.any_types.0 == 0
+                        && flt.all_types.0 == 0
+                        && flt.forbidden_types.0 == 0
+                        && flt.required_supertypes.0 == 0
+                        && flt.forbidden_supertypes.0 == 0
+                        && flt.subtypes.is_empty()
+                        && flt.forbidden_subtypes.is_empty()
+                        && flt.any_colors.0 == 0
+                        && flt.forbidden_colors.0 == 0
+                        && flt.required_keywords.is_empty()
+                        && flt.forbidden_keywords.is_empty()
+                        && flt.stat_bounds.is_empty()
+                        && flt.flags.0 == 0
+                        && flt.predicates.is_empty();
+                    let ef = if unconstrained_spell {
+                        None
+                    } else {
+                        Some(filter::lower_object_filter(flt, ctx)?)
+                    };
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::temporary_rule(
+                            TemporaryRuleKind::CantBeCountered {
+                                colors,
+                                filter: ef,
+                                controller_only,
+                                next_only: false,
+                                target_spell: false,
+                                spells_only,
+                            },
+                            dur,
+                        ),
+                    )));
+                    return Ok(());
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported("v2:rule-cant-be-countered-by"));
+                }
+            }
         }
         v2::RuleRestrictionKind::CantBeDestroyedByMultipleSources => {
             return Err(LoweringError::Unsupported(

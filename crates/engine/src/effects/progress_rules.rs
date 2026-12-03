@@ -3083,7 +3083,7 @@ impl EffectWindow {
                         | TemporaryRuleKind::TemporaryPlayerRestriction { players, .. }
                         | TemporaryRuleKind::CantCastSpells { players, .. }
                         | TemporaryRuleKind::CantActivateAbilities { players, .. }
-                        | TemporaryRuleKind::CantPlayLands { players }
+                        | TemporaryRuleKind::CantPlayLands { players, .. }
                         | TemporaryRuleKind::PlayerGrantKeyword { players, .. }
                         | TemporaryRuleKind::SpellCostModifier { players, .. }
                         | TemporaryRuleKind::CastMaxMoreSpellsThisTurn { players, .. }
@@ -3160,6 +3160,10 @@ impl EffectWindow {
                         },
                         TemporaryRuleKind::ZoneCastPermission {
                             zone: crate::program::SourceZoneFilter::LastMoved,
+                            ..
+                        }
+                        | TemporaryRuleKind::TemporaryPlayerRestriction {
+                            kind: crate::program::TempPlayerRestrictionKind::CantPhaseIn,
                             ..
                         } => cursor
                             .as_ref()
@@ -3290,10 +3294,18 @@ impl EffectWindow {
                                 second_target: second_bound_target,
                                 consumed: false,
                                 spell_cast_baselines: BTreeMap::new(),
+                                chosen_card_name: None,
                             });
                         }
                         return Ok(());
                     }
+                    let chosen_card_name = cursor
+                        .as_ref()
+                        .and_then(|c| c.results.chosen_card_name.clone())
+                        .or_else(|| {
+                            source_object
+                                .and_then(|src| self.characteristics.named_cards.get(&src).cloned())
+                        });
                     let id = self.next_temp_rule_id;
                     self.next_temp_rule_id = self.next_temp_rule_id.saturating_add(1);
                     self.temporary_rules.push(super::ActiveTemporaryRule {
@@ -3310,6 +3322,7 @@ impl EffectWindow {
                         second_target: second_bound_target,
                         consumed: false,
                         spell_cast_baselines,
+                        chosen_card_name,
                     });
                 }
             }
@@ -3423,6 +3436,7 @@ impl EffectWindow {
                         resolved_objects: BTreeSet::from([object]),
                         consumed: false,
                         spell_cast_baselines: BTreeMap::new(),
+                        chosen_card_name: None,
                     });
                 }
             }

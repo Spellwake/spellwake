@@ -1893,6 +1893,8 @@ pub enum TempPlayerRestrictionKind {
     CantBeAttackedByController,
     /// Specific card(s) in `resolved_objects` stay revealed in hand and cannot be played (e.g. Firestorm Phoenix).
     RevealedCardCantBePlayed,
+    /// Phased-out permanents in `resolved_objects` cannot phase in while this rule lasts (e.g. Teferi, Timeless Voyager).
+    CantPhaseIn,
 }
 
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).
@@ -1906,6 +1908,7 @@ pub enum TemporaryRuleKind {
         controller_only: bool,
         next_only: bool,
         target_spell: bool,
+        spells_only: bool,
     },
     PlayerCantGainLife {
         players: AffectedPlayers,
@@ -1927,9 +1930,10 @@ pub enum TemporaryRuleKind {
         players: AffectedPlayers,
         nonmana_only: bool,
     },
-    /// Affected players can't play lands while this temporary rule lasts (e.g. Solfatara, Turf Wound).
+    /// Affected players can't play lands (or lands matching `filter`) while this temporary rule lasts (e.g. Solfatara, Turf Wound, Conjurer's Ban).
     CantPlayLands {
         players: AffectedPlayers,
+        filter: Option<ObjectFilter>,
     },
     /// Grant player-applicable keywords (Hexproof, Shroud, Protection) to affected players (e.g. Veil of Summer, Teferi's Protection).
     PlayerGrantKeyword {
@@ -2248,13 +2252,15 @@ impl TemporaryRuleKind {
         match self {
             Self::PlayerCantGainLife { players }
             | Self::TemporaryPlayerRestriction { players, .. }
-            | Self::CantPlayLands { players }
             | Self::CantActivateAbilities { players, .. }
             | Self::PlayerGrantKeyword { players, .. }
             | Self::CastMaxMoreSpellsThisTurn { players, .. } => players_use_target(*players),
             Self::CantCastSpells {
                 players, filter, ..
-            } => players_use_target(*players) || filter.as_ref().is_some_and(filter_uses_target),
+            }
+            | Self::CantPlayLands { players, filter } => {
+                players_use_target(*players) || filter.as_ref().is_some_and(filter_uses_target)
+            }
             Self::CantBeCountered {
                 filter,
                 target_spell,
@@ -10121,13 +10127,13 @@ impl ExecutableBody {
             TemporaryRuleKind::PlayerCantGainLife { players }
             | TemporaryRuleKind::TemporaryPlayerRestriction { players, .. }
             | TemporaryRuleKind::CantActivateAbilities { players, .. }
-            | TemporaryRuleKind::CantPlayLands { players }
             | TemporaryRuleKind::CastMaxMoreSpellsThisTurn { players, .. } => {
                 players.validate(context, &self.target, facts.definitely_exiled_target)?
             }
             TemporaryRuleKind::CantCastSpells {
                 players, filter, ..
-            } => {
+            }
+            | TemporaryRuleKind::CantPlayLands { players, filter } => {
                 if let Some(f) = filter {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;

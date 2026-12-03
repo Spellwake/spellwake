@@ -1073,11 +1073,12 @@ pub enum StaticRestriction {
     CannotBeSacrificed(Box<PermanentSelector>),
     /// Matching permanents can't become untapped by untap steps or effects (Blossombind, Frozen in Ice).
     CannotBeUntapped(Box<PermanentSelector>),
-    /// Matching permanents can't be the targets of Aura spells and/or spells or abilities of the specified colors (Bartel Runeaxe, Raiding Party).
+    /// Matching permanents can't be the targets of Aura spells and/or spells or abilities of the specified colors (Bartel Runeaxe, Raiding Party, Autumn's Veil).
     CantBeTargetedBy {
         selector: Box<PermanentSelector>,
         auras_only: bool,
         colors: crate::program::ColorMask,
+        spells_only: bool,
     },
     /// Extended targeting/enchantment restriction on matching permanents (Gaea's Revenge, Spectral Shield, Fiendslayer Paladin, Anti-Magic Aura).
     CantBeTargetedByExtended {

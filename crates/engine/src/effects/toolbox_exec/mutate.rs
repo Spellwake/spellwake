@@ -737,6 +737,25 @@ impl EffectWindow {
                 } else {
                     Vec::new()
                 };
+                let locked_phased: BTreeSet<ObjectId> = self
+                    .temporary_rules
+                    .iter()
+                    .filter(|active| {
+                        !active.consumed
+                            && matches!(
+                                active.rule,
+                                crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                                    kind: crate::program::TempPlayerRestrictionKind::CantPhaseIn,
+                                    ..
+                                }
+                            )
+                    })
+                    .flat_map(|active| active.resolved_objects.iter().copied())
+                    .collect();
+                let to_phase_in: Vec<_> = to_phase_in
+                    .into_iter()
+                    .filter(|id| !locked_phased.contains(id))
+                    .collect();
                 if !to_phase_in.is_empty() {
                     let before = self.rules_snapshot(None)?;
                     let changed = self.window.phase_in(&to_phase_in)?;

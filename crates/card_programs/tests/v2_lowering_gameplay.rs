@@ -88616,3 +88616,905 @@ fn wave_b45_dedup_grant_ability_musician_live_gameplay() {
         "Grizzly Bears must be destroyed when Bob does not pay {{2}} for 2 music counters"
     );
 }
+
+#[test]
+fn wave_c46_slicer_cant_be_sacrificed_this_turn() {
+    let vocab = test_vocab();
+    let slicer = compile_card(
+        &vocab,
+        "Slicer, Hired Muscle",
+        "Legendary Artifact Creature — Robot",
+        Some("{4}{R}"),
+        Some(("3", "4")),
+        "Double strike, haste\nAt the beginning of each opponent's upkeep, you may have that player gain control of Slicer until end of turn. If you do, untap Slicer, goad it, and it can't be sacrificed this turn.",
+    );
+    let edict = compile_card(
+        &vocab,
+        "Diabolic Edict",
+        "Instant",
+        Some("{1}{B}"),
+        None,
+        "Target player sacrifices a creature of their choice.",
+    );
+    let swamp = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land — Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: slicer,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: edict,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swamp,
+            },
+        ],
+        &[],
+        6,
+    );
+
+    // Advance from Alice's PrecombatMain to Bob's Upkeep (declaring no attackers during Alice's combat).
+    loop {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == BOB && pos.step == Step::Upkeep {
+            break;
+        }
+        if g.pending_decision().is_some() {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    // Resolve Slicer's upkeep trigger; Alice chooses Take to give Bob control until end of turn.
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_some(),
+        "Alice should be prompted whether to hand over Slicer"
+    );
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+
+    let slicer_id = object(&g, 1).id();
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated");
+    let slicer_view = eval.get(slicer_id).expect("Slicer on battlefield");
+    assert_eq!(
+        slicer_view.controller,
+        Some(BOB),
+        "Bob must control Slicer until end of turn"
+    );
+    assert!(
+        slicer_view.cannot_be_sacrificed,
+        "Slicer must have cannot_be_sacrificed = true this turn"
+    );
+
+    // Bob taps two Swamps and casts Diabolic Edict targeting himself; Slicer cannot be sacrificed.
+    for id in [3u64, 4u64] {
+        let mana_ab = spellwake_engine::mana::ManaAbilityRef::Printed(
+            g.execution()
+                .programs()
+                .find(|&(c, _)| c == CardId(id))
+                .expect("swamp program")
+                .1
+                .mana
+                .first()
+                .expect("swamp mana")
+                .id,
+        );
+        g = advance(
+            &g,
+            BOB,
+            GameCommand::ActivateMana {
+                source: object(&g, id).id(),
+                ability: mana_ab,
+            },
+        )
+        .into_state();
+    }
+    let edict_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: edict_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Slicer must remain on the battlefield because it can't be sacrificed this turn"
+    );
+}
+
+#[test]
+fn wave_c46_autumns_veil_prevents_blue_black_spell_counter_and_targeting() {
+    let vocab = test_vocab();
+    let autumns_veil = compile_card(
+        &vocab,
+        "Autumn's Veil",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Spells you control can't be countered by blue or black spells this turn, and creatures you control can't be the targets of blue or black spells this turn.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let counterspell = compile_card(
+        &vocab,
+        "Counterspell",
+        "Instant",
+        Some("{U}{U}"),
+        None,
+        "Counter target spell.",
+    );
+    let doom_blade = compile_card(
+        &vocab,
+        "Doom Blade",
+        "Instant",
+        Some("{1}{B}"),
+        None,
+        "Destroy target nonblack creature.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: autumns_veil,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: counterspell,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: doom_blade,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 3),
+            (BOB, ManaType::Blue, 2),
+            (BOB, ManaType::Black, 2),
+            (BOB, ManaType::Red, 1),
+        ],
+        6,
+    );
+
+    // Alice casts and resolves Autumn's Veil.
+    let veil_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: veil_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Alice casts Grizzly Bears; Bob responds with Counterspell (blue spell).
+    let bears_spell = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bears_spell,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bears_stack_entry = g
+        .execution()
+        .window()
+        .entries()
+        .last()
+        .expect("bears on stack")
+        .id();
+    g = pass(&g); // Alice passes priority to Bob.
+    let counter_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: counter_id,
+            target: Some(TargetRef::Stack(bears_stack_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g); // Counterspell resolves but fails to counter Grizzly Bears!
+    g = resolve_top(&g); // Grizzly Bears resolves onto the battlefield!
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Grizzly Bears must not be countered by Counterspell while Autumn's Veil is active"
+    );
+
+    // Bob cannot target Alice's Grizzly Bears with Doom Blade (black spell).
+    g = pass(&g); // Pass priority to Bob.
+    let bears_bf = object(&g, 2).id();
+    let doom_id = object(&g, 4).id();
+    let doom_res = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::CastWithResources {
+            spell: doom_id,
+            target: Some(TargetRef::Object(bears_bf)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        doom_res.is_err(),
+        "Doom Blade (black spell) must not be allowed to target Alice's creature under Autumn's Veil"
+    );
+
+    // Bob CAN target Alice's Grizzly Bears with Lightning Bolt (red spell).
+    let bolt_id = object(&g, 5).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bolt_id,
+            target: Some(TargetRef::Object(bears_bf)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Lightning Bolt (red spell) must still legally target and kill Grizzly Bears"
+    );
+}
+
+#[test]
+fn wave_c46_vines_of_vastwood_protects_from_controllers_opponents_even_on_opponent_creature() {
+    let vocab = test_vocab();
+    let vines = compile_card(
+        &vocab,
+        "Vines of Vastwood",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Kicker {G} (You may pay an additional {G} as you cast this spell.)\nTarget creature can't be the target of spells or abilities your opponents control this turn. If this spell was kicked, that creature gets +4/+4 until end of turn.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant_growth = compile_card(
+        &vocab,
+        "Giant Growth",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Target creature gets +3/+3 until end of turn.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: vines,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: giant_growth,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Red, 1),
+            (BOB, ManaType::Green, 1),
+        ],
+        6,
+    );
+
+    // Alice casts kicked Vines of Vastwood targeting BOB's Grizzly Bears!
+    let vines_id = object(&g, 1).id();
+    let bob_bears = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: vines_id,
+            target: Some(TargetRef::Object(bob_bears)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                additional: BTreeMap::from([(0, 1.into())]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Kicked Vines gives +4/+4 (2/2 -> 6/6).
+    let bears_view = g
+        .execution()
+        .current_characteristics(bob_bears)
+        .expect("chars")
+        .expect("on bf");
+    let pt = bears_view.power_toughness.as_ref().expect("P/T");
+    assert_eq!(pt.derived.power, 6.into());
+    assert_eq!(pt.derived.toughness, 6.into());
+
+    // Alice (Vines' controller) CAN still target Bob's Grizzly Bears with Shock.
+    let shock_id = object(&g, 4).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: shock_id,
+            target: Some(TargetRef::Object(bob_bears)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    // Bob (Alice's opponent) CANNOT target his OWN Grizzly Bears with Giant Growth!
+    g = pass(&g); // Alice passes priority to Bob.
+    let growth_id = object(&g, 3).id();
+    let growth_res = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::CastWithResources {
+            spell: growth_id,
+            target: Some(TargetRef::Object(bob_bears)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        growth_res.is_err(),
+        "Bob (Vines controller's opponent) must not be allowed to target his own creature under Vines of Vastwood"
+    );
+}
+
+#[test]
+fn wave_c46_conjurers_ban_blocks_named_spell_and_land_until_next_turn() {
+    let vocab = test_vocab();
+    let ban = compile_card(
+        &vocab,
+        "Conjurer's Ban",
+        "Sorcery",
+        Some("{W}{B}"),
+        None,
+        "Choose a card name. Until your next turn, spells with the chosen name can't be cast and lands with the chosen name can't be played.\nDraw a card.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let tap_lands = |mut state: GameState, seat: SeatId, ids: &[u64]| -> GameState {
+        for &id in ids {
+            let mana_ab = spellwake_engine::mana::ManaAbilityRef::Printed(
+                state
+                    .execution()
+                    .programs()
+                    .find(|&(c, _)| c == CardId(id))
+                    .expect("land program")
+                    .1
+                    .mana
+                    .first()
+                    .expect("land mana")
+                    .id,
+            );
+            state = advance(
+                &state,
+                seat,
+                GameCommand::ActivateMana {
+                    source: object(&state, id).id(),
+                    ability: mana_ab,
+                },
+            )
+            .into_state();
+        }
+        state
+    };
+
+    // Part A: Naming a creature card ("Grizzly Bears") blocks casting it until Alice's next turn.
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ban.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bears.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::White, 1), (ALICE, ManaType::Black, 1)],
+        6,
+    );
+    let alice_hand_before = hand_count(&g, ALICE);
+    let ban_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ban_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::CardName("Grizzly Bears".to_owned())),
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        alice_hand_before,
+        "Conjurer's Ban should draw 1 card after being cast"
+    );
+
+    // Advance to Bob's PrecombatMain.
+    loop {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == BOB && pos.step == Step::PrecombatMain {
+            break;
+        }
+        g = pass(&g);
+    }
+    g = tap_lands(g, BOB, &[4, 5]);
+    let bob_bears = object(&g, 2).id();
+    let bob_cast = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::CastWithResources {
+            spell: bob_bears,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bob_cast.is_err(),
+        "Bob must not be allowed to cast Grizzly Bears while banned by Conjurer's Ban"
+    );
+
+    // Advance to Alice's next PrecombatMain: restriction expires!
+    loop {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == ALICE && pos.step == Step::PrecombatMain {
+            break;
+        }
+        g = pass(&g);
+    }
+    g = tap_lands(g, ALICE, &[6, 7]);
+    let alice_bears = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: alice_bears,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Grizzly Bears must be castable again once Alice's next turn begins"
+    );
+
+    // Part B: Naming a land card ("Forest") blocks playing Forest while allowing Mountain.
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ban,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mountain,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1), (ALICE, ManaType::Black, 1)],
+        6,
+    );
+    let ban_id2 = object(&g2, 1).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ban_id2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::CardName("Forest".to_owned())),
+    );
+    loop {
+        let pos = g2.turn().expect("turn").position();
+        if g2.execution().window().active_player() == BOB && pos.step == Step::PrecombatMain {
+            break;
+        }
+        g2 = pass(&g2);
+    }
+    let bob_forest = object(&g2, 2).id();
+    let forest_res = g2.advance(GameInput {
+        basis: g2.basis().clone(),
+        actor: BOB,
+        command: GameCommand::PlayLand { land: bob_forest },
+    });
+    assert!(
+        forest_res.is_err(),
+        "Bob must not be allowed to play Forest while banned by Conjurer's Ban"
+    );
+    let bob_mountain = object(&g2, 3).id();
+    g2 = advance(&g2, BOB, GameCommand::PlayLand { land: bob_mountain }).into_state();
+    assert_eq!(
+        object(&g2, 3).zone(),
+        ObjectZone::Battlefield,
+        "Bob must still be allowed to play Mountain when Forest was named"
+    );
+}
+
+#[test]
+fn wave_c46_teferi_timeless_voyager_phases_out_and_locks_phase_in() {
+    let vocab = test_vocab();
+    let teferi_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-000000000000".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-000000000001".to_string()),
+        name: "Teferi, Timeless Voyager".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Teferi, Timeless Voyager".to_string(),
+            type_line: Some("Legendary Planeswalker — Teferi".to_string()),
+            oracle_text: Some(
+                "+1: Draw a card.\n−3: Put target creature on top of its owner's library.\n−8: Each creature target opponent controls phases out. Until the end of your next turn, they can't phase in."
+                    .to_string(),
+            ),
+            mana_cost: Some("{4}{U}{U}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let inv = spellwake_content::Inventory::single_custom(
+        teferi_card,
+        vec![Some("8".to_string())],
+        vec![None],
+        None,
+        vec!["U".to_string()],
+    );
+    let teferi = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &inv.cards[0],
+        Some(&inv),
+        &vocab,
+        true,
+    )
+    .expect("compile Teferi");
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let ult_ability = teferi
+        .activated
+        .get(2)
+        .expect("Teferi should have -8 third loyalty ability")
+        .id;
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: teferi,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bears,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 6)],
+        12,
+    );
+
+    // Cast Teferi so it enters with loyalty counters, then activate -8 targeting Bob.
+    let teferi_spell = object(&g, 1).id();
+    let bob_bears = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: teferi_spell,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 6)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let teferi_id = object(&g, 1).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: teferi_id,
+            ability: ult_ability,
+            target: TargetRef::Player(BOB),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert!(
+        g.execution()
+            .window()
+            .cards()
+            .phased_out_under(bob_bears)
+            .is_some(),
+        "Bob's Grizzly Bears must phase out on Teferi's -8"
+    );
+
+    // Advance to Bob's next turn (PrecombatMain, after Bob's untap step): Bears must STAY phased out!
+    loop {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == BOB && pos.step == Step::PrecombatMain {
+            break;
+        }
+        g = pass(&g);
+    }
+    assert!(
+        g.execution()
+            .window()
+            .cards()
+            .phased_out_under(bob_bears)
+            .is_some(),
+        "Bob's Grizzly Bears must NOT phase in on Bob's untap step while Teferi's lock is active"
+    );
+
+    // Advance through Alice's next turn (where the lock expires at end of turn) to Bob's subsequent turn.
+    loop {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == ALICE && pos.step == Step::PrecombatMain {
+            break;
+        }
+        g = pass(&g);
+    }
+    loop {
+        let pos = g.turn().expect("turn").position();
+        if g.execution().window().active_player() == BOB && pos.step == Step::PrecombatMain {
+            break;
+        }
+        g = pass(&g);
+    }
+    assert!(
+        g.execution()
+            .window()
+            .cards()
+            .phased_out_under(bob_bears)
+            .is_none(),
+        "Bob's Grizzly Bears must phase back in on Bob's untap step after Alice's next turn ends"
+    );
+}
