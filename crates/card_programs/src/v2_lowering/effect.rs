@@ -2823,6 +2823,100 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 3a2b2. Fuse `[Optional(actor, [MutatePlayer(actor, GrantPlayPermission(cast_only: true, Group(hand + Suspend)))]), IfPrevious(true, [MutatePlayer(actor, PaySuspendCostInsteadOfManaCost)])]`
+        //        (CR 118.9 / The Face of Boe: cast a spell with suspend from your hand by paying its suspend cost).
+        if let v2::Effect::Optional {
+            actor: opt_actor,
+            body: opt_body,
+        } = &effects[i]
+            && let [
+                v2::Effect::MutatePlayer {
+                    player: gp_player,
+                    mutation:
+                        v2::PlayerMutation::GrantPlayPermission {
+                            cast_only: true,
+                            subject: gp_subj,
+                            free: false,
+                        },
+                    duration: v2::Duration::Instant,
+                },
+            ] = opt_body.as_slice()
+            && let v2::SubjectRef::Group(gp_flt) = gp_subj.as_ref()
+            && opt_actor == gp_player
+            && gp_flt.zones.len() == 1
+            && let Some(v2::Effect::IfPrevious {
+                succeeded: true,
+                body: if_body,
+            }) = effects.get(i + 1)
+            && matches!(
+                if_body.as_slice(),
+                [v2::Effect::MutatePlayer {
+                    mutation: v2::PlayerMutation::PaySuspendCostInsteadOfManaCost,
+                    duration: v2::Duration::Instant,
+                    ..
+                }]
+            )
+        {
+            let caster = atoms::lower_player_ref(*opt_actor, acc, ctx)?;
+            let zone = atoms::lower_zone_ref(gp_flt.zones[0], acc, ctx)?;
+            let mut stripped = (**gp_flt).clone();
+            stripped.zones.clear();
+            stripped.any_spell = false;
+            stripped.any_card = true;
+            let engine_filter = filter::lower_object_filter(&stripped, ctx)?;
+            let mut spec = spellwake_engine::toolbox::ImmediateCastSpec::new(
+                ObjectQuery::zone(zone, engine_filter),
+                caster,
+                true,
+                false,
+                false,
+            );
+            spec.pay_suspend_cost = true;
+            acc.push(Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::immediate_cast(spec),
+            )));
+            i += 2;
+            continue;
+        }
+
+        // 3a2b3. Fuse `[MutatePlayer(You, Retarget { subject: Compound([Group(any_spell), Anaphora(TheCopy)]), new_target: None }), RestrictionNote(NewTargetsCantBeYouOrControlled)]`
+        //        (CR 115.7d / Chef's Kiss: reselect targets at random for the spell and the copy,
+        //        excluding you and permanents you control).
+        if let v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation:
+                v2::PlayerMutation::Retarget {
+                    subject: retarget_subj,
+                    new_target: None,
+                },
+            duration: v2::Duration::Instant,
+        } = &effects[i]
+            && let v2::SubjectRef::Compound(parts) = retarget_subj.as_ref()
+            && parts.len() == 2
+            && matches!(parts[0], v2::SubjectRef::Group(ref f) if f.any_spell)
+            && matches!(parts[1], v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheCopy))
+            && matches!(
+                effects.get(i + 1),
+                Some(v2::Effect::RestrictionNote(
+                    v2::EffectRestrictionNote::NewTargetsCantBeYouOrControlled
+                ))
+            )
+            && acc.target_set
+            && matches!(acc.target, BodyTarget::Spell { .. })
+        {
+            acc.push(Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec {
+                    target: spellwake_engine::toolbox::StackTargetSelector::Targeted,
+                    op: spellwake_engine::toolbox::StackOpKind::RetargetAtRandom {
+                        exclude_controller_and_controlled: true,
+                        include_recent_copies: true,
+                    },
+                },
+            )));
+            i += 2;
+            continue;
+        }
+
         // 3a2c. Fuse `[PromptChoice(You, ChooseObject(permanent or player target)), MutateObject(Compound([ThatPermanent, AnyPlayer|ThatPlayer]), PutCounters(Any, count))]`
         //       (e.g. Animation Module).
         if (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
@@ -14575,6 +14669,9 @@ fn lower_prompt_choice(
             if matches!(ck, v2::CharacteristicKind::Color) {
                 ctx.bindings.last_chosen_color = Some(bind_to);
             }
+            if matches!(ck, v2::CharacteristicKind::Direction) {
+                ctx.bindings.last_chosen_direction = Some(bind_to);
+            }
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
                 chooser: chooser_sel,
                 domain,
@@ -16209,6 +16306,12 @@ fn lower_optional_core(
     }
     let saved_acc = acc.clone();
     let saved_ctx = CtxFlowSnapshot::capture(ctx);
+    if allow_prompt_fallback
+        && actor == v2::PlayerRef::ThatPlayer
+        && ctx.bindings.that_player_selector.is_some()
+    {
+        return lower_optional_as_yes_no_prompt(actor, body, acc, ctx);
+    }
     let chooser = atoms::lower_resolving_player(actor, acc, ctx)?;
     let prior_moved = ctx.last_moved_binding;
     let prior_unchosen = ctx.last_unchosen_binding;
@@ -29165,20 +29268,27 @@ fn lower_optional_as_yes_no_prompt(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    let chooser_rp = atoms::lower_resolving_player(actor, acc, ctx)?;
-    let chooser_sel = if chooser_rp == ResolvingPlayer::TargetPlayer
-        && let BodyTarget::MultiTarget(spec) = &acc.target
-        && let Some(slot) = spec.slots.iter().rev().find(|s| {
-            matches!(
-                s.kind,
-                SingleTargetKind::Player { .. }
-                    | SingleTargetKind::PlayerFiltered(_)
-                    | SingleTargetKind::AnyTarget(_)
-            )
-        }) {
-        PlayerSelector::Bound(slot.bind_to)
+    let chooser_sel = if actor == v2::PlayerRef::ThatPlayer
+        && let Some(sel) = &ctx.bindings.that_player_selector
+    {
+        sel.clone()
     } else {
-        PlayerSelector::Resolving(chooser_rp)
+        let chooser_rp = atoms::lower_resolving_player(actor, acc, ctx)?;
+        if chooser_rp == ResolvingPlayer::TargetPlayer
+            && let BodyTarget::MultiTarget(spec) = &acc.target
+            && let Some(slot) = spec.slots.iter().rev().find(|s| {
+                matches!(
+                    s.kind,
+                    SingleTargetKind::Player { .. }
+                        | SingleTargetKind::PlayerFiltered(_)
+                        | SingleTargetKind::AnyTarget(_)
+                )
+            })
+        {
+            PlayerSelector::Bound(slot.bind_to)
+        } else {
+            PlayerSelector::Resolving(chooser_rp)
+        }
     };
     let prior_moved = ctx.last_moved_binding;
     let prior_unchosen = ctx.last_unchosen_binding;
@@ -32790,6 +32900,9 @@ fn rewrite_player_selector_target_refs(
         }
         PlayerSelector::OwnersOf(q) | PlayerSelector::ControllersOf(q) => {
             rewrite_object_query_target_refs(q, slot, is_player_slot);
+        }
+        PlayerSelector::SeatingNeighbor { base, .. } => {
+            rewrite_player_selector_target_refs(base, slot, is_player_slot);
         }
         PlayerSelector::Filtered { base, condition } => {
             rewrite_player_selector_target_refs(base, slot, is_player_slot);

@@ -227,7 +227,9 @@ impl EntryCopyPool {
                 | crate::program::ControllerFilter::ActivePlayer
                 | crate::program::ControllerFilter::DefendingPlayer
                 | crate::program::ControllerFilter::FirstTargetController
-                | crate::program::ControllerFilter::EnchantedPlayer => false,
+                | crate::program::ControllerFilter::EnchantedPlayer
+                | crate::program::ControllerFilter::PlayerToLeft
+                | crate::program::ControllerFilter::PlayerToRight => false,
             };
             if !ctrl_ok {
                 return false;

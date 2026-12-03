@@ -2102,6 +2102,7 @@ struct ResolutionResults {
     excess_damage_by_recipient: BTreeMap<ObjectId, RulesInteger>,
     /// Spells cast during this resolution (CR 608.2g), in cast order.
     cast_stack_entries_this_resolution: Vec<StackEntryId>,
+    copied_stack_entries_this_resolution: Vec<StackEntryId>,
 }
 impl Default for ResolutionResults {
     fn default() -> Self {
@@ -2174,6 +2175,7 @@ impl Default for ResolutionResults {
             excess_damage_dealt_this_resolution: 0.into(),
             excess_damage_by_recipient: BTreeMap::new(),
             cast_stack_entries_this_resolution: Vec::new(),
+            copied_stack_entries_this_resolution: Vec::new(),
         }
     }
 }
@@ -10531,6 +10533,14 @@ impl EffectWindow {
                 .enchanted_player_of(ability_source)
                 .is_some_and(|seat| p.controller == Some(seat)),
             ControllerFilter::Player(seat) => p.controller == Some(seat),
+            ControllerFilter::PlayerToLeft => self
+                .window
+                .seating_neighbor(controller, true)
+                .is_some_and(|seat| p.controller == Some(seat)),
+            ControllerFilter::PlayerToRight => self
+                .window
+                .seating_neighbor(controller, false)
+                .is_some_and(|seat| p.controller == Some(seat)),
             ControllerFilter::OpponentOf(seat_opt) => {
                 let ref_seat = seat_opt.or_else(|| {
                     self.resolution_cursor()
@@ -10588,6 +10598,14 @@ impl EffectWindow {
                 .enchanted_player_of(ability_source)
                 .is_some_and(|seat| p.owner == seat),
             ControllerFilter::Player(seat) => p.owner == seat,
+            ControllerFilter::PlayerToLeft => self
+                .window
+                .seating_neighbor(controller, true)
+                .is_some_and(|seat| p.owner == seat),
+            ControllerFilter::PlayerToRight => self
+                .window
+                .seating_neighbor(controller, false)
+                .is_some_and(|seat| p.owner == seat),
             ControllerFilter::OpponentOf(seat_opt) => {
                 let ref_seat = seat_opt.or_else(|| {
                     self.resolution_cursor()
@@ -15554,6 +15572,14 @@ impl EffectWindow {
                                 .enchanted_player_of(source.id)
                                 .is_some_and(|seat| owner == seat),
                             ControllerFilter::Player(seat) => owner == seat,
+                            ControllerFilter::PlayerToLeft => self
+                                .window
+                                .seating_neighbor(controller, true)
+                                .is_some_and(|seat| owner == seat),
+                            ControllerFilter::PlayerToRight => self
+                                .window
+                                .seating_neighbor(controller, false)
+                                .is_some_and(|seat| owner == seat),
                             ControllerFilter::OpponentOf(seat_opt) => {
                                 let ref_seat = seat_opt.or_else(|| {
                                     self.resolving_player(
@@ -16178,6 +16204,14 @@ impl EffectWindow {
                                 crate::program::ControllerFilter::ActivePlayer => {
                                     entry.controller() == self.window.active_player()
                                 }
+                                crate::program::ControllerFilter::PlayerToLeft => self
+                                    .window
+                                    .seating_neighbor(controller, true)
+                                    .is_some_and(|seat| entry.controller() == seat),
+                                crate::program::ControllerFilter::PlayerToRight => self
+                                    .window
+                                    .seating_neighbor(controller, false)
+                                    .is_some_and(|seat| entry.controller() == seat),
                                 crate::program::ControllerFilter::EnchantedPlayer => self
                                     .enchanted_player_of(source.id)
                                     .is_some_and(|seat| entry.controller() == seat),
@@ -16472,6 +16506,7 @@ impl EffectWindow {
                         },
                         crate::toolbox::StackOpKind::Counter { .. }
                         | crate::toolbox::StackOpKind::Retarget { .. }
+                        | crate::toolbox::StackOpKind::RetargetAtRandom { .. }
                         | crate::toolbox::StackOpKind::GainControl => matches!(
                             target,
                             TargetRef::Stack(id) if self.window.entries().iter().any(|entry| entry.id() == id)

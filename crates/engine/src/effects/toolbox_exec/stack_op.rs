@@ -285,6 +285,141 @@ impl EffectWindow {
                 Ok(StepOutcome::Continue)
             }
             (
+                StackTargetSelector::Targeted,
+                StackOpKind::RetargetAtRandom {
+                    exclude_controller_and_controlled,
+                    include_recent_copies,
+                },
+            ) => {
+                let mut entry_ids: Vec<StackEntryId> = Vec::new();
+                if let Ok(bound) = self.instruction_target(entry)
+                    && let TargetRef::Stack(orig_id) = bound.choice().target
+                {
+                    entry_ids.push(orig_id);
+                }
+                if *include_recent_copies && let Some(cursor) = self.resolution_cursor() {
+                    for &copy_id in &cursor.results.copied_stack_entries_this_resolution {
+                        if !entry_ids.contains(&copy_id) {
+                            entry_ids.push(copy_id);
+                        }
+                    }
+                }
+                let mut changed_count = 0usize;
+                for target_id in entry_ids {
+                    let Some(target_entry) = self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|s| s.id() == target_id)
+                        .cloned()
+                    else {
+                        continue;
+                    };
+                    let bound_targets = target_entry.targets().targets();
+                    if bound_targets.is_empty() {
+                        continue;
+                    }
+                    let evaluated = self.evaluated_characteristics()?;
+                    let source = self.spell_or_ability_source(&target_entry, &evaluated);
+                    let mut new_choices: Vec<TargetChoice> =
+                        bound_targets.iter().map(|b| b.choice()).collect();
+                    let mut any_slot_chosen = false;
+                    let mut seed = self.revision
+                        ^ u64::from(entry.controller().0).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                        ^ (changed_count as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    for (slot_idx, bound) in bound_targets.iter().enumerate() {
+                        let current = bound.choice();
+                        let mut legal: Vec<TargetRef> = Vec::new();
+                        for &seat in self.window.participants() {
+                            if *exclude_controller_and_controlled && seat == entry.controller() {
+                                continue;
+                            }
+                            let proposed = TargetChoice {
+                                target: TargetRef::Player(seat),
+                                ..current
+                            };
+                            if self.existing_entry_target_legal_with_primary(
+                                &target_entry,
+                                proposed,
+                                &evaluated,
+                                &source,
+                                None,
+                            )? {
+                                legal.push(TargetRef::Player(seat));
+                            }
+                        }
+                        for (&obj_id, obj_view) in &evaluated.objects {
+                            if *exclude_controller_and_controlled
+                                && obj_view.zone == ObjectZone::Battlefield
+                                && obj_view.controller == Some(entry.controller())
+                            {
+                                continue;
+                            }
+                            let proposed = TargetChoice {
+                                target: TargetRef::Object(obj_id),
+                                ..current
+                            };
+                            if self.existing_entry_target_legal_with_primary(
+                                &target_entry,
+                                proposed,
+                                &evaluated,
+                                &source,
+                                None,
+                            )? {
+                                legal.push(TargetRef::Object(obj_id));
+                            }
+                        }
+                        if !legal.is_empty() {
+                            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                            let pick = usize::try_from(seed % (legal.len() as u64)).unwrap_or(0);
+                            new_choices[slot_idx].target = legal[pick];
+                            any_slot_chosen = true;
+                        }
+                    }
+                    if any_slot_chosen {
+                        let before_targets: Vec<TargetChoice> =
+                            bound_targets.iter().map(|b| b.choice()).collect();
+                        let before_snap = self.rules_snapshot(None)?;
+                        self.window.change_targets(target_id, new_choices)?;
+                        let after_targets: Vec<TargetChoice> = self
+                            .window
+                            .entries()
+                            .iter()
+                            .find(|s| s.id() == target_id)
+                            .map(|s| s.targets().targets().iter().map(|b| b.choice()).collect())
+                            .unwrap_or_default();
+                        if before_targets != after_targets {
+                            changed_count += 1;
+                            self.emit_from(
+                                EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                &before_snap,
+                                None,
+                                ctx.append,
+                                |_, _, _| {
+                                    Ok(vec![
+                                        crate::occurrence::RulesOccurrence::StackTargetsChanged {
+                                            entry: target_id,
+                                            before: before_targets.clone(),
+                                            after: after_targets.clone(),
+                                        },
+                                    ])
+                                },
+                            )?;
+                        }
+                    }
+                }
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = changed_count > 0;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(changed_count));
+                }
+                self.advance_instruction()?;
+                Ok(StepOutcome::Continue)
+            }
+            (
                 StackTargetSelector::CopyTarget(copy_target),
                 StackOpKind::Copy {
                     count,
@@ -488,6 +623,15 @@ impl EffectWindow {
                                     ctx.append,
                                     |_, _, _| Ok(vec![occ]),
                                 )?;
+                                if let Some(copy_id) =
+                                    self.window.entries().last().map(StackEntry::id)
+                                    && let Some(cursor) = self.resolution_cursor_mut()
+                                {
+                                    cursor
+                                        .results
+                                        .copied_stack_entries_this_resolution
+                                        .push(copy_id);
+                                }
                                 created_count += 1;
                             }
                         }
@@ -651,6 +795,15 @@ impl EffectWindow {
                                     ctx.append,
                                     |_, _, _| Ok(vec![occ]),
                                 )?;
+                                if let Some(copy_id) =
+                                    self.window.entries().last().map(StackEntry::id)
+                                    && let Some(cursor) = self.resolution_cursor_mut()
+                                {
+                                    cursor
+                                        .results
+                                        .copied_stack_entries_this_resolution
+                                        .push(copy_id);
+                                }
                                 created_count += 1;
                             }
                         }
@@ -952,6 +1105,7 @@ impl EffectWindow {
             return Ok(used < self.land_play_allowance(caster)?);
         }
         if !spec.without_paying_mana_cost
+            && !spec.pay_suspend_cost
             && matches!(&program.kind, crate::program::ProgramKind::Spell(s) if s.uncastable_mana_cost)
         {
             return Ok(false);
@@ -967,6 +1121,15 @@ impl EffectWindow {
         }
         let mut price = if spec.without_paying_mana_cost {
             crate::mana::ManaCost::free()
+        } else if spec.pay_suspend_cost {
+            let Some(suspend_cost) = program
+                .exile_action
+                .as_ref()
+                .and_then(crate::program::ExileAction::suspend_mana_cost)
+            else {
+                return Ok(false);
+            };
+            suspend_cost.clone()
         } else {
             program
                 .printed_mana_cost()
@@ -1333,6 +1496,7 @@ impl EffectWindow {
             extra_mana_cost: spec.extra_mana_cost.clone(),
             cost_reduction: spec.cost_reduction.clone(),
             pay_life_equal_to_mv: spec.pay_life_equal_to_mv,
+            pay_suspend_cost: spec.pay_suspend_cost,
             exile_if_would_go_to_graveyard: spec.exile_if_would_go_to_graveyard,
         };
         let (cast_state, _, journal) = self

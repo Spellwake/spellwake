@@ -1616,6 +1616,125 @@ pub(crate) fn lower_object_mutation(
                 return Ok(());
             }
             let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            if *controller == v2::PlayerRef::EachPlayer {
+                // Simultaneous directional control rotation (e.g. Aminatou, the Fateshifter -6:
+                // "Each player gains control of all nonland permanents other than Aminatou
+                // controlled by the next player in the chosen direction.")
+                if let v2::SubjectRef::All(flt) = subject
+                    && matches!(
+                        flt.controller,
+                        Some(
+                            ast::ControllerRelation::NextPlayerInDirection
+                                | ast::ControllerRelation::PlayerToLeft
+                                | ast::ControllerRelation::PlayerToRight
+                        )
+                    )
+                {
+                    let (from_left, direction_binding) = match flt.controller {
+                        Some(ast::ControllerRelation::NextPlayerInDirection) => (
+                            true,
+                            Some(ctx.bindings.last_chosen_direction.ok_or(
+                                LoweringError::Unsupported("v2:controller:next-direction"),
+                            )?),
+                        ),
+                        Some(ast::ControllerRelation::PlayerToLeft) => (true, None),
+                        Some(ast::ControllerRelation::PlayerToRight) => (false, None),
+                        _ => unreachable!(),
+                    };
+                    let mut stripped = flt.clone();
+                    stripped.controller = None;
+                    let engine_filter = filter::lower_object_filter(&stripped, ctx)?;
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec {
+                            selector: Some(ObjectQuery::zone(
+                                QueryZone::Battlefield,
+                                engine_filter,
+                            )),
+                            duration: dur,
+                            payload: ContinuousPayload::RotateControl {
+                                from_left,
+                                direction_binding,
+                            },
+                            condition: None,
+                            as_emblem: None,
+                            emblem_label: None,
+                            one_shot: false,
+                        },
+                    )));
+                    return Ok(());
+                }
+                // Simultaneous per-player chosen control rotation (e.g. Inniaz, the Gale Force:
+                // "each player gains control of a nonland permanent of your choice controlled
+                // by the player to their right.")
+                if let v2::SubjectRef::Group(flt) = subject
+                    && matches!(
+                        flt.controller,
+                        Some(
+                            ast::ControllerRelation::PlayerToRight
+                                | ast::ControllerRelation::PlayerToLeft
+                        )
+                    )
+                    && flt.predicates.iter().any(|p| {
+                        matches!(p, v2::FilterPredicate::OfPlayerChoice(v2::PlayerRef::You))
+                    })
+                {
+                    let from_left = flt.controller == Some(ast::ControllerRelation::PlayerToLeft);
+                    let mut stripped = flt.clone();
+                    stripped.controller = None;
+                    stripped.predicates.retain(|p| {
+                        !matches!(p, v2::FilterPredicate::OfPlayerChoice(v2::PlayerRef::You))
+                    });
+                    let engine_filter = filter::lower_object_filter(&stripped, ctx)?;
+                    let chosen_slot = ctx.alloc_binding()?;
+                    let loop_slot = ctx.alloc_binding()?;
+                    let choose_one = Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        domain: PromptDomain::Objects {
+                            query: ObjectQuery::zone(
+                                QueryZone::BattlefieldControlledBy(Box::new(
+                                    PlayerSelector::Bound(loop_slot),
+                                )),
+                                engine_filter,
+                            ),
+                            min: Box::new(EngineValueExpr::literal(1)),
+                            max: Box::new(EngineValueExpr::literal(1)),
+                            constraint: None,
+                            max_total_power: None,
+                            min_total_power: None,
+                            hidden: false,
+                            append_bindings: true,
+                        },
+                        category: ChoiceCategory::Generic,
+                        bind_to: chosen_slot,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: true,
+                        option_branches: Vec::new(),
+                    }));
+                    let mut loop_body = BodyAcc::new();
+                    loop_body.push(choose_one);
+                    acc.push(Instruction::ForEachPlayerQuery {
+                        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+                        bind_player: loop_slot,
+                        body: Box::new(loop_body.into_body()?),
+                    });
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec {
+                            selector: Some(ObjectQuery::Bound(chosen_slot)),
+                            duration: dur,
+                            payload: ContinuousPayload::RotateControl {
+                                from_left,
+                                direction_binding: None,
+                            },
+                            condition: None,
+                            as_emblem: None,
+                            emblem_label: None,
+                            one_shot: false,
+                        },
+                    )));
+                    return Ok(());
+                }
+            }
             if *controller == v2::PlayerRef::You && dur == ResolvedDuration::NoStatedDuration {
                 if matches!(
                     subject,
@@ -2097,6 +2216,29 @@ pub(crate) fn lower_object_mutation(
                 }
             }
             if !acc.target_set && try_emit_two_target_pair(subject, other, acc, ctx)? {
+                if let v2::SubjectRef::TargetObject { filter, .. } = other.as_ref() {
+                    match filter.controller {
+                        Some(ast::ControllerRelation::PlayerToLeft) => {
+                            ctx.bindings.that_player_selector =
+                                Some(PlayerSelector::SeatingNeighbor {
+                                    base: Box::new(PlayerSelector::Resolving(
+                                        ResolvingPlayer::Controller,
+                                    )),
+                                    left: true,
+                                });
+                        }
+                        Some(ast::ControllerRelation::PlayerToRight) => {
+                            ctx.bindings.that_player_selector =
+                                Some(PlayerSelector::SeatingNeighbor {
+                                    base: Box::new(PlayerSelector::Resolving(
+                                        ResolvingPlayer::Controller,
+                                    )),
+                                    left: false,
+                                });
+                        }
+                        _ => {}
+                    }
+                }
                 acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::fight(
                     ObjectQuery::LinkedTarget { index: 0 },
                     ObjectQuery::LinkedTarget { index: 1 },
@@ -4616,6 +4758,7 @@ pub(crate) fn lower_grant_play_permission(
                     cost_reduction: None,
                     copy_card: false,
                     pay_life_equal_to_mv: false,
+                    pay_suspend_cost: false,
                     exile_if_would_go_to_graveyard: false,
                     bind_succeeded: None,
                 },
@@ -4654,6 +4797,7 @@ pub(crate) fn lower_grant_play_permission(
                     cost_reduction: None,
                     copy_card: false,
                     pay_life_equal_to_mv: false,
+                    pay_suspend_cost: false,
                     exile_if_would_go_to_graveyard: false,
                     bind_succeeded: None,
                 })));
@@ -4742,6 +4886,7 @@ pub(crate) fn lower_grant_play_permission(
                     cost_reduction: None,
                     copy_card,
                     pay_life_equal_to_mv: false,
+                    pay_suspend_cost: false,
                     exile_if_would_go_to_graveyard: false,
                     bind_succeeded: None,
                 },

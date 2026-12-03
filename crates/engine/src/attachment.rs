@@ -93,7 +93,9 @@ impl EnchantRestriction {
                     | ControllerFilter::ActivePlayer
                     | ControllerFilter::DefendingPlayer
                     | ControllerFilter::FirstTargetController
-                    | ControllerFilter::EnchantedPlayer => false,
+                    | ControllerFilter::EnchantedPlayer
+                    | ControllerFilter::PlayerToLeft
+                    | ControllerFilter::PlayerToRight => false,
                 };
                 let mv = || Some(object.defined.mana_value.clone());
                 owner_ok && clause.matches_static_characteristics(object, &excluded, mv)
@@ -142,7 +144,9 @@ impl EnchantRestriction {
                             | ControllerFilter::ActivePlayer
                             | ControllerFilter::DefendingPlayer
                             | ControllerFilter::FirstTargetController
-                            | ControllerFilter::EnchantedPlayer => false,
+                            | ControllerFilter::EnchantedPlayer
+                            | ControllerFilter::PlayerToLeft
+                            | ControllerFilter::PlayerToRight => false,
                         };
                         let owner_ok = match clause.owner {
                             ControllerFilter::Any => true,
@@ -161,7 +165,9 @@ impl EnchantRestriction {
                             | ControllerFilter::ActivePlayer
                             | ControllerFilter::DefendingPlayer
                             | ControllerFilter::FirstTargetController
-                            | ControllerFilter::EnchantedPlayer => false,
+                            | ControllerFilter::EnchantedPlayer
+                            | ControllerFilter::PlayerToLeft
+                            | ControllerFilter::PlayerToRight => false,
                         };
                         let mv = || Some(object.defined.mana_value.clone());
                         controller_ok

@@ -93,6 +93,8 @@ pub struct ImmediateCastSpec {
     pub cost_reduction: Option<ManaCost>,
     pub copy_card: bool,
     pub pay_life_equal_to_mv: bool,
+    /// When true, pay the card's suspend cost instead of its mana cost (CR 118.9 / The Face of Boe).
+    pub pay_suspend_cost: bool,
     pub exile_if_would_go_to_graveyard: bool,
     /// Optional binding updated with `ExecValue::Bool(true/false)` indicating whether a card was cast/played.
     pub bind_succeeded: Option<crate::toolbox::BindingId>,
@@ -117,6 +119,7 @@ impl ImmediateCastSpec {
             cost_reduction: None,
             copy_card: false,
             pay_life_equal_to_mv: false,
+            pay_suspend_cost: false,
             exile_if_would_go_to_graveyard: false,
             bind_succeeded: None,
         }
@@ -175,6 +178,14 @@ pub enum StackOpKind {
         single_target_only: bool,
         new_target: Option<Box<crate::toolbox::ObjectQuery>>,
     },
+    /// Reselect targets at random for the selected stack object(s) (and optionally any copies
+    /// created earlier in the same resolution, e.g. Chef's Kiss, CR 115.7d).
+    /// When `exclude_controller_and_controlled` is true, new targets cannot be the resolving
+    /// controller or a permanent they control.
+    RetargetAtRandom {
+        exclude_controller_and_controlled: bool,
+        include_recent_copies: bool,
+    },
     /// Controller of the resolving effect gains control of the targeted spell on the stack.
     GainControl,
     /// Encore (CR 702.141): create attacking token copies for each opponent.
@@ -232,6 +243,7 @@ impl StackOpKind {
             Self::ImmediateCast(spec) => spec.uses_target(),
             Self::Counter { .. }
             | Self::Retarget { .. }
+            | Self::RetargetAtRandom { .. }
             | Self::GainControl
             | Self::Encore
             | Self::CastDefeatedSiege

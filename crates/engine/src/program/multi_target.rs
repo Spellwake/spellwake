@@ -971,7 +971,8 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
             }
         }
         PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
-        | PlayerSelector::WithDesignation { base, .. } => {
+        | PlayerSelector::WithDesignation { base, .. }
+        | PlayerSelector::SeatingNeighbor { base, .. } => {
             collect_player_selector_bindings(base, out);
         }
         PlayerSelector::AttackedByController => {}

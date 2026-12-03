@@ -205,6 +205,11 @@ pub(crate) struct BindingEnv {
     pub last_coin_flip_count: Option<EngineValueExpr>,
     /// Most recent `PromptChoice(ChooseCharacteristic(Color))` binding in the current body.
     pub last_chosen_color: Option<BindingId>,
+    /// Most recent `PromptChoice(ChooseCharacteristic(Direction))` binding in the current body.
+    pub last_chosen_direction: Option<BindingId>,
+    /// Explicit `PlayerSelector` override for `v2::PlayerRef::ThatPlayer` when a prior effect
+    /// referenced a seating-order player (e.g. Barroom Brawl).
+    pub that_player_selector: Option<PlayerSelector>,
     /// True after a `CreateTokens` instruction ran in the current body (for nested `OneOfThem`).
     pub has_created_tokens: bool,
     /// Controller-scoped `StateTrackKeySpec` counting how many players accepted/succeeded in

@@ -589,6 +589,23 @@ impl StackWindow {
         self.order.reverse();
         self.original_order.reverse();
     }
+    /// Return the active participant immediately to the left (`left == true`, next in turn order)
+    /// or right (`left == false`, previous in turn order) of `seat`, or `None` if fewer than 2
+    /// active participants remain or `seat` is not active.
+    #[must_use]
+    pub fn seating_neighbor(&self, seat: SeatId, left: bool) -> Option<SeatId> {
+        let seats = &self.order;
+        if seats.len() < 2 {
+            return None;
+        }
+        let at = seats.iter().position(|&s| s == seat)?;
+        let next = if left {
+            (at + 1) % seats.len()
+        } else {
+            (at + seats.len() - 1) % seats.len()
+        };
+        Some(seats[next])
+    }
     pub(crate) fn original_turn_order_from(
         &self,
         seat: SeatId,

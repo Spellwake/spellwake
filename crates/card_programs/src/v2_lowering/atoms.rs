@@ -2795,6 +2795,45 @@ pub(crate) fn lower_player_ref(
         v2::PlayerRef::EachOtherPlayer => {
             Ok(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
         }
+        v2::PlayerRef::ThatPlayer if ctx.bindings.that_player_selector.is_some() => Ok(ctx
+            .bindings
+            .that_player_selector
+            .clone()
+            .expect("checked is_some")),
+        v2::PlayerRef::PlayerToYourRight | v2::PlayerRef::OpponentToYourRight => {
+            Ok(PlayerSelector::SeatingNeighbor {
+                base: Box::new(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
+                left: false,
+            })
+        }
+        v2::PlayerRef::PlayerToYourLeft | v2::PlayerRef::OpponentToYourLeft => {
+            Ok(PlayerSelector::SeatingNeighbor {
+                base: Box::new(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
+                left: true,
+            })
+        }
+        v2::PlayerRef::PlayerToTheirRight => {
+            let base = if ctx.in_loop_player {
+                PlayerSelector::Bound(BindingId::LOOP_PLAYER)
+            } else {
+                PlayerSelector::Resolving(ResolvingPlayer::Controller)
+            };
+            Ok(PlayerSelector::SeatingNeighbor {
+                base: Box::new(base),
+                left: false,
+            })
+        }
+        v2::PlayerRef::PlayerToTheirLeft => {
+            let base = if ctx.in_loop_player {
+                PlayerSelector::Bound(BindingId::LOOP_PLAYER)
+            } else {
+                PlayerSelector::Resolving(ResolvingPlayer::Controller)
+            };
+            Ok(PlayerSelector::SeatingNeighbor {
+                base: Box::new(base),
+                left: true,
+            })
+        }
         v2::PlayerRef::SearchedLibraryPlayer => {
             Ok(PlayerSelector::Bound(BindingId::SEARCHED_LIBRARY_PLAYERS))
         }
@@ -3246,12 +3285,8 @@ pub(crate) fn lower_static_controller(
         ast::ControllerRelation::NextPlayerInDirection => {
             Err(LoweringError::Unsupported("v2:controller:next-direction"))
         }
-        ast::ControllerRelation::PlayerToLeft => {
-            Err(LoweringError::Unsupported("v2:controller:player-to-left"))
-        }
-        ast::ControllerRelation::PlayerToRight => {
-            Err(LoweringError::Unsupported("v2:controller:player-to-right"))
-        }
+        ast::ControllerRelation::PlayerToLeft => Ok(ControllerFilter::PlayerToLeft),
+        ast::ControllerRelation::PlayerToRight => Ok(ControllerFilter::PlayerToRight),
     }
 }
 

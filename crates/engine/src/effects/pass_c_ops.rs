@@ -3136,6 +3136,7 @@ impl EffectWindow {
                                             cost_reduction: None,
                                             copy_card: false,
                                             pay_life_equal_to_mv: false,
+                                            pay_suspend_cost: false,
                                             exile_if_would_go_to_graveyard: false,
                                             bind_succeeded: None,
                                         },
