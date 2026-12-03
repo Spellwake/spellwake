@@ -142,6 +142,7 @@ fn is_supported_inline_damage_recipients(recipients: &crate::toolbox::DamageTarg
         crate::toolbox::DamageTargetQuery::Relative(rel) => matches!(
             rel.as_ref(),
             crate::program::DamageRecipientsRef::AbilitySource
+                | crate::program::DamageRecipientsRef::TriggeringObject
                 | crate::program::DamageRecipientsRef::LastMoved
                 | crate::program::DamageRecipientsRef::EachOtherPlayer
                 | crate::program::DamageRecipientsRef::EachOtherOpponent
@@ -188,6 +189,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
         | Instruction::MutatePlayer(_)
         | Instruction::UpdateStateTrack { .. }
         | Instruction::EmitReflexiveTrigger { .. } => true,
+        Instruction::SetObjectTag { query, .. } => is_supported_inline_object_query(query),
         Instruction::RepeatLoop(spec) => {
             spec.continue_if.is_none()
                 && spec.optional_repeat_by.is_none()
@@ -5559,25 +5561,31 @@ impl EffectWindow {
                     }
                 }
                 Instruction::EmitReflexiveTrigger { body } => {
-                    if let Some(source_id) = rep.source {
-                        let snapshot = self.rules_snapshot(None)?;
-                        let appearance = snapshot
-                            .view()
-                            .appearance(source_id)
-                            .or_else(|| self.departed_reflexive_sources.get(&source_id).cloned());
-                        if let Some(appearance) = appearance {
-                            self.emit_from(cause.clone(), &snapshot, None, append, |_, _, _| {
-                                Ok(vec![crate::occurrence::RulesOccurrence::ReflexiveTrigger {
-                                    source: Box::new(appearance.clone()),
-                                    controller: rep.controller,
-                                    body: body.clone(),
-                                    chosen_x: inline_env
-                                        .last_action_count
-                                        .map(RulesInteger::from_usize)
-                                        .or_else(|| event_amount.cloned()),
-                                }])
-                            })?;
-                        }
+                    let snapshot = self.rules_snapshot(None)?;
+                    let appearance = rep
+                        .source
+                        .and_then(|source_id| {
+                            snapshot.view().appearance(source_id).or_else(|| {
+                                self.departed_reflexive_sources.get(&source_id).cloned()
+                            })
+                        })
+                        .or_else(|| {
+                            inline_env
+                                .subject
+                                .and_then(|subj| snapshot.view().appearance(subj))
+                        });
+                    if let Some(appearance) = appearance {
+                        self.emit_from(cause.clone(), &snapshot, None, append, |_, _, _| {
+                            Ok(vec![crate::occurrence::RulesOccurrence::ReflexiveTrigger {
+                                source: Box::new(appearance.clone()),
+                                controller: rep.controller,
+                                body: body.clone(),
+                                chosen_x: inline_env
+                                    .last_action_count
+                                    .map(RulesInteger::from_usize)
+                                    .or_else(|| event_amount.cloned()),
+                            }])
+                        })?;
                     }
                 }
                 Instruction::CreateTokens { creations } => {
@@ -6724,6 +6732,11 @@ impl EffectWindow {
                 crate::program::DamageRecipientsRef::AbilitySource => {
                     if let Some(src) = rep.source {
                         object_recipients.push(src);
+                    }
+                }
+                crate::program::DamageRecipientsRef::TriggeringObject => {
+                    if let Some(subj) = inline_env.subject {
+                        object_recipients.push(subj);
                     }
                 }
                 crate::program::DamageRecipientsRef::LastMoved => {

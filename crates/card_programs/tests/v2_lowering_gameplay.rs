@@ -101583,3 +101583,506 @@ fn opposition_agent_control_search_exile_and_play_any_color() {
         "Casting Demonic Tutor (-1) and putting the searched card into hand (+1) keeps hand size equal"
     );
 }
+
+#[test]
+fn wave_a48_primeval_spawn_not_cast_or_no_mana_spent_etb_exile() {
+    let vocab = Arc::new(test_vocab());
+    let primeval = compile_card(
+        &vocab,
+        "Primeval Spawn",
+        "Creature \u{2014} Avatar",
+        Some("{5}{W}{U}{B}{R}{G}"),
+        Some(("10", "10")),
+        "If this creature would enter and it wasn't cast or no mana was spent to cast it, exile it instead.\nVigilance, trample, lifelink\nWhen this creature leaves the battlefield, exile the top ten cards of your library. You may cast any number of spells with total mana value 10 or less from among them without paying their mana costs.",
+    );
+    // Program sanity audit: self ETB replacement + 3 keywords + 1 LTB trigger, no stray abilities.
+    assert!(
+        primeval.zone_replacements.iter().any(|zr| {
+            zr.subject
+                == spellwake_engine::program::ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent
+                && zr.destination == spellwake_engine::program::PublicZoneDestination::Battlefield
+                && zr.replace_with == spellwake_engine::program::PublicZoneDestination::Exile
+        }),
+        "Primeval Spawn must have SourceSelfNotCastOrNoManaSpent Battlefield->Exile replacement"
+    );
+    assert_eq!(
+        primeval.triggered.len(),
+        1,
+        "Primeval Spawn must have its 1 LTB triggered ability"
+    );
+    assert!(primeval.activated.is_empty());
+    assert!(primeval.mana.is_empty());
+
+    let zombify = compile_card(
+        &vocab,
+        "Zombify",
+        "Sorcery",
+        Some("{3}{B}"),
+        None,
+        "Return target creature card from your graveyard to the battlefield.",
+    );
+    let omniscience = compile_card(
+        &vocab,
+        "Omniscience",
+        "Enchantment",
+        Some("{7}{U}{U}{U}"),
+        None,
+        "You may cast spells from your hand without paying their mana costs.",
+    );
+
+    // Case A: Not cast (reanimated from graveyard via Zombify) -> exiled instead of entering battlefield.
+    let mut g_reanim = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: primeval.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: zombify,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+        4,
+    );
+    let spawn_gy_id = object(&g_reanim, 1).id();
+    g_reanim = wave_b50_cast(
+        &g_reanim,
+        ALICE,
+        object(&g_reanim, 2).id(),
+        Some(TargetRef::Object(spawn_gy_id)),
+        &[(ManaType::Black, 1), (ManaType::Colourless, 3)],
+    );
+    g_reanim = resolve_top(&g_reanim);
+    assert_eq!(
+        object(&g_reanim, 1).zone(),
+        ObjectZone::Exile,
+        "Reanimated Primeval Spawn (not cast) must be exiled instead of entering battlefield"
+    );
+    assert!(
+        g_reanim.execution().window().entries().is_empty(),
+        "Exiled-instead Primeval Spawn never entered the battlefield so its LTB trigger must not fire"
+    );
+
+    // Case B: Cast normally paying mana -> enters the battlefield!
+    let mut g_cast = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: primeval.clone(),
+        }],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 5),
+        ],
+        4,
+    );
+    g_cast = wave_b50_cast(
+        &g_cast,
+        ALICE,
+        object(&g_cast, 1).id(),
+        None,
+        &[
+            (ManaType::White, 1),
+            (ManaType::Blue, 1),
+            (ManaType::Black, 1),
+            (ManaType::Red, 1),
+            (ManaType::Green, 1),
+            (ManaType::Colourless, 5),
+        ],
+    );
+    g_cast = resolve_top(&g_cast);
+    assert_eq!(
+        object(&g_cast, 1).zone(),
+        ObjectZone::Battlefield,
+        "Primeval Spawn cast with mana paid must enter the battlefield"
+    );
+
+    // Case C: Cast for 0 mana via Omniscience -> exiled instead of entering battlefield!
+    let mut g_free = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: primeval,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: omniscience,
+            },
+        ],
+        &[],
+        4,
+    );
+    let omni_id = object(&g_free, 2).id();
+    g_free = advance(
+        &g_free,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_free, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                alternative_cost_source: Some(omni_id),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_free = resolve_top(&g_free);
+    assert_eq!(
+        object(&g_free, 1).zone(),
+        ObjectZone::Exile,
+        "Primeval Spawn cast without paying mana (Omniscience) must be exiled instead of entering battlefield"
+    );
+}
+
+#[test]
+fn wave_a48_judgment_of_alexander_prevent_damage_with_commander_rider() {
+    let vocab = Arc::new(test_vocab());
+    let judgment = compile_card(
+        &vocab,
+        "Judgment of Alexander",
+        "Instant",
+        Some("{2}{W}"),
+        None,
+        "Prevent all damage that would be dealt to you this turn by sources your opponents control. Whenever damage from a creature is prevented this way, each commander creature you control deals damage equal to its power to that creature.",
+    );
+    // Program sanity audit: spell body installs a temporary PreventAndFollowup InlineBody rule.
+    let spellwake_engine::program::ProgramKind::Spell(j_body) = &judgment.kind else {
+        panic!("Judgment of Alexander must be a Spell program");
+    };
+    assert!(judgment.activated.is_empty());
+    assert!(judgment.triggered.is_empty());
+    assert!(judgment.mana.is_empty());
+    assert!(
+        j_body.body.instructions.iter().any(|ins| matches!(
+            ins,
+            spellwake_engine::program::Instruction::ApplyContinuous(spec)
+                if matches!(
+                    &spec.payload,
+                    spellwake_engine::toolbox::ContinuousPayload::TemporaryRule(rule)
+                        if matches!(
+                            rule.as_ref(),
+                            spellwake_engine::program::TemporaryRuleKind::TemporaryStatic { ability, .. }
+                                if matches!(
+                                    ability.as_ref(),
+                                    spellwake_engine::characteristics::StaticContinuousAbility::DamageRule {
+                                        rule: spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
+                                            op: spellwake_engine::characteristics::StaticDamageOp::PreventAndFollowup {
+                                                mode: spellwake_engine::characteristics::DamagePreventMode::All,
+                                                followup: spellwake_engine::characteristics::DamagePreventFollowup::InlineBody(_),
+                                            },
+                                            ..
+                                        },
+                                        ..
+                                    }
+                                )
+                        )
+                )
+        )),
+        "Judgment of Alexander must lower to a temporary StaticDamageOp::PreventAndFollowup InlineBody rule"
+    );
+
+    let alice_cmdr = compile_card(
+        &vocab,
+        "Isamaru, Hound of Konda",
+        "Legendary Creature \u{2014} Dog",
+        Some("{W}"),
+        Some(("4", "4")),
+        "",
+    );
+    let bob_cmdr = compile_card(
+        &vocab,
+        "Squee, Goblin Nabob",
+        "Legendary Creature \u{2014} Goblin",
+        Some("{2}{R}"),
+        Some(("1", "1")),
+        "",
+    );
+    let bob_pinger = compile_card(
+        &vocab,
+        "Prodigal Pyromancer",
+        "Creature \u{2014} Human Wizard",
+        Some("{2}{R}"),
+        Some(("3", "3")),
+        "Haste\n{T}: Prodigal Pyromancer deals 2 damage to any target.",
+    );
+    let rock = compile_card(
+        &vocab,
+        "White Mox",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "{T}: Add {W}{W}{W}{W}.",
+    );
+
+    let mut cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Command,
+            program: alice_cmdr,
+        },
+        SeedCard {
+            card: CardId(101),
+            owner: BOB,
+            destination: ObjectDestination::Command,
+            program: bob_cmdr,
+        },
+    ];
+    for i in 0..99u64 {
+        let prog = if i % 2 == 0 {
+            judgment.clone()
+        } else {
+            rock.clone()
+        };
+        cards.push(SeedCard {
+            card: CardId(200 + i),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: prog,
+        });
+    }
+    let red_mox = compile_card(
+        &vocab,
+        "Red Mox",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "{T}: Add {R}{R}{R}.",
+    );
+    for i in 0..99u64 {
+        let prog = if i % 2 == 0 {
+            bob_pinger.clone()
+        } else {
+            red_mox.clone()
+        };
+        cards.push(SeedCard {
+            card: CardId(400 + i),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: prog,
+        });
+    }
+
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "wave-a48-judgment".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "wave-a48-judgment-v1".into(),
+        "wave-a48-judgment".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        ALICE,
+        cards,
+        vec![],
+        vec![],
+        40.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    let setup = spellwake_engine::game::OpeningSetup {
+        seed,
+        entropy: spellwake_engine::shuffle::EntropyTape::new(vec![0; 20_000]),
+    };
+    let mut g = GameState::initialize_commander_opening(GameId(90481), context, setup)
+        .expect("commander opening")
+        .into_state();
+    while g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::Mulligan(spellwake_engine::opening::MulliganChoice::Keep),
+        );
+    }
+    while g.turn().expect("turn").position().step != Step::PrecombatMain {
+        g = resolve_top(&g);
+    }
+
+    let alice_hand_card = |state: &GameState, even: bool| -> u64 {
+        state
+            .execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+            .filter_map(|c| c.card_id().map(|cid| cid.0))
+            .find(|&id| (200..300).contains(&id) && ((id - 200) % 2 == 0) == even)
+            .expect("alice hand card")
+    };
+    let bob_hand_card = |state: &GameState, even: bool| -> u64 {
+        state
+            .execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|c| c.zone() == ObjectZone::Hand(BOB))
+            .filter_map(|c| c.card_id().map(|cid| cid.0))
+            .find(|&id| (400..500).contains(&id) && ((id - 400) % 2 == 0) == even)
+            .expect("bob hand card")
+    };
+
+    let alice_judgment_cid = alice_hand_card(&g, true);
+    let alice_mox_cids: Vec<u64> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .filter_map(|c| c.card_id().map(|cid| cid.0))
+        .filter(|&id| (200..300).contains(&id) && (id - 200) % 2 == 1)
+        .take(2)
+        .collect();
+    let alice_mox_1 = alice_mox_cids[0];
+    let alice_mox_2 = alice_mox_cids[1];
+
+    g = wave_b50_cast(&g, ALICE, object(&g, alice_mox_1).id(), None, &[]);
+    g = resolve_top(&g);
+    g = wave_b50_cast(&g, ALICE, object(&g, alice_mox_2).id(), None, &[]);
+    g = resolve_top(&g);
+    let mox_id = object(&g, alice_mox_1).id();
+    let mox_mana_id = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(mox_id)
+        .expect("mox")
+        .printed_text
+        .mana
+        .first()
+        .expect("mox mana")
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: mox_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mox_mana_id),
+        },
+    )
+    .into_state();
+    g = wave_b50_cast(&g, ALICE, object(&g, 1).id(), None, &[(ManaType::White, 1)]);
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+
+    let mut guard = 0usize;
+    while !(g.execution().window().active_player() == BOB
+        && g.turn().map(|t| t.position().step) == Some(Step::PrecombatMain)
+        && g.execution().window().entries().is_empty())
+        && guard < 80
+    {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing to BOB main: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+        guard += 1;
+    }
+    let bob_pinger_cid = bob_hand_card(&g, true);
+    let bob_mox_cid = bob_hand_card(&g, false);
+    g = wave_b50_cast(&g, BOB, object(&g, bob_mox_cid).id(), None, &[]);
+    g = resolve_top(&g);
+    let rmox_id = object(&g, bob_mox_cid).id();
+    let rmox_mana_id = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval")
+        .get(rmox_id)
+        .expect("rmox")
+        .printed_text
+        .mana
+        .first()
+        .expect("rmox mana")
+        .id;
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateMana {
+            source: rmox_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(rmox_mana_id),
+        },
+    )
+    .into_state();
+    g = wave_b50_cast(
+        &g,
+        BOB,
+        object(&g, bob_pinger_cid).id(),
+        None,
+        &[(ManaType::Red, 3)],
+    );
+    g = resolve_top(&g);
+    let pinger_id = object(&g, bob_pinger_cid).id();
+    assert_eq!(object(&g, bob_pinger_cid).zone(), ObjectZone::Battlefield);
+
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateAbility {
+            source: pinger_id,
+            ability: first_activated_id(&g, bob_pinger_cid),
+            target: TargetRef::Player(ALICE),
+            payment: None,
+        },
+    )
+    .into_state();
+    g = advance(&g, BOB, GameCommand::Pass).into_state();
+    let alice_mox_id = object(&g, alice_mox_2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: alice_mox_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mox_mana_id),
+        },
+    )
+    .into_state();
+    g = wave_b50_cast(
+        &g,
+        ALICE,
+        object(&g, alice_judgment_cid).id(),
+        None,
+        &[(ManaType::White, 3)],
+    );
+    g = resolve_top(&g);
+    g = resolve_top(&g);
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+
+    assert_eq!(
+        life(&g, ALICE),
+        40.into(),
+        "Judgment of Alexander must prevent all damage from BOB's Prodigal Pyromancer to ALICE"
+    );
+    assert_eq!(
+        object(&g, bob_pinger_cid).zone(),
+        ObjectZone::Graveyard(BOB),
+        "ALICE's 4/4 commander must deal 4 damage to BOB's 3/3 Prodigal Pyromancer via Judgment of Alexander's rider, destroying it"
+    );
+}

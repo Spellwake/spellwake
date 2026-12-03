@@ -138,6 +138,8 @@ pub enum ZoneReplacementSubject {
     },
     /// The source card itself when an opponent's spell or ability causes its owner to discard it (Loxodon Smiter).
     SourceSelfDiscardByOpponent,
+    /// The source card itself entering the battlefield when it wasn't cast or no mana was spent to cast it (CR 614.1c, CR 614.12, Primeval Spawn).
+    SourceSelfNotCastOrNoManaSpent,
     /// Creatures dealt damage by the replacement source earlier this turn (CR 614.6).
     DamagedBySourceThisTurn,
     /// Permanents dealt damage by a source matching `ObjectFilter` earlier this turn.

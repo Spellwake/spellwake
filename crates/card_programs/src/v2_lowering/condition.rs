@@ -971,7 +971,13 @@ fn lower_match_object_ref(
                 Ok(MatchObjectRef::LastMovedToExile)
             }
             v2::AnaphoraRef::SameTarget => Ok(MatchObjectRef::TargetObject),
-            v2::AnaphoraRef::ThatSource => Ok(MatchObjectRef::AbilitySource),
+            v2::AnaphoraRef::ThatSource => {
+                if ctx.in_trigger && ctx.trigger_has_object_subject && !ctx.self_antecedent {
+                    Ok(MatchObjectRef::TriggerSubject)
+                } else {
+                    Ok(MatchObjectRef::AbilitySource)
+                }
+            }
             v2::AnaphoraRef::Them
                 if ctx.self_antecedent
                     && !ctx.trigger_has_participant
