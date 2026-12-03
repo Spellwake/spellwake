@@ -94651,11 +94651,47 @@ fn wave_a44_parallel_thoughts_exile_pile_and_optional_draw() {
                 card: CardId(4),
                 owner: ALICE,
                 destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
                 program: bear,
             },
         ],
         &[(ALICE, ManaType::Blue, 2), (ALICE, ManaType::Colourless, 5)],
-        vec![0, 0, 0, 0, 0, 0, 0, 0],
+        vec![0; 32],
     );
 
     // Cast Parallel Thoughts; ETB triggers and prompts library search.
@@ -94671,12 +94707,24 @@ fn wave_a44_parallel_thoughts_exile_pile_and_optional_draw() {
     g = resolve_top(&g); // enchantment enters, ETB trigger goes on stack
     g = resolve_top(&g); // ETB trigger begins library search
 
-    // Choose CardId(3) for the exiled face-down pile (leaving CardId(4) in library).
+    // CR 701.19b: Parallel Thoughts searches for seven cards with no quality restriction,
+    // so Alice must choose 7 cards when her library has at least 7 cards (leaving CardId(4) in library).
     let card3_id = object(&g, 3).id();
+    let card4_id = object(&g, 4).id();
+    let mut selected = vec![card3_id];
+    for &id in g.execution().window().cards().library(ALICE) {
+        if selected.len() == 7 {
+            break;
+        }
+        if id != card3_id && id != card4_id {
+            selected.push(id);
+        }
+    }
+    assert_eq!(selected.len(), 7);
     g = reply(
         &g,
         DecisionReply::LibraryTop(LibraryTopReply::SearchWithEntryColors {
-            selected: vec![card3_id],
+            selected,
             colors: vec![],
         }),
     );
@@ -94691,9 +94739,22 @@ fn wave_a44_parallel_thoughts_exile_pile_and_optional_draw() {
         "Unchosen card must remain in Alice's library"
     );
 
+    let exile_count = |state: &GameState| {
+        state
+            .execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|c| c.zone() == ObjectZone::Exile && c.owner() == ALICE)
+            .count()
+    };
+    let lib_count = |state: &GameState| state.execution().window().cards().library(ALICE).len();
+    assert_eq!(exile_count(&g), 7);
+    let lib_before_draw = lib_count(&g);
+
     // Cast Draw Two Test:
-    // Draw #1: Choose Take -> puts CardId(3) from exiled pile into hand!
-    // Draw #2: Choose Decline -> draws CardId(4) normally from library!
+    // Draw #1: Choose Take -> puts top card of exiled pile into hand (exile 7 -> 6, library unchanged).
+    // Draw #2: Choose Decline -> draws normally from library (exile stays 6, library shrinks by 1).
     g = advance(
         &g,
         ALICE,
@@ -94703,6 +94764,7 @@ fn wave_a44_parallel_thoughts_exile_pile_and_optional_draw() {
         },
     )
     .into_state();
+    let hand_before_draw = hand_count(&g, ALICE);
     g = resolve_top(&g);
     assert!(
         matches!(
@@ -94716,17 +94778,18 @@ fn wave_a44_parallel_thoughts_exile_pile_and_optional_draw() {
         DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
     );
     assert_eq!(
-        object(&g, 3).zone(),
-        ObjectZone::Hand(ALICE),
-        "Taking Parallel Thoughts' replacement must put the exiled pile card into Alice's hand"
+        exile_count(&g),
+        6,
+        "Taking Parallel Thoughts' replacement must move 1 card from the exiled pile into Alice's hand"
     );
+    assert_eq!(hand_count(&g, ALICE), hand_before_draw + 1);
     assert_eq!(
-        object(&g, 4).zone(),
-        ObjectZone::Library(ALICE),
-        "Library card must not yet be drawn after replacing draw #1"
+        lib_count(&g),
+        lib_before_draw,
+        "Library must not shrink when replacing draw #1 with the exiled pile"
     );
 
-    // Draw #2 prompts again -> Decline -> draws CardId(4) from library.
+    // Draw #2 prompts again -> Decline -> draws normally from library.
     assert!(
         matches!(
             g.pending_decision().map(|d| d.frame()),
@@ -94739,10 +94802,16 @@ fn wave_a44_parallel_thoughts_exile_pile_and_optional_draw() {
         DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
     );
     assert_eq!(
-        object(&g, 4).zone(),
-        ObjectZone::Hand(ALICE),
+        exile_count(&g),
+        6,
+        "Declining Parallel Thoughts' replacement must leave the exiled pile untouched"
+    );
+    assert_eq!(
+        lib_count(&g),
+        lib_before_draw - 1,
         "Declining Parallel Thoughts' replacement must draw normally from library"
     );
+    assert_eq!(hand_count(&g, ALICE), hand_before_draw + 2);
 }
 
 #[test]
@@ -102669,5 +102738,290 @@ fn wave_c51_lineprancers_two_target_must_block_this_turn() {
         g.pending_decision().is_none()
             || !matches!(g.pending_decision().unwrap().frame(), RuleFrame::Combat(_)),
         "Blocking the targeted stickered creature must satisfy Lineprancers's requirement"
+    );
+}
+
+// =========================================================================
+// QA Fix Wave 14:
+// 1. CR 603.10a: `ObjectFilterFlags::{ENCHANTED, NOT_ENCHANTED, EQUIPPED, NOT_EQUIPPED, MODIFIED}`
+//    enforced in `occurrence::matching::matches_evaluated_permanent`.
+// 2. CR 701.19a / 701.19b: Unrestricted library search (`SearchCardMatcher::Any`) is mandatory
+//    (exact) unless the text says "up to", while filtered searches still allow failing to find.
+// 3. CR 608.2c: `, where X is <prior-action count>` splits `BindVariable` at the first effect
+//    referencing `X` so preceding actions (e.g. `Destroy all creatures`) execute before reading `X`.
+// =========================================================================
+
+#[test]
+fn qa_wave14_hateful_eidolon_does_not_trigger_on_unenchanted_creature_death() {
+    let vocab = test_vocab();
+    let eidolon = compile_card(
+        &vocab,
+        "Hateful Eidolon",
+        "Enchantment Creature — Spirit",
+        Some("{B}"),
+        Some(("1", "2")),
+        "Lifelink\nWhenever an enchanted creature dies, draw a card for each Aura you controlled that was attached to it.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: eidolon,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+    );
+
+    let bolt_id = object(&g, 3).id();
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: bolt_id,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Red, 1)]).expect("payment"),
+        },
+    )
+    .into_state();
+
+    // Pass both players so Lightning Bolt resolves and kills the unenchanted bear.
+    g = pass(&g);
+    g = pass(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Unenchanted bear must have died to Lightning Bolt"
+    );
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "CR 603.10a: Hateful Eidolon must NOT put a trigger on the stack when an unenchanted creature dies"
+    );
+}
+
+#[test]
+fn qa_wave14_increasing_ambition_unrestricted_search_is_mandatory() {
+    let vocab = test_vocab();
+    let ambition = compile_card(
+        &vocab,
+        "Increasing Ambition",
+        "Sorcery",
+        Some("{4}{B}"),
+        None,
+        "Search your library for a card and put that card into your hand. If this spell was cast from a graveyard, instead search your library for two cards and put those cards into your hand. Then shuffle.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_entropy(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ambition,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 4),
+            (ALICE, ManaType::Black, 1),
+        ],
+        vec![7u64; 32],
+    );
+
+    let spell_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: spell_id,
+            payment: pay_mana(&[(ManaType::Colourless, 4), (ManaType::Black, 1)]),
+        },
+    )
+    .into_state();
+
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+
+    let dec = g
+        .pending_decision()
+        .expect("expected LibraryTop Search prompt");
+    let dec_id = dec.id();
+    let chosen_id = match dec.frame() {
+        RuleFrame::LibraryTop(_) => object(&g, 2).id(),
+        other => panic!("expected LibraryTop frame, got {other:?}"),
+    };
+
+    // Failing to find (None selection) must be rejected on an unrestricted search.
+    let fail_to_find = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: dec_id,
+            choice: DecisionReply::LibraryTop(spellwake_engine::effects::LibraryTopReply::Search {
+                selected: None,
+            }),
+        },
+    });
+    assert!(
+        fail_to_find.is_err(),
+        "CR 701.19b: Failing to find must be rejected on an unrestricted search"
+    );
+
+    // Selecting 1 card must succeed and move it to Alice's hand.
+    g = reply(
+        &g,
+        DecisionReply::LibraryTop(spellwake_engine::effects::LibraryTopReply::Search {
+            selected: Some(chosen_id),
+        }),
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Chosen card must move into Alice's hand"
+    );
+}
+
+#[test]
+fn qa_wave14_phyrexian_rebirth_binds_x_after_destroy_and_creates_2_2_token() {
+    let vocab = test_vocab();
+    let rebirth = compile_card(
+        &vocab,
+        "Phyrexian Rebirth",
+        "Sorcery",
+        Some("{4}{W}{W}"),
+        None,
+        "Destroy all creatures, then create an X/X colorless Phyrexian Horror artifact creature token, where X is the number of creatures destroyed this way.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rebirth,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 4),
+            (ALICE, ManaType::White, 2),
+        ],
+    );
+
+    let spell_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: spell_id,
+            payment: pay_mana(&[(ManaType::Colourless, 4), (ManaType::White, 2)]),
+        },
+    )
+    .into_state();
+
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Graveyard(BOB));
+
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let tokens: Vec<_> = eval
+        .objects
+        .values()
+        .filter(|v| v.zone == ObjectZone::Battlefield && v.is_token && v.controller == Some(ALICE))
+        .collect();
+    assert_eq!(
+        tokens.len(),
+        1,
+        "CR 608.2c: Phyrexian Rebirth must create a 2/2 token that survives SBAs after destroying 2 creatures"
+    );
+    let pt = tokens[0].power_toughness.as_ref().expect("token pt");
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (2.into(), 2.into()),
+        "Token must be 2/2 for the 2 creatures destroyed"
     );
 }

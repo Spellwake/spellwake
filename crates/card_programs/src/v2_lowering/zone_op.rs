@@ -1903,12 +1903,20 @@ fn lower_search_library(
             )
         };
 
+    // CR 701.19b: only a search for a card with a stated quality can fail to find.
+    // An unrestricted search (`SearchCardMatcher::Any` with no pair/conjunctive quality)
+    // requires selecting the requested number of cards unless the text says "up to".
+    let effective_exact = exact
+        || (matcher == SearchCardMatcher::Any
+            && pair_constraint.is_none()
+            && conjunctive_slots.is_empty());
+
     if is_multi_player_ref(actor) {
         let search_count = match conjunctive_count {
             Some(sc) => sc,
             None => lower_search_count(
                 eff_count,
-                exact,
+                effective_exact,
                 source,
                 ResolvingPlayer::LoopPlayer,
                 acc,
@@ -1956,7 +1964,7 @@ fn lower_search_library(
     let searcher = atoms::lower_resolving_player(actor, acc, ctx)?;
     let search_count = match conjunctive_count {
         Some(sc) => sc,
-        None => lower_search_count(eff_count, exact, source, searcher, acc, ctx)?,
+        None => lower_search_count(eff_count, effective_exact, source, searcher, acc, ctx)?,
     };
     let dest_zone = search_dest_zone_kind(destination);
     acc.push(Instruction::SearchLibrary {
