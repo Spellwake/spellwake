@@ -582,6 +582,13 @@ impl StackWindow {
     pub fn original_participants(&self) -> &[SeatId] {
         &self.original_order
     }
+    /// Reverse the game's turn order (CR 800.4 / Aeon Engine), flipping both active and
+    /// original seating orders so subsequent turns, priority rounds, and APNAP checks proceed
+    /// in the opposite direction.
+    pub(crate) fn reverse_turn_order(&mut self) {
+        self.order.reverse();
+        self.original_order.reverse();
+    }
     pub(crate) fn original_turn_order_from(
         &self,
         seat: SeatId,

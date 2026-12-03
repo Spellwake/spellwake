@@ -1950,6 +1950,9 @@ impl EffectWindow {
                     }
                 }
             }
+            PlayerMutation::TurnFlow(TurnFlowOp::ReverseTurnOrder) => {
+                self.window.reverse_turn_order();
+            }
             PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat {
                 untap,
                 followed_by_main,

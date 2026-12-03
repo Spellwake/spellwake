@@ -582,6 +582,7 @@ impl EffectWindow {
             self.pending_work = Some(PendingWork::Resolution(cursor.clone()));
             let mut entropy = tape.clone();
             let mut wins: usize = 0;
+            let mut last_won_override: Option<bool> = None;
             let mut occs = Vec::new();
             match mode {
                 crate::program::CoinFlipMode::Single => {
@@ -620,6 +621,18 @@ impl EffectWindow {
                         }
                     }
                 }
+                crate::program::CoinFlipMode::AccumulateSingle => {
+                    let (won, next) = entropy.flip_coin()?;
+                    entropy = next;
+                    let prev_wins = self
+                        .resolution_cursor()
+                        .and_then(|c| c.results.last_coin_flips_won.as_ref())
+                        .and_then(|v| v.to_usize())
+                        .unwrap_or(0);
+                    wins = if won { prev_wins + 1 } else { prev_wins };
+                    last_won_override = Some(won);
+                    occs.push(RulesOccurrence::CoinFlipped { player, won });
+                }
             }
             let cause = EventCause::Instruction {
                 entry: cursor.entry,
@@ -632,7 +645,7 @@ impl EffectWindow {
             }
             if let Some(cur) = self.resolution_cursor_mut() {
                 cur.results.last_coin_flips_won = Some(RulesInteger::from_usize(wins));
-                cur.results.last_coin_flip_won = Some(wins > 0);
+                cur.results.last_coin_flip_won = Some(last_won_override.unwrap_or(wins > 0));
                 cur.results.coin_flip_ready = true;
             }
             return Ok((

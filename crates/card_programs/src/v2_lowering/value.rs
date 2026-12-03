@@ -1929,6 +1929,16 @@ pub(crate) fn lower_value_expr(
             removed: true,
             filter: None,
         } => lower_prior_action_count(v2::PriorActionKind::CountersRemovedThisWay, ctx),
+        v2::ValueExpr::CountersChangedThisWay { removed: false, .. }
+            if ctx.bindings.last_counters_placed_key.is_some() =>
+        {
+            let key = ctx
+                .bindings
+                .last_counters_placed_key
+                .clone()
+                .expect("checked is_some above");
+            Ok(EngineValueExpr::StateTrackInt(Box::new(key)))
+        }
         v2::ValueExpr::CountersChangedThisWay { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:value:counters-changed",
         )),
@@ -5269,7 +5279,7 @@ pub(crate) fn lower_pt_delta(
     }
 }
 
-fn lower_filter_to_value_object_query(
+pub(crate) fn lower_filter_to_value_object_query(
     filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {

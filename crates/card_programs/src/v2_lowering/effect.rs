@@ -712,6 +712,338 @@ fn try_lower_fight_with_before_prior_fight(
     Ok(Some(2))
 }
 
+/// Lower `[ChooseCreaturesOneAtATimeUntilAllChosen(filter), ModifyPT(ThoseCreatures, +p/+t, CreaturesChosenBeforeIt)]`
+/// (e.g., Starlight Spectacular, CR 608.2d) into an ordered all-matching `PromptChoice` followed by
+/// `ContinuousPayload::OrderedIndexBoost`.
+fn try_lower_ordered_choose_and_index_boost(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let [
+        v2::Effect::MutatePlayer {
+            player,
+            mutation: v2::PlayerMutation::ChooseCreaturesOneAtATimeUntilAllChosen(filter),
+            duration: v2::Duration::Instant,
+        },
+        v2::Effect::MutateObject {
+            subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThoseCreatures),
+            mutation:
+                v2::ObjectMutation::ModifyPT {
+                    power: v2::PtDelta::Fixed(p),
+                    toughness: v2::PtDelta::Fixed(t),
+                    scale: Some(scale_expr),
+                },
+            duration,
+        },
+        ..,
+    ] = effects
+    else {
+        return Ok(None);
+    };
+    if !matches!(scale_expr.as_ref(), v2::ValueExpr::CreaturesChosenBeforeIt) {
+        return Ok(None);
+    }
+
+    let chooser = atoms::lower_player_ref(*player, acc, ctx)?;
+    let obj_filter = filter::lower_object_filter(filter, ctx)?;
+    let query = ObjectQuery::zone(QueryZone::Battlefield, obj_filter);
+    let dur = atoms::lower_duration(duration)?;
+    let bind_to = ctx.alloc_binding()?;
+
+    // Only prompt for an ordering when at least 2 matching creatures exist; with 0 or 1
+    // creature, the first creature gets +0/+0 so no P/T change occurs.
+    let guard_idx = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::QueryCount(Box::new(query.clone()))),
+            op: Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::Literal(2.into())),
+        }),
+        destination: 0,
+    });
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser,
+        domain: PromptDomain::Objects {
+            query: query.clone(),
+            min: Box::new(EngineValueExpr::QueryCount(Box::new(query.clone()))),
+            max: Box::new(EngineValueExpr::QueryCount(Box::new(query))),
+            constraint: None,
+            max_total_power: None,
+            min_total_power: None,
+            hidden: false,
+            append_bindings: false,
+        },
+        category: ChoiceCategory::Generic,
+        bind_to,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: false,
+        option_branches: Vec::new(),
+    })));
+    acc.push(Instruction::ApplyContinuous(Box::new(
+        ApplyContinuousSpec {
+            selector: Some(ObjectQuery::Bound(bind_to)),
+            payload: ContinuousPayload::OrderedIndexBoost {
+                binding: bind_to,
+                power: i64::from(*p).into(),
+                toughness: i64::from(*t).into(),
+            },
+            duration: dur,
+            condition: None,
+            one_shot: false,
+            as_emblem: None,
+            emblem_label: None,
+        },
+    )));
+    let after_end = acc.instructions.len();
+    if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[guard_idx] {
+        *destination = after_end;
+    }
+    Ok(Some(2))
+}
+
+/// Lower `[BranchCondition(HasKeyword(src_filter, kw0), [PutCounters(dst_filter, StunOrKeyword(kw0), count)]), RepeatProcessForKeywords(rest_kws)]`
+/// (e.g., Kathril, Aspect Warper, CR 122.1b) by unrolling the keyword-counter placement loop and
+/// accumulating total counters placed into a source-scoped state track for `CountersChangedThisWay`.
+fn try_lower_repeat_process_for_keywords(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let [
+        v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::HasKeyword {
+                    subject: src_subject,
+                    keyword: kw0,
+                },
+            then_body,
+            else_body,
+        },
+        v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::RepeatProcessForKeywords(rest_kws),
+            duration: v2::Duration::Instant,
+        },
+        ..,
+    ] = effects
+    else {
+        return Ok(None);
+    };
+    let v2::SubjectRef::Group(src_filter) = src_subject.as_ref() else {
+        return Ok(None);
+    };
+    if !else_body.is_empty() {
+        return Ok(None);
+    }
+    let [
+        v2::Effect::MutateObject {
+            subject: v2::SubjectRef::Group(dst_filter),
+            mutation:
+                v2::ObjectMutation::PutCounters {
+                    kind: v2::CounterKind::StunOrKeyword(kw0_counter),
+                    count,
+                },
+            duration: v2::Duration::Instant,
+        },
+    ] = then_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    if kw0 != kw0_counter {
+        return Ok(None);
+    }
+
+    let amount = value::lower_value_expr(count, ctx)?;
+    let dst_obj_filter = filter::lower_object_filter(dst_filter, ctx)?;
+    let dst_query = ObjectQuery::zone(QueryZone::Battlefield, dst_obj_filter);
+    let track_key = StateTrackKeySpec {
+        scope: StateTrackScope::Object(Box::new(ObjectQuery::Source)),
+        name: "counters_placed_this_way".to_owned(),
+    };
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(track_key.clone()),
+        op: StateTrackOp::SetInt(Box::new(EngineValueExpr::Literal(0.into()))),
+    });
+
+    let mut all_kws = Vec::with_capacity(1 + rest_kws.len());
+    all_kws.push(*kw0);
+    all_kws.extend_from_slice(rest_kws);
+
+    for kw in all_kws {
+        let mut kw_src_filter = src_filter.clone();
+        kw_src_filter.required_keywords.push(kw);
+        let src_query = value::lower_filter_to_value_object_query(&kw_src_filter, ctx)?;
+        let counter_kind = atoms::lower_counter_kind(&v2::CounterKind::StunOrKeyword(kw))?;
+        let chosen_slot = ctx.alloc_binding()?;
+
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::QueryCount(Box::new(src_query))),
+                op: Comparison::GreaterOrEqual,
+                right: Box::new(EngineValueExpr::Literal(1.into())),
+            }),
+            destination: 0,
+        });
+        acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+            chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            domain: PromptDomain::Objects {
+                query: dst_query.clone(),
+                min: Box::new(EngineValueExpr::Literal(1.into())),
+                max: Box::new(EngineValueExpr::Literal(1.into())),
+                constraint: None,
+                max_total_power: None,
+                min_total_power: None,
+                hidden: false,
+                append_bindings: false,
+            },
+            category: ChoiceCategory::Generic,
+            bind_to: chosen_slot,
+            bind_unchosen: None,
+            tag_partition: None,
+            auto_resolve_trivial: true,
+            option_branches: Vec::new(),
+        })));
+        let chosen_guard_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::BoundCount {
+                    binding: chosen_slot,
+                    filter: None,
+                }),
+                op: Comparison::GreaterOrEqual,
+                right: Box::new(EngineValueExpr::Literal(1.into())),
+            }),
+            destination: 0,
+        });
+        acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+            ObjectQuery::Bound(chosen_slot),
+            EngineObjectMutation::Counters(CounterOp::Add {
+                kind: counter_kind,
+                amount: amount.clone(),
+            }),
+        ))));
+        acc.push(Instruction::UpdateStateTrack {
+            key: Box::new(track_key.clone()),
+            op: StateTrackOp::AddInt(Box::new(amount.clone())),
+        });
+        let after_kw = acc.instructions.len();
+        if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[branch_idx]
+        {
+            *destination = after_kw;
+        }
+        if let Instruction::BranchCondition { destination, .. } =
+            &mut acc.instructions[chosen_guard_idx]
+        {
+            *destination = after_kw;
+        }
+    }
+
+    ctx.bindings.last_counters_placed_key = Some(track_key);
+    Ok(Some(2))
+}
+
+/// Lower push-your-luck coin-flip loop followed by `If you lose a flip, <self> has no effect`
+/// (e.g., Fiery Gambit, CR 705 / CR 608.2) into a `RepeatLoop` using `CoinFlipMode::AccumulateSingle`
+/// with `optional_repeat_by` and a resolution early-abort jump to the end of the remaining body.
+fn try_lower_push_your_luck_coin_flip(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let [
+        v2::Effect::Unless {
+            body: flip_body,
+            payer: None,
+            cost: None,
+            condition: Some(v2::ConditionExpr::Not(inner_cond)),
+        },
+        v2::Effect::BranchCondition {
+            condition:
+                v2::ConditionExpr::PlayerCheck {
+                    player: check_player,
+                    kind: v2::PlayerConditionKind::LostCoinFlip,
+                },
+            then_body,
+            else_body,
+        },
+        rest @ ..,
+    ] = effects
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        inner_cond.as_ref(),
+        v2::ConditionExpr::Flag(v2::ConditionFlag::WonCoinFlip)
+    ) || !else_body.is_empty()
+        || !matches!(
+            then_body.as_slice(),
+            [v2::Effect::HasNoEffect(v2::SubjectRef::SelfObject)]
+        )
+    {
+        return Ok(None);
+    }
+    let [
+        v2::Effect::MutatePlayer {
+            player: flip_player,
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::FlipCoin),
+            duration: v2::Duration::Instant,
+        },
+    ] = flip_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    if flip_player != check_player {
+        return Ok(None);
+    }
+
+    let chooser = atoms::lower_player_ref(*flip_player, acc, ctx)?;
+    let rp = atoms::lower_resolving_player(*flip_player, acc, ctx)?;
+    let won_last_flip = EngineConditionExpr::Compare {
+        left: Box::new(EngineValueExpr::EventValue(EventValueKind::LastCoinFlipWon)),
+        op: Comparison::GreaterOrEqual,
+        right: Box::new(EngineValueExpr::Literal(1.into())),
+    };
+    let loop_body = ExecutableBody::new(
+        BodyTarget::None,
+        vec![Instruction::MutatePlayer(Box::new(
+            MutatePlayerSpec::flip_coins(
+                rp,
+                spellwake_engine::program::CoinFlipMode::AccumulateSingle,
+                None,
+                None,
+                None,
+            ),
+        ))],
+    );
+    acc.push(Instruction::RepeatLoop(Box::new(
+        spellwake_engine::program::RepeatLoopSpec {
+            body: loop_body,
+            count: None,
+            continue_if: Some(won_last_flip.clone()),
+            check_before_first: false,
+            optional_repeat_by: Some(chooser),
+            reset_continue_slot: None,
+            max_iterations: 256,
+            completed_iterations: 0,
+        },
+    )));
+    // If you lost a flip, abort resolution (jump past all remaining effects).
+    let abort_idx = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(won_last_flip),
+        destination: 0,
+    });
+    lower_effects_into(rest, acc, ctx)?;
+    let body_end = acc.instructions.len();
+    if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[abort_idx] {
+        *destination = body_end;
+    }
+    Ok(Some(effects.len()))
+}
+
 pub(crate) fn lower_effects_into(
     effects: &[v2::Effect],
     acc: &mut BodyAcc,
@@ -727,6 +1059,15 @@ pub(crate) fn lower_effects_into(
         return lower_effects_into(&effects[consumed..], acc, ctx);
     }
     if let Some(consumed) = try_lower_fight_with_before_prior_fight(effects, acc, ctx)? {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
+    if let Some(consumed) = try_lower_ordered_choose_and_index_boost(effects, acc, ctx)? {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
+    if let Some(consumed) = try_lower_repeat_process_for_keywords(effects, acc, ctx)? {
+        return lower_effects_into(&effects[consumed..], acc, ctx);
+    }
+    if let Some(consumed) = try_lower_push_your_luck_coin_flip(effects, acc, ctx)? {
         return lower_effects_into(&effects[consumed..], acc, ctx);
     }
     if let [

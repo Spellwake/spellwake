@@ -401,6 +401,51 @@ impl EffectWindow {
                     }
                 }
             }
+            ContinuousPayload::OrderedIndexBoost {
+                binding,
+                power,
+                toughness,
+            } => {
+                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())? {
+                    let ordered: Vec<ObjectId> = self
+                        .resolution_cursor()
+                        .map(|cur| cur.env.objects(*binding).to_vec())
+                        .unwrap_or_default();
+                    let evaluated = self.evaluated_characteristics()?;
+                    for (pos, object) in ordered.into_iter().enumerate() {
+                        if pos == 0 {
+                            continue;
+                        }
+                        if !evaluated
+                            .get(object)
+                            .is_some_and(|o| o.zone == ObjectZone::Battlefield)
+                        {
+                            continue;
+                        }
+                        let scale = RulesInteger::from_usize(pos);
+                        let dp = power.times(&scale);
+                        let dt = toughness.times(&scale);
+                        if dp == RulesInteger::from(0) && dt == RulesInteger::from(0) {
+                            continue;
+                        }
+                        self.modify_objects_for_duration(
+                            entry,
+                            index,
+                            [object].into(),
+                            crate::characteristics::ResolvedParts(vec![
+                                crate::characteristics::ResolvedPart::ModifyPT(
+                                    crate::characteristics::PowerToughness {
+                                        power: dp,
+                                        toughness: dt,
+                                    },
+                                ),
+                            ]),
+                            resolved_dur.clone(),
+                            ctx.append,
+                        )?;
+                    }
+                }
+            }
             ContinuousPayload::CombatAction(kind) => {
                 let affected: Vec<ObjectId> =
                     locked_objects.unwrap_or_default().into_iter().collect();

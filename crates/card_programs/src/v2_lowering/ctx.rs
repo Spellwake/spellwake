@@ -210,6 +210,9 @@ pub(crate) struct BindingEnv {
     /// Controller-scoped `StateTrackKeySpec` counting how many players accepted/succeeded in
     /// the most recent multi-player optional loop.
     pub last_player_action_count_key: Option<spellwake_engine::toolbox::StateTrackKeySpec>,
+    /// Source-scoped `StateTrackKeySpec` counting cumulative counters placed across a repeated
+    /// counter-placement sequence (e.g. Kathril, Aspect Warper).
+    pub last_counters_placed_key: Option<spellwake_engine::toolbox::StateTrackKeySpec>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
