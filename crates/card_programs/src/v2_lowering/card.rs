@@ -80,6 +80,10 @@ pub(crate) struct GrantedAbilities {
     >,
     pub mana: Vec<ManaAbility>,
     pub zone_replacements: Vec<spellwake_engine::program::ZoneReplacementAbility>,
+    pub zone_replacement_extras: std::collections::BTreeMap<
+        spellwake_engine::program::ZoneReplacementAbilityId,
+        spellwake_engine::program::ZoneReplacementExtra,
+    >,
     pub graveyard_self_cast: Option<spellwake_engine::program::GraveyardSelfCast>,
 }
 
@@ -429,6 +433,7 @@ fn lower_granted_face_inner(
             static_conditions: scratch.static_conditions,
             mana: scratch.mana,
             zone_replacements: scratch.zone_replacements,
+            zone_replacement_extras: scratch.zone_replacement_extras,
             graveyard_self_cast: scratch.graveyard_self_cast,
         },
         activated_restricted,

@@ -8956,7 +8956,10 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 ResolvedPartSpec::GrantStatic(ability) => {
                     json!({"tag":"GrantStatic","ability":static_ability(ability)})
                 }
-                ResolvedPartSpec::GrantZoneReplacement(replacement) => {
+                ResolvedPartSpec::GrantZoneReplacement {
+                    ability: replacement,
+                    ..
+                } => {
                     json!({"tag":"GrantZoneReplacement","replacement":format!("{replacement:?}")})
                 }
                 ResolvedPartSpec::GrantMana(output) => {
@@ -9081,7 +9084,10 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::GrantStatic(ability) => {
                     json!({"tag":"GrantStatic","ability":static_ability(ability)})
                 }
-                ResolvedPart::GrantZoneReplacement(replacement) => {
+                ResolvedPart::GrantZoneReplacement {
+                    ability: replacement,
+                    ..
+                } => {
                     json!({"tag":"GrantZoneReplacement","replacement":format!("{replacement:?}")})
                 }
             })
@@ -10529,7 +10535,10 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticPart::GrantStatic(ability) => {
                     json!({"tag":"GrantStatic","ability":static_ability(ability)})
                 }
-                StaticPart::GrantZoneReplacement(replacement) => {
+                StaticPart::GrantZoneReplacement {
+                    ability: replacement,
+                    ..
+                } => {
                     json!({"tag":"GrantZoneReplacement","replacement":format!("{replacement:?}")})
                 }
     }).collect::<Vec<_>>();

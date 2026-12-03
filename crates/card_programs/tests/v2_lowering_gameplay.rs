@@ -104609,3 +104609,654 @@ fn wave_b57_sen_triplets_target_opponent_hand_cast_and_land_play() {
         "Bob's spell cast by Alice must go to its owner's (Bob's) graveyard"
     );
 }
+
+#[test]
+fn wave_c52_ravenous_slime_exiles_opponent_dying_creature_with_lki_power_counters() {
+    use spellwake_engine::effects::CounterKind;
+    use spellwake_engine::program::{PublicZoneDestination, ZoneReplacementChoice};
+
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c52-ravenous-slime".to_string(),
+            [0u8; 32],
+            ["Bear", "Ooze"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let slime = compile_card(
+        &vocab,
+        "Ravenous Slime",
+        "Creature — Ooze",
+        Some("{2}{G}"),
+        Some(("1", "1")),
+        "This creature can't be blocked by creatures with power 2 or less.\nIf a creature an opponent controls would die, instead exile it and put a number of +1/+1 counters equal to that creature's power on this creature.",
+    );
+    // Program sanity check: 1 replacement Graveyard -> Exile with inline followup body.
+    assert_eq!(slime.zone_replacements.len(), 1);
+    assert_eq!(
+        slime.zone_replacements[0].destination,
+        PublicZoneDestination::Graveyard
+    );
+    assert_eq!(
+        slime.zone_replacements[0].replace_with,
+        PublicZoneDestination::Exile
+    );
+    assert_eq!(
+        slime.zone_replacements[0].choice,
+        ZoneReplacementChoice::Mandatory
+    );
+    let extra = slime
+        .zone_replacement_extras
+        .get(&slime.zone_replacements[0].id)
+        .expect("Ravenous Slime must lower PutCounters on self into zone_replacement_extras");
+    assert!(
+        extra.exile_counters.is_none(),
+        "counters belong on Ravenous Slime, not on the exiled creature"
+    );
+    assert!(
+        extra.followup_body.is_some(),
+        "Ravenous Slime must have a followup_body placing +1/+1 counters on itself"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let pump_counters = compile_card(
+        &vocab,
+        "Bolster",
+        "Sorcery",
+        Some("{G}"),
+        None,
+        "Put two +1/+1 counters on target creature.",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: slime,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: pump_counters,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Black, 4),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        2,
+    );
+
+    let slime_id = object(&g, 1).id();
+    let bob_bear_id = object(&g, 2).id();
+    let alice_bear_id = object(&g, 3).id();
+
+    // Put two +1/+1 counters on Bob's 2/2 Bear so its battlefield LKI power is 4 (printed power 2).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(bob_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Destroy Bob's 4/4 Bear: Ravenous Slime exiles it instead and gets 4 +1/+1 counters (LKI power).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Object(bob_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Ravenous Slime must exile an opponent's dying creature instead of letting it go to graveyard"
+    );
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(slime_id, CounterKind::PlusOne),
+        4.into(),
+        "Ravenous Slime must receive +1/+1 counters equal to the exiled creature's last-known battlefield power (4), not printed power (2)"
+    );
+
+    // Destroy Alice's own 2/2 Bear: Ravenous Slime only replaces opponents' creatures.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 6).id(),
+            target: Some(TargetRef::Object(alice_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Alice's own dying creature must go to graveyard normally"
+    );
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(slime_id, CounterKind::PlusOne),
+        4.into(),
+        "Ravenous Slime must not gain counters when Alice's own creature dies"
+    );
+}
+
+#[test]
+fn wave_c52_pulmonic_sliver_grants_optional_library_top_replacement() {
+    use spellwake_engine::program::{
+        LibraryPlacement, PublicZoneDestination, ZoneActionPredicate, ZoneReplacementChoice,
+        ZoneReplacementSubject,
+    };
+    use spellwake_engine::toolbox::ResolvedPromptDomain;
+
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c52-pulmonic-sliver".to_string(),
+            [0u8; 32],
+            ["Sliver"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let pulmonic = compile_card(
+        &vocab,
+        "Pulmonic Sliver",
+        "Creature — Sliver",
+        Some("{3}{W}{W}"),
+        Some(("3", "3")),
+        "All Sliver creatures have flying.\nAll Slivers have \"If this permanent would be put into a graveyard, you may put it on top of its owner's library instead.\"",
+    );
+    // Program sanity check: Pulmonic Sliver lowers static abilities granting Flying and the optional replacement.
+    assert!(
+        pulmonic.continuous.is_some(),
+        "Pulmonic Sliver must lower its continuous static abilities"
+    );
+
+    let sliver = compile_card(
+        &vocab,
+        "Metallic Sliver",
+        "Artifact Creature — Sliver",
+        Some("{1}"),
+        Some(("1", "1")),
+        "",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pulmonic,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sliver.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: sliver,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 4),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        1,
+    );
+
+    let pulmonic_id = object(&g, 1).id();
+    let metallic_id = object(&g, 2).id();
+    let prev_top_id = object(&g, 5).id();
+
+    // Verify Layer 6 granted Flying + the optional SourceSelf Graveyard->LibraryTop replacement with extra to Metallic Sliver.
+    let metallic_chars = g
+        .execution()
+        .current_characteristics(metallic_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        metallic_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Pulmonic Sliver must grant Flying to all Sliver creatures"
+    );
+    assert!(
+        metallic_chars
+            .printed_text
+            .zone_replacements
+            .iter()
+            .any(|zr| {
+                zr.subject == ZoneReplacementSubject::SourceSelf
+                    && zr.actions == ZoneActionPredicate::Any
+                    && zr.destination == PublicZoneDestination::Graveyard
+                    && zr.replace_with == PublicZoneDestination::Library
+                    && zr.choice == ZoneReplacementChoice::OptionalAffectedPlayer
+                    && metallic_chars
+                        .printed_text
+                        .zone_replacement_extras
+                        .get(&zr.id)
+                        .and_then(|e| e.library_placement)
+                        == Some(LibraryPlacement::Top)
+            }),
+        "Pulmonic Sliver must grant optional SourceSelf Graveyard->LibraryTop replacement with extra to Slivers"
+    );
+
+    // Destroy Metallic Sliver: Alice is prompted to put it on top of her library instead.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(metallic_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Pass both players' priority so Murder begins resolving and triggers the optional replacement.
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(frame))
+                if matches!(
+                    &frame.domain,
+                    ResolvedPromptDomain::Options { labels, .. }
+                        if labels.iter().any(|l| l.contains("top of library"))
+                )
+        ),
+        "Pulmonic Sliver must prompt Alice for optional replacement when a Sliver would die; got pending={:?}, metallic_zone={:?}",
+        g.pending_decision().map(|d| d.frame()),
+        object(&g, 2).zone()
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Library(ALICE),
+        "Accepting Pulmonic Sliver's replacement must put the Sliver into Alice's library"
+    );
+    let lib_order = g.execution().window().cards().library(ALICE);
+    assert_eq!(
+        lib_order[0],
+        object(&g, 2).id(),
+        "Accepted Sliver must be placed on TOP of its owner's library (not shuffled)"
+    );
+    assert_eq!(
+        lib_order[1], prev_top_id,
+        "Previous top card must remain second from top (no shuffle)"
+    );
+
+    // Destroy Pulmonic Sliver itself and decline: it must go to graveyard.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(pulmonic_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(frame))
+                if matches!(
+                    &frame.domain,
+                    ResolvedPromptDomain::Options { labels, .. }
+                        if labels.iter().any(|l| l.contains("top of library"))
+                )
+        ),
+        "Pulmonic Sliver must also grant the optional replacement to itself"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Declining Pulmonic Sliver's optional replacement must send it to graveyard"
+    );
+}
+
+#[test]
+fn wave_c52_nephalia_academy_replaces_opponent_caused_discard_to_library_top() {
+    use spellwake_engine::effects::{ZoneOptionalAnswer, ZoneReplacementReply};
+    use spellwake_engine::program::{
+        LibraryPlacement, PublicZoneDestination, ZoneActionKind, ZoneActionPredicate,
+        ZoneReplacementChoice, ZoneReplacementSubject,
+    };
+
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c52-nephalia-academy".to_string(),
+            [0u8; 32],
+            ["Bear"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let academy = compile_card(
+        &vocab,
+        "Nephalia Academy",
+        "Land",
+        None,
+        None,
+        "If a spell or ability an opponent controls causes you to discard a card, you may reveal that card and put it on top of your library instead of putting it anywhere else.\n{T}: Add {C}.",
+    );
+    // Program sanity check: {T}: Add {C} is a CR 605 mana ability, not an activated ability on the stack.
+    assert_eq!(
+        academy.mana.len(),
+        1,
+        "Nephalia Academy's tap-for-colorless must lower as a CR 605 mana ability"
+    );
+    assert!(
+        academy.activated.is_empty(),
+        "Nephalia Academy must not route its mana ability onto the stack"
+    );
+    assert_eq!(academy.zone_replacements.len(), 1);
+    assert_eq!(
+        academy.zone_replacements[0].subject,
+        ZoneReplacementSubject::ControllerDiscardByOpponent
+    );
+    assert_eq!(
+        academy.zone_replacements[0].actions,
+        ZoneActionPredicate::OneOf(std::collections::BTreeSet::from([
+            ZoneActionKind::EffectDiscard
+        ]))
+    );
+    assert_eq!(
+        academy.zone_replacements[0].destination,
+        PublicZoneDestination::Graveyard
+    );
+    assert_eq!(
+        academy.zone_replacements[0].replace_with,
+        PublicZoneDestination::Library
+    );
+    assert_eq!(
+        academy.zone_replacements[0].choice,
+        ZoneReplacementChoice::OptionalAffectedPlayer
+    );
+    assert_eq!(
+        academy
+            .zone_replacement_extras
+            .get(&academy.zone_replacements[0].id)
+            .and_then(|e| e.library_placement),
+        Some(LibraryPlacement::Top),
+        "Nephalia Academy must place the replaced discarded card on top of library"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let discard_spell = compile_card(
+        &vocab,
+        "Raven's Crime",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Target player discards a card.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: academy,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: discard_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: discard_spell,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 1), (BOB, ManaType::Black, 1)],
+        1,
+    );
+
+    let alice_card1_id = object(&g, 2).id();
+    let alice_card2_id = object(&g, 3).id();
+    let prev_top_id = object(&g, 6).id();
+
+    // 1. Self-caused discard (Alice casts Raven's Crime targeting herself):
+    // Nephalia Academy must NOT trigger; the discarded card goes directly to graveyard.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    // Choose card 2 to discard.
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![alice_card1_id])),
+    );
+    assert!(
+        g.pending_decision().is_none(),
+        "Self-caused discard must NOT trigger Nephalia Academy's optional replacement"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Self-discarded card must go directly to Alice's graveyard"
+    );
+
+    // 2. Opponent-caused discard (Bob casts Raven's Crime targeting Alice):
+    // Pass priority to Bob so Bob can cast the instant.
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    // If Alice is prompted to choose which card to discard, choose card 3.
+    if let Some(pending) = g.pending_decision()
+        && matches!(
+            pending.frame(),
+            RuleFrame::PromptChoice(frame)
+                if matches!(
+                    &frame.domain,
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects { .. }
+                )
+        )
+    {
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![alice_card2_id])),
+        );
+    }
+    match g.pending_decision().map(|d| d.frame().clone()) {
+        Some(RuleFrame::ZoneReplacement(_)) => {
+            g = reply(
+                &g,
+                DecisionReply::ZoneReplacement(ZoneReplacementReply::Optional(
+                    ZoneOptionalAnswer::Apply,
+                )),
+            );
+        }
+        Some(RuleFrame::PromptChoice(frame))
+            if matches!(
+                &frame.domain,
+                spellwake_engine::toolbox::ResolvedPromptDomain::Options { .. }
+            ) =>
+        {
+            g = reply(
+                &g,
+                DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+            );
+        }
+        other => panic!(
+            "Opponent-caused discard must prompt Alice for Nephalia Academy's optional replacement; got {other:?}"
+        ),
+    }
+
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Library(ALICE),
+        "Accepting Nephalia Academy's replacement must put the discarded card into Alice's library"
+    );
+    let lib_order = g.execution().window().cards().library(ALICE);
+    assert_eq!(
+        lib_order[0],
+        object(&g, 3).id(),
+        "Discarded card replaced by Nephalia Academy must be on TOP of Alice's library"
+    );
+    assert_eq!(
+        lib_order[1], prev_top_id,
+        "Previous top card must remain second from top"
+    );
+}

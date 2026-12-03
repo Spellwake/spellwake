@@ -3915,8 +3915,11 @@ fn generate(
                         StaticPart::GrantStatic(ability) => {
                             ResolvedPart::GrantStatic(ability.clone())
                         }
-                        StaticPart::GrantZoneReplacement(replacement) => {
-                            ResolvedPart::GrantZoneReplacement(replacement.clone())
+                        StaticPart::GrantZoneReplacement { ability, extra } => {
+                            ResolvedPart::GrantZoneReplacement {
+                                ability: ability.clone(),
+                                extra: extra.clone(),
+                            }
                         }
                         StaticPart::InheritExiledCreatureAbilities
                         | StaticPart::InheritCounteredCreatureAbilities
@@ -4716,8 +4719,11 @@ fn generate(
                         StaticPart::GrantStatic(ability) => {
                             ResolvedPart::GrantStatic(ability.clone())
                         }
-                        StaticPart::GrantZoneReplacement(replacement) => {
-                            ResolvedPart::GrantZoneReplacement(replacement.clone())
+                        StaticPart::GrantZoneReplacement { ability, extra } => {
+                            ResolvedPart::GrantZoneReplacement {
+                                ability: ability.clone(),
+                                extra: extra.clone(),
+                            }
                         }
                     });
                 }
@@ -4942,8 +4948,12 @@ fn apply_part(
                 map.insert((object.object, gid), granter_ts);
             }
         }
-        ResolvedPart::GrantZoneReplacement(replacement) => {
-            super::world_eval::apply_granted_zone_replacement_to_object(object, replacement);
+        ResolvedPart::GrantZoneReplacement { ability, extra } => {
+            super::world_eval::apply_granted_zone_replacement_to_object(
+                object,
+                ability,
+                extra.as_deref(),
+            );
         }
         ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
             object.protection_exempt_attachments.insert(*source_id);

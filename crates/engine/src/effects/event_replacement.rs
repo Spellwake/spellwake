@@ -1416,10 +1416,31 @@ impl EffectWindow {
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
-        self.execute_inline_replacement_body_with_target(
+        self.execute_inline_replacement_body_with_target_and_snapshot(
             rep,
             subject,
             None,
+            None,
+            event_amount,
+            cause,
+            append,
+        )
+    }
+
+    pub(super) fn execute_inline_replacement_body_with_snapshot(
+        &mut self,
+        rep: &EventBodyReplacement,
+        subject: Option<ObjectId>,
+        subject_snapshot: Option<crate::toolbox::ObjectSnapshot>,
+        event_amount: Option<RulesInteger>,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        self.execute_inline_replacement_body_with_target_and_snapshot(
+            rep,
+            subject,
+            None,
+            subject_snapshot,
             event_amount,
             cause,
             append,
@@ -1431,6 +1452,28 @@ impl EffectWindow {
         rep: &EventBodyReplacement,
         subject: Option<ObjectId>,
         target: Option<TargetRef>,
+        event_amount: Option<RulesInteger>,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        self.execute_inline_replacement_body_with_target_and_snapshot(
+            rep,
+            subject,
+            target,
+            None,
+            event_amount,
+            cause,
+            append,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn execute_inline_replacement_body_with_target_and_snapshot(
+        &mut self,
+        rep: &EventBodyReplacement,
+        subject: Option<ObjectId>,
+        target: Option<TargetRef>,
+        subject_snapshot: Option<crate::toolbox::ObjectSnapshot>,
         event_amount: Option<RulesInteger>,
         cause: EventCause,
         append: &mut RulesJournal,
@@ -1459,10 +1502,11 @@ impl EffectWindow {
                 break;
             }
         }
-        let result = self.run_inline_replacement_body(
+        let result = self.run_inline_replacement_body_with_snapshot(
             rep,
             subject,
             resolved_target,
+            subject_snapshot,
             event_amount.as_ref(),
             cause,
             append,
@@ -3911,24 +3955,45 @@ impl EffectWindow {
         }
     }
 
-    fn run_inline_replacement_body(
+    #[allow(clippy::too_many_arguments)]
+    fn run_inline_replacement_body_with_snapshot(
         &mut self,
         rep: &EventBodyReplacement,
         subject: Option<ObjectId>,
         target: Option<TargetRef>,
+        subject_snapshot: Option<crate::toolbox::ObjectSnapshot>,
         event_amount: Option<&RulesInteger>,
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
-        self.run_inline_replacement_body_with_redirect(
-            rep,
+        let mut inline_env = InlineReplacementEnv {
             subject,
             target,
+            ..InlineReplacementEnv::default()
+        };
+        if let Some(id) = subject {
+            inline_env.last_moved.push(id);
+            inline_env
+                .bindings
+                .insert(crate::toolbox::BindingId::LAST_MOVED, vec![id]);
+        }
+        if let Some(snapshot) = subject_snapshot {
+            inline_env.snapshots.insert(
+                crate::toolbox::BindingId::LAST_MOVED,
+                vec![snapshot.clone()],
+            );
+            inline_env.last_moved_snapshots.push(snapshot);
+        }
+        let mut steps = 0usize;
+        self.run_inline_replacement_instructions(
+            &rep.body.instructions,
+            rep,
             event_amount,
             cause,
             append,
+            &mut inline_env,
+            &mut steps,
         )
-        .map(|_| ())
     }
 
     fn run_inline_replacement_body_with_redirect(

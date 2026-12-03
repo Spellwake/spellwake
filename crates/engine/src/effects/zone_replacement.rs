@@ -962,6 +962,12 @@ impl ZoneReplacementBatch {
                             .matching_subjects
                             .contains(&(application.effect, candidate.before.id()))
                 }
+                ZoneReplacementSubject::ControllerDiscardByOpponent => {
+                    candidate.action == ZoneActionKind::EffectDiscard
+                        && self
+                            .matching_subjects
+                            .contains(&(application.effect, candidate.before.id()))
+                }
                 ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent => {
                     candidate.before.id() == source.instance.source
                         && candidate.action == ZoneActionKind::EffectEnterBattlefield
@@ -2680,6 +2686,27 @@ impl EffectWindow {
                         }
                     }
                 }
+                ZoneReplacementSubject::ControllerDiscardByOpponent => {
+                    if action == ZoneActionKind::EffectDiscard
+                        && let Some(actor) = effect_controller
+                    {
+                        let source_ctrl = evaluated
+                            .get(instance.source)
+                            .and_then(|v| v.controller)
+                            .or_else(|| source.before.controller())
+                            .unwrap_or_else(|| source.before.owner());
+                        let opponents = self
+                            .combat_rules
+                            .opponents(self.window.participants(), source_ctrl)?;
+                        if opponents.contains(&actor) {
+                            for candidate in candidates.values() {
+                                if candidate.before.owner() == source_ctrl {
+                                    matching_subjects.insert((instance, candidate.before.id()));
+                                }
+                            }
+                        }
+                    }
+                }
                 ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent => {
                     if action == ZoneActionKind::EffectEnterBattlefield {
                         for candidate in candidates.values() {
@@ -3193,9 +3220,21 @@ impl EffectWindow {
                     optional: false,
                     body: (**body).clone(),
                 };
-                self.execute_inline_replacement_body_with_subject(
+                let subject_snapshot =
+                    batch
+                        .candidates()
+                        .get(&step.application.event)
+                        .map(|candidate| {
+                            let before_id = candidate.before.id();
+                            self.snapshot_from_game_object_and_chars(
+                                &candidate.before,
+                                batch.evaluated().get(before_id),
+                            )
+                        });
+                self.execute_inline_replacement_body_with_snapshot(
                     &rep,
                     after_id,
+                    subject_snapshot,
                     None,
                     cause.clone(),
                     append,

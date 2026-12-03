@@ -200,7 +200,10 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
             StaticPart::GrantStatic(ability) => {
                 rewrite_static_ability(change, ability);
             }
-            StaticPart::GrantZoneReplacement(replacement) => {
+            StaticPart::GrantZoneReplacement {
+                ability: replacement,
+                ..
+            } => {
                 if let crate::program::ZoneReplacementSubject::Matching { filter, .. } =
                     &mut replacement.subject
                 {
@@ -304,7 +307,10 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
             ResolvedPartSpec::GrantStatic(ability) => {
                 rewrite_static_ability(change, ability);
             }
-            ResolvedPartSpec::GrantZoneReplacement(replacement) => {
+            ResolvedPartSpec::GrantZoneReplacement {
+                ability: replacement,
+                ..
+            } => {
                 if let crate::program::ZoneReplacementSubject::Matching { filter, .. } =
                     &mut replacement.subject
                 {

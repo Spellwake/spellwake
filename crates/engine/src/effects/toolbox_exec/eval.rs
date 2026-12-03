@@ -157,7 +157,16 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> Option<ObjectSnapshot> {
         let obj = self.window.cards().get(id)?;
-        let chars = evaluated.get(id);
+        Some(self.snapshot_from_game_object_and_chars(obj, evaluated.get(id)))
+    }
+
+    /// Build an LKI [`ObjectSnapshot`] from a captured `GameObject` and its pre-move `ObjectCharacteristics`.
+    pub(in crate::effects) fn snapshot_from_game_object_and_chars(
+        &self,
+        obj: &crate::object_identity::GameObject,
+        chars: Option<&crate::characteristics::ObjectCharacteristics>,
+    ) -> ObjectSnapshot {
+        let id = obj.id();
         let mut counters = BTreeMap::new();
         for kind in self.characteristics.present_permanent_counter_kinds(id) {
             let count = self.counters_of_kind(id, kind);
@@ -182,7 +191,7 @@ impl EffectWindow {
                     .or_insert_with(|| c.charge_counters.clone());
             }
         }
-        Some(ObjectSnapshot {
+        ObjectSnapshot {
             object: id,
             card: obj.card_id(),
             owner: obj.owner(),
@@ -228,7 +237,7 @@ impl EffectWindow {
             keywords: chars.map(|c| c.keywords.clone()).unwrap_or_default(),
             tapped: obj.tapped(),
             counters,
-        })
+        }
     }
 
     /// Build an LKI [`ObjectSnapshot`] from a retained [`crate::occurrence::SupportedAppearance`].
