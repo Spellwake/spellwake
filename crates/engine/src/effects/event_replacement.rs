@@ -1404,7 +1404,8 @@ impl EffectWindow {
             | StaticReplacementAction::RollExtraDieIgnoreHighest
             | StaticReplacementAction::ModifyDieRollResult { .. }
             | StaticReplacementAction::EnterUnderRuleController
-            | StaticReplacementAction::RemoveAllMarkedDamage => Ok(false),
+            | StaticReplacementAction::RemoveAllMarkedDamage
+            | StaticReplacementAction::ExileAndPlayWithoutPaying => Ok(false),
         }
     }
 
@@ -1594,7 +1595,8 @@ impl EffectWindow {
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
-                | StaticReplacementAction::RemoveAllMarkedDamage => {}
+                | StaticReplacementAction::RemoveAllMarkedDamage
+                | StaticReplacementAction::ExileAndPlayWithoutPaying => {}
             }
             Ok(None)
         };
@@ -1766,7 +1768,8 @@ impl EffectWindow {
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
-                | StaticReplacementAction::RemoveAllMarkedDamage => {}
+                | StaticReplacementAction::RemoveAllMarkedDamage
+                | StaticReplacementAction::ExileAndPlayWithoutPaying => {}
             }
         };
 
@@ -1980,6 +1983,84 @@ impl EffectWindow {
         out
     }
 
+    /// Check active `ReplaceableEvent::CounterSpell` replacements with
+    /// `StaticReplacementAction::ExileAndPlayWithoutPaying` (CR 614.1a / 701.5, e.g. Guile).
+    /// Returns the controller who should receive free play permission on the exiled spell card.
+    pub(super) fn counter_spell_exile_play_controller(
+        &self,
+        countering_controller: SeatId,
+    ) -> Result<Option<SeatId>, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let mut matched: Option<SeatId> = None;
+        let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
+            if matched.is_some() {
+                return;
+            }
+            let StaticContinuousAbility::EventReplacement {
+                event: ReplaceableEvent::CounterSpell { source_controller },
+                condition,
+                action: StaticReplacementAction::ExileAndPlayWithoutPaying,
+                ..
+            } = ab
+            else {
+                return;
+            };
+            let player_ok = match *source_controller {
+                AffectedPlayers::One(ResolvingPlayer::Controller) => countering_controller == ctrl,
+                AffectedPlayers::EachOpponent => countering_controller != ctrl,
+                AffectedPlayers::EachPlayer => true,
+                _ => false,
+            };
+            if !player_ok {
+                return;
+            }
+            let cond_ok = condition.as_deref().is_none_or(|cond| {
+                self.eval_static_source_condition_at(
+                    &evaluated,
+                    cond,
+                    src,
+                    ctrl,
+                    Some(countering_controller),
+                )
+            });
+            if cond_ok {
+                matched = Some(ctrl);
+            }
+        };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            if let Some(ctrl) = perm.controller {
+                for ab in perm.active_battlefield_rules() {
+                    inspect(Some(perm.object), ctrl, ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(ab) = self.active_temporary_static(active, &evaluated) {
+                inspect(active.source_object, active.controller, ab);
+            }
+        }
+        Ok(matched)
+    }
+
+    /// Grant `player` permission to play exiled `object` without paying its mana cost.
+    pub(super) fn grant_exiled_free_play(&mut self, player: SeatId, object: ObjectId) {
+        self.grant_card_play_permission(CardPlayPermission {
+            zone: CardPlayZone::Exile,
+            object,
+            player,
+            duration: CardPlayDuration::WhileInZone,
+            any_color: false,
+            free: true,
+            cast_only: false,
+            one_shot_group: None,
+        });
+        self.free_exiled_cards.insert((object, player));
+    }
+
     /// Check active `ReplaceableEvent::Untap` replacements for `object`.
     /// Returns `Ok(true)` if the untap was replaced/skipped.
     pub(super) fn try_replace_untap_event(
@@ -2046,7 +2127,8 @@ impl EffectWindow {
                 | StaticReplacementAction::RollExtraDieIgnoreHighest
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
-                | StaticReplacementAction::RemoveAllMarkedDamage => {}
+                | StaticReplacementAction::RemoveAllMarkedDamage
+                | StaticReplacementAction::ExileAndPlayWithoutPaying => {}
             }
         };
 

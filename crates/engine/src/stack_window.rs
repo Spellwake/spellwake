@@ -4236,6 +4236,14 @@ impl StackWindow {
         &self,
         id: StackEntryId,
     ) -> Result<(Self, Option<StackExit>), StackWindowError> {
+        self.counter_captured_entry_to(id, ObjectDestination::Graveyard)
+    }
+
+    pub(crate) fn counter_captured_entry_to(
+        &self,
+        id: StackEntryId,
+        dest: ObjectDestination,
+    ) -> Result<(Self, Option<StackExit>), StackWindowError> {
         let resolving = self.resolving().ok_or(StackWindowError::NotResolving)?;
         if id == resolving.id || !self.stack_precedes(id, resolving.id) {
             return Err(StackWindowError::IllegalTarget);
@@ -4248,7 +4256,7 @@ impl StackWindow {
         let revision = self.next_revision(self.revision)?;
         match entry.kind() {
             StackKind::CardSpell(card) => {
-                let (next, exit) = self.move_card(revision, *card, ObjectDestination::Graveyard)?;
+                let (next, exit) = self.move_card(revision, *card, dest)?;
                 Ok((next, Some(exit)))
             }
             StackKind::SpellCopy { .. } => {
@@ -4257,7 +4265,7 @@ impl StackWindow {
                     .get(&id)
                     .ok_or(StackWindowError::InconsistentStack)?
                     .clone();
-                let next = self.move_copy(revision, id, ObjectDestination::Graveyard)?;
+                let next = self.move_copy(revision, id, dest)?;
                 let after = next
                     .copies
                     .get(&id)

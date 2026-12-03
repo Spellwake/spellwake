@@ -116,14 +116,10 @@ impl EffectWindow {
             .collect())
     }
 
-    pub(super) fn producible_mana_for_filter(
+    fn compute_battlefield_mana_domains(
         &self,
-        controller: SeatId,
-        source_id: Option<ObjectId>,
-        filter: &crate::program::ObjectFilter,
-        include_colorless: bool,
-    ) -> Result<BTreeSet<ManaType>, EffectError> {
-        let world = self.evaluated_characteristics()?;
+        world: &EvaluatedCharacteristics,
+    ) -> Result<BTreeMap<ObjectId, BTreeSet<ManaType>>, EffectError> {
         let permanents = world
             .objects
             .values()
@@ -154,7 +150,7 @@ impl EffectWindow {
                             &ability.output,
                             perm.object,
                             perm_ctrl,
-                            &world,
+                            world,
                             &previous,
                         )?);
                     }
@@ -164,7 +160,7 @@ impl EffectWindow {
                         output,
                         perm.object,
                         perm_ctrl,
-                        &world,
+                        world,
                         &previous,
                     )?);
                 }
@@ -174,17 +170,47 @@ impl EffectWindow {
                 break;
             }
         }
-        Ok(permanents
+        Ok(domains)
+    }
+
+    pub(super) fn producible_mana_for_object(
+        &self,
+        object: ObjectId,
+        include_colorless: bool,
+    ) -> Result<BTreeSet<ManaType>, EffectError> {
+        let world = self.evaluated_characteristics()?;
+        let domains = self.compute_battlefield_mana_domains(&world)?;
+        Ok(domains
+            .get(&object)
             .into_iter()
+            .flatten()
+            .copied()
+            .filter(|color| include_colorless || *color != ManaType::Colourless)
+            .collect())
+    }
+
+    pub(super) fn producible_mana_for_filter(
+        &self,
+        controller: SeatId,
+        source_id: Option<ObjectId>,
+        filter: &crate::program::ObjectFilter,
+        include_colorless: bool,
+    ) -> Result<BTreeSet<ManaType>, EffectError> {
+        let world = self.evaluated_characteristics()?;
+        let domains = self.compute_battlefield_mana_domains(&world)?;
+        Ok(world
+            .objects
+            .values()
             .filter(|perm| {
-                self.matches_object_filter(
-                    *filter,
-                    perm,
-                    controller,
-                    source_id,
-                    &BTreeSet::new(),
-                    &world,
-                )
+                perm.zone == ObjectZone::Battlefield
+                    && self.matches_object_filter(
+                        *filter,
+                        perm,
+                        controller,
+                        source_id,
+                        &BTreeSet::new(),
+                        &world,
+                    )
             })
             .flat_map(|perm| domains.get(&perm.object).into_iter().flatten().copied())
             .filter(|color| include_colorless || *color != ManaType::Colourless)
@@ -326,6 +352,16 @@ impl EffectWindow {
                         .filter(|color| *color != ManaType::Colourless)
                         .collect()
                 }
+                SpecialColorYield::SacrificedPermanentProducible => world
+                    .objects
+                    .values()
+                    .filter(|perm| {
+                        perm.zone == ObjectZone::Battlefield
+                            && perm.controller == Some(controller)
+                            && perm.object != source
+                    })
+                    .flat_map(|perm| domains.get(&perm.object).into_iter().flatten().copied())
+                    .collect(),
             },
             ManaOutput::Dynamic(kind) => match kind {
                 DynamicManaYield::GreatestCreaturePower => {

@@ -1582,7 +1582,8 @@ fn lower_replacement_with_condition(
         )),
         v2::Replacement::LandTappedManaOverride { .. }
         | v2::Replacement::PermanentTappedManaMultiply { .. }
-        | v2::Replacement::ColoredManaOverride { .. } => {
+        | v2::Replacement::ColoredManaOverride { .. }
+        | v2::Replacement::CounterSpellExileInstead { .. } => {
             let ability = lower_replacement_to_static_ability(rep, ctx)?;
             let cond = match condition {
                 Some(c) => Some(lower_static_source_condition(c, ctx)?),
@@ -1590,9 +1591,6 @@ fn lower_replacement_with_condition(
             };
             push_static_ability(program, ability, cond)
         }
-        v2::Replacement::CounterSpellExileInstead { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-counter-spell-exile-instead",
-        )),
         v2::Replacement::UntapRemoveCountersInstead { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-untap-remove-counters-instead",
         )),
@@ -4917,6 +4915,64 @@ fn lower_replacement_to_static_ability(
                     multiply: 1,
                     lose_instead: true,
                 },
+            })
+        }
+        v2::Replacement::CounterSpellExileInstead { source, rider } => {
+            let source_controller = match source.controller {
+                Some(ControllerRelation::You) => AffectedPlayers::One(ResolvingPlayer::Controller),
+                Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
+                    AffectedPlayers::EachOpponent
+                }
+                None => AffectedPlayers::EachPlayer,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-counter-spell-exile-instead",
+                    ));
+                }
+            };
+            let is_exile_and_free_play = match rider.as_slice() {
+                [
+                    v2::Effect::ZoneOp {
+                        op: v2::ZoneOpKind::Exile { .. },
+                        subject:
+                            v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::It
+                                | v2::AnaphoraRef::ThatSpell
+                                | v2::AnaphoraRef::ThatCard
+                                | v2::AnaphoraRef::ThatObject,
+                            ),
+                        ..
+                    },
+                    second,
+                ] => {
+                    let inner = match second {
+                        v2::Effect::Optional {
+                            actor: v2::PlayerRef::You,
+                            body,
+                        } if body.len() == 1 => &body[0],
+                        other => other,
+                    };
+                    matches!(
+                        inner,
+                        v2::Effect::MutatePlayer {
+                            player: v2::PlayerRef::You,
+                            mutation: v2::PlayerMutation::GrantPlayPermission { free: true, .. },
+                            ..
+                        }
+                    )
+                }
+                _ => false,
+            };
+            if !is_exile_and_free_play {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-counter-spell-exile-instead",
+                ));
+            }
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::CounterSpell { source_controller },
+                condition: None,
+                action: StaticReplacementAction::ExileAndPlayWithoutPaying,
             })
         }
         v2::Replacement::ModifyDamage {

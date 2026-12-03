@@ -265,6 +265,7 @@ impl EffectWindow {
                     ManaSacrificeCost::Source { tap: false }
                         | ManaSacrificeCost::ControlledCreature { tap: false }
                         | ManaSacrificeCost::ControlledSubtype { tap: false, .. }
+                        | ManaSacrificeCost::ControlledCardType { tap: false, .. }
                 )
             );
         if mana_taps_source
@@ -352,7 +353,8 @@ impl EffectWindow {
                     )
                 }
                 ManaSacrificeCost::ControlledCreature { tap }
-                | ManaSacrificeCost::ControlledSubtype { tap, .. } => {
+                | ManaSacrificeCost::ControlledSubtype { tap, .. }
+                | ManaSacrificeCost::ControlledCardType { tap, .. } => {
                     let Some([object]) = cost_objects else {
                         return Err(EffectError::InvalidCastResource);
                     };
@@ -362,6 +364,9 @@ impl EffectWindow {
                     let matches = match sac_cost {
                         ManaSacrificeCost::ControlledSubtype { subtype, .. } => {
                             candidate.current_creature_subtypes.contains(&subtype)
+                        }
+                        ManaSacrificeCost::ControlledCardType { card_type, .. } => {
+                            candidate.has_type(card_type)
                         }
                         _ => candidate.is_creature(),
                     };
@@ -380,6 +385,8 @@ impl EffectWindow {
                         .get(*object)
                         .ok_or(EffectError::InvalidCastResource)?
                         .clone();
+                    let resolved_inner =
+                        self.resolve_sacrificed_producible_output(inner, *object)?;
                     self.begin_sacrifice_mana(
                         revision,
                         actor,
@@ -390,7 +397,7 @@ impl EffectWindow {
                         tap,
                         discard_hand,
                         current.has_type(CardType::Land),
-                        inner,
+                        resolved_inner,
                     )
                 }
             };
@@ -1720,7 +1727,8 @@ impl EffectWindow {
                     ))
                 }
                 SpecialColorYield::EntryChosenColor { .. }
-                | SpecialColorYield::EntryChosenColorOnly { .. } => {
+                | SpecialColorYield::EntryChosenColorOnly { .. }
+                | SpecialColorYield::SacrificedPermanentProducible => {
                     Err(EffectError::InconsistentProgram)
                 }
             },
@@ -2144,5 +2152,35 @@ impl EffectWindow {
             ManaActivationResult::Complete { production },
             append,
         ))
+    }
+
+    fn resolve_sacrificed_producible_output(
+        &self,
+        output: ManaOutput,
+        sacrificed: ObjectId,
+    ) -> Result<ManaOutput, EffectError> {
+        match output {
+            ManaOutput::SpecialColor(
+                crate::mana::SpecialColorYield::SacrificedPermanentProducible,
+            ) => {
+                let types = self.producible_mana_for_object(sacrificed, true)?;
+                Ok(match types.len() {
+                    0 => ManaOutput::Fixed(BTreeMap::new()),
+                    1 => {
+                        let only = *types.iter().next().expect("checked non-empty");
+                        ManaOutput::Fixed(BTreeMap::from([(only, 1.into())]))
+                    }
+                    _ => ManaOutput::ChooseColor {
+                        amount: 1.into(),
+                        colors: types,
+                    },
+                })
+            }
+            ManaOutput::Modified { modifier, output } => Ok(ManaOutput::Modified {
+                modifier,
+                output: Box::new(self.resolve_sacrificed_producible_output(*output, sacrificed)?),
+            }),
+            other => Ok(other),
+        }
     }
 }

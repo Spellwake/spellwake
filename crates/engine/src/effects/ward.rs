@@ -205,10 +205,42 @@ impl EffectWindow {
         if self.spell_cannot_be_countered_by(target, countering)? {
             return Ok(false);
         }
+        let target_is_spell = self.window.entries().iter().any(|s| {
+            s.id() == target
+                && matches!(
+                    s.kind(),
+                    crate::stack_window::StackKind::CardSpell(_)
+                        | crate::stack_window::StackKind::SpellCopy { .. }
+                )
+        });
+        let counter_exile_play = if target_is_spell
+            && let Some(countering_ctrl) =
+                countering.map(crate::stack_window::StackEntry::controller)
+        {
+            self.counter_spell_exile_play_controller(countering_ctrl)?
+        } else {
+            None
+        };
         let previous = self.rules_snapshot(None)?;
-        let (window, exit) = self.window.counter_captured_entry(target)?;
+        let (window, exit) = if counter_exile_play.is_some() {
+            self.window
+                .counter_captured_entry_to(target, ObjectDestination::Exile)?
+        } else {
+            self.window.counter_captured_entry(target)?
+        };
         self.window = window;
         self.payloads.remove(&target);
+        if let Some(play_ctrl) = counter_exile_play
+            && let Some(crate::stack_window::StackExit::Object(movement)) = &exit
+            && movement.after.zone() == ObjectZone::Exile
+        {
+            self.grant_exiled_free_play(play_ctrl, movement.after.id());
+        }
+        let reason = if counter_exile_play.is_some() {
+            ZoneReason::ExiledByEffect
+        } else {
+            ZoneReason::Countered
+        };
         self.emit_from(
             EventCause::CounterSpell {
                 entry: source_entry,
@@ -224,7 +256,7 @@ impl EffectWindow {
                         before,
                         after,
                         exit,
-                        ZoneReason::Countered,
+                        reason,
                         controllers,
                     )?,
                     None => RulesOccurrence::AbilityCountered { entry: target },

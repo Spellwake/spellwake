@@ -1250,6 +1250,11 @@ pub enum ManaSacrificeCost {
         subtype: spellwake_contracts::creature_types::CreatureTypeId,
         tap: bool,
     },
+    /// Sacrifice a controlled permanent with the given card type (e.g. a land), optionally also tapping the source.
+    ControlledCardType {
+        card_type: crate::program::CardType,
+        tap: bool,
+    },
 }
 
 /// Scope of spending restriction bound to the source permanent's entry-chosen creature type.
@@ -1362,6 +1367,8 @@ pub enum SpecialColorYield {
     ChosenPlayerColor,
     /// Pay one of two colors and tap to add any two-mana bundle of those colors.
     HybridFilter { colors: [ManaType; 2] },
+    /// Add one mana of any type the permanent sacrificed to activate this ability could produce (CR 106.7, e.g. Squandered Resources).
+    SacrificedPermanentProducible,
 }
 
 /// Dynamic quantity or conditional-bundle mana production modes.
@@ -1585,11 +1592,18 @@ impl ManaOutput {
     /// Whether this output is a plain or statically-restricted `Fixed`/`ChooseColor` yield.
     fn valid_for_sacrifice_inner(&self) -> bool {
         match self {
-            Self::Fixed(_) | Self::ChooseColor { .. } => true,
+            Self::Fixed(_)
+            | Self::ChooseColor { .. }
+            | Self::SpecialColor(SpecialColorYield::SacrificedPermanentProducible) => true,
             Self::Modified {
                 modifier: ManaOutputModifier::Restrict(ManaOutputRestriction::Fixed(_)),
                 output,
-            } => matches!(output.as_ref(), Self::Fixed(_) | Self::ChooseColor { .. }),
+            } => matches!(
+                output.as_ref(),
+                Self::Fixed(_)
+                    | Self::ChooseColor { .. }
+                    | Self::SpecialColor(SpecialColorYield::SacrificedPermanentProducible)
+            ),
             _ => false,
         }
     }
@@ -1623,7 +1637,8 @@ impl ManaOutput {
                 SpecialColorYield::CommanderColorIdentity
                 | SpecialColorYield::OpponentsLandColors
                 | SpecialColorYield::ExiledWithSource
-                | SpecialColorYield::ChosenPlayerColor => true,
+                | SpecialColorYield::ChosenPlayerColor
+                | SpecialColorYield::SacrificedPermanentProducible => true,
                 SpecialColorYield::ColorsAmong(selector) => selector.validate(vocabulary).is_ok(),
                 SpecialColorYield::ColorCombination { amount, colors } => {
                     *amount > 0 && !colors.is_empty() && !colors.contains(&ManaType::Colourless)
@@ -1690,7 +1705,8 @@ impl ManaOutput {
                                 vocabulary.label(*subtype).is_some()
                             }
                             ManaSacrificeCost::Source { .. }
-                            | ManaSacrificeCost::ControlledCreature { .. } => true,
+                            | ManaSacrificeCost::ControlledCreature { .. }
+                            | ManaSacrificeCost::ControlledCardType { .. } => true,
                         };
                         subtype_ok && output.valid_for_sacrifice_inner()
                     }

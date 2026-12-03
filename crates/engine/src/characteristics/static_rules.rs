@@ -811,6 +811,10 @@ pub enum ReplaceableEvent {
         target_only: bool,
         filter: crate::program::ObjectFilter,
     },
+    /// Spell-countering replacement when a spell or ability controlled by `source_controller` would counter a spell (CR 614.1a / 701.5, e.g. Guile).
+    CounterSpell {
+        source_controller: crate::program::AffectedPlayers,
+    },
 }
 
 /// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).
@@ -896,6 +900,8 @@ pub enum StaticReplacementAction {
         delta: u8,
         once_each_turn: bool,
     },
+    /// Instead of countering the spell, exile it and let the replacement controller play that card without paying its mana cost (Guile).
+    ExileAndPlayWithoutPaying,
 }
 
 /// Optional cost paid to modify a die roll result under [`StaticReplacementAction::ModifyDieRollResult`].
@@ -2063,7 +2069,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::RollExtraDieIgnoreHighest
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
-                    | StaticReplacementAction::RemoveAllMarkedDamage => {}
+                    | StaticReplacementAction::RemoveAllMarkedDamage
+                    | StaticReplacementAction::ExileAndPlayWithoutPaying => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         for definition in definitions {
                             definition.rewrite_creature_types(change);
@@ -2554,7 +2561,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::RollExtraDieIgnoreHighest
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
-                    | StaticReplacementAction::RemoveAllMarkedDamage => {}
+                    | StaticReplacementAction::RemoveAllMarkedDamage
+                    | StaticReplacementAction::ExileAndPlayWithoutPaying => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         if definitions.is_empty() {
                             return Err(CharacteristicDefinitionError::EmptyParts);

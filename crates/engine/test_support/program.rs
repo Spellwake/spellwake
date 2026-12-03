@@ -13708,6 +13708,9 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             SpecialColorYield::HybridFilter { colors } => {
                 json!({"tag":"HybridFilter","colors":colors.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>()})
             }
+            SpecialColorYield::SacrificedPermanentProducible => {
+                json!({"tag":"SacrificedPermanentProducible"})
+            }
         },
         ManaOutput::Dynamic(kind) => match kind {
             DynamicManaYield::GreatestCreaturePower => json!({"tag":"GreatestCreaturePower"}),
