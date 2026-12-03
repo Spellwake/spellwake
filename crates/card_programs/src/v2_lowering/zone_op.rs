@@ -4016,6 +4016,9 @@ fn emit_zone_op_with_prior(
             ctx.last_succeeded_binding = Some(ok_id);
             ctx.last_unchosen_binding = Some(rest_slot);
             if let Some(zk) = dest_zone {
+                if zk == v2::ZoneKind::Hand {
+                    ctx.last_put_into_hand_binding = Some(moved_id);
+                }
                 ctx.last_zone_put = Some((
                     zk,
                     crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok_id),
@@ -4053,6 +4056,9 @@ fn emit_zone_op_with_prior(
             ctx.last_succeeded_binding = Some(ok_id);
             ctx.last_unchosen_binding = Some(rest_slot);
             if let Some(zk) = dest_zone {
+                if zk == v2::ZoneKind::Hand {
+                    ctx.last_put_into_hand_binding = Some(moved_id);
+                }
                 ctx.last_zone_put = Some((
                     zk,
                     crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok_id),
@@ -4094,6 +4100,9 @@ fn emit_zone_op_with_prior(
             ctx.last_succeeded_binding = Some(ok_id);
             ctx.last_unchosen_binding = Some(rest_slot);
             if let Some(zk) = dest_zone {
+                if zk == v2::ZoneKind::Hand {
+                    ctx.last_put_into_hand_binding = Some(moved_id);
+                }
                 ctx.last_zone_put = Some((
                     zk,
                     crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok_id),
@@ -4590,6 +4599,9 @@ fn emit_zone_op(
 
     ctx.last_moved_binding = Some(moved_id);
     if let Some(zk) = dest_zone {
+        if zk == v2::ZoneKind::Hand {
+            ctx.last_put_into_hand_binding = Some(moved_id);
+        }
         ctx.last_zone_put = Some((
             zk,
             crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok_id),
@@ -7020,4 +7032,28 @@ fn subject_has_in_chosen_pile(subject: &v2::SubjectRef) -> bool {
             .any(|p| matches!(p, v2::FilterPredicate::InChosenPile)),
         _ => false,
     }
+}
+
+/// True when an `Optional` body is `[Move(any_number), Move(TheRest)]` (e.g. Search for Blex),
+/// where choosing 0 cards in the first prompt already expresses the "may" and moving the rest
+/// is unconditional per CR.
+pub(crate) fn is_optional_any_number_move_with_rest(body: &[v2::Effect]) -> bool {
+    matches!(
+        body,
+        [
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Move,
+                count: Some(v2::CountSpec {
+                    any_number: true,
+                    ..
+                }),
+                ..
+            },
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Move,
+                subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest),
+                ..
+            },
+        ]
+    )
 }

@@ -1094,12 +1094,33 @@ impl StackWindow {
         actor: SeatId,
         objects: &[ObjectId],
     ) -> Result<(Self, Vec<ObjectStatusChange>), StackWindowError> {
+        self.record_declaration_taps_inner(expected, actor, objects, true)
+    }
+
+    /// Tap untapped permanents controlled by `actor` to pay a combat declaration cost
+    /// (attackers for the active player, or blockers for a defending player per CR 508.1i/509.1d).
+    pub(crate) fn record_combat_cost_taps(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        objects: &[ObjectId],
+    ) -> Result<(Self, Vec<ObjectStatusChange>), StackWindowError> {
+        self.record_declaration_taps_inner(expected, actor, objects, false)
+    }
+
+    fn record_declaration_taps_inner(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        objects: &[ObjectId],
+        require_active: bool,
+    ) -> Result<(Self, Vec<ObjectStatusChange>), StackWindowError> {
         let revision = self.next_revision(expected)?;
         if !self.stack.is_empty() || !matches!(self.status, Status::TurnWork) {
             return Err(StackWindowError::NotInTurnWork);
         }
         self.validate_player(actor)?;
-        if actor != self.active {
+        if require_active && actor != self.active {
             return Err(StackWindowError::WrongController);
         }
         for &object in objects {

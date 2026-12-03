@@ -15732,24 +15732,23 @@ fn lower_optional_core(
     if body.is_empty() {
         return Err(LoweringError::Unsupported("v2:optional-empty-body"));
     }
-    if actor == v2::PlayerRef::You && is_pure_permission_grant_body(body, false) {
-        return lower_effects_into(body, acc, ctx);
-    }
     if actor == v2::PlayerRef::You
-        && let [
-            v2::Effect::MutateObject {
-                subject:
-                    v2::SubjectRef::Counted {
-                        count:
-                            v2::CountSpec {
-                                any_number: true, ..
-                            },
+        && (is_pure_permission_grant_body(body, false)
+            || zone_op::is_optional_any_number_move_with_rest(body)
+            || matches!(
+                body,
+                [v2::Effect::MutateObject {
+                    subject: v2::SubjectRef::Counted {
+                        count: v2::CountSpec {
+                            any_number: true,
+                            ..
+                        },
                         ..
                     },
-                mutation: v2::ObjectMutation::AttachTo(_),
-                ..
-            },
-        ] = body
+                    mutation: v2::ObjectMutation::AttachTo(_),
+                    ..
+                }]
+            ))
     {
         return lower_effects_into(body, acc, ctx);
     }

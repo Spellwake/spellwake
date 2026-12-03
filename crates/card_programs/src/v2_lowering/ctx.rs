@@ -70,7 +70,11 @@ pub(crate) struct LowerCtx<'a> {
     pub in_loop_object: Option<BindingId>,
     pub bound_x_slot: Option<BindingId>,
     pub last_moved_binding: Option<BindingId>,
+    /// Most recent binding of cards moved into a player's hand (survives subsequent "put the rest into your graveyard" moves).
+    pub last_put_into_hand_binding: Option<BindingId>,
     pub last_unchosen_binding: Option<BindingId>,
+    pub source_is_aura: bool,
+    pub source_is_equipment: bool,
     /// Most recent exiled-pool binding (survives partial moves from the exiled pool, e.g. Aminatou's Augury).
     pub last_exiled_pool_binding: Option<BindingId>,
     /// Full scanned-card binding from `ExileUntilReveal` (including non-matching revealed cards).
@@ -258,7 +262,10 @@ impl<'a> LowerCtx<'a> {
             in_loop_object: None,
             bound_x_slot: None,
             last_moved_binding: None,
+            last_put_into_hand_binding: None,
             last_unchosen_binding: None,
+            source_is_aura: false,
+            source_is_equipment: false,
             last_exiled_pool_binding: None,
             last_scanned_binding: None,
             last_color_source_filter: None,
@@ -367,6 +374,7 @@ impl<'a> LowerCtx<'a> {
         self.color_loop_binding = None;
         self.counter_kind_binding = None;
         self.last_exiled_pool_binding = None;
+        self.last_put_into_hand_binding = None;
         self.last_scanned_binding = None;
         self.last_color_source_filter = None;
         self.chosen_target_slots.clear();

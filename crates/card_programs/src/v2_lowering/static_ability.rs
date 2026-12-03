@@ -6677,6 +6677,23 @@ fn try_lower_combat_declaration_extra_cost(
                 },
             ))
         }
+        v2::Cost::TapUntapped {
+            count: v2::ValueExpr::Const(n),
+            filter,
+        } if *n > 0 => {
+            let Some(n_u8) = u8::try_from(*n).ok().and_then(NonZeroU8::new) else {
+                return Ok(None);
+            };
+            let ef = lower_object_filter(filter, ctx)?;
+            Ok(Some(
+                spellwake_engine::activated::ExtraActivationCost::TapPermanent {
+                    filter: ef,
+                    count: Some(n_u8),
+                    exclude_source: false,
+                    min_total_power: None,
+                },
+            ))
+        }
         _ => Ok(None),
     }
 }
