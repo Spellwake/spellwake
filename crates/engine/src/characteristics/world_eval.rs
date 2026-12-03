@@ -3767,7 +3767,8 @@ fn matches_world_clause_with_loop(
             | RelationReference::AnotherInLastMoved
             | RelationReference::AnotherInBound(_)
             | RelationReference::SpellCastThisTurn
-            | RelationReference::ConvokedSource => {}
+            | RelationReference::ConvokedSource
+            | RelationReference::SplicedOntoTargetSpell => {}
         }
         let matched = eval_relation_predicate(
             p,
@@ -9215,7 +9216,8 @@ pub(crate) fn matches_selector_extra_filter(
                 | RelationReference::AnotherInBound(_)
                 | RelationReference::SpellCastThisTurn
                 | RelationReference::ExiledWithSource
-                | RelationReference::ConvokedSource => {}
+                | RelationReference::ConvokedSource
+                | RelationReference::SplicedOntoTargetSpell => {}
             }
             if !eval_relation_predicate(p, &refs, rel_pred, name_rules, controller, combat, None) {
                 return false;

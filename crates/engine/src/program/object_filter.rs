@@ -1694,6 +1694,8 @@ pub enum RelationReference {
     ExiledWithSource,
     /// Creatures that were tapped to pay the convoke cost of the resolving spell (e.g. Everything Comes to Dust).
     ConvokedSource,
+    /// Cards that were spliced onto the resolving spell's targeted spell (CR 702.47, e.g. Minamo's Meddling).
+    SplicedOntoTargetSpell,
 }
 
 /// Compositional relational predicate on an [`ObjectClause`], generalizing property-sharing

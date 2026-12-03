@@ -165,10 +165,20 @@ impl EffectWindow {
                             .find(|spell| spell.id() == countered)
                             .ok_or(EffectError::InconsistentProgram)?
                             .controller();
-                        self.resolution_cursor_mut()
+                        let spliced = match self.payloads.get(&countered) {
+                            Some(StackPayload::Instructions(payload)) => {
+                                payload.spliced_cards.clone()
+                            }
+                            _ => Vec::new(),
+                        };
+                        let res = &mut self
+                            .resolution_cursor_mut()
                             .ok_or(EffectError::WrongResolutionFrame)?
-                            .results
-                            .countered_spell_controller = Some((countered, controller));
+                            .results;
+                        res.countered_spell_controller = Some((countered, controller));
+                        if !spliced.is_empty() {
+                            res.countered_spell_spliced_cards = spliced;
+                        }
                         let temp_exile_countered = self.temporary_rules.iter().any(|active| {
                             let crate::program::TemporaryRuleKind::ExileReplacement {
                                 filter,

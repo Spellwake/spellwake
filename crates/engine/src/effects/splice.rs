@@ -5,6 +5,7 @@ use crate::program::SpliceQuality;
 
 pub(super) struct SplicedText {
     pub card: GameObject,
+    pub card_names: Option<spellwake_contracts::names::ObjectNames>,
     pub body: ExecutableBody,
     pub targets: Vec<TargetRef>,
     pub cost: ManaCost,
@@ -107,8 +108,12 @@ impl EffectWindow {
                         (_, Some(target)) => vec![target],
                     }
                 };
+                let card_names = current
+                    .get(card.id())
+                    .map(|view| view.current_names.clone());
                 Ok(SplicedText {
                     card: card.clone(),
+                    card_names,
                     body: spell.body.clone(),
                     targets: chosen_targets,
                     cost: ability.cost.clone(),
@@ -146,6 +151,11 @@ pub(super) fn append_splice_text(
         ));
     }
     for addition in text {
+        if let Some(names) = &addition.card_names {
+            payload
+                .spliced_cards
+                .push((addition.card.id(), names.clone()));
+        }
         let start = payload.body.instructions.len();
         payload
             .body

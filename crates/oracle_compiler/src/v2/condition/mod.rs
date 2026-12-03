@@ -1899,11 +1899,17 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
             ConditionFlag::GiftWasPromised,
         )));
     }
-    if ts.eat_any_phrase(&[
-        &["a", "player", "is", "dealt", "damage", "this", "way"],
-        &["an", "opponent", "is", "dealt", "damage", "this", "way"],
-    ]) {
-        return Ok(prior_event(PriorActionKind::DealtDamageThisWay));
+    if ts.eat_phrase(&["a", "player", "is", "dealt", "damage", "this", "way"]) {
+        return Ok(ConditionExpr::PlayerCheck {
+            player: PlayerRef::AnyPlayer,
+            kind: PlayerConditionKind::DealtDamageThisWay,
+        });
+    }
+    if ts.eat_phrase(&["an", "opponent", "is", "dealt", "damage", "this", "way"]) {
+        return Ok(ConditionExpr::PlayerCheck {
+            player: PlayerRef::AnyOpponent,
+            kind: PlayerConditionKind::DealtDamageThisWay,
+        });
     }
     // `it's on the battlefield [or in <zone>]` / `~ is on the battlefield [or in <zone>]`
     {

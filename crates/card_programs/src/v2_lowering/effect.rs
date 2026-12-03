@@ -13696,8 +13696,8 @@ fn lower_damage_recipients(
             if !acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)) {
                 let (min, max) = atoms::lower_target_count_bounds(*count)?;
                 let slot_id = ctx.alloc_binding()?;
-                let mut slot =
-                    TargetSlotSpec::new(SingleTargetKind::SINGLE_ANY_TARGET, min, max, slot_id);
+                let kind = atoms::any_target_slot_kind(*another && !acc.target_set);
+                let mut slot = TargetSlotSpec::new(kind, min, max, slot_id);
                 if *another
                     && let BodyTarget::MultiTarget(spec) = &acc.target
                     && !spec.slots.is_empty()

@@ -195,9 +195,15 @@ impl EffectWindow {
             }
         }
         for (entry_id, spell_ctrl) in removed_entries {
-            self.payloads.remove(&entry_id);
+            let spliced = match self.payloads.remove(&entry_id) {
+                Some(StackPayload::Instructions(payload)) => payload.spliced_cards,
+                _ => Vec::new(),
+            };
             if let Some(cur) = self.resolution_cursor_mut() {
                 cur.results.countered_spell_controller = Some((entry_id, spell_ctrl));
+                if !spliced.is_empty() {
+                    cur.results.countered_spell_spliced_cards = spliced;
+                }
             }
         }
         if !non_stack_moves.is_empty() {
@@ -248,9 +254,15 @@ impl EffectWindow {
                 dest,
             )?;
             self.window = window;
-            self.payloads.remove(&entry_id);
+            let spliced = match self.payloads.remove(&entry_id) {
+                Some(StackPayload::Instructions(payload)) => payload.spliced_cards,
+                _ => Vec::new(),
+            };
             if let Some(cur) = self.resolution_cursor_mut() {
                 cur.results.countered_spell_controller = Some((entry_id, spell_ctrl));
+                if !spliced.is_empty() {
+                    cur.results.countered_spell_spliced_cards = spliced;
+                }
             }
             moved += 1;
         }
