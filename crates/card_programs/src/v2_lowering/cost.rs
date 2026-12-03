@@ -164,6 +164,7 @@ pub(crate) fn lower_activated_ability(
     let mut inline_target_cost_reduction: Option<(ObjectFilter, u8)> = None;
     let mut spend_only_color_on_x: Option<ManaType> = None;
     let mut x_cant_be_zero = false;
+    let mut x_equals_any_opponent_val: Option<EngineValueExpr> = None;
     let mut only_spend_entry_chosen_color = false;
     let mut max_per_turn_values: Vec<EngineValueExpr> = Vec::new();
     let mut tap_to_pay_mana_filters: Vec<ObjectFilter> = Vec::new();
@@ -429,6 +430,40 @@ pub(crate) fn lower_activated_ability(
         }
     }
 
+    // Extract activation-time `X is <opponent's stat>` binding when `{X}` is in the cost
+    // (e.g. `Bargaining Table`: `{X}, {T}: Draw a card. X is the number of cards in an opponent's hand.`).
+    let has_x_in_mana_cost = cost.iter().any(|c| {
+        matches!(
+            c,
+            v2::Cost::Mana(mc) if mc.symbols.contains(&v2::ManaSymbol::VariableX)
+        )
+    });
+    if has_x_in_mana_cost
+        && x_equals_any_opponent_val.is_none()
+        && let [
+            v2::Effect::BindVariable {
+                var: v2::VarName::X,
+                expr:
+                    v2::ValueExpr::PlayerStat {
+                        player: v2::PlayerRef::AnyOpponent,
+                        stat,
+                    },
+                body: inner_body,
+            },
+        ] = exec_effects.as_slice()
+    {
+        let you_expr = v2::ValueExpr::PlayerStat {
+            player: v2::PlayerRef::You,
+            stat: *stat,
+        };
+        if let Ok(lowered_stat) = super::value::lower_value_expr(&you_expr, ctx)
+            && lowered_stat.is_world_evaluable()
+        {
+            x_equals_any_opponent_val = Some(lowered_stat);
+            exec_effects = inner_body.clone();
+        }
+    }
+
     // 1. Detect pure mana abilities per CR 605.1a (non-targeted, non-loyalty, produces mana).
     if inline_cost_reduction.is_none()
         && inline_mana_cost_reduction.is_none()
@@ -436,6 +471,7 @@ pub(crate) fn lower_activated_ability(
         && inline_target_cost_reduction.is_none()
         && spend_only_color_on_x.is_none()
         && !x_cant_be_zero
+        && x_equals_any_opponent_val.is_none()
         && let Some(mana_outputs) =
             try_lower_pure_mana_abilities(cost, &exec_effects, &all_restrictions, ctx)?
     {
@@ -554,6 +590,12 @@ pub(crate) fn lower_activated_ability(
             restriction = Some(combine_restrictions(
                 restriction,
                 EngineActivationRestriction::XNonZero,
+            ));
+        }
+        if let Some(opp_val) = x_equals_any_opponent_val {
+            restriction = Some(combine_restrictions(
+                restriction,
+                EngineActivationRestriction::XEqualsAnyOpponentValue(Box::new(opp_val)),
             ));
         }
         if only_spend_entry_chosen_color {
@@ -1768,6 +1810,9 @@ pub(crate) fn lower_extra_cost_atom(
                 count: count_nz,
             })
         }
+        v2::Cost::ChooseCharacteristic(v2::CharacteristicKind::CreatureType) => Ok(
+            ExtraActivationCost::SourceAction(SourceActivationCost::ChooseCreatureType),
+        ),
         v2::Cost::ChooseCharacteristic(_) => {
             Err(LoweringError::Unsupported("v2:cost:choose-characteristic"))
         }
@@ -5660,7 +5705,12 @@ fn lower_cost_exile_zone(
 pub(crate) fn is_battlefield_only_source_cost(cost: &ExtraActivationCost) -> bool {
     match cost {
         ExtraActivationCost::TapSource
-        | ExtraActivationCost::SourceAction(_)
+        | ExtraActivationCost::SourceAction(
+            SourceActivationCost::Untap
+            | SourceActivationCost::ReturnToHand
+            | SourceActivationCost::Discard
+            | SourceActivationCost::Exert,
+        )
         | ExtraActivationCost::SacrificeSource
         | ExtraActivationCost::SourceCounter { .. }
         | ExtraActivationCost::ExileSource { .. }

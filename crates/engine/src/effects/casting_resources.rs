@@ -1548,7 +1548,7 @@ impl EffectWindow {
         };
         self.pay_extra_costs_at_cut(
             stack_entry.controller(),
-            None,
+            self.window.spell_object(&stack_entry),
             entry,
             EventCause::CastLifePayment { entry },
             &supplementary,

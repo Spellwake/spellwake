@@ -4435,12 +4435,36 @@ impl EffectWindow {
             ValueExpr::ObjectMatches { subject, filter } => {
                 let (clause_a, _) = filter.clauses();
                 let matched = match subject {
-                    MatchObjectRef::RevealedTop => cursor.is_some_and(|c| {
-                        !c.results.revealed_top_types.is_empty()
-                            && filter.any_clause(|cl| {
-                                cl.any_types.matches_any(&c.results.revealed_top_types)
+                    MatchObjectRef::RevealedTop => {
+                        if let Some(card_id) = cursor.and_then(|c| c.results.revealed_top_card) {
+                            let evaluated = self.evaluated_characteristics()?;
+                            if let Some(view) = evaluated.get(card_id) {
+                                let excluded = BTreeSet::new();
+                                self.matches_object_filter(
+                                    **filter,
+                                    view,
+                                    controller,
+                                    resolve_ability_source(),
+                                    &excluded,
+                                    &evaluated,
+                                )
+                            } else {
+                                cursor.is_some_and(|c| {
+                                    !c.results.revealed_top_types.is_empty()
+                                        && filter.any_clause(|cl| {
+                                            cl.any_types.matches_any(&c.results.revealed_top_types)
+                                        })
+                                })
+                            }
+                        } else {
+                            cursor.is_some_and(|c| {
+                                !c.results.revealed_top_types.is_empty()
+                                    && filter.any_clause(|cl| {
+                                        cl.any_types.matches_any(&c.results.revealed_top_types)
+                                    })
                             })
-                    }),
+                        }
+                    }
                     MatchObjectRef::DiscardedCard => cursor.is_some_and(|c| {
                         !c.results.discarded_types.is_empty()
                             && filter.any_clause(|cl| {

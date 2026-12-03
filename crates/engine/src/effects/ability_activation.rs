@@ -4094,6 +4094,40 @@ impl EffectWindow {
             {
                 return Err(EffectError::ActivationConditionNotMet);
             }
+            ActivationRestriction::XEqualsAnyOpponentValue(expr) => {
+                let x = chosen_x.cloned().unwrap_or_else(|| RulesInteger::from(0));
+                let mut matched = false;
+                for &seat in self.window.participants() {
+                    if seat == actor {
+                        continue;
+                    }
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: turn.map(|t| t.position().step).or(self.current_step),
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: seat,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    if crate::characteristics::eval_world_value_expr(&ctx, expr) == x {
+                        matched = true;
+                        break;
+                    }
+                }
+                if !matched {
+                    return Err(EffectError::ActivationConditionNotMet);
+                }
+            }
             ActivationRestriction::Boast => {
                 if !self.triggers.attacked_this_turn(source) {
                     return Err(EffectError::ActivationConditionNotMet);

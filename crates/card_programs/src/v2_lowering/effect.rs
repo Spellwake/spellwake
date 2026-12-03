@@ -10433,7 +10433,7 @@ fn lower_offer_any_player(
         acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
         ctx.last_moved_binding = Some(slot);
     }
-    let rewritten_cost = rewrite_offer_cost_effects(actor, cost_effs);
+    let rewritten_cost = super::mutation::rewrite_offer_cost_effects(actor, cost_effs);
     let cost_body = lower_offer_sub_body(&rewritten_cost, true, acc, ctx)?;
     if cost_body.instructions.is_empty() {
         return Err(LoweringError::Unsupported("v2:optional-empty-body"));
@@ -10481,110 +10481,6 @@ fn lower_offer_sub_body(
         acc.up_to_x_target_count = sub_acc.up_to_x_target_count;
     }
     Ok(ExecutableBody::new(BodyTarget::None, sub_acc.instructions))
-}
-
-fn rewrite_offer_actor_ref(p: v2::PlayerRef, offer_actor: v2::PlayerRef) -> v2::PlayerRef {
-    if p == offer_actor || p == v2::PlayerRef::You {
-        v2::PlayerRef::ThatPlayer
-    } else {
-        p
-    }
-}
-
-fn rewrite_offer_zone_owner(owner: v2::ZoneOwner) -> v2::ZoneOwner {
-    match owner {
-        v2::ZoneOwner::You | v2::ZoneOwner::Any => v2::ZoneOwner::ThatPlayer,
-        other => other,
-    }
-}
-
-fn rewrite_offer_subject_ref(subj: &v2::SubjectRef, offer_actor: v2::PlayerRef) -> v2::SubjectRef {
-    match subj {
-        v2::SubjectRef::Player(p) if *p == offer_actor => {
-            v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
-        }
-        v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them) => {
-            v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
-        }
-        v2::SubjectRef::HandOf(p) if *p == offer_actor || *p == v2::PlayerRef::You => {
-            v2::SubjectRef::HandOf(v2::PlayerRef::ThatPlayer)
-        }
-        other => other.clone(),
-    }
-}
-
-fn rewrite_offer_cost_effects(
-    offer_actor: v2::PlayerRef,
-    effects: &[v2::Effect],
-) -> Vec<v2::Effect> {
-    effects
-        .iter()
-        .map(|eff| match eff {
-            v2::Effect::ZoneOp {
-                actor,
-                op,
-                subject,
-                from,
-                to,
-                modifiers,
-                except,
-                count,
-            } => v2::Effect::ZoneOp {
-                actor: rewrite_offer_actor_ref(*actor, offer_actor),
-                op: op.clone(),
-                subject: rewrite_offer_subject_ref(subject, offer_actor),
-                from: from
-                    .iter()
-                    .copied()
-                    .map(|mut z| {
-                        z.owner = rewrite_offer_zone_owner(z.owner);
-                        z
-                    })
-                    .collect(),
-                to: to.clone(),
-                modifiers: modifiers.clone(),
-                except: except.clone(),
-                count: count.clone(),
-            },
-            v2::Effect::AdjustLife { player, amount, op } => v2::Effect::AdjustLife {
-                player: rewrite_offer_actor_ref(*player, offer_actor),
-                amount: amount.clone(),
-                op: *op,
-            },
-            v2::Effect::MutatePlayer {
-                player,
-                mutation,
-                duration,
-            } => v2::Effect::MutatePlayer {
-                player: rewrite_offer_actor_ref(*player, offer_actor),
-                mutation: mutation.clone(),
-                duration: duration.clone(),
-            },
-            v2::Effect::DealDamage {
-                source,
-                target,
-                amount,
-                divided_by,
-            } => v2::Effect::DealDamage {
-                source: source.clone(),
-                target: rewrite_offer_subject_ref(target, offer_actor),
-                amount: amount.clone(),
-                divided_by: *divided_by,
-            },
-            v2::Effect::CreateToken {
-                controller,
-                count,
-                spec,
-                modifiers,
-            } => v2::Effect::CreateToken {
-                controller: rewrite_offer_actor_ref(*controller, offer_actor),
-                count: count.clone(),
-                spec: spec.clone(),
-                modifiers: modifiers.clone(),
-            },
-            other => other.clone(),
-        })
-        .collect()
 }
 
 fn emit_hybrid_mana_payment_choice(

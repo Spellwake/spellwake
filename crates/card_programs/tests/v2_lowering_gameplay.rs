@@ -84722,3 +84722,618 @@ fn wave_b42_minamos_meddling_discards_spliced_card_names() {
         "Countered spell must not deal damage"
     );
 }
+
+#[test]
+fn wave_b43_temporal_extortion_offer_any_player_half_life() {
+    let vocab = test_vocab();
+    let temporal_extortion = compile_card(
+        &vocab,
+        "Temporal Extortion",
+        "Sorcery",
+        Some("{B}{B}{B}{B}"),
+        None,
+        "When you cast this spell, any player may pay half their life, rounded up. If a player does, counter Temporal Extortion.\nTake an extra turn after this one.",
+    );
+
+    let ping = compile_card(
+        &vocab,
+        "Gut Shot",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Gut Shot deals 1 damage to any target.",
+    );
+
+    // Case 1: Opponent has 19 life (odd -> half rounded up = 10), accepts and counters Temporal Extortion.
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: temporal_extortion.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ping,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4), (ALICE, ManaType::Red, 1)],
+    );
+    let ping_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ping_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), 19.into(), "Bob must start at 19 life");
+
+    let ext_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ext_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Cast trigger is on top of the stack; resolve it.
+    g = resolve_top(&g);
+    // Alice is offered first (index 1 = Decline), then Bob is offered (index 0 = Accept).
+    assert!(
+        g.pending_decision().is_some(),
+        "Alice must be offered payment"
+    );
+    g = reply(&g, DecisionReply::OptionIndex(1));
+    assert!(
+        g.pending_decision().is_some(),
+        "Bob must be offered payment"
+    );
+    g = reply(&g, DecisionReply::OptionIndex(0));
+
+    assert_eq!(
+        life(&g, BOB),
+        9.into(),
+        "Bob must pay half of 19 rounded up (10 life -> 9 remaining)"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "Alice's life total must be unchanged"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Temporal Extortion must be countered to Alice's graveyard"
+    );
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Stack must be empty after Temporal Extortion is countered"
+    );
+
+    // Case 2: Both players decline -> Temporal Extortion resolves and Alice takes an extra turn.
+    let mut g2 = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: temporal_extortion,
+        }],
+        &[(ALICE, ManaType::Black, 4)],
+    );
+    let ext_id2 = object(&g2, 1).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ext_id2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    g2 = reply(&g2, DecisionReply::OptionIndex(1));
+    g2 = reply(&g2, DecisionReply::OptionIndex(1));
+    assert_eq!(
+        object(&g2, 1).zone(),
+        ObjectZone::Stack,
+        "Temporal Extortion must remain on the stack when nobody pays"
+    );
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        object(&g2, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Temporal Extortion must resolve to graveyard"
+    );
+    assert_eq!(life(&g2, ALICE), 20.into());
+    assert_eq!(life(&g2, BOB), 20.into());
+    // Advance to the next turn and verify Alice takes the extra turn instead of Bob.
+    let start_turn = g2.turn().expect("turn scheduler").position().number;
+    for _ in 0..40 {
+        if g2.turn().expect("turn scheduler").position().number > start_turn {
+            break;
+        }
+        g2 = pass(&g2);
+    }
+    assert!(
+        g2.turn().expect("turn scheduler").position().number > start_turn,
+        "Game must advance to the next turn"
+    );
+    assert_eq!(
+        g2.execution().window().active_player(),
+        ALICE,
+        "Alice must be the active player on the extra turn granted by Temporal Extortion"
+    );
+}
+
+#[test]
+fn wave_b43_celestial_reunion_choose_creature_type_and_behold_cost() {
+    let vocab = test_vocab();
+    let goblin_type = vocab.resolve_label("Goblin").expect("Goblin in vocab");
+    let elf_type = vocab.resolve_label("Elf").expect("Elf in vocab");
+
+    let reunion = compile_card(
+        &vocab,
+        "Celestial Reunion",
+        "Sorcery",
+        Some("{X}{G}{W}"),
+        None,
+        "As an additional cost to cast this spell, you may choose a creature type and behold two creatures of that type.\nSearch your library for a creature card with mana value X or less, reveal it, put it into your hand, then shuffle. If this spell's additional cost was paid and the revealed card is the chosen type, put that card onto the battlefield instead of putting it into your hand.",
+    );
+
+    let goblin_bf = compile_card(
+        &vocab,
+        "Goblin Piker",
+        "Creature — Goblin Warrior",
+        Some("{1}{R}"),
+        Some(("2", "1")),
+        "",
+    );
+    let goblin_hand = compile_card(
+        &vocab,
+        "Raging Goblin",
+        "Creature — Goblin Berserker",
+        Some("{R}"),
+        Some(("1", "1")),
+        "",
+    );
+    let goblin_lib = compile_card(
+        &vocab,
+        "Goblin Raider",
+        "Creature — Goblin Warrior",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear_lib = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Case 1: Pay optional additional cost (choose Goblin, behold 2 Goblins: 1 battlefield + 1 hand)
+    // and search for Goblin Raider (MV 2 <= X=2) -> enters battlefield!
+    let mut g = start_game_with_padding(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: reunion.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: goblin_bf.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: goblin_hand.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: goblin_lib.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        0,
+    );
+    let reunion_id = object(&g, 1).id();
+    let gob_bf_id = object(&g, 2).id();
+    let gob_hand_id = object(&g, 3).id();
+    let gob_lib_id = object(&g, 4).id();
+
+    // Negative check 1a: paying additional cost without chosen_creature_type must be rejected.
+    let missing_type = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: reunion_id,
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                additional: [(0, 1.into())].into_iter().collect(),
+                objects: vec![
+                    CastResource::ExtraCost(gob_bf_id),
+                    CastResource::ExtraCost(gob_hand_id),
+                ],
+                chosen_creature_type: None,
+                mana: pay_mana(&[
+                    (ManaType::Green, 1),
+                    (ManaType::White, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        missing_type.is_err(),
+        "Paying ChooseCreatureType additional cost without choosing a creature type must fail"
+    );
+
+    // Negative check 1b: choosing Elf while beholding 2 Goblins must be rejected.
+    let wrong_type = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: reunion_id,
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                additional: [(0, 1.into())].into_iter().collect(),
+                objects: vec![
+                    CastResource::ExtraCost(gob_bf_id),
+                    CastResource::ExtraCost(gob_hand_id),
+                ],
+                chosen_creature_type: Some(elf_type),
+                mana: pay_mana(&[
+                    (ManaType::Green, 1),
+                    (ManaType::White, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        wrong_type.is_err(),
+        "Beholding Goblins when Elf was chosen must fail"
+    );
+
+    // Positive check 1c: choose Goblin, behold 2 Goblins, search for Goblin Raider -> Battlefield!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: reunion_id,
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                additional: [(0, 1.into())].into_iter().collect(),
+                objects: vec![
+                    CastResource::ExtraCost(gob_bf_id),
+                    CastResource::ExtraCost(gob_hand_id),
+                ],
+                chosen_creature_type: Some(goblin_type),
+                mana: pay_mana(&[
+                    (ManaType::Green, 1),
+                    (ManaType::White, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = reply(
+        &g,
+        DecisionReply::LibraryTop(LibraryTopReply::Search {
+            selected: Some(gob_lib_id),
+        }),
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Revealed Goblin must enter the battlefield when additional cost was paid with Goblin chosen"
+    );
+
+    // Case 2: Pay additional cost with Goblin chosen, but search for Grizzly Bears (non-Goblin) -> Hand!
+    let mut g2 = start_game_with_padding(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: reunion.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: goblin_bf,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: goblin_hand,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear_lib,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        0,
+    );
+    let reunion_id2 = object(&g2, 1).id();
+    let gob_bf_id2 = object(&g2, 2).id();
+    let gob_hand_id2 = object(&g2, 3).id();
+    let bear_lib_id2 = object(&g2, 5).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: reunion_id2,
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                additional: [(0, 1.into())].into_iter().collect(),
+                objects: vec![
+                    CastResource::ExtraCost(gob_bf_id2),
+                    CastResource::ExtraCost(gob_hand_id2),
+                ],
+                chosen_creature_type: Some(goblin_type),
+                mana: pay_mana(&[
+                    (ManaType::Green, 1),
+                    (ManaType::White, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::LibraryTop(LibraryTopReply::Search {
+            selected: Some(bear_lib_id2),
+        }),
+    );
+    assert_eq!(
+        object(&g2, 5).zone(),
+        ObjectZone::Hand(ALICE),
+        "Revealed non-Goblin Bear must go to hand even when additional cost was paid"
+    );
+
+    // Case 3: Cast WITHOUT paying additional cost -> Goblin Raider goes to Hand!
+    let mut g3 = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: reunion,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: goblin_lib,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        0,
+    );
+    let reunion_id3 = object(&g3, 1).id();
+    let gob_lib_id3 = object(&g3, 4).id();
+    g3 = advance(
+        &g3,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: reunion_id3,
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                mana: pay_mana(&[
+                    (ManaType::Green, 1),
+                    (ManaType::White, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g3 = resolve_top(&g3);
+    g3 = reply(
+        &g3,
+        DecisionReply::LibraryTop(LibraryTopReply::Search {
+            selected: Some(gob_lib_id3),
+        }),
+    );
+    assert_eq!(
+        object(&g3, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "Revealed Goblin must go to hand when additional cost was not paid"
+    );
+}
+
+#[test]
+fn wave_b43_bargaining_table_x_equals_any_opponent_hand_size() {
+    let vocab = test_vocab();
+    let table = compile_card(
+        &vocab,
+        "Bargaining Table",
+        "Artifact",
+        Some("{5}"),
+        None,
+        "{X}, {T}: Draw a card. X is the number of cards in an opponent's hand.",
+    );
+
+    let filler = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: table,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 5)],
+    );
+    let table_id = object(&g, 1).id();
+    let ability_id = first_activated_id(&g, 1);
+    assert_eq!(hand_count(&g, BOB), 3, "Bob must have 3 cards in hand");
+    let alice_hand_before = hand_count(&g, ALICE);
+
+    // Negative: X = 2 does not equal any opponent's hand size (Bob has 3).
+    let wrong_x2 = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateWithRestrictedMana {
+            source: table_id,
+            ability: ability_id,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+            chosen_x: Some(2.into()),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+            restricted_mana: Vec::new(),
+        },
+    });
+    assert!(
+        wrong_x2.is_err(),
+        "Activating Bargaining Table with X=2 when Bob has 3 cards must fail"
+    );
+
+    // Negative: X = 0 does not equal Bob's hand size (3).
+    let wrong_x0 = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateWithRestrictedMana {
+            source: table_id,
+            ability: ability_id,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+            chosen_x: Some(0.into()),
+            payment: None,
+            restricted_mana: Vec::new(),
+        },
+    });
+    assert!(
+        wrong_x0.is_err(),
+        "Activating Bargaining Table with X=0 when Bob has 3 cards must fail"
+    );
+
+    // Positive: X = 3 matches Bob's hand size -> activates, taps, resolves, draws 1 card!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithRestrictedMana {
+            source: table_id,
+            ability: ability_id,
+            granting_effect: None,
+            origin: spellwake_engine::activated::ActivationOrigin::Untargeted,
+            chosen_x: Some(3.into()),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+            restricted_mana: Vec::new(),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(true),
+        "Bargaining Table must be tapped after activation"
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        alice_hand_before + 1,
+        "Alice must draw 1 card from Bargaining Table"
+    );
+}

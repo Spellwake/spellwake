@@ -13459,3 +13459,172 @@ pub(super) fn set_last_immediate_cast_exile_on_graveyard(instructions: &mut [Ins
     }
     updated
 }
+
+fn rewrite_offer_actor_ref(p: v2::PlayerRef, offer_actor: v2::PlayerRef) -> v2::PlayerRef {
+    if p == offer_actor || p == v2::PlayerRef::You {
+        v2::PlayerRef::ThatPlayer
+    } else {
+        p
+    }
+}
+
+fn rewrite_offer_zone_owner(owner: v2::ZoneOwner) -> v2::ZoneOwner {
+    match owner {
+        v2::ZoneOwner::You | v2::ZoneOwner::Any => v2::ZoneOwner::ThatPlayer,
+        other => other,
+    }
+}
+
+fn rewrite_offer_subject_ref(subj: &v2::SubjectRef, offer_actor: v2::PlayerRef) -> v2::SubjectRef {
+    match subj {
+        v2::SubjectRef::Player(p) if *p == offer_actor => {
+            v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+        }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them) => {
+            v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+        }
+        v2::SubjectRef::HandOf(p) if *p == offer_actor || *p == v2::PlayerRef::You => {
+            v2::SubjectRef::HandOf(v2::PlayerRef::ThatPlayer)
+        }
+        other => other.clone(),
+    }
+}
+
+fn rewrite_offer_value_expr(expr: &v2::ValueExpr, offer_actor: v2::PlayerRef) -> v2::ValueExpr {
+    match expr {
+        v2::ValueExpr::PlayerStat { player, stat } => v2::ValueExpr::PlayerStat {
+            player: rewrite_offer_actor_ref(*player, offer_actor),
+            stat: *stat,
+        },
+        v2::ValueExpr::StartingLifeTotal(player) => {
+            v2::ValueExpr::StartingLifeTotal(rewrite_offer_actor_ref(*player, offer_actor))
+        }
+        v2::ValueExpr::HalfStartingLifeTotal { player, rounding } => {
+            v2::ValueExpr::HalfStartingLifeTotal {
+                player: rewrite_offer_actor_ref(*player, offer_actor),
+                rounding: *rounding,
+            }
+        }
+        v2::ValueExpr::Add(a, b) => v2::ValueExpr::Add(
+            Box::new(rewrite_offer_value_expr(a, offer_actor)),
+            Box::new(rewrite_offer_value_expr(b, offer_actor)),
+        ),
+        v2::ValueExpr::Sub(a, b) => v2::ValueExpr::Sub(
+            Box::new(rewrite_offer_value_expr(a, offer_actor)),
+            Box::new(rewrite_offer_value_expr(b, offer_actor)),
+        ),
+        v2::ValueExpr::Mul(a, b) => v2::ValueExpr::Mul(
+            Box::new(rewrite_offer_value_expr(a, offer_actor)),
+            Box::new(rewrite_offer_value_expr(b, offer_actor)),
+        ),
+        v2::ValueExpr::Div {
+            expr,
+            denom,
+            rounding,
+        } => v2::ValueExpr::Div {
+            expr: Box::new(rewrite_offer_value_expr(expr, offer_actor)),
+            denom: *denom,
+            rounding: *rounding,
+        },
+        v2::ValueExpr::DifferenceBetween(a, b) => v2::ValueExpr::DifferenceBetween(
+            Box::new(rewrite_offer_value_expr(a, offer_actor)),
+            Box::new(rewrite_offer_value_expr(b, offer_actor)),
+        ),
+        other => other.clone(),
+    }
+}
+
+fn rewrite_offer_cost(cost: &v2::Cost, offer_actor: v2::PlayerRef) -> v2::Cost {
+    match cost {
+        v2::Cost::PayLife(val) => v2::Cost::PayLife(rewrite_offer_value_expr(val, offer_actor)),
+        v2::Cost::PayEnergy(val) => v2::Cost::PayEnergy(rewrite_offer_value_expr(val, offer_actor)),
+        v2::Cost::Mill(val) => v2::Cost::Mill(rewrite_offer_value_expr(val, offer_actor)),
+        other => other.clone(),
+    }
+}
+
+fn rewrite_offer_player_mutation(
+    mutation: &v2::PlayerMutation,
+    offer_actor: v2::PlayerRef,
+) -> v2::PlayerMutation {
+    match mutation {
+        v2::PlayerMutation::PayCost(cost) => {
+            v2::PlayerMutation::PayCost(rewrite_offer_cost(cost, offer_actor))
+        }
+        other => other.clone(),
+    }
+}
+
+pub(super) fn rewrite_offer_cost_effects(
+    offer_actor: v2::PlayerRef,
+    effects: &[v2::Effect],
+) -> Vec<v2::Effect> {
+    effects
+        .iter()
+        .map(|eff| match eff {
+            v2::Effect::ZoneOp {
+                actor,
+                op,
+                subject,
+                from,
+                to,
+                modifiers,
+                except,
+                count,
+            } => v2::Effect::ZoneOp {
+                actor: rewrite_offer_actor_ref(*actor, offer_actor),
+                op: op.clone(),
+                subject: rewrite_offer_subject_ref(subject, offer_actor),
+                from: from
+                    .iter()
+                    .copied()
+                    .map(|mut z| {
+                        z.owner = rewrite_offer_zone_owner(z.owner);
+                        z
+                    })
+                    .collect(),
+                to: to.clone(),
+                modifiers: modifiers.clone(),
+                except: except.clone(),
+                count: count.clone(),
+            },
+            v2::Effect::AdjustLife { player, amount, op } => v2::Effect::AdjustLife {
+                player: rewrite_offer_actor_ref(*player, offer_actor),
+                amount: rewrite_offer_value_expr(amount, offer_actor),
+                op: *op,
+            },
+            v2::Effect::MutatePlayer {
+                player,
+                mutation,
+                duration,
+            } => v2::Effect::MutatePlayer {
+                player: rewrite_offer_actor_ref(*player, offer_actor),
+                mutation: rewrite_offer_player_mutation(mutation, offer_actor),
+                duration: duration.clone(),
+            },
+            v2::Effect::DealDamage {
+                source,
+                target,
+                amount,
+                divided_by,
+            } => v2::Effect::DealDamage {
+                source: source.clone(),
+                target: rewrite_offer_subject_ref(target, offer_actor),
+                amount: rewrite_offer_value_expr(amount, offer_actor),
+                divided_by: *divided_by,
+            },
+            v2::Effect::CreateToken {
+                controller,
+                count,
+                spec,
+                modifiers,
+            } => v2::Effect::CreateToken {
+                controller: rewrite_offer_actor_ref(*controller, offer_actor),
+                count: rewrite_offer_value_expr(count, offer_actor),
+                spec: spec.clone(),
+                modifiers: modifiers.clone(),
+            },
+            other => other.clone(),
+        })
+        .collect()
+}

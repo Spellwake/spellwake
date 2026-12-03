@@ -1792,6 +1792,7 @@ impl NativeScope<'_> {
                 .iter()
                 .map(|s| (usize::from(s.index), s.times.as_rules_integer().clone()))
                 .collect(),
+            chosen_creature_type: None,
         })
     }
     fn objects(&self, handles: &[PlayerHandle]) -> Result<Vec<ObjectId>, NativeBridgeError> {
