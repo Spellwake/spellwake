@@ -569,6 +569,7 @@ pub(crate) fn lower_value_expr(
                     | ObjectStatKind::ManaSymbolsOfColor(_)
                     | ObjectStatKind::TimesRegeneratedThisTurn
                     | ObjectStatKind::TotalToxic
+                    | ObjectStatKind::ModesChosen
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
                     | ObjectStatKind::SharedColorsWithSourceChosen
                     | ObjectStatKind::ExcessDamageDealtThisResolution => {
@@ -1607,8 +1608,24 @@ pub(crate) fn lower_value_expr(
                 stat: ObjectStatKind::SharedColorsWithSourceChosen,
             })
         }
+        v2::ValueExpr::ModesChosenCount(subject) => {
+            let obj_ref = match subject.as_ref() {
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatSpell
+                    | v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::ThatObject,
+                ) if ctx.in_trigger && ctx.trigger_has_object_subject => {
+                    ValueObjectRef::TriggerSubject
+                }
+                other => lower_value_object_ref(other, ctx)?,
+            };
+            Ok(EngineValueExpr::ObjectStat {
+                subject: obj_ref,
+                stat: ObjectStatKind::ModesChosen,
+            })
+        }
         v2::ValueExpr::VotesCount { .. }
-        | v2::ValueExpr::ModesChosenCount(_)
         | v2::ValueExpr::ChromaInActivationCosts { .. }
         | v2::ValueExpr::DieRollDistinctResults
         | v2::ValueExpr::AttackingPlayersTargetsCount { .. }

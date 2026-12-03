@@ -3523,6 +3523,17 @@ fn matches_world_clause_with_loop(
     }
     if let Some(bound) = clause.dynamic_stat_bound {
         let cand_val = match bound.stat {
+            FilterStatKind::IsModal => {
+                let is_modal = ctx
+                    .cards
+                    .get(p.object)
+                    .and_then(|phys| {
+                        ctx.state
+                            .copiable_definition_in_world(phys, ctx.cards, ctx.programs)
+                    })
+                    .is_some_and(|(prog, _)| prog.is_modal_spell());
+                Some(RulesInteger::from(i64::from(is_modal)))
+            }
             FilterStatKind::ObjectControllerGraveyardSize => {
                 let seat = p.controller.unwrap_or(p.owner);
                 Some(RulesInteger::from_usize(
@@ -3936,6 +3947,13 @@ fn eval_world_object_stat(
             ctx.state.regenerated_this_turn(o.object),
         ))),
         ObjectStatKind::TotalToxic => Some(o.toxic_value.clone().unwrap_or_else(|| 0.into())),
+        ObjectStatKind::ModesChosen => Some(RulesInteger::from_usize(
+            ctx.state
+                .spell_chosen_mode_counts
+                .get(&o.object)
+                .copied()
+                .unwrap_or(0),
+        )),
         ObjectStatKind::SharedCardTypesWithSourceExiled => {
             let mut exiled_types = BTreeSet::new();
             for list in [
@@ -7874,6 +7892,33 @@ fn eval_world_player_selector(
             }
             out
         }
+        PlayerSelector::AttackedByController => {
+            let mut out = Vec::new();
+            if let Some(combat) = ctx.combat {
+                for attacker in combat.attackers() {
+                    if attacker.defending_planeswalker().is_none()
+                        && ctx
+                            .objects
+                            .get(&attacker.combatant().object())
+                            .is_some_and(|obj| obj.controller == Some(ctx.controller))
+                        && !out.contains(&attacker.defender())
+                    {
+                        out.push(attacker.defender());
+                    }
+                }
+            }
+            out
+        }
+        PlayerSelector::WithDesignation { base, designation } => {
+            let holder = match designation {
+                crate::toolbox::PlayerDesignation::Monarch => ctx.state.monarch,
+                crate::toolbox::PlayerDesignation::Initiative => ctx.state.initiative,
+            };
+            eval_world_player_selector(ctx, base)
+                .into_iter()
+                .filter(|seat| holder == Some(*seat))
+                .collect()
+        }
         PlayerSelector::DealtCombatDamageByNameThisGame { base, source_name } => {
             eval_world_player_selector(ctx, base)
                 .into_iter()
@@ -8851,6 +8896,7 @@ pub(crate) fn eval_object_stat(
         | FilterStatKind::ObjectControllerCombatDamageSourcesOfSubtype(_) => None,
         FilterStatKind::Const(n) => Some(RulesInteger::from(i64::from(n))),
         FilterStatKind::ColorCount => Some(RulesInteger::from_usize(p.current_colors.len())),
+        FilterStatKind::IsModal => None,
     }
 }
 

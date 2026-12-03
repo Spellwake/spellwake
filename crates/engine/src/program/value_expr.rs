@@ -121,6 +121,8 @@ pub enum ObjectStatKind {
     SharedColorsWithSourceChosen,
     /// Excess damage dealt to this object during the current spell or ability resolution (CR 120.4a).
     ExcessDamageDealtThisResolution,
+    /// Number of times modes were chosen when casting this modal spell (CR 700.2).
+    ModesChosen,
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -3202,6 +3204,7 @@ impl ValueExpr {
                     | ObjectStatKind::ManaSymbolsOfColor(_)
                     | ObjectStatKind::TimesRegeneratedThisTurn
                     | ObjectStatKind::TotalToxic
+                    | ObjectStatKind::ModesChosen
                     | ObjectStatKind::SharedCardTypesWithSourceExiled
                     | ObjectStatKind::SharedColorsWithSourceChosen
                     | ObjectStatKind::ExcessDamageDealtThisResolution => {

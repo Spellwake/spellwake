@@ -4419,9 +4419,11 @@ fn validate_toolbox_player_selector(
             ResolvingPlayer::UniqueRelatedPlayer.validate(context, target, definitely_exiled_target)
         }
         PlayerSelector::StatExtremum { base, .. }
-        | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. } => {
+        | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
+        | PlayerSelector::WithDesignation { base, .. } => {
             validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
+        PlayerSelector::AttackedByController => Ok(None),
         PlayerSelector::Union(sels) => {
             let mut merged = None;
             for sel in sels {
@@ -11793,6 +11795,11 @@ mod zone_replacement;
 pub use zone_replacement::*;
 
 impl Program {
+    /// Whether this program's spell definition is modal (CR 700.2).
+    #[must_use]
+    pub fn is_modal_spell(&self) -> bool {
+        matches!(&self.kind, ProgramKind::Spell(spell) if spell.modes.is_some())
+    }
     /// Whether this spell's complete copied effect can be honestly executed by splice.
     pub fn supports_splice_text(&self) -> bool {
         let ProgramKind::Spell(spell) = &self.kind else {

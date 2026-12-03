@@ -4895,6 +4895,11 @@ impl EffectWindow {
         if cast_bestowed {
             next.characteristics.bestowed_spells.insert(admitted_object);
         }
+        if !payment.modes.is_empty() {
+            next.characteristics
+                .spell_chosen_mode_counts
+                .insert(admitted_object, payment.modes.len());
+        }
         if resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::Suspend)
             && current_spell.is_creature()
         {

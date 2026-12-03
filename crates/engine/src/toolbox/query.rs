@@ -53,6 +53,22 @@ pub enum PlayerSelector {
     },
     /// Ordered deduplicated union of multiple player selectors (e.g. "you and another target player").
     Union(Vec<PlayerSelector>),
+    /// Every player currently being attacked by a creature controlled by the resolving controller (CR 508.1).
+    AttackedByController,
+    /// Filter players produced by `base` to those holding the specified game-wide designation.
+    WithDesignation {
+        base: Box<PlayerSelector>,
+        designation: PlayerDesignation,
+    },
+}
+
+/// Game-wide player designation tested by [`PlayerSelector::WithDesignation`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerDesignation {
+    /// The player is the monarch (CR 724).
+    Monarch,
+    /// The player has the initiative (CR 725).
+    Initiative,
 }
 
 /// Player metric compared by [`PlayerSelector::StatExtremum`].
@@ -97,7 +113,9 @@ impl PlayerSelector {
                             if f.has_target_player() || f.uses_target_permanent()
                     )
             }
-            Self::DealtCombatDamageByNameThisGame { base, .. } => base.uses_target(),
+            Self::DealtCombatDamageByNameThisGame { base, .. }
+            | Self::WithDesignation { base, .. } => base.uses_target(),
+            Self::AttackedByController => false,
             Self::Union(sels) => sels.iter().any(Self::uses_target),
         }
     }
@@ -129,9 +147,9 @@ impl PlayerSelector {
                 }
                 Ok(())
             }
-            Self::DealtCombatDamageByNameThisGame { base, .. } => {
-                base.validate_vocabulary(vocabulary)
-            }
+            Self::DealtCombatDamageByNameThisGame { base, .. }
+            | Self::WithDesignation { base, .. } => base.validate_vocabulary(vocabulary),
+            Self::AttackedByController => Ok(()),
             Self::Union(sels) => {
                 for sel in sels {
                     sel.validate_vocabulary(vocabulary)?;

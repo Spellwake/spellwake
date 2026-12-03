@@ -1558,6 +1558,8 @@ pub enum FilterStatKind {
     Const(u8),
     /// Number of distinct colors of the object (CR 105.2; 0 for colorless, 1..=5 for colored).
     ColorCount,
+    /// `1` if the object's copiable definition is a modal spell (CR 700.2), else `0`.
+    IsModal,
 }
 
 /// Compositional, `Copy`-preserving right-hand-side value for [`DynamicStatBound`].

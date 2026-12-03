@@ -970,9 +970,11 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
                 collect_object_filter_bindings(filter, out);
             }
         }
-        PlayerSelector::DealtCombatDamageByNameThisGame { base, .. } => {
+        PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
+        | PlayerSelector::WithDesignation { base, .. } => {
             collect_player_selector_bindings(base, out);
         }
+        PlayerSelector::AttackedByController => {}
         PlayerSelector::Union(sels) => {
             for sel in sels {
                 collect_player_selector_bindings(sel, out);

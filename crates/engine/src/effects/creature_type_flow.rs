@@ -19,7 +19,7 @@ impl EffectWindow {
     ) -> Result<RulesInteger, EffectError> {
         self.resolve_value_expr_with_source(controller, expr, cursor, None)
     }
-    fn read_live_object_stat(
+    pub(super) fn read_live_object_stat(
         &self,
         id: ObjectId,
         live: &crate::characteristics::ObjectCharacteristics,
@@ -81,6 +81,13 @@ impl EffectWindow {
             ObjectStatKind::TotalToxic => {
                 Some(live.toxic_value.clone().unwrap_or_else(|| 0.into()))
             }
+            ObjectStatKind::ModesChosen => Some(RulesInteger::from_usize(
+                self.characteristics
+                    .spell_chosen_mode_counts
+                    .get(&id)
+                    .copied()
+                    .unwrap_or(0),
+            )),
             ObjectStatKind::SharedCardTypesWithSourceExiled
             | ObjectStatKind::SharedColorsWithSourceChosen
             | ObjectStatKind::ExcessDamageDealtThisResolution => Some(0.into()),
@@ -135,7 +142,8 @@ impl EffectWindow {
             | ObjectStatKind::TimesRegeneratedThisTurn
             | ObjectStatKind::SharedCardTypesWithSourceExiled
             | ObjectStatKind::SharedColorsWithSourceChosen
-            | ObjectStatKind::ExcessDamageDealtThisResolution => Some(0.into()),
+            | ObjectStatKind::ExcessDamageDealtThisResolution
+            | ObjectStatKind::ModesChosen => Some(0.into()),
             ObjectStatKind::TotalToxic => Some(lki.toxic_value.clone().unwrap_or_else(|| 0.into())),
         }
     }
@@ -257,6 +265,13 @@ impl EffectWindow {
             ObjectStatKind::TimesRegeneratedThisTurn => Some(RulesInteger::from(i64::from(
                 self.characteristics.regenerated_this_turn(app.object.id()),
             ))),
+            ObjectStatKind::ModesChosen => Some(RulesInteger::from_usize(
+                self.characteristics
+                    .spell_chosen_mode_counts
+                    .get(&app.object.id())
+                    .copied()
+                    .unwrap_or(0),
+            )),
             ObjectStatKind::TotalToxic
             | ObjectStatKind::SharedCardTypesWithSourceExiled
             | ObjectStatKind::SharedColorsWithSourceChosen
@@ -1778,6 +1793,13 @@ impl EffectWindow {
                                     .get(source_id)
                                     .map_or(0, |c| c.times_mutated()),
                             ),
+                            ObjectStatKind::ModesChosen => RulesInteger::from_usize(
+                                self.characteristics
+                                    .spell_chosen_mode_counts
+                                    .get(&source_id)
+                                    .copied()
+                                    .unwrap_or(0),
+                            ),
                             ObjectStatKind::TimesAttackedThisTurn => RulesInteger::from(i64::from(
                                 self.characteristics.times_attacked_this_turn(source_id),
                             )),
@@ -2000,6 +2022,13 @@ impl EffectWindow {
                             .unwrap_or_else(|| 0.into())),
                         ObjectStatKind::TimesRegeneratedThisTurn => Ok(RulesInteger::from(
                             i64::from(self.characteristics.regenerated_this_turn(id)),
+                        )),
+                        ObjectStatKind::ModesChosen => Ok(RulesInteger::from_usize(
+                            self.characteristics
+                                .spell_chosen_mode_counts
+                                .get(&id)
+                                .copied()
+                                .unwrap_or(0),
                         )),
                         ObjectStatKind::TotalToxic
                         | ObjectStatKind::SharedCardTypesWithSourceExiled

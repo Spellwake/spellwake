@@ -52,6 +52,7 @@ pub(in crate::effects) fn snapshot_stat(
         | ObjectStatKind::ManaSymbolsOfColor(_)
         | ObjectStatKind::TimesRegeneratedThisTurn
         | ObjectStatKind::TotalToxic
+        | ObjectStatKind::ModesChosen
         | ObjectStatKind::SharedCardTypesWithSourceExiled
         | ObjectStatKind::SharedColorsWithSourceChosen
         | ObjectStatKind::ExcessDamageDealtThisResolution => Some(RulesInteger::from(0)),
@@ -118,6 +119,7 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
         | ObjectStatKind::EntryChosenNumber
         | ObjectStatKind::TimesRegeneratedThisTurn
         | ObjectStatKind::TotalToxic
+        | ObjectStatKind::ModesChosen
         | ObjectStatKind::SharedCardTypesWithSourceExiled
         | ObjectStatKind::SharedColorsWithSourceChosen
         | ObjectStatKind::ExcessDamageDealtThisResolution => None,
@@ -744,6 +746,36 @@ impl EffectWindow {
                     }
                 }
                 return Ok(out);
+            }
+            PlayerSelector::AttackedByController => {
+                if let Some(combat) = self.combat.as_ref() {
+                    for attacker in combat.attackers() {
+                        if attacker.defending_planeswalker().is_none()
+                            && self
+                                .window
+                                .cards()
+                                .get(attacker.combatant().object())
+                                .is_some_and(|obj| obj.controller() == Some(controller))
+                            && !out.contains(&attacker.defender())
+                        {
+                            out.push(attacker.defender());
+                        }
+                    }
+                }
+                return Ok(out);
+            }
+            PlayerSelector::WithDesignation { base, designation } => {
+                let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;
+                let holder = match designation {
+                    crate::toolbox::PlayerDesignation::Monarch => self.characteristics.monarch,
+                    crate::toolbox::PlayerDesignation::Initiative => {
+                        self.characteristics.initiative
+                    }
+                };
+                return Ok(candidates
+                    .into_iter()
+                    .filter(|seat| holder == Some(*seat))
+                    .collect());
             }
             PlayerSelector::DealtCombatDamageByNameThisGame { base, source_name } => {
                 let candidates = self.eval_player_selector_at(controller, entry, base, cursor)?;

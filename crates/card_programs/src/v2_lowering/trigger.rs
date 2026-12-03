@@ -627,6 +627,20 @@ fn lower_triggered_ability_with_engine_guards(
         } else if self_in_exile && cond_spec.zone == TriggerZone::Battlefield {
             cond_spec.zone = TriggerZone::Exile;
         }
+        if matches!(
+            remaining_cond,
+            Some(v2::ConditionExpr::PlayerCheck {
+                player: v2::PlayerRef::You,
+                kind: v2::PlayerConditionKind::HasInitiativeOrAttackingHasInitiative,
+            })
+        ) && let Ok(gate) = lower_condition_expr(remaining_cond.unwrap(), ctx)
+        {
+            cond_spec.intervening_if = Some(match cond_spec.intervening_if.take() {
+                Some(existing) => EngineConditionExpr::and(existing, gate),
+                None => gate,
+            });
+            cond_spec.recheck_on_resolution = true;
+        }
         for rc in &extra_engine_conds {
             let gate = EngineConditionExpr::from_resolution(rc.clone());
             cond_spec.intervening_if = Some(match cond_spec.intervening_if.take() {
@@ -930,7 +944,17 @@ fn lower_triggered_body_inner(
             Some(Box::new(sb))
         };
         let mut options = Vec::with_capacity(modes.len());
+        let saved_moved = ctx.last_moved_binding;
+        let saved_unchosen = ctx.last_unchosen_binding;
+        let saved_hand = ctx.last_put_into_hand_binding;
+        let saved_ante = ctx.last_antecedent_is_source;
+        let saved_player = ctx.last_player_target;
         for m in modes {
+            ctx.last_moved_binding = saved_moved;
+            ctx.last_unchosen_binding = saved_unchosen;
+            ctx.last_put_into_hand_binding = saved_hand;
+            ctx.last_antecedent_is_source = saved_ante;
+            ctx.last_player_target = saved_player;
             let mut mb = lower_effect_body(&m.body, ctx)?;
             if mb.instructions.is_empty() || mb.triggered_modes().is_some() {
                 return Err(LoweringError::Unsupported(
@@ -942,6 +966,11 @@ fn lower_triggered_body_inner(
             }
             options.push(mb);
         }
+        ctx.last_moved_binding = saved_moved;
+        ctx.last_unchosen_binding = saved_unchosen;
+        ctx.last_put_into_hand_binding = saved_hand;
+        ctx.last_antecedent_is_source = saved_ante;
+        ctx.last_player_target = saved_player;
         return Ok(ExecutableBody::with_triggered_modes(TriggeredModes {
             minimum: modal_spec.min,
             maximum: modal_spec.max,

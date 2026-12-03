@@ -553,6 +553,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) end_step_casts: BTreeMap<ObjectId, crate::program::EndStepCast>,
     /// Cast provenance and mana-spent summary carried from spell resolution onto the battlefield permanent (CR 400.7a).
     pub(crate) cast_summaries: BTreeMap<ObjectId, crate::mana::CastManaSummary>,
+    /// Number of times modes were chosen when casting each modal stack spell (CR 700.2).
+    pub(crate) spell_chosen_mode_counts: BTreeMap<ObjectId, usize>,
     /// Ring temptation level (0..=4) per player (CR 701.52).
     pub(crate) ring_level: BTreeMap<SeatId, u8>,
     /// Current Ring-bearer creature per player (CR 701.52).
@@ -835,6 +837,7 @@ impl Default for CharacteristicState {
             prepared: BTreeSet::new(),
             end_step_casts: BTreeMap::new(),
             cast_summaries: BTreeMap::new(),
+            spell_chosen_mode_counts: BTreeMap::new(),
             ring_level: BTreeMap::new(),
             ring_bearer: BTreeMap::new(),
             initiative: None,

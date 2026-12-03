@@ -3304,7 +3304,14 @@ fn apply_predicates_to_clause(
                 )?;
             }
             v2::FilterPredicate::Modal => {
-                return Err(LoweringError::Unsupported("v2:filter:pred:modal"));
+                if clause.dynamic_stat_bound.is_some() {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:modal"));
+                }
+                clause.dynamic_stat_bound = Some(spellwake_engine::program::DynamicStatBound {
+                    stat: spellwake_engine::program::FilterStatKind::IsModal,
+                    op: Comparison::GreaterOrEqual,
+                    value: spellwake_engine::program::DynamicBoundValue::Const(1),
+                });
             }
             v2::FilterPredicate::SameController => {
                 if ctx.has_object_target

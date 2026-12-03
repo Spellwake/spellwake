@@ -73634,3 +73634,589 @@ fn qa_manual_w5_sunken_ruins_hybrid_filter_land_is_cr605_mana_ability() {
     assert_eq!(g.execution().mana(ALICE, ManaType::Blue), 1.into());
     assert_eq!(g.execution().mana(ALICE, ManaType::Black), 1.into());
 }
+
+#[test]
+fn wave_b36_riku_of_many_paths_modal_spell_modes_chosen_live_gameplay() {
+    let vocab = test_vocab();
+    let riku = compile_card(
+        &vocab,
+        "Riku of Many Paths",
+        "Legendary Creature — Human Wizard",
+        Some("{G}{U}{R}"),
+        Some(("3", "3")),
+        "Whenever you cast a modal spell, choose up to X, where X is the number of times you chose a mode for that spell —\n• Exile the top card of your library. Until the end of your next turn, you may play it.\n• Put a +1/+1 counter on Riku. It gains trample until end of turn.\n• Create a 1/1 blue Bird creature token with flying.",
+    );
+    let non_modal = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let modal_two = compile_card(
+        &vocab,
+        "Test Dual Command",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Choose two —\n• You gain 2 life.\n• Draw a card.\n• Scry 1.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: riku,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: non_modal,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: modal_two,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 5)],
+    );
+
+    // 1. Casting a non-modal spell must NOT trigger Riku of Many Paths.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert!(
+        g.pending_decision().is_none(),
+        "Casting a non-modal spell must not trigger Riku of Many Paths"
+    );
+    g = resolve_top(&g);
+
+    // 2. Casting a modal spell with 2 modes chosen MUST trigger Riku with dynamic_max == 2.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                modes: vec![
+                    spellwake_engine::mana::CastMode {
+                        mode: 0,
+                        target: None,
+                        targets: Vec::new(),
+                    },
+                    spellwake_engine::mana::CastMode {
+                        mode: 1,
+                        target: None,
+                        targets: Vec::new(),
+                    },
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    let pending = g
+        .pending_decision()
+        .expect("Riku must prompt for TriggerModesChoice when a modal spell is cast");
+    let RuleFrame::TriggerTarget(tt) = pending.frame() else {
+        panic!("expected TriggerTarget for Riku trigger");
+    };
+    let modal = tt.modal().expect("Riku trigger must be modal");
+    assert_eq!(modal.minimum, 0);
+    assert_eq!(
+        modal.maximum, 2,
+        "Riku dynamic_max must equal 2 (number of modes chosen for the triggering modal spell)"
+    );
+
+    // Reject choosing 3 modes when X = 2.
+    let too_many = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::TriggerModes(vec![
+                spellwake_engine::mana::CastMode {
+                    mode: 0,
+                    target: None,
+                    targets: Vec::new(),
+                },
+                spellwake_engine::mana::CastMode {
+                    mode: 1,
+                    target: None,
+                    targets: Vec::new(),
+                },
+                spellwake_engine::mana::CastMode {
+                    mode: 2,
+                    target: None,
+                    targets: Vec::new(),
+                },
+            ]),
+        },
+    });
+    assert!(
+        too_many.is_err(),
+        "Choosing 3 modes for Riku when X = 2 must be rejected"
+    );
+
+    // Choose modes 1 (+1/+1 counter + trample on Riku) and 2 (1/1 blue Bird token with flying).
+    g = reply(
+        &g,
+        DecisionReply::TriggerModes(vec![
+            spellwake_engine::mana::CastMode {
+                mode: 1,
+                target: None,
+                targets: Vec::new(),
+            },
+            spellwake_engine::mana::CastMode {
+                mode: 2,
+                target: None,
+                targets: Vec::new(),
+            },
+        ]),
+    );
+    // Resolve Riku's trigger (top of stack).
+    g = resolve_top(&g);
+
+    let riku_obj = object(&g, 1);
+    assert_eq!(
+        g.execution().counters_of_kind(
+            riku_obj.id(),
+            spellwake_engine::effects::CounterKind::PlusOne
+        ),
+        spellwake_contracts::RulesInteger::from(1),
+        "Mode 2 must put a +1/+1 counter on Riku"
+    );
+    let riku_chars = g
+        .execution()
+        .current_characteristics(riku_obj.id())
+        .expect("chars")
+        .expect("Riku on battlefield");
+    assert!(
+        riku_chars
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Trample),
+        "Mode 2 must grant Riku trample until end of turn"
+    );
+    let birds: Vec<_> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield)
+        .filter(|o| {
+            o.controller() == Some(ALICE)
+                && o.id() != riku_obj.id()
+                && g.execution()
+                    .current_characteristics(o.id())
+                    .ok()
+                    .flatten()
+                    .is_some_and(|c| {
+                        c.keywords
+                            .contains(&spellwake_engine::characteristics::KeywordAbility::Flying)
+                    })
+        })
+        .collect();
+    assert_eq!(
+        birds.len(),
+        1,
+        "Mode 3 must create a 1/1 blue Bird token with flying"
+    );
+}
+
+#[test]
+fn wave_b36_undercellar_sweep_initiative_attacking_live_gameplay() {
+    let vocab = test_vocab();
+    let sweep = compile_card(
+        &vocab,
+        "Undercellar Sweep",
+        "Enchantment",
+        Some("{3}{W}{B}"),
+        None,
+        "When this enchantment enters, you take the initiative.\nWhenever you attack, if you or a player you're attacking has the initiative, you create two 1/1 white Soldier creature tokens that are tapped and attacking.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let take_init = compile_card(
+        &vocab,
+        "Initiative Taker",
+        "Sorcery",
+        Some("{0}"),
+        None,
+        "You take the initiative.",
+    );
+
+    // Case 1: Neither player has the initiative -> attacking must NOT trigger Undercellar Sweep.
+    let mut g1 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sweep.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ],
+        &[],
+    );
+    while !matches!(
+        g1.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::Combat(_))
+    ) {
+        g1 = pass(&g1);
+    }
+    let bear_id = object(&g1, 2).id();
+    g1 = reply(
+        &g1,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert!(
+        g1.execution().window().entries().is_empty(),
+        "Attacking when neither you nor the attacked player has the initiative must not trigger Undercellar Sweep"
+    );
+
+    // Case 2: Bob (the player Alice is attacking) has the initiative -> attacking Bob MUST create 2 tapped and attacking Soldiers.
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sweep,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: take_init,
+            },
+        ],
+        &[(BOB, ManaType::White, 1)],
+        2,
+    );
+    // Advance to Bob's PrecombatMain so Bob casts Initiative Taker.
+    while !(g2.execution().window().active_player() == BOB
+        && g2.turn().expect("turn").position().step == Step::PrecombatMain
+        && g2.pending_decision().is_none())
+    {
+        if matches!(
+            g2.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g2 = reply(&g2, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+    g2 = advance(
+        &g2,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 3).id(),
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    // Drain any Undercity room 1 trigger (Secret Entrance).
+    while !g2.execution().window().entries().is_empty() || g2.pending_decision().is_some() {
+        if g2.pending_decision().is_some() {
+            g2 = reply(
+                &g2,
+                DecisionReply::LibraryTop(LibraryTopReply::Search { selected: None }),
+            );
+        } else {
+            g2 = resolve_top(&g2);
+        }
+    }
+    // Advance to Alice's next DeclareAttackers step.
+    while !(g2.execution().window().active_player() == ALICE
+        && matches!(
+            g2.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ))
+    {
+        if matches!(
+            g2.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g2 = reply(&g2, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+    let bear2_id = object(&g2, 2).id();
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear2_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert_eq!(
+        g2.execution().window().entries().len(),
+        1,
+        "Attacking a player who has the initiative must trigger Undercellar Sweep"
+    );
+    g2 = resolve_top(&g2);
+    if let Some(RuleFrame::TimestampOrder(order)) = g2.pending_decision().map(|d| d.frame()) {
+        let members = order.members().iter().map(|m| m.member).collect();
+        g2 = reply(&g2, DecisionReply::TimestampOrder(members));
+    }
+    let soldiers: Vec<_> = g2
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield)
+        .filter(|o| {
+            o.controller() == Some(ALICE)
+                && o.id() != object(&g2, 1).id()
+                && o.id() != bear2_id
+                && o.tapped() == Some(true)
+        })
+        .collect();
+    assert_eq!(
+        soldiers.len(),
+        2,
+        "Undercellar Sweep must create two tapped attacking 1/1 white Soldier tokens"
+    );
+}
+
+#[test]
+fn wave_b36_elkin_lair_delayed_unplayed_exile_cleanup_live_gameplay() {
+    let vocab = test_vocab();
+    let lair = compile_card(
+        &vocab,
+        "Elkin Lair",
+        "World Enchantment",
+        Some("{3}{R}"),
+        None,
+        "At the beginning of each player's upkeep, that player exiles a card at random from their hand. The player may play that card this turn. At the beginning of the next end step, if the player hasn't played the card, they put it into their graveyard.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Ornithopter",
+        "Creature — Bear",
+        Some("{0}"),
+        Some(("0", "2")),
+        "Flying",
+    );
+
+    // Branch A: Bob does NOT play the exiled card on his turn -> delayed end-step trigger moves it to Bob's graveyard.
+    let mut g1 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lair.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 4)],
+    );
+    g1 = advance(
+        &g1,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g1, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g1 = resolve_top(&g1);
+    assert_eq!(object(&g1, 1).zone(), ObjectZone::Battlefield);
+    // Advance to Bob's Upkeep so Elkin Lair triggers for Bob.
+    while !(g1.execution().window().active_player() == BOB
+        && g1.turn().expect("turn").position().step == Step::Upkeep)
+    {
+        if matches!(
+            g1.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g1 = reply(&g1, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g1 = pass(&g1);
+        }
+    }
+    assert_eq!(
+        g1.execution().window().entries().len(),
+        1,
+        "Elkin Lair must trigger at the beginning of Bob's upkeep"
+    );
+    g1 = resolve_top(&g1);
+    assert_eq!(
+        object(&g1, 2).zone(),
+        ObjectZone::Exile,
+        "Elkin Lair upkeep trigger must exile the card from Bob's hand"
+    );
+    // Advance to Bob's End step without playing the card.
+    while !(g1.execution().window().active_player() == BOB
+        && g1.turn().expect("turn").position().step == Step::End)
+    {
+        if matches!(
+            g1.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g1 = reply(&g1, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g1 = pass(&g1);
+        }
+    }
+    assert_eq!(
+        g1.execution().window().entries().len(),
+        1,
+        "Elkin Lair delayed end-step trigger must fire at the next end step"
+    );
+    g1 = resolve_top(&g1);
+    assert_eq!(
+        object(&g1, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "If the player did not play the exiled card, Elkin Lair must put it into their graveyard"
+    );
+
+    // Branch B: Bob DOES play the exiled card during his main phase -> delayed end-step trigger leaves it on the battlefield.
+    let mut g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lair,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 4), (BOB, ManaType::Green, 2)],
+    );
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    while !(g2.execution().window().active_player() == BOB
+        && g2.turn().expect("turn").position().step == Step::Upkeep)
+    {
+        if matches!(
+            g2.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g2 = reply(&g2, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+    g2 = resolve_top(&g2);
+    assert_eq!(object(&g2, 2).zone(), ObjectZone::Exile);
+    while !(g2.execution().window().active_player() == BOB
+        && g2.turn().expect("turn").position().step == Step::PrecombatMain
+        && g2.pending_decision().is_none())
+    {
+        g2 = pass(&g2);
+    }
+    g2 = advance(
+        &g2,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 2).id(),
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Battlefield,
+        "Bob must be able to cast the exiled card using Elkin Lair's play permission"
+    );
+    while !(g2.execution().window().active_player() == BOB
+        && g2.turn().expect("turn").position().step == Step::End)
+    {
+        if matches!(
+            g2.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g2 = reply(&g2, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+    if !g2.execution().window().entries().is_empty() {
+        g2 = resolve_top(&g2);
+    }
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Battlefield,
+        "Because Bob played the exiled card, Elkin Lair's delayed end-step trigger must NOT put it into his graveyard"
+    );
+}
