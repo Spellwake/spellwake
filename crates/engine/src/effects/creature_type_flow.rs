@@ -4820,15 +4820,24 @@ impl EffectWindow {
                     }
                 }
                 EventValueKind::PaidAlternative => {
-                    let paid = if let Some(entry) = self.window.resolving() {
-                        entry.paid_conditional_cost()
-                    } else if let Some(src_id) = explicit_source {
-                        self.characteristics
-                            .paid_alternative_objects
-                            .contains(&src_id)
-                    } else {
-                        false
-                    };
+                    let src_id = explicit_source.or_else(|| {
+                        self.window.resolving().and_then(|e| match e.kind() {
+                            StackKind::CardSpell(id) => Some(*id),
+                            StackKind::ActivatedAbility { source, .. }
+                            | StackKind::TriggeredAbility { source, .. } => Some(source.id()),
+                            _ => None,
+                        })
+                    });
+                    let paid = self.window.resolving().is_some_and(|entry| {
+                        entry.paid_conditional_cost() || entry.cast_summary().paid_alternative
+                    }) || src_id.is_some_and(|id| {
+                        self.characteristics.paid_alternative_objects.contains(&id)
+                            || self
+                                .characteristics
+                                .cast_summaries
+                                .get(&id)
+                                .is_some_and(|s| s.paid_alternative)
+                    });
                     Ok(i64::from(paid).into())
                 }
                 EventValueKind::Bargained => {

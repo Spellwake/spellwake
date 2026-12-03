@@ -3372,13 +3372,46 @@ impl EffectWindow {
                         if let Some(band) = bands.iter().find(|b| {
                             final_result_int >= RulesInteger::from(i64::from(b.min))
                                 && final_result_int <= RulesInteger::from(i64::from(b.max))
-                        }) && !band.body.instructions.is_empty()
+                        }) && (!band.body.instructions.is_empty() || band.roll_again.is_some())
                         {
-                            self.splice_replacing_current(
-                                entry.id(),
-                                index,
-                                &band.body.instructions,
-                            )?;
+                            let mut spliced = band.body.instructions.clone();
+                            if let Some(optional) = band.roll_again {
+                                let repeat_roll = Instruction::MutatePlayer(spec.clone());
+                                if optional {
+                                    spliced.push(Instruction::PromptChoice(Box::new(
+                                        crate::toolbox::PromptChoiceSpec {
+                                            chooser: spec.players.clone(),
+                                            domain: crate::toolbox::PromptDomain::Options {
+                                                labels: vec![
+                                                    "Roll again".to_owned(),
+                                                    "Decline".to_owned(),
+                                                ],
+                                                min: 1,
+                                                max: 1,
+                                                allow_repeat: false,
+                                                secret: false,
+                                                exclude_used_on_source: false,
+                                                dynamic_count: None,
+                                            },
+                                            category: crate::toolbox::ChoiceCategory::Generic,
+                                            bind_to: crate::toolbox::BindingId(0),
+                                            bind_unchosen: None,
+                                            tag_partition: None,
+                                            auto_resolve_trivial: false,
+                                            option_branches: vec![
+                                                ExecutableBody::new(
+                                                    BodyTarget::None,
+                                                    vec![repeat_roll],
+                                                ),
+                                                ExecutableBody::new(BodyTarget::None, Vec::new()),
+                                            ],
+                                        },
+                                    )));
+                                } else {
+                                    spliced.push(repeat_roll);
+                                }
+                            }
+                            self.splice_replacing_current(entry.id(), index, &spliced)?;
                             return Ok(StepOutcome::Continue);
                         }
                         self.advance_instruction()?;

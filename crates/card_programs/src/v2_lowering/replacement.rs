@@ -1525,6 +1525,28 @@ fn lower_replacement_with_condition(
                     }
                     return Ok(());
                 }
+                // CR 603.4 / CR 702.138a: "When it enters this way, <effects>" emitted as
+                // `ConditionalEnters { condition, inner: AsEnters([ReflexiveTrigger(body)]) }`
+                // (e.g. Pharika's Spawn escape ETB trigger).
+                if let [v2::Effect::ReflexiveTrigger(trigger_body)] = effects.as_slice() {
+                    let etb_spec = v2::TriggerSpec {
+                        events: vec![v2::TriggerEvent::ZoneChange {
+                            from: None,
+                            exclude_from: None,
+                            to: Some(v2::ZoneKind::Battlefield),
+                            subject: v2::SubjectRef::SelfObject,
+                        }],
+                        intervening_if: Some(cond.clone()),
+                    };
+                    let triggers = crate::v2_lowering::trigger::lower_triggered_ability(
+                        &etb_spec,
+                        trigger_body,
+                        false,
+                        ctx,
+                    )?;
+                    program.triggered.extend(triggers);
+                    return Ok(());
+                }
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-conditional-as-enters",
                 ));
