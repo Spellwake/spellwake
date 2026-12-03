@@ -3844,6 +3844,45 @@ impl EffectWindow {
             {
                 return Err(EffectError::ActivationConditionNotMet);
             }
+            ActivationRestriction::MaxPerTurnValue(expr) => {
+                let limit = if expr.is_world_evaluable() {
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: turn.map(|t| t.position().step).or(self.current_step),
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: actor,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    crate::characteristics::eval_world_value_expr(&ctx, expr)
+                } else {
+                    self.resolve_value_expr_with_source(
+                        actor,
+                        expr,
+                        self.resolution_cursor(),
+                        Some(source),
+                    )?
+                };
+                let used = RulesInteger::from(i64::from(
+                    self.activated_this_turn
+                        .get(exhausted_id)
+                        .copied()
+                        .unwrap_or(0),
+                ));
+                if !limit.is_positive() || used >= limit {
+                    return Err(EffectError::ActivationConditionNotMet);
+                }
+            }
             ActivationRestriction::Sorcery => validate_main_phase(&self.window, turn, actor)?,
             ActivationRestriction::DuringYourTurn if self.window.active_player() != actor => {
                 return Err(TimingError::NotActivePlayer.into());

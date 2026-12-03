@@ -3783,9 +3783,20 @@ fn lower_player_mutation_inner(
             "v2:stage4c:player-mutation-pay-cost-any-time-as-instant",
         )),
         v2::PlayerMutation::ActivateLoyaltyAsThoughUnactivated(_) => {
-            Err(LoweringError::Unsupported(
-                "v2:stage4c:player-mutation-activate-loyalty-as-though-unactivated",
-            ))
+            if !matches!(duration, v2::Duration::UntilEndOfTurn) {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-activate-loyalty-as-though-unactivated",
+                ));
+            }
+            let players = effect::lower_player_selector(player, acc, ctx)?;
+            acc.instructions
+                .push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    players,
+                    EnginePlayerMutation::TurnFlow(
+                        spellwake_engine::toolbox::TurnFlowOp::AdditionalLoyaltyActivation,
+                    ),
+                ))));
+            Ok(())
         }
         v2::PlayerMutation::PaySuspendCostInsteadOfManaCost => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-pay-suspend-cost-instead-of-mana-cost",

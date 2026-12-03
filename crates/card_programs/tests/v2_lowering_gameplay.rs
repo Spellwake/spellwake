@@ -66961,3 +66961,630 @@ fn qa_manual_w3_blood_hustler_commits_crime_on_targeted_ability() {
     assert_eq!(life(&g, ALICE), 21.into());
     assert_eq!(life(&g, BOB), 19.into());
 }
+
+#[test]
+fn wave_c35_dynamic_per_turn_activation_limit_withering_wisps() {
+    let vocab = test_vocab();
+    let wisps = compile_card(
+        &vocab,
+        "Withering Wisps",
+        "Enchantment",
+        Some("{1}{B}{B}"),
+        None,
+        "At the beginning of the end step, if no creatures are on the battlefield, sacrifice this enchantment.\n{B}: This enchantment deals 1 damage to each creature and each player. Activate no more times each turn than the number of snow Swamps you control.",
+    );
+    assert_eq!(
+        wisps.triggered.len(),
+        1,
+        "Withering Wisps must have 1 end-step sacrifice trigger"
+    );
+    assert_eq!(
+        wisps.activated.len(),
+        1,
+        "Withering Wisps must have 1 activated ability"
+    );
+    assert!(
+        wisps.mana.is_empty(),
+        "Withering Wisps must not have mana abilities"
+    );
+    let act_id = wisps.activated[0].id;
+    assert!(
+        matches!(
+            wisps.activation_tables.restrictions.get(&act_id),
+            Some(spellwake_engine::activated::ActivationRestriction::MaxPerTurnValue(_))
+        ),
+        "Withering Wisps activated ability must carry MaxPerTurnValue restriction"
+    );
+
+    let snow_swamp = compile_card(
+        &vocab,
+        "Snow-Covered Swamp",
+        "Basic Snow Land — Swamp",
+        None,
+        None,
+        "",
+    );
+    let regular_swamp = compile_card(&vocab, "Swamp", "Basic Land — Swamp", None, None, "");
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Scenario A: 1 Snow-Covered Swamp + 1 regular Swamp -> limit is 1 activation this turn.
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wisps.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: snow_swamp,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: regular_swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Black, 3)],
+    );
+
+    // 1st activation succeeds and deals 1 damage to each creature and each player.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 1).id(),
+            ability: act_id,
+            payment: pay_mana(&[(ManaType::Black, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().life_total(ALICE),
+        Some(&19.into()),
+        "Alice must take 1 damage"
+    );
+    assert_eq!(
+        g.execution().life_total(BOB),
+        Some(&19.into()),
+        "Bob must take 1 damage"
+    );
+
+    // 2nd activation in the same turn must be rejected because Alice controls only 1 snow Swamp.
+    let err = g
+        .advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateUntargetedAbility {
+                source: object(&g, 1).id(),
+                ability: act_id,
+                payment: pay_mana(&[(ManaType::Black, 1)]),
+            },
+        })
+        .expect_err("2nd activation must exceed snow Swamp count of 1");
+    assert!(
+        format!("{err:?}").contains("ActivationConditionNotMet"),
+        "expected ActivationConditionNotMet, got {err:?}"
+    );
+
+    // Scenario B: 0 Snow-Covered Swamps (only a regular Swamp) -> even 1st activation is rejected.
+    let g_zero = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wisps,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: regular_swamp,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 2)],
+    );
+    let err_zero = g_zero
+        .advance(GameInput {
+            basis: g_zero.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateUntargetedAbility {
+                source: object(&g_zero, 1).id(),
+                ability: act_id,
+                payment: pay_mana(&[(ManaType::Black, 1)]),
+            },
+        })
+        .expect_err("activation with 0 snow Swamps must be rejected");
+    assert!(
+        format!("{err_zero:?}").contains("ActivationConditionNotMet"),
+        "expected ActivationConditionNotMet with 0 snow Swamps, got {err_zero:?}"
+    );
+}
+
+#[test]
+fn wave_c35_additional_loyalty_activations_the_chain_veil() {
+    let vocab = test_vocab();
+    let chain_veil = compile_card(
+        &vocab,
+        "The Chain Veil",
+        "Legendary Artifact",
+        Some("{4}"),
+        None,
+        "At the beginning of your end step, if you didn't activate a loyalty ability of a planeswalker this turn, you lose 2 life.\n{4}, {T}: For each planeswalker you control, you may activate one of its loyalty abilities once this turn as though none of its loyalty abilities have been activated this turn.",
+    );
+    assert_eq!(
+        chain_veil.triggered.len(),
+        1,
+        "The Chain Veil must have 1 end-step trigger"
+    );
+    assert_eq!(
+        chain_veil.activated.len(),
+        1,
+        "The Chain Veil must have 1 activated ability"
+    );
+    assert!(
+        chain_veil.activated[0].body.instructions.iter().any(|ins| {
+            matches!(
+                ins,
+                spellwake_engine::program::Instruction::MutatePlayer(spec)
+                    if matches!(
+                        spec.op,
+                        spellwake_engine::toolbox::PlayerMutation::TurnFlow(
+                            spellwake_engine::toolbox::TurnFlowOp::AdditionalLoyaltyActivation
+                        )
+                    )
+            )
+        }),
+        "The Chain Veil must lower to TurnFlowOp::AdditionalLoyaltyActivation"
+    );
+
+    let walker_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000c351".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000c351".to_string()),
+        name: "Test Walker".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Test Walker".to_string(),
+            type_line: Some("Legendary Planeswalker — Jace".to_string()),
+            oracle_text: Some("+1: Draw a card.".to_string()),
+            mana_cost: Some("{2}{U}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let walker_inv = spellwake_content::Inventory::single_custom(
+        walker_card,
+        vec![Some("3".to_string())],
+        vec![None],
+        None,
+        vec!["U".to_string()],
+    );
+    let walker = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &walker_inv.cards[0],
+        Some(&walker_inv),
+        &vocab,
+        true,
+    )
+    .expect("compile Test Walker");
+    walker.validate(&vocab).expect("validate Test Walker");
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: chain_veil,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: walker,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 6)],
+    );
+
+    // Cast Test Walker so it enters the battlefield with 3 starting loyalty counters.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let veil_act_id = first_activated_id(&g, 1);
+    let walker_act_id = first_activated_id(&g, 2);
+    let walker_id = object(&g, 2).id();
+    assert_eq!(
+        g.execution().loyalty_counters().get(&walker_id).cloned(),
+        Some(3.into()),
+        "Test Walker must enter with 3 starting loyalty"
+    );
+
+    // 1st loyalty activation succeeds (+1 loyalty, draws 1 card).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: walker_id,
+            ability: walker_act_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().loyalty_counters().get(&walker_id).cloned(),
+        Some(4.into()),
+        "walker must have 4 loyalty after 1st activation"
+    );
+
+    // 2nd loyalty activation before The Chain Veil must be rejected.
+    let err_before = g
+        .advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateUntargetedAbility {
+                source: walker_id,
+                ability: walker_act_id,
+                payment: None,
+            },
+        })
+        .expect_err("2nd loyalty activation before The Chain Veil must be rejected");
+    assert!(
+        format!("{err_before:?}").contains("LoyaltyAlreadyActivated"),
+        "expected LoyaltyAlreadyActivated, got {err_before:?}"
+    );
+
+    // Activate The Chain Veil ({4}, {T}) and resolve it.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 1).id(),
+            ability: veil_act_id,
+            payment: pay_mana(&[(ManaType::Colourless, 4)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // 2nd loyalty activation now succeeds (+1 more loyalty, draws 2nd card).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: walker_id,
+            ability: walker_act_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().loyalty_counters().get(&walker_id).cloned(),
+        Some(5.into()),
+        "walker must have 5 loyalty after 2nd activation enabled by The Chain Veil"
+    );
+
+    // 3rd loyalty activation in the same turn must still be rejected.
+    let err_third = g
+        .advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateUntargetedAbility {
+                source: walker_id,
+                ability: walker_act_id,
+                payment: None,
+            },
+        })
+        .expect_err("3rd loyalty activation must be rejected");
+    assert!(
+        format!("{err_third:?}").contains("LoyaltyAlreadyActivated"),
+        "expected LoyaltyAlreadyActivated on 3rd activation, got {err_third:?}"
+    );
+}
+
+#[test]
+fn wave_c35_two_characteristic_land_type_replacement_vision_charm() {
+    let vocab = test_vocab();
+    let vision_charm = compile_card(
+        &vocab,
+        "Vision Charm",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Choose one —\n• Target player mills four cards.\n• Choose a land type and a basic land type. Each land of the first chosen type becomes the second chosen type until end of turn.\n• Target artifact phases out.",
+    );
+    let spellwake_engine::program::ProgramKind::Spell(spell) = &vision_charm.kind else {
+        panic!("Vision Charm must be a spell");
+    };
+    let modes = spell.modes.as_ref().expect("Vision Charm must be modal");
+    assert_eq!(
+        modes.additional.len() + 1,
+        3,
+        "Vision Charm must have 3 modes"
+    );
+
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let mountain = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: vision_charm,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+    );
+
+    // Cast Vision Charm choosing Mode 2 (index 1: land type replacement).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                modes: vec![spellwake_engine::mana::CastMode {
+                    mode: 1,
+                    target: None,
+                    targets: Vec::new(),
+                }],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Prompt 1: Choose first land type (Forest).
+    assert!(
+        g.pending_decision().is_some(),
+        "Vision Charm mode 2 must prompt for first land type"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::BasicLandType(
+            spellwake_engine::land::LandType::Forest,
+        )),
+    );
+
+    // Prompt 2: Choose second basic land type (Island).
+    assert!(
+        g.pending_decision().is_some(),
+        "Vision Charm mode 2 must prompt for second basic land type"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::BasicLandType(
+            spellwake_engine::land::LandType::Island,
+        )),
+    );
+
+    // Both Forests must now be Islands (CR 305.7: lose Forest, gain Island).
+    for cid in [2u64, 3u64] {
+        let ch = g
+            .execution()
+            .current_characteristics(object(&g, cid).id())
+            .expect("chars")
+            .expect("land present");
+        assert!(
+            ch.current_land_subtypes
+                .contains(&spellwake_engine::land::LandType::Island),
+            "Forest (CardId {cid}) must become an Island"
+        );
+        assert!(
+            !ch.current_land_subtypes
+                .contains(&spellwake_engine::land::LandType::Forest),
+            "Forest (CardId {cid}) must lose Forest subtype per CR 305.7"
+        );
+    }
+
+    // Mountain must remain unchanged.
+    let mtn = g
+        .execution()
+        .current_characteristics(object(&g, 4).id())
+        .expect("chars")
+        .expect("mountain present");
+    assert!(
+        mtn.current_land_subtypes
+            .contains(&spellwake_engine::land::LandType::Mountain),
+        "Mountain must remain a Mountain"
+    );
+    assert!(
+        !mtn.current_land_subtypes
+            .contains(&spellwake_engine::land::LandType::Island),
+        "Mountain must not become an Island"
+    );
+}
+
+#[test]
+fn wave_c35_per_die_result_and_table_dispatch_celebr_8000() {
+    use spellwake_engine::characteristics::KeywordAbility;
+
+    let vocab = test_vocab();
+    let celebr = compile_card(
+        &vocab,
+        "Celebr-8000",
+        "Artifact Creature — Clown Robot",
+        Some("{5}"),
+        Some(("2", "2")),
+        "At the beginning of combat on your turn, roll two six-sided dice. For each result of 1, this creature gets +1/+1 until end of turn. For each other result, it gains the indicated ability until end of turn. If you rolled doubles, it also gains double strike until end of turn.\n• 2 — menace\n• 3 — vigilance\n• 4 — lifelink\n• 5 — flying\n• 6 — indestructible",
+    );
+    assert_eq!(
+        celebr.triggered.len(),
+        1,
+        "Celebr-8000 must have 1 beginning-of-combat trigger"
+    );
+
+    // Case A: Roll [1, 5] (entropy bytes 0, 4 -> (0%6)+1 = 1, (4%6)+1 = 5; not doubles).
+    // Expect +1/+1 (3/3), Flying, NO DoubleStrike, NO Indestructible.
+    let mut g_mixed = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: celebr.clone(),
+        }],
+        &[],
+        vec![0, 4, 0, 0],
+    );
+    // Advance from PrecombatMain to BeginningCombat so Celebr-8000 triggers.
+    g_mixed = pass(&g_mixed);
+    g_mixed = pass(&g_mixed);
+    assert_eq!(
+        g_mixed.turn().expect("turn").position().step,
+        Step::BeginningCombat
+    );
+    g_mixed = resolve_top(&g_mixed);
+    let ch_mixed = g_mixed
+        .execution()
+        .current_characteristics(object(&g_mixed, 1).id())
+        .expect("chars")
+        .expect("celebr present");
+    let pt_mixed = ch_mixed.power_toughness.as_ref().expect("celebr P/T");
+    assert_eq!(
+        (
+            pt_mixed.derived.power.clone(),
+            pt_mixed.derived.toughness.clone()
+        ),
+        (3.into(), 3.into()),
+        "rolling one 1 must give +1/+1 (3/3)"
+    );
+    assert!(
+        ch_mixed.has_keyword(KeywordAbility::Flying),
+        "rolling a 5 must grant Flying"
+    );
+    assert!(
+        !ch_mixed.has_keyword(KeywordAbility::DoubleStrike),
+        "non-doubles roll [1, 5] must not grant DoubleStrike"
+    );
+    assert!(
+        !ch_mixed.has_keyword(KeywordAbility::Indestructible),
+        "roll [1, 5] must not grant Indestructible"
+    );
+
+    // Case B: Roll [6, 6] (entropy bytes 5, 5 -> doubles!).
+    // Expect base 2/2 (no 1 rolled), Indestructible, AND DoubleStrike.
+    let mut g_doubles = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: celebr,
+        }],
+        &[],
+        vec![5, 5, 0, 0],
+    );
+    g_doubles = pass(&g_doubles);
+    g_doubles = pass(&g_doubles);
+    assert_eq!(
+        g_doubles.turn().expect("turn").position().step,
+        Step::BeginningCombat
+    );
+    g_doubles = resolve_top(&g_doubles);
+    let ch_doubles = g_doubles
+        .execution()
+        .current_characteristics(object(&g_doubles, 1).id())
+        .expect("chars")
+        .expect("celebr present");
+    let pt_doubles = ch_doubles.power_toughness.as_ref().expect("celebr P/T");
+    assert_eq!(
+        (
+            pt_doubles.derived.power.clone(),
+            pt_doubles.derived.toughness.clone()
+        ),
+        (2.into(), 2.into()),
+        "rolling [6, 6] (no 1s) must leave P/T at 2/2"
+    );
+    assert!(
+        ch_doubles.has_keyword(KeywordAbility::Indestructible),
+        "rolling a 6 must grant Indestructible"
+    );
+    assert!(
+        ch_doubles.has_keyword(KeywordAbility::DoubleStrike),
+        "rolling doubles [6, 6] must grant DoubleStrike"
+    );
+}

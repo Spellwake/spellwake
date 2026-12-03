@@ -2784,6 +2784,15 @@ impl EffectWindow {
                                 crate::toolbox::StateTrackValue::Int(RulesInteger::from_usize(cnt)),
                             );
                         }
+                        let distinct_count = rolls.iter().copied().collect::<BTreeSet<u16>>().len();
+                        let rolled_doubles =
+                            i64::from(rolls.len() >= 2 && distinct_count < rolls.len());
+                        self.state_tracks.set(
+                            crate::toolbox::StateTrackKey::Global("last_roll_doubles".to_owned()),
+                            crate::toolbox::StateTrackValue::Int(RulesInteger::from(
+                                rolled_doubles,
+                            )),
+                        );
                         for (idx, &r) in rolls.iter().enumerate() {
                             self.state_tracks.set(
                                 crate::toolbox::StateTrackKey::Global(format!(
@@ -2849,8 +2858,6 @@ impl EffectWindow {
                             crate::toolbox::StateTrackValue::Int(final_result_int.clone()),
                         );
                         if let Some(cur) = self.resolution_cursor_mut() {
-                            let distinct_count =
-                                rolls.iter().copied().collect::<BTreeSet<u16>>().len();
                             cur.results.die_roll_ready = false;
                             cur.results.last_die_rolls.clear();
                             cur.results.last_die_roll = Some(final_result_int.clone());

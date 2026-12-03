@@ -41,6 +41,9 @@ pub enum ActivationRestriction {
     DuringYourTurn,
     /// Activate at most `n` times each turn (CR 602.5b). `MaxPerTurn(1)` is once each turn.
     MaxPerTurn(u8),
+    /// Activate at most as many times each turn as a dynamically evaluated value expression
+    /// (CR 602.5b, e.g. Withering Wisps).
+    MaxPerTurnValue(Box<crate::program::ValueExpr>),
     /// CR 702.180 Exhaust: activate each exhaust ability only once per permanent instance.
     Exhaust,
     /// CR 702.193. Activate once; reduce the mana cost if this permanent entered this turn.
@@ -90,7 +93,11 @@ impl ActivationRestriction {
     /// Whether this restriction imposes any per-turn activation cap.
     #[must_use]
     pub fn has_turn_activation_cap(&self) -> bool {
-        self.max_per_turn().is_some()
+        match self {
+            Self::Boast | Self::MaxPerTurn(_) | Self::MaxPerTurnValue(_) => true,
+            Self::All(items) => items.iter().any(Self::has_turn_activation_cap),
+            _ => false,
+        }
     }
 
     /// Whether this restriction imposes a once-per-turn activation cap.
@@ -190,6 +197,9 @@ impl ActivationRestriction {
     ) -> Result<(), crate::program::DefinitionError> {
         match self {
             Self::MaxPerTurn(0) => Err(crate::program::DefinitionError::InvalidInstruction),
+            Self::MaxPerTurnValue(expr) => expr
+                .validate_vocabulary(vocabulary)
+                .map_err(|_| crate::program::DefinitionError::InvalidInstruction),
             Self::Condition(cond) => cond.validate_in_context(
                 crate::program::BodyContext::Activated {
                     named_counter_cost: false,
