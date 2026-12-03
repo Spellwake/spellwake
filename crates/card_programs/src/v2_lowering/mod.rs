@@ -11125,4 +11125,32 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             }
         }
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_b34_corpus_unlocks() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = ["Scythe Specter", "Stronghold Gambit"];
+        for name in names {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let debug_repr = format!("{prog:?}");
+            assert!(
+                debug_repr.contains("append_bindings: true"),
+                "{name}: expected multi-player ZoneOp to accumulate bindings with append_bindings: true"
+            );
+            assert!(
+                debug_repr.contains("BoundFiltered"),
+                "{name}: expected prior-batch extremum filtering via BoundFiltered"
+            );
+        }
+    }
 }

@@ -69781,3 +69781,382 @@ fn wave_a32_akiri_unattach_from_host_and_grant_indestructible() {
         "Akiri itself must remain untapped and without Indestructible"
     );
 }
+
+#[test]
+fn wave_b34_scythe_specter_prior_batch_greatest_mv_discard_and_life_loss() {
+    let vocab = test_vocab();
+    let specter = compile_card(
+        &vocab,
+        "Scythe Specter",
+        "Creature — Spirit",
+        Some("{4}{B}{B}"),
+        Some(("4", "4")),
+        "Flying\nWhenever this creature deals combat damage to a player, each opponent discards a card. Each player who discarded a card with the greatest mana value among cards discarded this way loses life equal to that mana value.",
+    );
+    let big_spell = compile_card(
+        &vocab,
+        "Air Elemental",
+        "Creature — Elemental",
+        Some("{3}{U}{U}"),
+        Some(("4", "4")),
+        "Flying",
+    );
+    let small_spell = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: specter,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: big_spell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: small_spell,
+            },
+        ],
+        &[],
+    );
+    g = advance_to_next_alice_main(g);
+    let specter_id = object(&g, 1).id();
+    let big_id = object(&g, 2).id();
+
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = pass(&g);
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: specter_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while g.turn().expect("turn").position().step != Step::DeclareBlockers {
+        g = pass(&g);
+    }
+    if g.pending_decision().is_some() {
+        g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+    }
+
+    let mut safety = 0;
+    while g.pending_decision().is_none() && safety < 20 {
+        if g.turn().expect("turn").position().step == Step::PostcombatMain {
+            break;
+        }
+        g = pass(&g);
+        safety += 1;
+    }
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Bob takes 4 combat damage from Scythe Specter before the trigger resolves"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![big_id])),
+    );
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        g = pass(&g);
+    }
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Air Elemental must be discarded to Bob's graveyard"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Hand(BOB),
+        "Grizzly Bears must remain in Bob's hand"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        11.into(),
+        "Bob must lose 5 additional life equal to Air Elemental's mana value (16 - 5 = 11)"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "Alice did not discard a card and must remain at 20 life"
+    );
+}
+
+#[test]
+fn wave_b34_stronghold_gambit_multiplayer_reveal_and_least_mv_creature() {
+    let vocab = test_vocab();
+    let gambit = compile_card(
+        &vocab,
+        "Stronghold Gambit",
+        "Sorcery",
+        Some("{1}{R}"),
+        None,
+        "Each player chooses a card in their hand. Then each player reveals their chosen card. The owner of each creature card revealed this way with the lowest mana value puts it onto the battlefield.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let big_creature = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let small_creature_a = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let small_creature_b = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Case 1: Strict minimum (Alice reveals 4-MV creature, Bob reveals 2-MV creature -> only Bob's enters).
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gambit.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: big_creature,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: small_creature_b.clone(),
+            },
+        ],
+        &[],
+    );
+    for land_card in [2u64, 3u64] {
+        let lid = object(&g, land_card).id();
+        let ab = g
+            .execution()
+            .current_characteristics(lid)
+            .expect("eval")
+            .expect("view")
+            .mana_abilities()
+            .into_iter()
+            .next()
+            .expect("land mana ability");
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: lid,
+                ability: ab,
+            },
+        )
+        .into_state();
+    }
+    let gambit_id = object(&g, 1).id();
+    let alice_giant = object(&g, 4).id();
+    let bob_bear = object(&g, 5).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: gambit_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    let mut guard = 0;
+    while let Some(dec) = g.pending_decision() {
+        guard += 1;
+        assert!(guard < 10, "unexpected prompt loop: {dec:?}");
+        let pick = if dec.chooser() == ALICE {
+            alice_giant
+        } else {
+            bob_bear
+        };
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pick])),
+        );
+    }
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "Alice's 4-MV Hill Giant must remain in hand because Bob revealed a 2-MV creature"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Battlefield,
+        "Bob's 2-MV Runeclaw Bear must enter the battlefield"
+    );
+    assert_eq!(
+        object(&g, 5).controller(),
+        Some(BOB),
+        "Runeclaw Bear must enter under its owner Bob's control"
+    );
+
+    // Case 2: Tie for lowest MV (Alice reveals 2-MV creature, Bob reveals 2-MV creature -> BOTH enter).
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gambit,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: small_creature_a,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: small_creature_b,
+            },
+        ],
+        &[],
+    );
+    for land_card in [2u64, 3u64] {
+        let lid = object(&g2, land_card).id();
+        let ab = g2
+            .execution()
+            .current_characteristics(lid)
+            .expect("eval")
+            .expect("view")
+            .mana_abilities()
+            .into_iter()
+            .next()
+            .expect("land mana ability");
+        g2 = advance(
+            &g2,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: lid,
+                ability: ab,
+            },
+        )
+        .into_state();
+    }
+    let gambit2_id = object(&g2, 1).id();
+    let alice_bear = object(&g2, 4).id();
+    let bob_bear2 = object(&g2, 5).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: gambit2_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    let mut guard2 = 0;
+    while let Some(dec) = g2.pending_decision() {
+        guard2 += 1;
+        assert!(guard2 < 10, "unexpected prompt loop: {dec:?}");
+        let pick = if dec.chooser() == ALICE {
+            alice_bear
+        } else {
+            bob_bear2
+        };
+        g2 = reply(
+            &g2,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pick])),
+        );
+    }
+    assert_eq!(
+        object(&g2, 4).zone(),
+        ObjectZone::Battlefield,
+        "Tied lowest-MV creature (Alice's Grizzly Bears) must enter the battlefield"
+    );
+    assert_eq!(
+        object(&g2, 4).controller(),
+        Some(ALICE),
+        "Alice's Grizzly Bears must enter under Alice's control"
+    );
+    assert_eq!(
+        object(&g2, 5).zone(),
+        ObjectZone::Battlefield,
+        "Tied lowest-MV creature (Bob's Runeclaw Bear) must enter the battlefield"
+    );
+    assert_eq!(
+        object(&g2, 5).controller(),
+        Some(BOB),
+        "Bob's Runeclaw Bear must enter under Bob's control"
+    );
+}

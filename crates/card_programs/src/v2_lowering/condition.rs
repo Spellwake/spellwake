@@ -1986,6 +1986,54 @@ fn try_lower_prior_action_condition_expr(
             if filter.zones.is_empty()
                 && let Some(slot) = ctx.last_moved_binding =>
         {
+            if let Some(ext_idx) = filter.predicates.iter().position(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::GreatestStat { .. }
+                        | v2::FilterPredicate::LeastStat { .. }
+                )
+            }) {
+                let (stat, greatest, scope) = match &filter.predicates[ext_idx] {
+                    v2::FilterPredicate::GreatestStat { stat, scope } => (*stat, true, scope),
+                    v2::FilterPredicate::LeastStat { stat, scope } => (*stat, false, scope),
+                    _ => unreachable!(),
+                };
+                let scope_matches_action = scope.zones.is_empty()
+                    && !scope.predicates.is_empty()
+                    && scope.predicates.iter().all(|p| {
+                        matches!(p, v2::FilterPredicate::AmongPriorCards)
+                            || matches!(p, v2::FilterPredicate::AffectedByPriorAction(k) if *k == action)
+                    });
+                let flag = match (stat, greatest) {
+                    (ast::StatKind::Power, true) => Some(ObjectFilterFlags::GREATEST_POWER),
+                    (ast::StatKind::Power, false) => Some(ObjectFilterFlags::LEAST_POWER),
+                    (ast::StatKind::Toughness, true) => Some(ObjectFilterFlags::GREATEST_TOUGHNESS),
+                    (ast::StatKind::Toughness, false) => Some(ObjectFilterFlags::LEAST_TOUGHNESS),
+                    (ast::StatKind::ManaValue, true) => {
+                        Some(ObjectFilterFlags::GREATEST_MANA_VALUE)
+                    }
+                    (ast::StatKind::ManaValue, false) => Some(ObjectFilterFlags::LEAST_MANA_VALUE),
+                    (ast::StatKind::Loyalty, _) => None,
+                };
+                if scope_matches_action && let Some(ext_flag) = flag {
+                    let mut cleaned_scope = scope.as_ref().clone();
+                    cleaned_scope.predicates.clear();
+                    let scope_ef = lower_object_filter(&cleaned_scope, ctx)?;
+                    if let EngineObjectFilter::Clause(mut scope_clause) = scope_ef {
+                        scope_clause.flags = scope_clause.flags.union(ext_flag);
+                        let mut cleaned_outer = filter.clone();
+                        cleaned_outer.predicates.remove(ext_idx);
+                        let outer_ef = lower_object_filter(&cleaned_outer, ctx)?;
+                        return Ok(Some(EngineConditionExpr::AnyMatch {
+                            query: Box::new(ObjectQuery::BoundFiltered {
+                                binding: slot,
+                                filter: Box::new(EngineObjectFilter::Clause(scope_clause)),
+                            }),
+                            filter: Box::new(outer_ef),
+                        }));
+                    }
+                }
+            }
             let simplified = simplify_any_of_predicates(filter);
             let obj_filter = lower_object_filter(&simplified, ctx)?;
             Ok(Some(EngineConditionExpr::AnyMatch {
@@ -5820,7 +5868,15 @@ fn lower_shares_type_condition(
                         | v2::FilterPredicate::AmongPriorCards
                 )
             });
-            let rel_ref = if has_prior && other_flt.flags.contains(v2::FilterFlags::EXCLUDE_SELF) {
+            let excludes_self_anaphora = other_flt.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+                || other_flt.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::Exclude(other_subj)
+                            if other_subj.as_ref() == subject
+                    )
+                });
+            let rel_ref = if has_prior && excludes_self_anaphora {
                 Some(if let Some(binding) = ctx.last_moved_binding {
                     spellwake_engine::program::RelationReference::AnotherInBound(binding)
                 } else {

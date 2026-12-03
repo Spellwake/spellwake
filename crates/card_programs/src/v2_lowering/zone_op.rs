@@ -307,7 +307,12 @@ pub(crate) fn lower_zone_op(
             sub_acc.into_body()
         })();
         ctx.in_loop_player = prev_loop;
-        let sub_body = sub_res?;
+        let mut sub_body = sub_res?;
+        for ins in &mut sub_body.instructions {
+            if let Instruction::ZoneOp(spec) = ins {
+                spec.append_bindings = true;
+            }
+        }
         acc.push(Instruction::ForEachPlayerQuery {
             selector: Box::new(group_sel),
             bind_player: BindingId::LOOP_PLAYER,
@@ -1198,6 +1203,7 @@ fn lower_sacrifice(
             let ok = ctx.alloc_binding()?;
             inner_spec.bind_moved = Some(moved);
             inner_spec.bind_succeeded = Some(ok);
+            inner_spec.append_bindings = true;
             ctx.last_moved_binding = Some(moved);
             ctx.last_succeeded_binding = Some(ok);
             acc.push(Instruction::ForEachPlayerQuery {
@@ -1443,6 +1449,7 @@ fn lower_discard(
         let ok = ctx.alloc_binding()?;
         inner_spec.bind_moved = Some(moved);
         inner_spec.bind_succeeded = Some(ok);
+        inner_spec.append_bindings = true;
         ctx.last_moved_binding = Some(moved);
         ctx.last_succeeded_binding = Some(ok);
         acc.push(Instruction::ForEachPlayerQuery {
@@ -3405,9 +3412,17 @@ fn build_source_and_selection(
     {
         let (f1, chosen_player) = strip_of_chosen_player(f);
         let (f2, among_prior) = strip_among_prior_cards(&f1);
+        let single_hand_chosen_from = from.len() == 1
+            && from[0].zone == v2::ZoneKind::Hand
+            && f2.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ChosenThisWay)
+                )
+            });
         let (f3, prior_action_bound) = strip_prior_action_for_binding(
             &f2,
-            ctx.last_moved_binding.is_some() && from.is_empty(),
+            ctx.last_moved_binding.is_some() && (from.is_empty() || single_hand_chosen_from),
         );
         if prior_action_bound
             && let Some(cp) = chosen_player
@@ -4312,16 +4327,27 @@ fn strip_prior_action_for_binding(
     f: &v2::ObjectFilter,
     can_bind_prior: bool,
 ) -> (v2::ObjectFilter, bool) {
-    let single_graveyard_prior = f.zones.len() == 1
-        && f.zones[0].zone == v2::ZoneKind::Graveyard
-        && f.predicates.iter().any(|p| {
-            matches!(
-                p,
-                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ReturnedThisWay)
-            )
-        });
+    let single_zone_prior = f.zones.len() == 1
+        && ((f.zones[0].zone == v2::ZoneKind::Graveyard
+            && f.predicates.iter().any(|p| {
+                matches!(
+                    p,
+                    v2::FilterPredicate::AffectedByPriorAction(
+                        v2::PriorActionKind::ReturnedThisWay
+                    )
+                )
+            }))
+            || (f.zones[0].zone == v2::ZoneKind::Hand
+                && f.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::AffectedByPriorAction(
+                            v2::PriorActionKind::ChosenThisWay
+                        )
+                    )
+                })));
     if !can_bind_prior
-        || (!f.zones.is_empty() && !single_graveyard_prior)
+        || (!f.zones.is_empty() && !single_zone_prior)
         || !f.predicates.iter().any(|p| {
             matches!(
                 p,
@@ -4332,7 +4358,7 @@ fn strip_prior_action_for_binding(
         return (f.clone(), false);
     }
     let mut cleaned = f.clone();
-    if single_graveyard_prior {
+    if single_zone_prior {
         cleaned.zones.clear();
     }
     cleaned.predicates.retain(|p| {
