@@ -1277,6 +1277,7 @@ fn lower_sacrifice(
         && !ctx.in_trigger
         && !acc.target_set
         && ctx.last_moved_binding.is_none()
+        && ctx.delayed_tag_key.is_none()
     {
         ctx.self_antecedent = true;
         ObjectQuery::Source

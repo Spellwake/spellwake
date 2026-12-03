@@ -1756,15 +1756,29 @@ impl EffectWindow {
                     }
                     self.window = window;
                     let mut entered_bf_ids = Vec::new();
-                    for mv in &movements {
+                    for mv in &mut movements {
                         if mv.after.zone() == ObjectZone::Battlefield {
                             let new_id = mv.after.id();
+                            if *transformed
+                                && self.window.transform(new_id).is_ok()
+                                && let Some(updated) = self.window.cards().get(new_id).cloned()
+                            {
+                                mv.after = updated;
+                            }
                             self.characteristics.register_battlefield_entry(new_id)?;
                             entered_bf_ids.push(new_id);
                         }
                     }
                     if !entered_bf_ids.is_empty() {
                         self.apply_battlefield_entry_replacements(&entered_bf_ids)?;
+                        for &new_id in &entered_bf_ids {
+                            self.apply_entry_counters(
+                                &before,
+                                new_id,
+                                PowerToughnessCounters::default(),
+                                0,
+                            )?;
+                        }
                     }
                     for mv in &mut movements {
                         if mv.after.zone() != ObjectZone::Battlefield {
@@ -1772,12 +1786,6 @@ impl EffectWindow {
                         }
                         let new_id = mv.after.id();
                         if *tapped && let Ok(updated) = self.window.enter_tapped(new_id) {
-                            mv.after = updated;
-                        }
-                        if *transformed
-                            && self.window.transform(new_id).is_ok()
-                            && let Some(updated) = self.window.cards().get(new_id).cloned()
-                        {
                             mv.after = updated;
                         }
                         for (ck, amount) in &evaluated_counters {

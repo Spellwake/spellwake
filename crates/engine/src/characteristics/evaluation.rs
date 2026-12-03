@@ -439,6 +439,60 @@ pub(crate) fn evaluate(
                 );
             }
         } else if let Some(obj) = objects.get_mut(&physical.id()) {
+            // CR 113.6b / 109.5: static continuous abilities of cards in a graveyard whose
+            // condition explicitly references being in the graveyard (e.g. Brawn, Wonder, Anger)
+            // function from the graveyard with the card's owner as controller.
+            if matches!(physical.zone(), ObjectZone::Graveyard(_)) {
+                for ability in program
+                    .continuous
+                    .iter()
+                    .chain(&program.additional_battlefield_abilities)
+                {
+                    let StaticContinuousAbility::Battlefield {
+                        id,
+                        selector,
+                        parts,
+                    } = ability
+                    else {
+                        continue;
+                    };
+                    let active_from_graveyard = program
+                        .static_conditions
+                        .get(id)
+                        .is_some_and(condition_mentions_source_in_graveyard)
+                        || selector
+                            .source_condition
+                            .as_ref()
+                            .is_some_and(condition_mentions_source_in_graveyard);
+                    if !active_from_graveyard {
+                        continue;
+                    }
+                    if validate_buckets(parts.0.iter().map(StaticPart::bucket)).is_err() {
+                        return Err(CharacteristicInvariantError::InvalidStaticParts(
+                            physical.id(),
+                        ));
+                    }
+                    let key = EffectInstanceKey::Static {
+                        source: physical.id(),
+                        ability: ability.id(),
+                    };
+                    let timestamp = world
+                        .state
+                        .object_timestamp(physical.id())
+                        .unwrap_or(CharacteristicTimestamp(0));
+                    instances.insert(
+                        key,
+                        Instance {
+                            key,
+                            timestamp: copy_timestamp.unwrap_or(timestamp),
+                            origin: InstanceOrigin::Static {
+                                source: physical.id(),
+                                ability,
+                            },
+                        },
+                    );
+                }
+            }
             // CR 604.3 / Grist: self-only static abilities conditioned explicitly on not being
             // on the battlefield (`InZone(Battlefield) == 0`) apply in every non-battlefield zone.
             for ability in program
@@ -3965,9 +4019,17 @@ fn generate(
             else {
                 return Err(CharacteristicInvariantError::InvalidStaticParts(source));
             };
-            let controller = objects[&source].controller.ok_or(
-                CharacteristicInvariantError::MissingBattlefieldController(source),
-            )?;
+            let controller = match objects[&source].controller {
+                Some(controller) => controller,
+                None if matches!(objects[&source].zone, ObjectZone::Graveyard(_)) => {
+                    objects[&source].owner
+                }
+                None => {
+                    return Err(CharacteristicInvariantError::MissingBattlefieldController(
+                        source,
+                    ));
+                }
+            };
             let affected = match bindings.get(&instance.key) {
                 Some(PassBinding::Processed(affected)) => affected.clone(),
                 _ if text
@@ -5268,4 +5330,27 @@ pub(crate) fn qualification_static_probe(
         &BTreeMap::from([(key, binding)]),
         world.name_rules,
     )
+}
+
+fn value_expr_mentions_source_in_graveyard(expr: &crate::program::ValueExpr) -> bool {
+    matches!(
+        expr,
+        crate::program::ValueExpr::SourceState(crate::program::SourceStateExpr::InZone(
+            crate::program::SourceZoneKind::Graveyard
+        ))
+    )
+}
+
+fn condition_mentions_source_in_graveyard(cond: &crate::toolbox::ConditionExpr) -> bool {
+    match cond {
+        crate::toolbox::ConditionExpr::Compare { left, right, .. } => {
+            value_expr_mentions_source_in_graveyard(left)
+                || value_expr_mentions_source_in_graveyard(right)
+        }
+        crate::toolbox::ConditionExpr::And(items) | crate::toolbox::ConditionExpr::Or(items) => {
+            items.iter().any(condition_mentions_source_in_graveyard)
+        }
+        crate::toolbox::ConditionExpr::Not(inner) => condition_mentions_source_in_graveyard(inner),
+        _ => false,
+    }
 }
