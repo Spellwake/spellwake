@@ -429,6 +429,10 @@ pub enum ZoneReason {
     Destroyed,
     /// Exiled by a resolving instruction.
     ExiledByEffect,
+    /// Exiled by a Champion ETB ability of `source` (CR 702.72b).
+    Champion {
+        source: ObjectId,
+    },
     /// A searched card was put into its owner's hand.
     SearchToHand,
     /// A searched library card was put into its owner’s graveyard.

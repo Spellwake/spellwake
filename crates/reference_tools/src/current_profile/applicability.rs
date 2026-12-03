@@ -1703,6 +1703,7 @@ native!(RulesOccurrence, self, {
                 | ZoneReason::Foretell
                 | ZoneReason::Suspend
                 | ZoneReason::Plot
+                | ZoneReason::Champion { .. }
                 | ZoneReason::AlternativeHandExileCost
                 | ZoneReason::EscapeCost
                 | ZoneReason::DelveCost

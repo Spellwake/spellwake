@@ -688,6 +688,16 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                 crate::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
                     collect_player_selector_bindings(player, out);
                 }
+                crate::toolbox::ContinuousPayload::ResolvedParts(parts) => {
+                    for part in &parts.0 {
+                        if let crate::characteristics::ResolvedPartSpec::MustBlockSubject(
+                            super::MoveSubjectRef::Bound(slot),
+                        ) = part
+                        {
+                            out.insert(*slot);
+                        }
+                    }
+                }
                 crate::toolbox::ContinuousPayload::TemporaryRule(rule) => {
                     collect_temporary_rule_bindings(rule, out);
                 }

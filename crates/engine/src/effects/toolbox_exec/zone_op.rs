@@ -1231,12 +1231,20 @@ impl EffectWindow {
                                 cur.impulse.flickered = flickered;
                             }
                         }
+                        let exile_reason = if *link_group
+                            == Some(crate::program::LinkedExileGroup::Champion)
+                            && let Some(src) = source_id
+                        {
+                            ZoneReason::Champion { source: src }
+                        } else {
+                            ZoneReason::ExiledByEffect
+                        };
                         self.emit_zone_op_moves(
                             entry,
                             index,
                             &before,
                             &movements,
-                            ZoneReason::ExiledByEffect,
+                            exile_reason,
                             ctx.append,
                         )?;
                     }

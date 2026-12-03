@@ -4794,7 +4794,7 @@ pub(crate) fn apply_face_keyword(
                     viewer: None,
                     link_to_source: false,
                     delayed_return: None,
-                    link_group: Some(LinkedExileGroup::SourceLinked),
+                    link_group: Some(LinkedExileGroup::Champion),
                 },
             )));
             let sacrifice_if_not_exiled = Instruction::BranchCondition {
@@ -4832,7 +4832,7 @@ pub(crate) fn apply_face_keyword(
                     BodyTarget::None,
                     vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
                         ObjectQuery::LinkedExile {
-                            group: Some(LinkedExileGroup::SourceLinked),
+                            group: Some(LinkedExileGroup::Champion),
                         },
                         ZoneDest::battlefield(ZoneController::Owner),
                     )))],
