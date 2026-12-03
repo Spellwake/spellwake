@@ -257,6 +257,7 @@ fn permanent(
         effect_defined_colors: None,
         kind: ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
             entry_tap: None,
             attachment: None,
             printed_pt: Some(pair(pt.0, pt.1).into()),
@@ -1556,6 +1557,7 @@ fn w14_creature(
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
             entry_tap: None,
             attachment: None,
             printed_pt: Some(pair(power, toughness).into()),

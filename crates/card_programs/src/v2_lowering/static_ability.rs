@@ -17266,19 +17266,38 @@ fn lower_subject_rule_into_program(
         }
         v2::SubjectStaticRule::AdditionalTypesChosen | v2::SubjectStaticRule::IsChosenType => {
             let sel = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
+            let is_basic_land_choice = program.permanent().and_then(|perm| perm.entry_tap)
+                == Some(spellwake_engine::land::EntryTap::ChooseBasicLandType);
+            let type_change = if is_basic_land_choice {
+                let land_op = if matches!(rule, v2::SubjectStaticRule::IsChosenType) {
+                    SubtypeOperation::Set(
+                        spellwake_engine::characteristics::StaticLandSubtypeOperand::SourceEntryBasicLandType,
+                    )
+                } else {
+                    SubtypeOperation::Add(
+                        spellwake_engine::characteristics::StaticLandSubtypeOperand::SourceEntryBasicLandType,
+                    )
+                };
+                StaticTypeChange {
+                    land_subtypes: land_op,
+                    supertypes: TypeOperation::Keep,
+                    types: TypeOperation::Keep,
+                    subtypes: SubtypeOperation::Keep,
+                }
+            } else {
+                StaticTypeChange {
+                    land_subtypes: SubtypeOperation::Keep,
+                    supertypes: TypeOperation::Keep,
+                    types: TypeOperation::Keep,
+                    subtypes: SubtypeOperation::Add(StaticSubtypeOperand::SourceEntryCreatureType),
+                }
+            };
             push_static_ability(
                 program,
                 StaticContinuousAbility::Battlefield {
                     id: ctx.alloc_static_id(),
                     selector: sel,
-                    parts: StaticParts(vec![StaticPart::Type(StaticTypeChange {
-                        land_subtypes: SubtypeOperation::Keep,
-                        supertypes: TypeOperation::Keep,
-                        types: TypeOperation::Keep,
-                        subtypes: SubtypeOperation::Add(
-                            StaticSubtypeOperand::SourceEntryCreatureType,
-                        ),
-                    })]),
+                    parts: StaticParts(vec![StaticPart::Type(type_change)]),
                 },
                 cond,
             )

@@ -919,6 +919,7 @@ fn build_custom_token_definition(
         land_subtypes,
         ProgramKind::Permanent(PermanentDefinition {
             as_enters_body: None,
+            entry_tap_unless_pay_life: None,
             entry_tap: None,
             attachment,
             printed_pt,

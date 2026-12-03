@@ -1404,6 +1404,41 @@ impl EffectWindow {
         {
             tapped = true;
         }
+        if let Some(amount) = self
+            .copiable_program(object)
+            .and_then(Program::permanent)
+            .and_then(|p| p.entry_tap_unless_pay_life)
+        {
+            let pay = self.entry_pay_life_choices.remove(&object).unwrap_or(false);
+            if pay {
+                let controller = self
+                    .window
+                    .cards()
+                    .get(object)
+                    .and_then(GameObject::controller)
+                    .ok_or(EffectError::InconsistentProgram)?;
+                let cost: RulesInteger = i64::from(amount).into();
+                if !cost.is_positive()
+                    || self.life.get(controller).is_none_or(|total| total < &cost)
+                {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                self.life
+                    .apply_adjustments(&BTreeMap::from([(
+                        controller,
+                        crate::life::LifeAdjustment::Lose(cost.clone()),
+                    )]))
+                    .map_err(|_| EffectError::InconsistentProgram)?;
+                let lost = self
+                    .characteristics
+                    .life_lost_this_turn
+                    .entry(controller)
+                    .or_insert_with(|| 0.into());
+                *lost = lost.plus(&cost);
+            } else {
+                tapped = true;
+            }
+        }
         let granted_taps = self.granted_entry_taps(before, object)?;
         for granted in &granted_taps {
             match *granted {

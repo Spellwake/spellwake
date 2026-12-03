@@ -1456,6 +1456,7 @@ pub struct EffectWindow {
     entry_creature_type_choices:
         BTreeMap<ObjectId, spellwake_contracts::creature_types::CreatureTypeId>,
     entry_choices: BTreeMap<ObjectId, crate::land::EntryChoice>,
+    entry_pay_life_choices: BTreeMap<ObjectId, bool>,
     prospective_entry_controllers: BTreeMap<ObjectId, SeatId>,
     resolution_entry_choices: BTreeMap<ObjectId, crate::land::EntryChoice>,
     prospective_devour_counters: BTreeMap<ObjectId, usize>,
@@ -2306,6 +2307,7 @@ struct LandPlayWork {
     land: ObjectId,
     turn: TurnScheduler,
     choice: Option<crate::land::EntryChoice>,
+    pay_life_choice: Option<bool>,
     batch: ZoneReplacementBatch,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2639,6 +2641,7 @@ impl EffectWindow {
             entry_color_choices: BTreeMap::new(),
             entry_creature_type_choices: BTreeMap::new(),
             entry_choices: BTreeMap::new(),
+            entry_pay_life_choices: BTreeMap::new(),
             prospective_entry_controllers: BTreeMap::new(),
             resolution_entry_choices: BTreeMap::new(),
             prospective_devour_counters: BTreeMap::new(),
@@ -7568,6 +7571,7 @@ impl EffectWindow {
             land,
             turn,
             color.map(crate::land::EntryChoice::Color),
+            None,
             crate::program::PublicZoneDestination::Battlefield,
         )
     }
@@ -8008,6 +8012,7 @@ impl EffectWindow {
         self.apply_as_enters_spec_for(object, controller, entry, &spec, cause, append)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn play_land_settled(
         &self,
         expected: u64,
@@ -8015,6 +8020,7 @@ impl EffectWindow {
         land: ObjectId,
         turn: &TurnScheduler,
         choice: Option<crate::land::EntryChoice>,
+        pay_life_choice: Option<bool>,
         destination: crate::program::PublicZoneDestination,
     ) -> Result<RulesTransition<Self, LandPlayRecord>, EffectError> {
         let revision = self.next_revision(expected)?;
@@ -8131,6 +8137,9 @@ impl EffectWindow {
                 next.window.enter_transformed(record.after.id())?;
             }
             next.stage_resolution_entry_choice(land, record.after.id())?;
+            if let Some(pay) = pay_life_choice {
+                next.entry_pay_life_choices.insert(record.after.id(), pay);
+            }
             next.characteristics
                 .transfer_object_state_track_ints(land, record.after.id());
             if let Some(choice @ crate::land::EntryChoice::Chapter(_)) = choice {
@@ -8334,21 +8343,42 @@ impl EffectWindow {
         } else {
             front
         };
-        if land_face
-            .permanent()
-            .and_then(|permanent| permanent.entry_tap)
-            == Some(crate::land::EntryTap::ChooseModalFace)
+        if work.choice.is_none() {
+            if land_face
+                .permanent()
+                .and_then(|permanent| permanent.entry_tap)
+                == Some(crate::land::EntryTap::ChooseModalFace)
+            {
+                return Ok(Some(EntryChoiceFrame {
+                    revision: self.revision,
+                    chooser,
+                    object: work.land,
+                    rule: crate::land::EntryTap::ChooseModalFace,
+                    eligible_reveals: Vec::new(),
+                    card_names: None,
+                }));
+            }
+            if let Some(frame) =
+                self.entry_choice_for_definition(chooser, work.land, land_face, true)?
+            {
+                return Ok(Some(frame));
+            }
+        }
+        if work.pay_life_choice.is_none()
+            && let Some(amount) = land_face
+                .permanent()
+                .and_then(|permanent| permanent.entry_tap_unless_pay_life)
         {
             return Ok(Some(EntryChoiceFrame {
                 revision: self.revision,
                 chooser,
                 object: work.land,
-                rule: crate::land::EntryTap::ChooseModalFace,
+                rule: crate::land::EntryTap::UnlessPayLife(amount),
                 eligible_reveals: Vec::new(),
                 card_names: None,
             }));
         }
-        self.entry_choice_for_definition(chooser, work.land, land_face, true)
+        Ok(None)
     }
     fn object_entry_choice_frame(
         &self,
@@ -8676,11 +8706,14 @@ impl EffectWindow {
             land,
             turn: turn.clone(),
             choice,
+            pay_life_choice: None,
             batch,
         };
         if let Some(choice) = work.choice {
+            let mut probe = work.clone();
+            probe.choice = None;
             let frame = next
-                .land_play_entry_frame(&work)?
+                .land_play_entry_frame(&probe)?
                 .ok_or(EffectError::IllegalTarget)?;
             if !self.valid_entry_choice(&frame, choice) {
                 return Err(EffectError::IllegalTarget);
@@ -8726,7 +8759,6 @@ impl EffectWindow {
             .extend(work.batch.entry_controllers());
         let destination = work.batch.destination(work.land)?;
         if destination == crate::program::PublicZoneDestination::Battlefield
-            && work.choice.is_none()
             && let Some(frame) = self.land_play_entry_frame(&work)?
         {
             self.pending_work = Some(PendingWork::LandPlay(work));
@@ -8752,6 +8784,7 @@ impl EffectWindow {
                 work.land,
                 &work.turn,
                 work.choice,
+                work.pay_life_choice,
                 destination,
             )?
             .into_parts();
