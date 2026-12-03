@@ -2183,6 +2183,40 @@ impl EffectWindow {
                             after: after_amt,
                         })
                     }
+                    crate::characteristics::StaticDamageOp::SetTo(target_amt) => {
+                        let rem = work
+                            .batch
+                            .component(attempt)
+                            .ok_or(DamageError::InapplicableEffect)?
+                            .remaining()
+                            .clone();
+                        if rem.is_positive() {
+                            let target_ri = RulesInteger::from(i64::from(target_amt));
+                            let delta = if target_ri >= rem {
+                                i64::try_from(
+                                    target_ri.minus(&rem).to_usize().unwrap_or(usize::MAX),
+                                )
+                                .unwrap_or(i64::MAX)
+                            } else {
+                                -i64::try_from(
+                                    rem.minus(&target_ri).to_usize().unwrap_or(usize::MAX),
+                                )
+                                .unwrap_or(i64::MAX)
+                            };
+                            let (before_amt, after_amt) =
+                                work.batch.modify_static_component(application, delta, 1)?;
+                            Some(RulesOccurrence::StaticDamageMultiplied {
+                                source,
+                                batch,
+                                attempt,
+                                stage: work.batch.stage(),
+                                before: before_amt,
+                                after: after_amt,
+                            })
+                        } else {
+                            None
+                        }
+                    }
                     crate::characteristics::StaticDamageOp::Multiply(factor) => {
                         let (before_amt, after_amt) = work.batch.modify_static_component(
                             application,
@@ -2835,6 +2869,40 @@ impl EffectWindow {
                             before: before_amt,
                             after: after_amt,
                         })
+                    }
+                    crate::characteristics::StaticDamageOp::SetTo(target_amt) => {
+                        let rem = work
+                            .batch
+                            .component(attempt)
+                            .ok_or(DamageError::InapplicableEffect)?
+                            .remaining()
+                            .clone();
+                        if rem.is_positive() {
+                            let target_ri = RulesInteger::from(i64::from(target_amt));
+                            let delta = if target_ri >= rem {
+                                i64::try_from(
+                                    target_ri.minus(&rem).to_usize().unwrap_or(usize::MAX),
+                                )
+                                .unwrap_or(i64::MAX)
+                            } else {
+                                -i64::try_from(
+                                    rem.minus(&target_ri).to_usize().unwrap_or(usize::MAX),
+                                )
+                                .unwrap_or(i64::MAX)
+                            };
+                            let (before_amt, after_amt) =
+                                work.batch.modify_static_component(application, delta, 1)?;
+                            source_obj.map(|source| RulesOccurrence::StaticDamageMultiplied {
+                                source,
+                                batch,
+                                attempt,
+                                stage: work.batch.stage(),
+                                before: before_amt,
+                                after: after_amt,
+                            })
+                        } else {
+                            None
+                        }
                     }
                     crate::characteristics::StaticDamageOp::Multiply(factor) => {
                         let (before_amt, after_amt) = work.batch.modify_static_component(

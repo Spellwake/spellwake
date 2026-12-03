@@ -286,6 +286,32 @@ impl EntryCopyPool {
                 self.matching_domain(spec.zone, spec.filter, controller)
             }
             EntryCopyRule::MatchingExt(spec) => {
+                if let Some(cond) = &spec.condition {
+                    let Some(world) = &self.world else {
+                        return Vec::new();
+                    };
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: world.active_player,
+                        step: world.step,
+                        participants: &world.participants,
+                        life: Some(&world.life),
+                        combat: world.combat.as_ref(),
+                        cards: &world.cards,
+                        programs: &world.programs,
+                        state: &world.state,
+                        objects: &world.objects,
+                        source: ObjectId::SENTINEL,
+                        controller,
+                        name_rules: &world.name_rules,
+                        trigger_subject: None,
+                        related_player: None,
+                        defending_player: None,
+                        mana: None,
+                    };
+                    if !crate::characteristics::eval_world_condition(&ctx, cond) {
+                        return Vec::new();
+                    }
+                }
                 self.matching_domain(spec.zone, spec.filter, controller)
             }
         }

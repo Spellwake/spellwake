@@ -548,8 +548,12 @@ impl EffectWindow {
                         && !target_entry.targets().targets().is_empty()
                         && let Ok(mut copy_src) = self.capture_copy_source(target_id, 0.into())
                     {
+                        let effective_copies = self.copy_spell_count(entry.controller(), copies)?;
+                        if effective_copies == 0 {
+                            return Ok(StepOutcome::Continue);
+                        }
                         copy_src.copy_exceptions = exceptions.clone();
-                        self.start_copy_run(entry.id(), copy_src, copies)?;
+                        self.start_copy_run(entry.id(), copy_src, effective_copies)?;
                         if self.progress_copy_run(entry, index, ctx.append)? {
                             return Ok(StepOutcome::Pending(
                                 crate::effects::EffectDecision::CopyTargets(
@@ -560,7 +564,7 @@ impl EffectWindow {
                         if let Some(cursor) = self.resolution_cursor_mut() {
                             cursor.results.last_action_succeeded = true;
                             cursor.results.last_action_count =
-                                Some(RulesInteger::from_usize(copies));
+                                Some(RulesInteger::from_usize(effective_copies));
                         }
                         return Ok(StepOutcome::Continue);
                     }
@@ -597,7 +601,12 @@ impl EffectWindow {
                             None => vec![entry.controller()],
                         };
                         'copy_seats: for copy_seat in copy_controllers {
-                            for _ in 0..copies {
+                            let effective_copies = if is_spell {
+                                self.copy_spell_count(copy_seat, copies)?
+                            } else {
+                                copies
+                            };
+                            for _ in 0..effective_copies {
                                 let changes =
                                     if forced_target.is_some() || forced_target_player.is_some() {
                                         self.resolve_fixed_retarget(
@@ -777,7 +786,12 @@ impl EffectWindow {
                             continue;
                         }
                         'seat_loop: for &copy_seat in &copy_controllers {
-                            for _ in 0..copies {
+                            let effective_copies = if is_spell {
+                                self.copy_spell_count(copy_seat, copies)?
+                            } else {
+                                copies
+                            };
+                            for _ in 0..effective_copies {
                                 let changes =
                                     if forced_target.is_some() || forced_target_player.is_some() {
                                         self.resolve_fixed_retarget(

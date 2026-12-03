@@ -860,6 +860,7 @@ impl EffectWindow {
         &mut self,
         object: ObjectId,
         before: &RulesSnapshot,
+        chosen_x: Option<&RulesInteger>,
     ) -> Result<bool, EffectError> {
         use crate::land::EntryTap;
         let has_entry_tap = self
@@ -1451,7 +1452,11 @@ impl EffectWindow {
                 defending_player: None,
                 mana: Some(&self.mana),
             };
-            if !crate::characteristics::eval_world_condition(&ctx, &cond) {
+            let resolved_cond = match chosen_x {
+                Some(x) => cond.substitute_chosen_x(x),
+                None => cond.substitute_chosen_x(&RulesInteger::from(0)),
+            };
+            if !crate::characteristics::eval_world_condition(&ctx, &resolved_cond) {
                 tapped = true;
             }
         }
@@ -1678,7 +1683,8 @@ impl EffectWindow {
                 }
             }
         }
-        let reveal_condition_met = self.apply_entry_status(object, before)?;
+        let reveal_condition_met =
+            self.apply_entry_status(object, before, spell.and_then(|entry| entry.chosen_x()))?;
         if self
             .copiable_program(object)
             .is_some_and(|program| program.enters_prepared)
@@ -2164,18 +2170,16 @@ impl EffectWindow {
                                 continue;
                             }
                         }
-                        let resolved = if amount.is_chosen_x() {
-                            spell
-                                .and_then(|entry| entry.chosen_x().cloned())
-                                .unwrap_or_else(|| 0.into())
-                        } else {
-                            self.resolve_value_expr_with_source(
-                                controller,
-                                amount,
-                                None,
-                                Some(object),
-                            )?
-                        };
+                        let chosen_x = spell
+                            .and_then(|entry| entry.chosen_x().cloned())
+                            .unwrap_or_else(|| 0.into());
+                        let resolved_expr = amount.substitute_chosen_x(&chosen_x);
+                        let resolved = self.resolve_value_expr_with_source(
+                            controller,
+                            &resolved_expr,
+                            None,
+                            Some(object),
+                        )?;
                         if resolved.is_positive() {
                             match *kind {
                                 CounterKind::PlusOne => {

@@ -1436,6 +1436,60 @@ impl ValueExpr {
         matches!(self, Self::EventValue(EventValueKind::ChosenX))
     }
 
+    /// Return a copy of this expression with any `EventValue(ChosenX)` replaced by `Literal(chosen_x)`.
+    #[must_use]
+    pub fn substitute_chosen_x(&self, chosen_x: &RulesInteger) -> Self {
+        match self {
+            Self::EventValue(EventValueKind::ChosenX) => Self::Literal(chosen_x.clone()),
+            Self::Scale { expr, factor } => Self::Scale {
+                expr: Box::new(expr.substitute_chosen_x(chosen_x)),
+                factor: factor.clone(),
+            },
+            Self::UnaryMath { expr, op } => Self::UnaryMath {
+                expr: Box::new(expr.substitute_chosen_x(chosen_x)),
+                op: *op,
+            },
+            Self::Add(a, b) => Self::Add(
+                Box::new(a.substitute_chosen_x(chosen_x)),
+                Box::new(b.substitute_chosen_x(chosen_x)),
+            ),
+            Self::Sub(a, b) => Self::Sub(
+                Box::new(a.substitute_chosen_x(chosen_x)),
+                Box::new(b.substitute_chosen_x(chosen_x)),
+            ),
+            Self::Conditional {
+                left,
+                comparison,
+                right,
+                then_value,
+                else_value,
+            } => Self::Conditional {
+                left: Box::new(left.substitute_chosen_x(chosen_x)),
+                comparison: *comparison,
+                right: Box::new(right.substitute_chosen_x(chosen_x)),
+                then_value: Box::new(then_value.substitute_chosen_x(chosen_x)),
+                else_value: Box::new(else_value.substitute_chosen_x(chosen_x)),
+            },
+            other => other.clone(),
+        }
+    }
+
+    /// True if this expression can be evaluated during battlefield entry using world state plus the spell's chosen X.
+    #[must_use]
+    pub fn is_entry_world_evaluable(&self) -> bool {
+        self.substitute_chosen_x(&RulesInteger::from(0))
+            .is_world_evaluable()
+    }
+
+    /// Validate that this expression is entry-world-evaluable and references only known creature types.
+    pub(crate) fn validate_entry_world_condition(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        self.substitute_chosen_x(&RulesInteger::from(0))
+            .validate_world_condition(vocabulary)
+    }
+
     /// True if this expression reads `AbilitySource` counters of some kind.
     #[must_use]
     pub const fn ability_source_counter_kind(&self) -> Option<CounterKind> {
