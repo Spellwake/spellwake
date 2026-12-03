@@ -9924,6 +9924,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticDrawRule::RevealOptionalOpponentPayLife { player, life_cost } => {
                     json!({"tag":"RevealOptionalOpponentPayLife","id":id.0,"player":format!("{player:?}"),"life_cost":life_cost})
                 }
+                StaticDrawRule::OptionalSkipDraw { player } => {
+                    json!({"tag":"OptionalSkipDraw","id":id.0,"player":format!("{player:?}")})
+                }
             };
         }
         StaticContinuousAbility::UntapRule { id, rule } => {

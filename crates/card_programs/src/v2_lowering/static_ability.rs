@@ -2022,7 +2022,10 @@ pub(crate) fn lower_static_into_program(
                     "v2:static-enters-counters-nonpermanent",
                 ));
             }
-            if matches!(subject, v2::SubjectRef::SelfObject) {
+            if matches!(
+                subject,
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+            ) {
                 if !matches!(program.kind, ProgramKind::Permanent(_)) {
                     return Err(LoweringError::Unsupported(
                         "v2:static-self-entry-counters-nonpermanent",

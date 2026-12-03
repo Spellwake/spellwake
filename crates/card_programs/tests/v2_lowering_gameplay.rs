@@ -152,6 +152,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Phyrexian".to_string(),
         "Minotaur".to_string(),
         "Performer".to_string(),
+        "Lizard".to_string(),
+        "Hydra".to_string(),
     ];
     members.sort();
     members.dedup();
@@ -96381,4 +96383,385 @@ fn qa_wave10_cr116_2m_room_unlock_special_action_triggers_target_immediately() {
         ObjectZone::Graveyard(BOB),
         "Glassworks unlock trigger must deal 4 damage and kill Bob's 2/2 Bear"
     );
+}
+
+#[test]
+fn wave_a45_obstinate_familiar_optional_skip_draw() {
+    use spellwake_engine::characteristics::{StaticContinuousAbility, StaticDrawRule};
+    use spellwake_engine::program::{AffectedPlayers, ResolvingPlayer};
+
+    let vocab = test_vocab();
+    let familiar = compile_card(
+        &vocab,
+        "Obstinate Familiar",
+        "Creature \u{2014} Lizard",
+        Some("{R}"),
+        Some(("1", "1")),
+        "If you would draw a card, you may skip that draw instead.",
+    );
+    assert!(familiar.activated.is_empty());
+    assert!(familiar.triggered.is_empty());
+    assert!(
+        familiar
+            .continuous
+            .iter()
+            .chain(&familiar.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                StaticContinuousAbility::DrawRule {
+                    rule: StaticDrawRule::OptionalSkipDraw {
+                        player: AffectedPlayers::One(ResolvingPlayer::Controller),
+                    },
+                    ..
+                }
+            )),
+        "Obstinate Familiar must lower to StaticDrawRule::OptionalSkipDraw for controller"
+    );
+
+    let draw_two = compile_card(
+        &vocab,
+        "Draw Two Test",
+        "Sorcery",
+        Some("{1}"),
+        None,
+        "Draw two cards.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: familiar,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: draw_two,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        0,
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 2).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(g.pending_decision().map(|d| d.chooser()), Some(ALICE));
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Hand(ALICE));
+
+    assert_eq!(g.pending_decision().map(|d| d.chooser()), Some(ALICE));
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert!(g.pending_decision().is_none());
+    assert!(g.execution().window().participants().contains(&ALICE));
+}
+
+#[test]
+fn wave_a45_zabaz_glimmerwasp_modular_counter_plus_one() {
+    use spellwake_engine::characteristics::{
+        ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
+    };
+    use spellwake_engine::effects::CounterKind;
+
+    let plus_one_of = |g: &GameState, card: u64| {
+        g.execution()
+            .current_characteristics(object(g, card).id())
+            .expect("chars")
+            .expect("present")
+            .plus_one_counters
+            .clone()
+    };
+
+    let vocab = test_vocab();
+    let zabaz = compile_card(
+        &vocab,
+        "Zabaz, the Glimmerwasp",
+        "Legendary Artifact Creature \u{2014} Insect",
+        Some("{1}"),
+        Some(("0", "0")),
+        "Modular 1\nIf a modular triggered ability would put one or more +1/+1 counters on a creature you control, that many plus one +1/+1 counters are put on it instead.\n{R}: Destroy target artifact you control.\n{W}: Zabaz gains flying until end of turn.",
+    );
+    assert_eq!(zabaz.activated.len(), 2);
+    assert!(
+        zabaz
+            .continuous
+            .iter()
+            .chain(&zabaz.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                StaticContinuousAbility::EventReplacement {
+                    event: ReplaceableEvent::PutCounters {
+                        kind: Some(CounterKind::PlusOne),
+                        modular_only: true,
+                        ..
+                    },
+                    action: StaticReplacementAction::ModifyAmount { multiply: 1, .. },
+                    ..
+                }
+            )),
+        "Zabaz must lower its modular replacement to ReplaceableEvent::PutCounters {{ modular_only: true }}"
+    );
+    let destroy_ab = zabaz.activated[0].id;
+
+    let arcbound = compile_card(
+        &vocab,
+        "Arcbound Worker Test",
+        "Artifact Creature \u{2014} Construct",
+        Some("{1}"),
+        Some(("0", "0")),
+        "Modular 2",
+    );
+    let ornithopter = compile_card(
+        &vocab,
+        "Ornithopter",
+        "Artifact Creature \u{2014} Thopter",
+        Some("{0}"),
+        Some(("0", "2")),
+        "Flying",
+    );
+    let non_modular_counter = compile_card(
+        &vocab,
+        "Single Counter Test",
+        "Sorcery",
+        Some("{1}"),
+        None,
+        "Put a +1/+1 counter on target creature.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: zabaz,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: arcbound,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ornithopter,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: non_modular_counter,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 4), (ALICE, ManaType::Red, 1)],
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(plus_one_of(&g, 1), 1.into());
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 2).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(plus_one_of(&g, 2), 2.into());
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(object(&g, 3).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(plus_one_of(&g, 3), 1.into());
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&g, 1).id(),
+            ability: destroy_ab,
+            target: TargetRef::Object(object(&g, 2).id()),
+            payment: pay_mana(&[(ManaType::Red, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    while let Some(dec) = g.pending_decision() {
+        let thopter_id = object(&g, 3).id();
+        match dec.frame() {
+            RuleFrame::TriggerTarget(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::TriggerTarget(TargetRef::Object(thopter_id)),
+                );
+            }
+            RuleFrame::OptionalEffect(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            other => panic!("unexpected decision after Modular trigger: {other:?}"),
+        }
+    }
+    g = resolve_top(&g);
+    while let Some(dec) = g.pending_decision() {
+        match dec.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            other => panic!("unexpected decision during Modular resolution: {other:?}"),
+        }
+    }
+    assert_eq!(plus_one_of(&g, 3), 4.into());
+}
+
+#[test]
+fn wave_a45_apocalypse_hydra_conditional_self_entry_counters() {
+    let plus_one_of = |g: &GameState, card: u64| {
+        g.execution()
+            .current_characteristics(object(g, card).id())
+            .expect("chars")
+            .expect("present")
+            .plus_one_counters
+            .clone()
+    };
+
+    let vocab = test_vocab();
+    let hydra = compile_card(
+        &vocab,
+        "Apocalypse Hydra",
+        "Creature \u{2014} Hydra",
+        Some("{X}{R}{G}"),
+        Some(("0", "0")),
+        "This creature enters with X +1/+1 counters on it. If X is 5 or more, it enters with an additional X +1/+1 counters on it.\n{1}{R}, Remove a +1/+1 counter from this creature: It deals 1 damage to any target.",
+    );
+    assert_eq!(hydra.entry_counter_abilities.len(), 2);
+    assert_eq!(hydra.activated.len(), 1);
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hydra.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hydra,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 9),
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Green, 2),
+        ],
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 4),
+                    (ManaType::Red, 1),
+                    (ManaType::Green, 1),
+                ]),
+                chosen_x: Some(4.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(plus_one_of(&g, 1), 4.into());
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 5),
+                    (ManaType::Red, 1),
+                    (ManaType::Green, 1),
+                ]),
+                chosen_x: Some(5.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(plus_one_of(&g, 2), 10.into());
 }

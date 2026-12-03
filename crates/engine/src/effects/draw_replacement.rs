@@ -75,6 +75,7 @@ pub(super) struct DrawReplacement {
     body_decision: Option<OptionalEffectFrame>,
     pending_body: Option<event_replacement::EventBodyReplacement>,
     pending_exile_pile: Option<(ObjectId, crate::characteristics::StaticAbilityId)>,
+    pending_skip_draw: Option<(ObjectId, crate::characteristics::StaticAbilityId)>,
     pending_weirding: Option<PendingWeirding>,
     body_reply: Option<OptionalEffectChoice>,
     declined_body: BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
@@ -94,6 +95,7 @@ impl DrawReplacement {
             body_decision: None,
             pending_body: None,
             pending_exile_pile: None,
+            pending_skip_draw: None,
             pending_weirding: None,
             body_reply: None,
             declined_body: BTreeSet::new(),
@@ -340,6 +342,7 @@ impl EffectWindow {
                                 | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::ExileDrawn { .. }, .. }
                                 | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::DrawFromExiledPile { .. }, .. }
                                 | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::RevealOptionalOpponentPayLife { .. }, .. }
+                                | crate::characteristics::StaticContinuousAbility::DrawRule { rule: crate::characteristics::StaticDrawRule::OptionalSkipDraw { .. }, .. }
                         )
                     })
             })
@@ -393,6 +396,21 @@ impl EffectWindow {
                 player,
                 origin: work.origin,
             };
+            if let Some((source_id, ability_id)) = work.pending_skip_draw.take() {
+                let Some(choice) = work.body_reply.take() else {
+                    return Err(EffectError::WrongDecisionKind);
+                };
+                match choice {
+                    OptionalEffectChoice::Take => {
+                        work.spend_one()?;
+                    }
+                    OptionalEffectChoice::Decline => {
+                        work.declined_body.insert((Some(source_id), ability_id));
+                    }
+                    _ => return Err(EffectError::WrongDecisionKind),
+                }
+                continue;
+            }
             if let Some((source_id, ability_id)) = work.pending_exile_pile.take() {
                 let Some(choice) = work.body_reply.take() else {
                     return Err(EffectError::WrongDecisionKind);
@@ -763,6 +781,14 @@ impl EffectWindow {
                     continue;
                 }
                 if let Some((source_id, ability_id)) =
+                    self.find_optional_skip_draw_rule(&current, player, &work.declined_body)
+                {
+                    let frame = OptionalEffectFrame::event_replacement(self.revision, player);
+                    work.pending_skip_draw = Some((source_id, ability_id));
+                    work.body_decision = Some(frame.clone());
+                    return Ok(Some(EffectDecision::OptionalEffect(frame)));
+                }
+                if let Some((source_id, ability_id)) =
                     self.find_draw_from_exiled_pile_rule(&current, player, &work.declined_body)
                 {
                     let frame = OptionalEffectFrame::event_replacement(self.revision, player);
@@ -983,6 +1009,36 @@ impl EffectWindow {
                     && Self::draw_rule_applies(affected, ctrl, player)
                 {
                     return Some((perm.object, *from_opponent_library, *face_down));
+                }
+            }
+        }
+        None
+    }
+
+    fn find_optional_skip_draw_rule(
+        &self,
+        current: &EvaluatedCharacteristics,
+        player: SeatId,
+        declined: &BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
+    ) -> Option<(ObjectId, crate::characteristics::StaticAbilityId)> {
+        for perm in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::DrawRule {
+                    id,
+                    rule:
+                        crate::characteristics::StaticDrawRule::OptionalSkipDraw { player: affected },
+                } = ab
+                    && !declined.contains(&(Some(perm.object), *id))
+                    && Self::draw_rule_applies(affected, ctrl, player)
+                {
+                    return Some((perm.object, *id));
                 }
             }
         }
