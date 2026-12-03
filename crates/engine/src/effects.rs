@@ -2664,7 +2664,7 @@ impl EffectWindow {
                     })
                 })
                 .then(BTreeSet::new),
-            track_discard_prices: programs.values().any(|program| matches!(program.conditional_cost, Some(crate::program::ConditionalCastCost::Mayhem(_)))),
+            track_discard_prices: programs.values().any(|program| matches!(program.conditional_cost, Some(crate::program::ConditionalCastCost::Mayhem(_) | crate::program::ConditionalCastCost::MayhemHybrid(_)))),
             spells_cast_by_player: BTreeMap::new(),
             previous_turn_casts: None,
             previous_active_spells: None,
@@ -4387,6 +4387,24 @@ impl EffectWindow {
             return Some(front.mana_value());
         }
         self.copiable_program(id).map(Program::mana_value)
+    }
+
+    /// Printed mana cost of a battlefield permanent (CR 702.48a). Face-down permanents
+    /// and objects with no printed mana cost (lands, tokens without mana cost) have `{0}`.
+    pub(super) fn permanent_mana_cost(&self, id: ObjectId) -> Option<ManaCost> {
+        let permanent = self.window.cards().get(id)?;
+        if permanent.zone() != ObjectZone::Battlefield {
+            return None;
+        }
+        if permanent.face_down().is_some() {
+            return Some(ManaCost::generic(0.into()));
+        }
+        self.copiable_program(id).map(|program| {
+            program
+                .printed_mana_cost()
+                .cloned()
+                .unwrap_or_else(|| ManaCost::generic(0.into()))
+        })
     }
     /// The selected face-up copiable definition within the admitted partial
     /// Program language, before text changes and other later-layer effects.

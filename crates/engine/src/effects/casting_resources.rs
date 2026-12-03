@@ -308,6 +308,7 @@ impl EffectWindow {
                 resource,
                 CastResource::Bargain(_)
                     | CastResource::Emerge(_)
+                    | CastResource::Offering(_)
                     | CastResource::SacrificeForSpell(_)
                     | CastResource::FlashbackSacrifice(_)
             ) && (evaluated.sacrifice_prohibited(id)
@@ -450,7 +451,7 @@ impl EffectWindow {
                     continue;
                 }
                 CastResource::WebSlinging(_) | CastResource::Sneak(_) => continue, // The announcement already checked the returned creature for this price.
-                CastResource::Emerge(_) => continue, // Chosen and priced when the total cost was locked.
+                CastResource::Emerge(_) | CastResource::Offering(_) => continue, // Chosen and priced when the total cost was locked.
                 CastResource::Bargain(_) => {
                     if bargained
                         || !(spell.has_keyword(KeywordAbility::Bargain)
@@ -1128,6 +1129,7 @@ impl EffectWindow {
                     | CastResource::Retrace(_)
                     | CastResource::JumpStart(_)
                     | CastResource::Emerge(_)
+                    | CastResource::Offering(_)
                     | CastResource::Bargain(_)
                     | CastResource::SacrificeForSpell(_)
             ) && self.begin_cast_cost_replacement(entry, resource, &[resource.object()])?
@@ -1156,6 +1158,7 @@ impl EffectWindow {
                     | CastResource::Retrace(_)
                     | CastResource::JumpStart(_)
                     | CastResource::Emerge(_)
+                    | CastResource::Offering(_)
                     | CastResource::Bargain(_)
                     | CastResource::SacrificeForSpell(_)
             ) {
@@ -1190,7 +1193,9 @@ impl EffectWindow {
                     &RulesInteger::from(1),
                 );
             }
-            if let CastResource::SacrificeForSpell(object) | CastResource::Emerge(object) = resource
+            if let CastResource::SacrificeForSpell(object)
+            | CastResource::Emerge(object)
+            | CastResource::Offering(object) = resource
             {
                 let mana_value = self.permanent_mana_value(object);
                 let evaluated = before.view().evaluated;
@@ -1249,6 +1254,7 @@ impl EffectWindow {
                         }
                         CastResource::SacrificeForSpell(_)
                         | CastResource::Emerge(_)
+                        | CastResource::Offering(_)
                         | CastResource::Bargain(_)
                         | CastResource::Delve(_)
                         | CastResource::Retrace(_)
@@ -1259,6 +1265,7 @@ impl EffectWindow {
                                 CastResource::SacrificeForSpell(_)
                                     | CastResource::Bargain(_)
                                     | CastResource::Emerge(_)
+                                    | CastResource::Offering(_)
                             ) {
                                 ZoneReason::SacrificeCost
                             } else if matches!(resource, CastResource::Delve(_)) {

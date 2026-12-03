@@ -79,6 +79,8 @@ pub enum CastResource {
     Sneak(crate::object_identity::ObjectId),
     /// Qualifying permanent sacrificed for the emerge alternative cost.
     Emerge(crate::object_identity::ObjectId),
+    /// Qualifying permanent sacrificed for an offering alternative cost (CR 702.48a).
+    Offering(crate::object_identity::ObjectId),
     /// Discard a land from hand to cast a spell with retrace from the graveyard.
     Retrace(crate::object_identity::ObjectId),
     /// Discard a card from hand to cast a spell with jump-start from the graveyard.
@@ -110,6 +112,7 @@ impl CastResource {
             | Self::Escape(id)
             | Self::WebSlinging(id)
             | Self::Emerge(id)
+            | Self::Offering(id)
             | Self::Sneak(id)
             | Self::Bargain(id)
             | Self::Retrace(id)
@@ -219,6 +222,35 @@ pub struct ManaCost {
     pub required: BTreeMap<ManaType, RulesInteger>,
 }
 impl ManaCost {
+    /// Reduce this mana cost by another mana cost (CR 702.48a / CR 118.7b):
+    /// matching colored or colorless symbols are reduced first, and any excess
+    /// plus generic mana reduces generic mana down to zero.
+    pub(crate) fn reduce_by_mana_cost(&mut self, reduction: &Self) {
+        let mut generic_reduction = reduction.generic.clone();
+        for (mana_type, amount) in &reduction.required {
+            if !amount.is_positive() {
+                continue;
+            }
+            if let Some(existing) = self.required.get_mut(mana_type) {
+                if &*existing >= amount {
+                    *existing = existing.minus(amount);
+                    if !existing.is_positive() {
+                        self.required.remove(mana_type);
+                    }
+                } else {
+                    let leftover = amount.minus(existing);
+                    self.required.remove(mana_type);
+                    generic_reduction = generic_reduction.plus(&leftover);
+                }
+            } else {
+                generic_reduction = generic_reduction.plus(amount);
+            }
+        }
+        if generic_reduction.is_positive() {
+            self.generic = self.generic.minus(&generic_reduction).max(0.into());
+        }
+    }
+
     /// Materialize the announced price before applying additional costs and reductions.
     /// Returns the life required by the selected Phyrexian symbols.
     pub(crate) fn choose_hybrid(

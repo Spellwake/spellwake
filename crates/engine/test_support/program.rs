@@ -13979,8 +13979,8 @@ pub fn printed_text(value: &PrintedText) -> Value {
                 json!({"tag":"Impending","cost":cost(mana),"counters":counters})
             }
             ConditionalCastCost::Harmonize(price) => json!({"tag":"Harmonize","cost":cost(price)}),
-            ConditionalCastCost::Offering { mana, subtype } => {
-                json!({"tag":"Offering","cost":cost(mana),"subtype":format!("{subtype:?}")})
+            ConditionalCastCost::Offering { mana, quality } => {
+                json!({"tag":"Offering","cost":cost(mana),"quality":format!("{quality:?}")})
             }
             ConditionalCastCost::Alternative {
                 condition,
@@ -14386,8 +14386,8 @@ pub fn view(value: &Program) -> Value {
                 json!({"tag":"Impending","cost":cost(mana),"counters":counters})
             }
             ConditionalCastCost::Harmonize(price) => json!({"tag":"Harmonize","cost":cost(price)}),
-            ConditionalCastCost::Offering { mana, subtype } => {
-                json!({"tag":"Offering","cost":cost(mana),"subtype":format!("{subtype:?}")})
+            ConditionalCastCost::Offering { mana, quality } => {
+                json!({"tag":"Offering","cost":cost(mana),"quality":format!("{quality:?}")})
             }
             ConditionalCastCost::Alternative {
                 condition,

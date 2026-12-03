@@ -172,6 +172,12 @@ pub enum CastTapQuality {
     Artifact,
     FlyingCreature,
 }
+/// Quality matched by the permanent sacrificed to pay an Offering cost (CR 702.48a).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfferingQuality {
+    Subtype(CreatureTypeId),
+    CardType(CardType),
+}
 /// Conditional alternative mana costs available in an ordinary individual-turn game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConditionalCastCost {
@@ -266,10 +272,11 @@ pub enum ConditionalCastCost {
     Impending { mana: ManaCost, counters: u8 },
     /// CR 702.180 Harmonize {cost}: cast from graveyard; may tap a creature to reduce generic cost by its power.
     Harmonize(ManaCost),
-    /// CR 702.48 <Subtype> offering: cast sacrificing a matching permanent to reduce cost by its mana cost.
+    /// CR 702.48 <Quality> offering: cast as though it had flash by sacrificing a matching permanent
+    /// and reducing the total cost by its mana cost.
     Offering {
         mana: ManaCost,
-        subtype: CreatureTypeId,
+        quality: OfferingQuality,
     },
     /// Generalized alternative cost (mana plus composable non-mana extra costs, optionally gated by a world condition).
     Alternative {
@@ -12740,11 +12747,10 @@ impl Program {
         {
             return Err(DefinitionError::CastingCost);
         }
-        if self
-            .conditional_cost
-            .as_ref()
-            .is_some_and(|c| !c.mana().valid() || self.has_type(CardType::Land))
-        {
+        if self.conditional_cost.as_ref().is_some_and(|c| {
+            !c.mana().valid()
+                || (self.has_type(CardType::Land) && !matches!(c, ConditionalCastCost::Mayhem(_)))
+        }) {
             return Err(DefinitionError::CastingCost);
         }
         if let Some(ConditionalCastCost::Escape {

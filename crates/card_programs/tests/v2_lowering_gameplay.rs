@@ -80906,3 +80906,448 @@ fn wave_c42_game_of_chaos_doubling_stakes_coin_flip_loop() {
     assert_eq!(life(&g, ALICE), 23.into());
     assert_eq!(life(&g, BOB), 17.into());
 }
+
+#[test]
+fn wave_a38_land_mayhem_oscorp_industries() {
+    let vocab = test_vocab();
+    let oscorp = compile_card(
+        &vocab,
+        "Oscorp Industries",
+        "Land",
+        None,
+        None,
+        "This land enters tapped.\nWhen this land enters from a graveyard, you lose 2 life.\n{T}: Add {U}, {B}, or {R}.\nMayhem (You may play this card from your graveyard if you discarded it this turn. Timing rules still apply.)",
+    );
+    // Program sanity audit against Oracle text and CR 605 / CR 702.187a.
+    assert!(
+        matches!(
+            oscorp.conditional_cost,
+            Some(spellwake_engine::program::ConditionalCastCost::Mayhem(_))
+        ),
+        "Oscorp Industries must lower Mayhem on a land"
+    );
+    assert!(
+        oscorp.activated.is_empty(),
+        "CR 605: tap-for-mana must not be in activated abilities"
+    );
+    assert_eq!(
+        oscorp.triggered.len(),
+        1,
+        "Oscorp Industries must have 1 ETB-from-graveyard trigger"
+    );
+
+    let looting = compile_card(
+        &vocab,
+        "Faithless Looting",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Draw two cards, then discard two cards.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+
+    // Case 1: Oscorp Industries seeded directly in graveyard (NOT discarded this turn) cannot be played.
+    let g_not_discarded = start_game_at(
+        vocab.clone(),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Graveyard,
+            program: oscorp.clone(),
+        }],
+        &[],
+        1,
+        Step::PrecombatMain,
+    );
+    let play_err = g_not_discarded.advance(GameInput {
+        basis: g_not_discarded.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::PlayLand {
+            land: object(&g_not_discarded, 1).id(),
+        },
+    });
+    assert!(
+        play_err.is_err(),
+        "Mayhem land in graveyard without being discarded this turn must not be playable"
+    );
+
+    // Case 2: Discard Oscorp Industries this turn via Faithless Looting, then play it from graveyard.
+    let g = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: oscorp,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: looting,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        4,
+        Step::PrecombatMain,
+    );
+
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    // Discard Oscorp Industries (CardId 1) and one drawn Forest (CardId 4).
+    let g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+            object(&g, 1).id(),
+            object(&g, 4).id(),
+        ])),
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Oscorp Industries was discarded to Alice's graveyard"
+    );
+
+    // Play Oscorp Industries from Alice's graveyard via Mayhem.
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::PlayLand {
+            land: object(&g, 1).id(),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Oscorp Industries enters the battlefield from graveyard via Mayhem"
+    );
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(true),
+        "Oscorp Industries enters tapped"
+    );
+
+    // Resolve "When this land enters from a graveyard, you lose 2 life."
+    let g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        18.into(),
+        "Alice loses 2 life when Oscorp Industries enters from graveyard"
+    );
+
+    // Playing a second land this turn must still be rejected (CR 702.187a: timing rules still apply).
+    let second_land_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::PlayLand {
+            land: object(&g, 3).id(),
+        },
+    });
+    assert!(
+        second_land_err.is_err(),
+        "Mayhem land play consumes the normal land play for the turn"
+    );
+}
+
+#[test]
+fn wave_a38_offering_artifact_blast_furnace_hellkite() {
+    use spellwake_engine::characteristics::{CardType, KeywordAbility};
+    let vocab = test_vocab();
+    let hellkite = compile_card(
+        &vocab,
+        "Blast-Furnace Hellkite",
+        "Creature \u{2014} Dragon",
+        Some("{7}{R}{R}"),
+        Some(("5", "5")),
+        "Artifact offering (You may cast this spell as though it had flash by sacrificing an artifact and paying the difference in mana costs between this and the sacrificed artifact. Mana cost includes color.)\nFlying, double strike\nCreatures attacking your opponents have double strike.",
+    );
+    // Program sanity audit.
+    assert!(
+        matches!(
+            hellkite.conditional_cost,
+            Some(spellwake_engine::program::ConditionalCastCost::Offering {
+                quality: spellwake_engine::program::OfferingQuality::CardType(CardType::Artifact),
+                ..
+            })
+        ),
+        "Blast-Furnace Hellkite must lower Artifact offering with CardType::Artifact"
+    );
+    assert!(hellkite.printed_keywords.contains(&KeywordAbility::Flying));
+    assert!(
+        hellkite
+            .printed_keywords
+            .contains(&KeywordAbility::DoubleStrike)
+    );
+    assert!(hellkite.continuous.is_some());
+
+    let red_artifact = compile_card(
+        &vocab,
+        "Fire Diamond Relic",
+        "Artifact",
+        Some("{2}{R}"),
+        None,
+        "",
+    );
+    let blue_artifact = compile_card(
+        &vocab,
+        "Sapphire Relic",
+        "Artifact",
+        Some("{1}{U}{U}"),
+        None,
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Without Offering, casting during DeclareAttackers must be rejected (no flash).
+    let g_no_flash = start_game_at(
+        vocab.clone(),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: hellkite.clone(),
+        }],
+        &[(ALICE, ManaType::Colourless, 7), (ALICE, ManaType::Red, 2)],
+        1,
+        Step::DeclareAttackers,
+    );
+    assert!(
+        g_no_flash
+            .advance(GameInput {
+                basis: g_no_flash.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastWithResources {
+                    spell: object(&g_no_flash, 1).id(),
+                    target: None,
+                    payment: CastingPayment {
+                        mana: pay_mana(&[(ManaType::Colourless, 7), (ManaType::Red, 2)]),
+                        ..Default::default()
+                    },
+                },
+            })
+            .is_err(),
+        "without Offering, Blast-Furnace Hellkite cannot be cast during combat"
+    );
+
+    // Test colored + generic reduction: sacrificing {2}{R} artifact reduces {7}{R}{R} to {5}{R}.
+    let g_red = start_game_at(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hellkite.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: red_artifact,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 5), (ALICE, ManaType::Red, 1)],
+        3,
+        Step::PrecombatMain,
+    );
+
+    // Non-artifact permanent must be rejected for Artifact offering.
+    assert!(
+        g_red
+            .advance(GameInput {
+                basis: g_red.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastWithResources {
+                    spell: object(&g_red, 1).id(),
+                    target: None,
+                    payment: CastingPayment {
+                        mana: pay_mana(&[(ManaType::Colourless, 5), (ManaType::Red, 1)]),
+                        use_alternative: true,
+                        objects: vec![CastResource::Offering(object(&g_red, 3).id())],
+                        ..Default::default()
+                    },
+                },
+            })
+            .is_err(),
+        "Artifact offering must reject sacrificing a non-artifact creature"
+    );
+
+    // Valid Artifact offering sacrificing {2}{R} artifact reduces {7}{R}{R} to {5}{R}.
+    let g_red = advance(
+        &g_red,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_red, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 5), (ManaType::Red, 1)]),
+                use_alternative: true,
+                objects: vec![CastResource::Offering(object(&g_red, 2).id())],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g_red, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "sacrificed artifact moves to graveyard"
+    );
+    let g_red = resolve_top(&g_red);
+    assert_eq!(
+        object(&g_red, 1).zone(),
+        ObjectZone::Battlefield,
+        "Blast-Furnace Hellkite resolves onto the battlefield"
+    );
+
+    // CR 118.7b: sacrificing a {1}{U}{U} artifact reduces {7}{R}{R} by 3 generic to {4}{R}{R},
+    // and can be cast at instant speed (during DeclareAttackers).
+    let g_blue = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hellkite,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: blue_artifact,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 4), (ALICE, ManaType::Red, 2)],
+        2,
+        Step::DeclareAttackers,
+    );
+    let g_blue = advance(
+        &g_blue,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_blue, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 4), (ManaType::Red, 2)]),
+                use_alternative: true,
+                objects: vec![CastResource::Offering(object(&g_blue, 2).id())],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g_blue = resolve_top(&g_blue);
+    assert_eq!(
+        object(&g_blue, 1).zone(),
+        ObjectZone::Battlefield,
+        "Artifact offering allows instant-speed cast in combat and reduces generic by unmatched colored mana"
+    );
+}
+
+#[test]
+fn wave_a38_offering_subtype_patron_of_the_akki() {
+    let vocab = test_vocab();
+    let patron = compile_card(
+        &vocab,
+        "Patron of the Akki",
+        "Legendary Creature \u{2014} Spirit",
+        Some("{4}{R}{R}"),
+        Some(("5", "5")),
+        "Goblin offering (You may cast this spell as though it had flash by sacrificing a Goblin and paying the difference in mana costs between this and the sacrificed Goblin. Mana cost includes color.)\nWhenever Patron of the Akki attacks, creatures you control get +2/+0 until end of turn.",
+    );
+    let goblin = compile_card(
+        &vocab,
+        "Goblin Piker",
+        "Creature \u{2014} Goblin Warrior",
+        Some("{1}{R}"),
+        Some(("2", "1")),
+        "",
+    );
+
+    // Cast Patron of the Akki ({4}{R}{R}) during combat (instant speed) by sacrificing {1}{R} Goblin -> pay {3}{R}.
+    let g = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: patron,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: goblin,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3), (ALICE, ManaType::Red, 1)],
+        2,
+        Step::DeclareAttackers,
+    );
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 3), (ManaType::Red, 1)]),
+                use_alternative: true,
+                objects: vec![CastResource::Offering(object(&g, 2).id())],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Graveyard(ALICE));
+    let g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+}
