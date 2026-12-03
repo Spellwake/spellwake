@@ -1646,7 +1646,8 @@ impl EffectWindow {
             | StaticReplacementAction::FlipTwoCoinsIgnoreOne
             | StaticReplacementAction::ForceCoinFlipWin { .. }
             | StaticReplacementAction::CapPerTurn { .. }
-            | StaticReplacementAction::ExileTopInstead => Ok(false),
+            | StaticReplacementAction::ExileTopInstead
+            | StaticReplacementAction::SearchTopN(_) => Ok(false),
         }
     }
 
@@ -1841,7 +1842,8 @@ impl EffectWindow {
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
                 | StaticReplacementAction::ForceCoinFlipWin { .. }
                 | StaticReplacementAction::CapPerTurn { .. }
-                | StaticReplacementAction::ExileTopInstead => {}
+                | StaticReplacementAction::ExileTopInstead
+                | StaticReplacementAction::SearchTopN(_) => {}
             }
             Ok(None)
         };
@@ -2048,7 +2050,8 @@ impl EffectWindow {
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
                 | StaticReplacementAction::ForceCoinFlipWin { .. }
-                | StaticReplacementAction::ExileTopInstead => {}
+                | StaticReplacementAction::ExileTopInstead
+                | StaticReplacementAction::SearchTopN(_) => {}
                 StaticReplacementAction::CapPerTurn { max } => {
                     cap_per_turn = Some(match cap_per_turn {
                         Some((prev_src, prev_max)) if prev_max <= *max => (prev_src, prev_max),
@@ -2922,7 +2925,8 @@ impl EffectWindow {
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
                 | StaticReplacementAction::ForceCoinFlipWin { .. }
                 | StaticReplacementAction::CapPerTurn { .. }
-                | StaticReplacementAction::ExileTopInstead => {}
+                | StaticReplacementAction::ExileTopInstead
+                | StaticReplacementAction::SearchTopN(_) => {}
             }
         };
 

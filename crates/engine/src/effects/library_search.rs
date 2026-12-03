@@ -547,16 +547,20 @@ impl EffectWindow {
             _ => return Err(EffectError::WrongLibraryTopFrame),
         };
         let zone_owner = other_library.unwrap_or(player);
-        let library = if search_lib {
+        let evaluated = self.evaluated_characteristics()?;
+        let raw_library = if search_lib {
             self.window.cards().library(zone_owner)
         } else {
             &[]
+        };
+        let library = match self.search_library_top_n_limit(&evaluated, player)? {
+            Some(limit) => &raw_library[..raw_library.len().min(limit)],
+            None => raw_library,
         };
         let counter_mana_value = match filter.and_then(LibrarySearch::source_counter_kind) {
             Some(kind) => Some(self.source_counter_value_at_resolution(entry, kind)?),
             None => None,
         };
-        let evaluated = self.evaluated_characteristics()?;
         let forbidden_curse_names = match filter {
             Some(search) => self.forbidden_curse_names_for_search(search, &evaluated)?,
             None => Vec::new(),
@@ -814,6 +818,73 @@ impl EffectWindow {
                 entry_reveals,
             },
         ))
+    }
+
+    /// Returns the smallest active CR 701.19 / 614.1a search-top-N replacement limit
+    /// (such as Aven Mindcensor) applying to `searcher`, or `None` if unrestricted.
+    fn search_library_top_n_limit(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        searcher: SeatId,
+    ) -> Result<Option<usize>, EffectError> {
+        use crate::characteristics::{
+            ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
+        };
+        use crate::program::{AffectedPlayers, ResolvingPlayer};
+        let opponents = self
+            .combat_rules
+            .opponents(self.window.participants(), searcher)?;
+        let mut limit: Option<usize> = None;
+        let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
+            let StaticContinuousAbility::EventReplacement {
+                event: ReplaceableEvent::SearchLibrary { player: rel },
+                condition,
+                action: StaticReplacementAction::SearchTopN(n),
+                ..
+            } = ab
+            else {
+                return;
+            };
+            let player_ok = match rel {
+                AffectedPlayers::One(ResolvingPlayer::Controller) => searcher == ctrl,
+                AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
+                    opponents.contains(&ctrl)
+                }
+                AffectedPlayers::EachPlayer
+                | AffectedPlayers::One(_)
+                | AffectedPlayers::OpponentsOf(_)
+                | AffectedPlayers::EachPlayerExcept(_) => true,
+                AffectedPlayers::BoundSlot(_) => false,
+            };
+            if !player_ok {
+                return;
+            }
+            let cond_ok = condition.as_deref().is_none_or(|cond| {
+                self.eval_static_source_condition_at(evaluated, cond, src, ctrl, Some(searcher))
+            });
+            if !cond_ok {
+                return;
+            }
+            let cap = usize::from(*n);
+            limit = Some(limit.map_or(cap, |cur| cur.min(cap)));
+        };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            if let Some(ctrl) = perm.controller {
+                for ab in perm.active_battlefield_rules() {
+                    inspect(Some(perm.object), ctrl, ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(ab) = self.active_temporary_static(active, evaluated) {
+                inspect(active.source_object, active.controller, ab);
+            }
+        }
+        Ok(limit)
     }
 
     /// Commit a selection and a host-driven shuffle in one candidate.
