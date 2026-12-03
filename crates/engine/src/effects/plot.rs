@@ -227,7 +227,7 @@ impl EffectWindow {
                 let printed_foretell = !card.abilities.cast_abilities_removed
                     && matches!(
                         card.printed_text.exile_action,
-                        Some(ExileAction::Foretell(_))
+                        Some(ExileAction::Foretell { .. })
                     );
                 if !printed_foretell {
                     let discount = card.keywords.iter().find_map(|kw| match kw {

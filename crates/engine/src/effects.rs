@@ -5332,7 +5332,7 @@ impl EffectWindow {
                 ManaSpellKeyword::Foretell => spell_view.is_some_and(|v| {
                     matches!(
                         v.printed_text.exile_action,
-                        Some(crate::program::ExileAction::Foretell(_))
+                        Some(crate::program::ExileAction::Foretell { .. })
                     )
                 }),
                 ManaSpellKeyword::Flashback => matches!(

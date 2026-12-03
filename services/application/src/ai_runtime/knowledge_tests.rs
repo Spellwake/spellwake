@@ -1931,7 +1931,10 @@ fn morph_and_foretell_hidden_information_never_leaks_and_invalidates_prior_hand_
         ),
         "Secret Foretell Drake",
     );
-    foretell.exile_action = Some(ExileAction::Foretell(ManaCost::generic(1.into())));
+    foretell.exile_action = Some(ExileAction::Foretell {
+        price: ManaCost::generic(1.into()),
+        x_symbols: 0,
+    });
     let peek = free_instant(
         "Peek Hand",
         BodyTarget::SINGLE_OPPONENT,

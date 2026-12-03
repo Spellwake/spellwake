@@ -1409,7 +1409,13 @@ impl EffectWindow {
             }
         }
         if stack_entry.cast_with_flashback() && !program.flashback_extra_costs.is_empty() {
-            supplementary.extend(program.flashback_extra_costs.iter().cloned());
+            supplementary.extend(
+                program
+                    .flashback_extra_costs
+                    .iter()
+                    .filter(|c| casting::evoke_hybrid_symbol(c).is_none())
+                    .cloned(),
+            );
         }
         if stack_entry.cast_summary.cast_with_madness
             && let Some(madness) = &program.madness

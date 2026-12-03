@@ -79,11 +79,22 @@ use crate::v2_lowering::{
 /// Lowered layer-6 grants produced by granting one or more `v2::KeywordSpec` values
 /// (both static `KeywordAbility` values and triggered/activated/parameterized keywords
 /// such as `Crew N`, `Saddle N`, `Afterlife N`, `Prowess`, `Toxic N`, `Ward {M}`, `Exalted`).
+/// A granted activated ability carrying optional restriction, extra activation costs,
+/// and/or hybrid mana symbols (lowered to `GrantActivatedRestricted`).
+#[derive(Debug, Clone)]
+pub(crate) struct GrantedRestrictedActivated {
+    pub ability: ActivatedAbility,
+    pub restriction: Option<ActivationRestriction>,
+    pub extra_costs: Vec<ExtraActivationCost>,
+    pub hybrid_symbols: Vec<spellwake_engine::mana::HybridSymbol>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct GrantedKeywordParts {
     pub ability_change: AbilityChange,
     pub extra_triggers: Vec<TriggeredAbility>,
     pub extra_activated: Vec<(ActivatedAbility, Option<ActivationRestriction>)>,
+    pub extra_activated_restricted: Vec<GrantedRestrictedActivated>,
 }
 
 impl GrantedKeywordParts {
@@ -1403,46 +1414,65 @@ pub(crate) fn lower_granted_keywords(
                 ));
             }
             (v2::KeywordKind::Outlast, Some(v2::KeywordParam::Cost(costs))) => {
-                let mana = extract_fixed_mana_from_costs(costs, "v2:kw:outlast-cost")?;
-                out.extra_activated.push((
-                    ActivatedAbility {
-                        id: ActivatedAbilityId(0),
-                        mana_cost: mana,
-                        source_cost: SourceCost::Tap,
-                        body: ExecutableBody::new(
-                            BodyTarget::None,
-                            vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
-                                ObjectQuery::Source,
-                                ObjectMutation::Counters(CounterOp::Add {
-                                    kind: EngineCounterKind::PlusOne,
-                                    amount: EngineValueExpr::literal(1),
-                                }),
-                            )))],
-                        ),
-                    },
-                    Some(ActivationRestriction::Sorcery),
-                ));
+                let (mana_cost, source_cost, hybrids, extra_costs) =
+                    lower_activation_cost_parts(costs, false, ctx)
+                        .map_err(|_| LoweringError::Unsupported("v2:kw:outlast-cost"))?;
+                if !matches!(source_cost, SourceCost::None) {
+                    return Err(LoweringError::Unsupported("v2:kw:outlast-cost"));
+                }
+                let ability = ActivatedAbility {
+                    id: ActivatedAbilityId(0),
+                    mana_cost,
+                    source_cost: SourceCost::Tap,
+                    body: ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                            ObjectQuery::Source,
+                            ObjectMutation::Counters(CounterOp::Add {
+                                kind: EngineCounterKind::PlusOne,
+                                amount: EngineValueExpr::literal(1),
+                            }),
+                        )))],
+                    ),
+                };
+                if !hybrids.is_empty() || !extra_costs.is_empty() {
+                    out.extra_activated_restricted
+                        .push(GrantedRestrictedActivated {
+                            ability,
+                            restriction: Some(ActivationRestriction::Sorcery),
+                            extra_costs,
+                            hybrid_symbols: hybrids,
+                        });
+                } else {
+                    out.extra_activated
+                        .push((ability, Some(ActivationRestriction::Sorcery)));
+                }
             }
             (v2::KeywordKind::Equip, Some(v2::KeywordParam::Cost(costs))) => {
                 let (mana_cost, source_cost, hybrids, extra_costs) =
                     lower_activation_cost_parts(costs, false, ctx)?;
+                let ability = ActivatedAbility {
+                    id: ActivatedAbilityId(0),
+                    mana_cost,
+                    source_cost,
+                    body: ExecutableBody::new(
+                        BodyTarget::SINGLE_CREATURE,
+                        vec![Instruction::MutateObject(Box::new(
+                            MutateObjectSpec::attach_ability(AttachAbility::Equip),
+                        ))],
+                    ),
+                };
                 if !hybrids.is_empty() || !extra_costs.is_empty() {
-                    return Err(LoweringError::Unsupported("v2:kw:equip-cost"));
+                    out.extra_activated_restricted
+                        .push(GrantedRestrictedActivated {
+                            ability,
+                            restriction: None,
+                            extra_costs,
+                            hybrid_symbols: hybrids,
+                        });
+                } else {
+                    out.extra_activated.push((ability, None));
                 }
-                out.extra_activated.push((
-                    ActivatedAbility {
-                        id: ActivatedAbilityId(0),
-                        mana_cost,
-                        source_cost,
-                        body: ExecutableBody::new(
-                            BodyTarget::SINGLE_CREATURE,
-                            vec![Instruction::MutateObject(Box::new(
-                                MutateObjectSpec::attach_ability(AttachAbility::Equip),
-                            ))],
-                        ),
-                    },
-                    None,
-                ));
             }
             (v2::KeywordKind::Equip, Some(v2::KeywordParam::FilterAndCost(flt, costs))) => {
                 let (mana_cost, source_cost, hybrids, extra_costs) =
@@ -1963,10 +1993,57 @@ pub(crate) fn apply_face_keyword(
 
         // Multikicker <cost>
         v2::KeywordKind::Multikicker => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:multikicker-cost")?;
-            program
-                .additional_cast_costs
-                .push(AdditionalCastCost::Multikicker(mana));
+            if let Ok(mana) = extract_single_fixed_mana(&spec.param, "v2:kw:multikicker-cost") {
+                program
+                    .additional_cast_costs
+                    .push(AdditionalCastCost::Multikicker(mana));
+                return Ok(());
+            }
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:multikicker-cost"));
+            };
+            let mut mana = ManaCost::free();
+            let mut extra = Vec::new();
+            let mut snow_mana: u8 = 0;
+            for atom in costs {
+                if let v2::Cost::Mana(mc) = atom {
+                    let (mut part, x, hybrids, snow) = lower_v2_mana_cost(mc)?;
+                    if x != 0 {
+                        return Err(LoweringError::Unsupported("v2:kw:multikicker-cost"));
+                    }
+                    if !hybrids.is_empty() {
+                        lower_hybrids_into_extra_costs(
+                            &mut part,
+                            hybrids,
+                            &mut extra,
+                            "v2:kw:multikicker-cost",
+                        )?;
+                    }
+                    merge_mana_cost(&mut mana, &part);
+                    snow_mana = snow_mana
+                        .checked_add(snow)
+                        .ok_or(LoweringError::Unsupported("v2:kw:multikicker-cost"))?;
+                } else {
+                    let lowered = lower_extra_cost_atom(atom, ctx)
+                        .map_err(|_| LoweringError::Unsupported("v2:kw:multikicker-cost"))?;
+                    if is_battlefield_only_source_cost(&lowered) {
+                        return Err(LoweringError::Unsupported("v2:kw:multikicker-cost"));
+                    }
+                    extra.push(lowered);
+                }
+            }
+            if let Some(nz) = NonZeroU8::new(snow_mana) {
+                extra.push(ExtraActivationCost::PaySnowMana(nz));
+            }
+            if extra.is_empty() {
+                program
+                    .additional_cast_costs
+                    .push(AdditionalCastCost::Multikicker(mana));
+            } else {
+                program
+                    .additional_cast_costs
+                    .push(AdditionalCastCost::MultikickerExtra { mana, extra });
+            }
             Ok(())
         }
 
@@ -2159,10 +2236,22 @@ pub(crate) fn apply_face_keyword(
 
         // Foretell <cost>
         v2::KeywordKind::Foretell => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:foretell-cost")?;
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:foretell-cost"));
+            };
+            let [v2::Cost::Mana(mc)] = costs.as_slice() else {
+                return Err(LoweringError::Unsupported("v2:kw:foretell-cost"));
+            };
+            let (mana, x_symbols, hybrids, snow) = lower_v2_mana_cost(mc)?;
+            if !hybrids.is_empty() || snow != 0 {
+                return Err(LoweringError::Unsupported("v2:kw:foretell-cost"));
+            }
             if program
                 .exile_action
-                .replace(ExileAction::Foretell(mana))
+                .replace(ExileAction::Foretell {
+                    price: mana,
+                    x_symbols,
+                })
                 .is_some()
             {
                 return Err(LoweringError::Unsupported("v2:kw:duplicate-exile-action"));
@@ -5131,9 +5220,17 @@ fn lower_flashback_keyword(
     for atom in costs {
         match atom {
             v2::Cost::Mana(mc) => {
-                let (part, x, hybrids, snow) = lower_v2_mana_cost(mc)?;
-                if !hybrids.is_empty() || snow != 0 {
+                let (mut part, x, hybrids, snow) = lower_v2_mana_cost(mc)?;
+                if snow != 0 {
                     return Err(LoweringError::Unsupported("v2:kw:flashback-complex-mana"));
+                }
+                if !hybrids.is_empty() {
+                    lower_hybrids_into_extra_costs(
+                        &mut part,
+                        hybrids,
+                        &mut extra_costs,
+                        "v2:kw:flashback-complex-mana",
+                    )?;
                 }
                 merge_mana_cost(&mut mana, &part);
                 x_symbols = x_symbols

@@ -4339,6 +4339,7 @@ pub(crate) fn lower_temporary_static(
             let granted = lower_granted_keywords(grant_keywords, ctx)?;
             let has_non_static_grant = !granted.extra_triggers.is_empty()
                 || !granted.extra_activated.is_empty()
+                || !granted.extra_activated_restricted.is_empty()
                 || granted.ability_change.granted_exalted > 0
                 || granted.ability_change.granted_toxic.is_some()
                 || !granted.ability_change.granted_combat_keywords.is_empty();
@@ -7785,6 +7786,14 @@ fn append_granted_keywords_static(parts: &mut Vec<StaticPart>, granted: GrantedK
             parts.push(StaticPart::GrantActivated(Box::new(act)));
         }
     }
+    for entry in granted.extra_activated_restricted {
+        parts.push(StaticPart::GrantActivatedRestricted {
+            ability: Box::new(entry.ability),
+            restriction: entry.restriction.map(Box::new),
+            extra_costs: entry.extra_costs,
+            hybrid_symbols: entry.hybrid_symbols,
+        });
+    }
 }
 
 fn append_granted_keywords_resolved(
@@ -7808,6 +7817,14 @@ fn append_granted_keywords_resolved(
         } else {
             parts.push(ResolvedPartSpec::GrantActivated(Box::new(act)));
         }
+    }
+    for entry in granted.extra_activated_restricted {
+        parts.push(ResolvedPartSpec::GrantActivatedRestricted {
+            ability: Box::new(entry.ability),
+            restriction: entry.restriction.map(Box::new),
+            extra_costs: entry.extra_costs,
+            hybrid_symbols: entry.hybrid_symbols,
+        });
     }
 }
 

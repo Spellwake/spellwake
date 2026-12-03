@@ -2535,7 +2535,7 @@ impl EffectWindow {
         let mut cost = if let Some((_, _, _, alt_mana)) = &external_alternative {
             alt_mana.clone()
         } else if from_foretell {
-            if let Some(crate::program::ExileAction::Foretell(price)) =
+            if let Some(crate::program::ExileAction::Foretell { price, .. }) =
                 &current_spell.printed_text.exile_action
             {
                 price.clone()
@@ -2804,6 +2804,21 @@ impl EffectWindow {
             && let Some(override_cost) = self.granted_flashback_costs.get(&spell)
         {
             override_cost.clone()
+        } else if via_printed_flashback
+            && !current_spell.printed_text.flashback_extra_costs.is_empty()
+        {
+            let mut fb_cost = cost.clone();
+            for extra in &current_spell.printed_text.flashback_extra_costs {
+                if let Some(sym) = evoke_hybrid_symbol(extra) {
+                    let slot = fb_cost
+                        .required
+                        .entry(sym.first)
+                        .or_insert_with(|| 0.into());
+                    *slot = slot.plus(&1.into());
+                    evoke_hybrid_symbols.push(sym);
+                }
+            }
+            fb_cost
         } else {
             cost.clone()
         };
@@ -2890,6 +2905,11 @@ impl EffectWindow {
                 .as_ref()
                 .ok_or(EffectError::InvalidCastResource)?
                 .x_symbols
+        } else if from_foretell
+            && let Some(crate::program::ExileAction::Foretell { x_symbols, .. }) =
+                &current_spell.printed_text.exile_action
+        {
+            *x_symbols
         } else if via_printed_flashback {
             program.flashback_x_mana_symbols
         } else if via_granted_flashback && self.granted_flashback_costs.contains_key(&spell) {
@@ -3020,7 +3040,9 @@ impl EffectWindow {
                 || (via_printed_flashback
                     && priced_x_symbols == 0
                     && !active_flashback_extra_uses_x)
-                || (from_foretell && current_spell.printed_text.exile_action.is_some())
+                || (from_foretell
+                    && current_spell.printed_text.exile_action.is_some()
+                    && priced_x_symbols == 0)
                 || from_plot
                 || resolving_cast.is_some_and(|cast| {
                     cast.kind != ExileCastAbility::Impulse

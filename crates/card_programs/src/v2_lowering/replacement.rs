@@ -4551,6 +4551,7 @@ fn lower_enter_as_copy(
                     || !parts.ability_change.granted_triggers.is_empty()
                     || parts.ability_change.granted_attachment.is_some()
                     || parts.extra_activated.iter().any(|(_, r)| r.is_some())
+                    || !parts.extra_activated_restricted.is_empty()
                 {
                     return Err(LoweringError::Unsupported("v2:entry-copy-keyword-part"));
                 }
@@ -4705,6 +4706,7 @@ fn lower_enter_as_copy(
                     || !parts.ability_change.granted_triggers.is_empty()
                     || parts.ability_change.granted_attachment.is_some()
                     || parts.extra_activated.iter().any(|(_, r)| r.is_some())
+                    || !parts.extra_activated_restricted.is_empty()
                 {
                     return Err(LoweringError::Unsupported(
                         "v2:entry-copy-conditional-keywords",

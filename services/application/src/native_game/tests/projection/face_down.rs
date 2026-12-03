@@ -18,7 +18,10 @@ fn setup_hidden() -> GameState {
         .face_up_abilities
         .push(FaceUpAbility::Morph(ManaCost::generic(0.into())));
     let mut second = printed.clone();
-    second.exile_action = Some(ExileAction::Foretell(ManaCost::generic(1.into())));
+    second.exile_action = Some(ExileAction::Foretell {
+        price: ManaCost::generic(1.into()),
+        x_symbols: 0,
+    });
     let mut setup = seed(vec![
         card(1, A, ObjectDestination::Hand, printed),
         card(2, A, ObjectDestination::Hand, second),

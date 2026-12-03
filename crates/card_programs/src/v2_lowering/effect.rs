@@ -6052,6 +6052,47 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
                 }
             }
         }
+        // When replacing `AddMana(base_spec)` with `AddMana(ThatColor(alt_amount))`
+        // (e.g. Incubation Druid: "Add one mana of any type that a land you control could produce.
+        // If this creature has a +1/+1 counter on it, add three mana of that type instead."),
+        // carry the base mana domain/color choice forward with `alt_amount`.
+        if let v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::AddMana(base_spec),
+            ..
+        } = &current
+        {
+            for alt_eff in &mut merged_then {
+                if let v2::Effect::MutatePlayer {
+                    mutation: v2::PlayerMutation::AddMana(alt_spec),
+                    ..
+                } = alt_eff
+                    && let v2::ManaSpec::ThatColor(alt_amount) = alt_spec
+                {
+                    let alt_amount = alt_amount.clone();
+                    match base_spec {
+                        v2::ManaSpec::ColorFromDomain { domain, .. } => {
+                            *alt_spec = v2::ManaSpec::ColorFromDomain {
+                                amount: alt_amount,
+                                domain: domain.clone(),
+                            };
+                        }
+                        v2::ManaSpec::AnyColor { single_color, .. } => {
+                            *alt_spec = v2::ManaSpec::AnyColor {
+                                amount: alt_amount,
+                                single_color: *single_color,
+                            };
+                        }
+                        v2::ManaSpec::AnyCombination { choices, .. } => {
+                            *alt_spec = v2::ManaSpec::AnyCombination {
+                                amount: alt_amount,
+                                choices: choices.clone(),
+                            };
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         if let v2::Effect::MutateObject {
             subject: base_subject,
             ..

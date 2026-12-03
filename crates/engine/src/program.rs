@@ -134,8 +134,8 @@ pub enum GraveyardSelfCast {
 /// Printed special action from hand and the corresponding exile permission.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExileAction {
-    /// CR 702.143. Pay two to foretell; the printed price is for casting later.
-    Foretell(ManaCost),
+    /// CR 702.143. Pay two to foretell; the printed price (plus `x_symbols` X) is for casting later.
+    Foretell { price: ManaCost, x_symbols: u8 },
     /// CR 702.62. Pay the printed price to suspend with this many time counters.
     Suspend { counters: u16, price: ManaCost },
     /// CR 702.62. Suspend X — pay `price` plus `x_symbols * X` generic mana to exile with X time counters.
@@ -144,7 +144,7 @@ pub enum ExileAction {
 impl ExileAction {
     pub(crate) fn valid(&self) -> bool {
         match self {
-            Self::Foretell(cost) => cost.valid(),
+            Self::Foretell { price, .. } => price.valid(),
             Self::Suspend { counters, price } => *counters > 0 && price.valid(),
             Self::SuspendX { price, x_symbols } => *x_symbols > 0 && price.valid(),
         }
@@ -155,7 +155,7 @@ impl ExileAction {
     pub fn suspend_mana_cost(&self) -> Option<&ManaCost> {
         match self {
             Self::Suspend { price, .. } | Self::SuspendX { price, .. } => Some(price),
-            Self::Foretell(_) => None,
+            Self::Foretell { .. } => None,
         }
     }
 }
