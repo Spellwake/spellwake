@@ -1733,19 +1733,23 @@ impl EffectWindow {
                                         .is_some_and(|c| c.zone() == ObjectZone::Exile)
                                 }));
                             }
-                            if let Some(list) = self
-                                .independent_exile_links
-                                .get(&(src, crate::program::LinkedExileGroup::SourceLinked))
-                            {
-                                for &id in list {
-                                    if !out.contains(&id)
-                                        && self
-                                            .window
-                                            .cards()
-                                            .get(id)
-                                            .is_some_and(|c| c.zone() == ObjectZone::Exile)
-                                    {
-                                        out.push(id);
+                            for default_group in [
+                                crate::program::LinkedExileGroup::SourceLinked,
+                                crate::program::LinkedExileGroup::Champion,
+                            ] {
+                                if let Some(list) =
+                                    self.independent_exile_links.get(&(src, default_group))
+                                {
+                                    for &id in list {
+                                        if !out.contains(&id)
+                                            && self
+                                                .window
+                                                .cards()
+                                                .get(id)
+                                                .is_some_and(|c| c.zone() == ObjectZone::Exile)
+                                        {
+                                            out.push(id);
+                                        }
                                     }
                                 }
                             }

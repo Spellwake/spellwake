@@ -2374,6 +2374,48 @@ pub(crate) fn lower_object_mutation(
         }
         v2::ObjectMutation::MustBlockThisTurn(blocker_target) => {
             let dur = duration_default_eot(duration, ctx)?;
+            if !acc.target_set
+                && matches!(
+                    subject,
+                    v2::SubjectRef::TargetObject {
+                        count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                        ..
+                    }
+                )
+                && let Some(target_subj) = blocker_target
+                && matches!(
+                    target_subj.as_ref(),
+                    v2::SubjectRef::TargetObject {
+                        count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                        ..
+                    }
+                )
+            {
+                let (bt1, tc1) = atoms::lower_subject_to_target(subject, ctx)?;
+                let (bt2, tc2) = atoms::lower_subject_to_target(target_subj, ctx)?;
+                if let (Some(k1), Some(k2)) = (
+                    SingleTargetKind::from_body_target(&bt1),
+                    SingleTargetKind::from_body_target(&bt2),
+                ) {
+                    let (min1, max1) = atoms::lower_target_count_bounds(tc1)?;
+                    let (min2, max2) = atoms::lower_target_count_bounds(tc2)?;
+                    let blocker_id = ctx.alloc_binding()?;
+                    let attacker_id = ctx.alloc_binding()?;
+                    acc.register_multi_slot(TargetSlotSpec::new(k1, min1, max1, blocker_id))?;
+                    acc.register_multi_slot(TargetSlotSpec::new(k2, min2, max2, attacker_id))?;
+                    ctx.has_object_target = true;
+                    acc.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::resolved_parts(
+                            ObjectQuery::Bound(blocker_id),
+                            ResolvedPartsSpec(vec![ResolvedPartSpec::MustBlockSubject(
+                                spellwake_engine::program::MoveSubjectRef::Bound(attacker_id),
+                            )]),
+                            dur,
+                        ),
+                    )));
+                    return Ok(());
+                }
+            }
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let part = match blocker_target {
                 None => ResolvedPartSpec::BlockingRestriction(

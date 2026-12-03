@@ -6683,9 +6683,8 @@ fn lower_subject_state_trigger(
                 }
             }
             v2::SubjectTriggerKind::IsChampioned => {
-                return Err(LoweringError::Unsupported(
-                    "v2:trigger-subject-is-championed",
-                ));
+                ctx.trigger_has_object_subject = true;
+                EngineTriggerSpec::status_changed(f, StatusTriggerKind::Championed)
             }
             v2::SubjectTriggerKind::Mentors => {
                 ctx.trigger_has_object_subject = true;

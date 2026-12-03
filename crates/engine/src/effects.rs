@@ -13328,13 +13328,16 @@ impl EffectWindow {
                     "sticker:ability",
                     "sticker_pt",
                     "sticker:pt",
+                    "sticker:power_toughness",
                 ],
                 crate::program::StickerKindFilter::Name => &["sticker_name", "sticker:name"],
                 crate::program::StickerKindFilter::Art => &["sticker_art", "sticker:art"],
                 crate::program::StickerKindFilter::Ability => {
                     &["sticker_ability", "sticker:ability"]
                 }
-                crate::program::StickerKindFilter::PowerToughness => &["sticker_pt", "sticker:pt"],
+                crate::program::StickerKindFilter::PowerToughness => {
+                    &["sticker_pt", "sticker:pt", "sticker:power_toughness"]
+                }
             };
             let stickered = labels.iter().any(|label| {
                 self.object_tags.has(

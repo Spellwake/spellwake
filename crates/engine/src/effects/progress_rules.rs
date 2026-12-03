@@ -3330,6 +3330,37 @@ impl EffectWindow {
                         _ => BTreeSet::new(),
                     };
                     let mut other = other;
+                    if let TemporaryRuleKind::TemporaryPlayerRestriction {
+                        kind:
+                            crate::program::TempPlayerRestrictionKind::AttackOnlyChosenDirection {
+                                direction_binding,
+                                ref mut resolved_direction,
+                            },
+                        ..
+                    } = other
+                    {
+                        let idx = cursor.as_ref().and_then(|c| match c.env.get(direction_binding) {
+                            Some(crate::toolbox::ExecValue::OptionIndex(i)) => Some(*i),
+                            _ => c.results.chosen_option_index,
+                        });
+                        *resolved_direction = match idx {
+                            Some(0) => Some(super::AttackDirection::Left),
+                            Some(1) => Some(super::AttackDirection::Right),
+                            _ => None,
+                        };
+                        if let Some(src) = source_object {
+                            self.temporary_rules.retain(|existing| {
+                                !(existing.source_object == Some(src)
+                                    && matches!(
+                                        existing.rule,
+                                        TemporaryRuleKind::TemporaryPlayerRestriction {
+                                            kind: crate::program::TempPlayerRestrictionKind::AttackOnlyChosenDirection { .. },
+                                            ..
+                                        }
+                                    ))
+                            });
+                        }
+                    }
                     if let TemporaryRuleKind::NextSpellModifier {
                         ref mut entry_counters,
                         ..

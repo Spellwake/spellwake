@@ -2079,6 +2079,10 @@ impl EffectWindow {
                         .ok()
                         .flatten()
                         .map(|(_, b)| TargetRef::Object(b)),
+                    crate::program::MoveSubjectRef::Bound(slot) => self
+                        .resolution_cursor()
+                        .and_then(|c| c.env.target_objects(slot).into_iter().next())
+                        .map(TargetRef::Object),
                 }
             });
             if let Some(target) = host_target {

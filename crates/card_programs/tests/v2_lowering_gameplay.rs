@@ -102086,3 +102086,588 @@ fn wave_a48_judgment_of_alexander_prevent_damage_with_commander_rider() {
         "ALICE's 4/4 commander must deal 4 damage to BOB's 3/3 Prodigal Pyromancer via Judgment of Alexander's rider, destroying it"
     );
 }
+
+#[test]
+fn wave_c51_mistbind_clique_champion_trigger_taps_target_players_lands() {
+    let vocab = Arc::new(test_vocab());
+
+    let mistbind = compile_card(
+        &vocab,
+        "Mistbind Clique",
+        "Creature \u{2014} Faerie Wizard",
+        Some("{3}{U}"),
+        Some(("4", "4")),
+        "Flash\nFlying\nChampion a Faerie (When this enters, sacrifice it unless you exile another Faerie you control. When this leaves the battlefield, that card returns to the battlefield.)\nWhen a Faerie is championed with this creature, tap all lands target player controls.",
+    );
+    assert_eq!(
+        mistbind.triggered.len(),
+        3,
+        "Mistbind Clique must lower Champion ETB, Champion LTB, and IsChampioned triggers"
+    );
+
+    let faerie = compile_card(
+        &vocab,
+        "Cloud of Faeries",
+        "Creature \u{2014} Faerie",
+        Some("{1}{U}"),
+        Some(("1", "1")),
+        "Flying",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Terminate",
+        "Instant",
+        Some("{B}{R}"),
+        None,
+        "Destroy target creature. It can't be regenerated.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mistbind,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: faerie,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 3),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+        ],
+        8,
+    );
+
+    // Cast and resolve Mistbind Clique.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+
+    // Champion ETB trigger is on the stack; pass priority so it resolves and prompts to exile a Faerie.
+    let faerie_id = object(&g, 2).id();
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_some(),
+        "Champion ETB must prompt Alice to choose another Faerie to exile"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![faerie_id])),
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Champion must exile the chosen Faerie"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Mistbind Clique must remain on the battlefield after championing a Faerie"
+    );
+
+    // IsChampioned trigger should now prompt for target player (Bob).
+    assert!(
+        g.pending_decision().is_some(),
+        "Championing a Faerie must trigger Mistbind Clique's targeted ability"
+    );
+    g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    g = resolve_top(&g);
+
+    assert_eq!(
+        g.execution()
+            .window()
+            .cards()
+            .get(object(&g, 3).id())
+            .expect("Bob's first Island")
+            .tapped(),
+        Some(true),
+        "Mistbind Clique's championed trigger must tap Bob's first Island"
+    );
+    assert_eq!(
+        g.execution()
+            .window()
+            .cards()
+            .get(object(&g, 4).id())
+            .expect("Bob's second Island")
+            .tapped(),
+        Some(true),
+        "Mistbind Clique's championed trigger must tap Bob's second Island"
+    );
+
+    // Destroy Mistbind Clique -> Champion LTB returns the exiled Faerie to the battlefield.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: Some(TargetRef::Object(object(&g, 1).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Champion LTB must return the championed Faerie when Mistbind Clique leaves"
+    );
+}
+
+#[test]
+fn wave_c51_teyo_temporary_directional_attack_restriction() {
+    let vocab = Arc::new(test_vocab());
+    let charlie = SeatId(2);
+
+    let teyo_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000c512".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000c512".to_string()),
+        name: "Teyo, Geometric Tactician".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Teyo, Geometric Tactician".to_string(),
+            type_line: Some("Legendary Planeswalker \u{2014} Teyo".to_string()),
+            oracle_text: Some(
+                "When Teyo enters, create a 0/4 white Wall creature token with defender and flying.\n+1: You and target opponent each draw a card.\n−2: Choose left or right. Until your next turn, each player may attack only the nearest opponent in the last chosen direction and planeswalkers controlled by that opponent.".to_string(),
+            ),
+            mana_cost: Some("{2}{W}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let teyo_inv = spellwake_content::Inventory::single_custom(
+        teyo_card,
+        vec![Some("3".to_string())],
+        vec![None],
+        None,
+        vec!["W".to_string()],
+    );
+    let teyo = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &teyo_inv.cards[0],
+        Some(&teyo_inv),
+        &vocab,
+        true,
+    )
+    .expect("Teyo, Geometric Tactician must compile");
+    assert_eq!(
+        teyo.activated.len(),
+        2,
+        "Teyo must lower +1 and -2 loyalty abilities"
+    );
+    let teyo_minus2 = teyo.activated[1].id;
+
+    let haste_bear = compile_card(
+        &vocab,
+        "Haste Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let filler = compile_card(&vocab, "Wastes", "Basic Land", None, None, "");
+
+    let mut cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: teyo,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: haste_bear,
+        },
+    ];
+    let mut next_id = 100u64;
+    for seat in [ALICE, BOB, charlie] {
+        for _ in 0..5 {
+            cards.push(SeedCard {
+                card: CardId(next_id),
+                owner: seat,
+                destination: ObjectDestination::LibraryBottom,
+                program: filler.clone(),
+            });
+            next_id += 1;
+        }
+    }
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB, charlie],
+        ALICE,
+        cards,
+        vec![CardId(2)],
+        vec![FloatingMana {
+            player: ALICE,
+            mana_type: ManaType::White,
+            amount: 3.into(),
+        }],
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    let mut g = GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("start 3p game")
+    .into_state();
+
+    // Cast Teyo so it enters with 3 loyalty counters, then resolve its ETB Wall token trigger.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Teyo (3 players pass) and resolve Teyo's ETB Wall token trigger (3 players pass).
+    for _ in 0..6 {
+        g = pass(&g);
+    }
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+
+    // Activate Teyo's -2 loyalty ability and choose Left (option 0).
+    let teyo_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: teyo_id,
+            ability: teyo_minus2,
+            payment: None,
+        },
+    )
+    .into_state();
+    for _ in 0..3 {
+        g = pass(&g);
+    }
+    assert!(
+        g.pending_decision().is_some(),
+        "Teyo's -2 must prompt Alice to choose Left or Right"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+
+    // Advance to Bob's DeclareAttackers step (seats are [ALICE, BOB, charlie], so Left of BOB is charlie).
+    for _ in 0..40 {
+        if g.execution().window().active_player() == BOB
+            && let Some(pending) = g.pending_decision()
+            && matches!(pending.frame(), RuleFrame::Combat(_))
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision()
+            && matches!(pending.frame(), RuleFrame::Combat(_))
+        {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        g = pass(&g);
+    }
+    assert_eq!(g.execution().window().active_player(), BOB);
+    let bob_attacker = object(&g, 2).id();
+    let pending_id = g
+        .pending_decision()
+        .expect("expected Bob's DeclareAttackers prompt")
+        .id();
+
+    // Attacking Alice (Right of Bob) must be rejected while Teyo's Left restriction is active.
+    let bad_attack = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::Reply {
+            decision: pending_id,
+            choice: DecisionReply::DeclareAttackers(vec![
+                spellwake_engine::combat::AttackDeclaration {
+                    attacker: bob_attacker,
+                    defender: ALICE,
+                    defending_planeswalker: None,
+                },
+            ]),
+        },
+    });
+    assert!(
+        bad_attack.is_err(),
+        "Teyo's -2 (Left) must prevent Bob from attacking Alice (to Bob's right)"
+    );
+
+    // Attacking Charlie (nearest opponent to Bob's Left) must succeed.
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bob_attacker,
+            defender: charlie,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert!(
+        g.pending_decision().is_none()
+            || !matches!(g.pending_decision().unwrap().frame(), RuleFrame::Combat(_)),
+        "Teyo's -2 (Left) must allow Bob to attack Charlie (nearest opponent to Bob's left)"
+    );
+}
+
+#[test]
+fn wave_c51_lineprancers_two_target_must_block_this_turn() {
+    let vocab = Arc::new(test_vocab());
+
+    let lineprancers = compile_card(
+        &vocab,
+        "Lineprancers",
+        "Creature \u{2014} Centaur Performer",
+        Some("{2}{G}"),
+        Some(("2", "3")),
+        "When Lineprancers enters, you get {TK}{TK}, then you may put a power and toughness sticker on a creature you own.\n{3}{G}: Target creature you don't control blocks target creature you control with a power and toughness sticker on it other than Lineprancers this turn if able.",
+    );
+    assert_eq!(
+        lineprancers.activated.len(),
+        1,
+        "Lineprancers must lower its two-target MustBlockThisTurn activated ability"
+    );
+    let lure_ab = lineprancers.activated[0].id;
+
+    let ally = compile_card(
+        &vocab,
+        "Haste Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let opp_blocker = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lineprancers,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ally,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: opp_blocker,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 5),
+        ],
+        8,
+    );
+
+    // Cast Lineprancers so its ETB gives {TK}{TK} and lets us put a P/T sticker on our Haste Bear.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Resolve Lineprancers's ETB trigger: accept optional sticker and choose Haste Bear.
+    let ally_id = object(&g, 2).id();
+    g = pass(&g);
+    g = pass(&g);
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![ally_id])),
+        );
+    }
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+        );
+    }
+
+    // Activate Lineprancers's {3}{G} ability targeting (opp_blocker, ally).
+    let lineprancers_id = object(&g, 1).id();
+    let blocker_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateSlotTargets {
+            source: lineprancers_id,
+            ability: lure_ab,
+            slot_targets: vec![
+                vec![TargetRef::Object(blocker_id)],
+                vec![TargetRef::Object(ally_id)],
+            ],
+            payment: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Advance to Alice's DeclareAttackers and attack with the stickered Haste Bear.
+    for _ in 0..8 {
+        if let Some(pending) = g.pending_decision()
+            && matches!(pending.frame(), RuleFrame::Combat(_))
+        {
+            break;
+        }
+        g = pass(&g);
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: ally_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Advance to Bob's DeclareBlockers.
+    for _ in 0..8 {
+        if let Some(pending) = g.pending_decision()
+            && matches!(pending.frame(), RuleFrame::Combat(_))
+        {
+            break;
+        }
+        g = pass(&g);
+    }
+    let pending_id = g
+        .pending_decision()
+        .expect("expected Bob's DeclareBlockers decision")
+        .id();
+
+    // Declaring 0 blockers must be rejected because Hill Giant must block Haste Bear if able.
+    let no_blocks = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::Reply {
+            decision: pending_id,
+            choice: DecisionReply::DeclareBlockers(vec![]),
+        },
+    });
+    assert!(
+        no_blocks.is_err(),
+        "Lineprancers's ability must force Bob's targeted creature to block the stickered attacker"
+    );
+
+    // Blocking Haste Bear with Hill Giant must succeed.
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: blocker_id,
+            attacker: ally_id,
+        }]),
+    );
+    assert!(
+        g.pending_decision().is_none()
+            || !matches!(g.pending_decision().unwrap().frame(), RuleFrame::Combat(_)),
+        "Blocking the targeted stickered creature must satisfy Lineprancers's requirement"
+    );
+}

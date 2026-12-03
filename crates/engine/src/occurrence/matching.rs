@@ -5646,6 +5646,30 @@ pub(super) fn match_trigger_event(
                     });
                 }
             }
+            StatusTriggerKind::Championed => {
+                if let RulesOccurrence::ZoneChange(change) = value
+                    && let ZoneReason::Champion {
+                        source: champion_source,
+                    } = change.reason
+                    && champion_source == source.object.id()
+                    && subject.matches_appearance_with_names(
+                        source,
+                        controller,
+                        &change.before,
+                        before,
+                    )
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: before
+                            .evaluated
+                            .get(change.before.object.id())
+                            .and_then(|v| v.controller)
+                            .or(Some(controller)),
+                        related: TriggerRelated::StateTriggerSource(change.after.object.id()),
+                    });
+                }
+            }
             StatusTriggerKind::BecomesPlotted => {
                 if let RulesOccurrence::ZoneChange(change) = value
                     && change.reason == ZoneReason::Plot

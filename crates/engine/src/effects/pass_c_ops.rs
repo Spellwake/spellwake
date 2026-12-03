@@ -61,6 +61,9 @@ impl EffectWindow {
             }),
             MoveSubjectRef::RememberedFirst => self.legal_linked_targets()?.map(|(a, _)| a),
             MoveSubjectRef::RememberedSecond => self.legal_linked_targets()?.map(|(_, b)| b),
+            MoveSubjectRef::Bound(slot) => self
+                .resolution_cursor()
+                .and_then(|c| c.env.target_objects(slot).into_iter().next()),
         })
     }
 

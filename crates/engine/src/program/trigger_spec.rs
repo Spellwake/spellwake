@@ -418,6 +418,8 @@ pub enum StatusTriggerKind {
     Mentored,
     /// Creature is chosen as a player's Ring-bearer (CR 701.52a).
     ChosenAsRingBearer,
+    /// Permanent is exiled as the direct result of the trigger source's champion ability (CR 702.72b).
+    Championed,
 }
 
 /// Keyword cost family tracked by [`TriggerKeywordEvent::KeywordCostOutcome`].

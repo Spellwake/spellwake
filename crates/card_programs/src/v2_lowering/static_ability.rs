@@ -19494,6 +19494,18 @@ fn lower_temp_player_restriction(
                 kind: spellwake_engine::program::TempPlayerRestrictionKind::CantPlayFromHand,
             }
         }
+        v2::PlayerRestrictionKind::AttackOnlyChosenDirection { .. } => {
+            let Some(direction_binding) = ctx.bindings.last_chosen_direction else {
+                return Err(LoweringError::Unsupported("v2:temp-player-restriction"));
+            };
+            TemporaryRuleKind::TemporaryPlayerRestriction {
+                players,
+                kind: spellwake_engine::program::TempPlayerRestrictionKind::AttackOnlyChosenDirection {
+                    direction_binding,
+                    resolved_direction: None,
+                },
+            }
+        }
         v2::PlayerRestrictionKind::CastOnlyAsSorcery
         | v2::PlayerRestrictionKind::CantDrawMoreThanOne
         | v2::PlayerRestrictionKind::NoMaxHandSize
@@ -19510,8 +19522,7 @@ fn lower_temp_player_restriction(
         | v2::PlayerRestrictionKind::LifeTotalCantChange
         | v2::PlayerRestrictionKind::CantBlockWithMoreThanOne
         | v2::PlayerRestrictionKind::DrawFromBottom
-        | v2::PlayerRestrictionKind::PlayAnyNumberOfLands
-        | v2::PlayerRestrictionKind::AttackOnlyChosenDirection { .. } => {
+        | v2::PlayerRestrictionKind::PlayAnyNumberOfLands => {
             return Err(LoweringError::Unsupported("v2:temp-player-restriction"));
         }
     };

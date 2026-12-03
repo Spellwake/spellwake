@@ -1663,6 +1663,8 @@ pub enum LinkedExileGroup {
     Helvault,
     /// Generalized source-linked exile returned when the source leaves the battlefield.
     SourceLinked,
+    /// Exile link created by a Champion ETB ability (CR 702.72).
+    Champion,
 }
 
 /// Position in the physical card owner's library.
@@ -1698,6 +1700,8 @@ pub enum MoveSubjectRef {
     LastMoved,
     RememberedFirst,
     RememberedSecond,
+    /// First object bound to an explicit target/choice slot in the current resolution cursor.
+    Bound(crate::toolbox::BindingId),
 }
 
 /// Optional delayed-return schedule when `MoveSubject` exiles an object.
@@ -1915,6 +1919,11 @@ pub enum TempPlayerRestrictionKind {
     RevealedCardCantBePlayed,
     /// Phased-out permanents in `resolved_objects` cannot phase in while this rule lasts (e.g. Teferi, Timeless Voyager).
     CantPhaseIn,
+    /// Affected players may attack only the nearest opponent in the chosen direction and planeswalkers they control (CR 508.1).
+    AttackOnlyChosenDirection {
+        direction_binding: crate::toolbox::BindingId,
+        resolved_direction: Option<crate::effects::AttackDirection>,
+    },
 }
 
 /// Temporary game-rule modification installed by `Instruction::ApplyContinuous` (`ContinuousPayload::TemporaryRule`).
@@ -7524,7 +7533,8 @@ impl ExecutableBody {
                                     MoveSubjectRef::CreatedTokens
                                     | MoveSubjectRef::LastMoved
                                     | MoveSubjectRef::RememberedFirst
-                                    | MoveSubjectRef::RememberedSecond,
+                                    | MoveSubjectRef::RememberedSecond
+                                    | MoveSubjectRef::Bound(_),
                                 ) => None,
                                 None => validate_toolbox_object_query(
                                     &spec.source,
@@ -7583,7 +7593,8 @@ impl ExecutableBody {
                                     | MoveSubjectRef::CreatedTokens
                                     | MoveSubjectRef::LastMoved
                                     | MoveSubjectRef::RememberedFirst
-                                    | MoveSubjectRef::RememberedSecond,
+                                    | MoveSubjectRef::RememberedSecond
+                                    | MoveSubjectRef::Bound(_),
                                 ) => None,
                                 None => validate_toolbox_object_query(
                                     &spec.source,
@@ -7665,7 +7676,8 @@ impl ExecutableBody {
                                         MoveSubjectRef::CreatedTokens
                                         | MoveSubjectRef::LastMoved
                                         | MoveSubjectRef::RememberedFirst
-                                        | MoveSubjectRef::RememberedSecond,
+                                        | MoveSubjectRef::RememberedSecond
+                                        | MoveSubjectRef::Bound(_),
                                     ),
                                 ) => None,
                             }
@@ -9482,7 +9494,8 @@ impl ExecutableBody {
                                         | MoveSubjectRef::CreatedTokens
                                         | MoveSubjectRef::LastMoved
                                         | MoveSubjectRef::RememberedFirst
-                                        | MoveSubjectRef::RememberedSecond => {}
+                                        | MoveSubjectRef::RememberedSecond
+                                        | MoveSubjectRef::Bound(_) => {}
                                     }
                                     if let Some(obj_filter) = extra {
                                         if obj_filter.uses_outside_named_slots() {

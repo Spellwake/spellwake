@@ -529,6 +529,22 @@ impl EffectWindow {
             frame.defenders().iter().copied().collect();
         let mut active_directions: Vec<AttackDirection> =
             self.attack_directions.iter().map(|(_, d)| *d).collect();
+        let active_seat = self.window.active_player();
+        for rule in &self.temporary_rules {
+            if !rule.consumed
+                && rule.resolved_players.contains(&active_seat)
+                && let crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                    kind:
+                        crate::program::TempPlayerRestrictionKind::AttackOnlyChosenDirection {
+                            resolved_direction: Some(dir),
+                            ..
+                        },
+                    ..
+                } = rule.rule
+            {
+                active_directions.push(dir);
+            }
+        }
         for p in current
             .objects
             .values()

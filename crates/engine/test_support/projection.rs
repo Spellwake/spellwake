@@ -3591,6 +3591,7 @@ fn zone_reason(value: ZoneReason) -> Value {
         ZoneReason::EscapeCost => json!({"tag":"EscapeCost"}),
         ZoneReason::DelveCost => json!({"tag":"DelveCost"}),
         ZoneReason::ExiledByEffect => json!({"tag":"ExiledByEffect"}),
+        ZoneReason::Champion { source } => json!({"tag":"Champion","source":opaque(source)}),
         ZoneReason::Destroyed => json!({"tag":"Destroyed"}),
         ZoneReason::ReturnToOwnersHand => json!({"tag":"ReturnToOwnersHand"}),
         ZoneReason::Countered => json!({"tag":"Countered"}),

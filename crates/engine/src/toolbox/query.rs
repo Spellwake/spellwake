@@ -416,6 +416,7 @@ impl ObjectQuery {
             MoveSubjectRef::RevealedCard => Self::Revealed,
             MoveSubjectRef::RememberedFirst => Self::LinkedTarget { index: 0 },
             MoveSubjectRef::RememberedSecond => Self::LinkedTarget { index: 1 },
+            MoveSubjectRef::Bound(slot) => Self::Bound(slot),
         }
     }
 
