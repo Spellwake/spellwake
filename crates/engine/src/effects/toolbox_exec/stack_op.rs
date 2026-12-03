@@ -1170,6 +1170,7 @@ impl EffectWindow {
                 let src_ctx = TargetSourceContext {
                     id: Some(card_id),
                     names: Some(&view.current_names),
+                    related_player: None,
                 };
                 if self
                     .multi_target_slot_domains(

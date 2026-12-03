@@ -296,7 +296,7 @@ fn static_uses_damage_pairs(ability: &crate::characteristics::StaticContinuousAb
         },
         StaticContinuousAbility::CastPermission {
             permission:
-                CastPermissionRule::GraveyardSelfConditional { condition }
+                CastPermissionRule::GraveyardSelfConditional { condition, .. }
                 | CastPermissionRule::ExileSelfConditional { condition },
             ..
         } => condition_uses_damage_pairs(condition),
@@ -514,7 +514,7 @@ fn static_uses_damage_dealt_by(ability: &crate::characteristics::StaticContinuou
         },
         StaticContinuousAbility::CastPermission {
             permission:
-                CastPermissionRule::GraveyardSelfConditional { condition }
+                CastPermissionRule::GraveyardSelfConditional { condition, .. }
                 | CastPermissionRule::ExileSelfConditional { condition },
             ..
         } => condition_uses_damage_dealt_by(condition),

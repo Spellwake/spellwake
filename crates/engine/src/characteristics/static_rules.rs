@@ -345,9 +345,11 @@ pub enum CastPermissionRule {
         filter: Box<crate::program::ObjectFilter>,
         once_each_turn: bool,
     },
-    /// Self-permission to cast this card from its owner's graveyard when `condition` holds.
+    /// Self-permission to cast this card from its owner's graveyard when `condition` holds,
+    /// optionally exiling the spell if it would be put into a graveyard after being cast this way.
     GraveyardSelfConditional {
         condition: Box<crate::program::ResolutionCondition>,
+        exile_if_graveyard: bool,
     },
     /// Self-permission to cast this card from exile when `condition` holds.
     ExileSelfConditional {
@@ -1990,7 +1992,7 @@ impl StaticContinuousAbility {
                 | CastPermissionRule::GrantSpellCascade { matching, .. } => {
                     matching.rewrite_creature_type(change.from, change.to);
                 }
-                CastPermissionRule::GraveyardSelfConditional { condition }
+                CastPermissionRule::GraveyardSelfConditional { condition, .. }
                 | CastPermissionRule::ExileSelfConditional { condition } => {
                     condition.rewrite_creature_type(change.from, change.to);
                 }
@@ -2323,7 +2325,7 @@ impl StaticContinuousAbility {
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
                 }
-                CastPermissionRule::GraveyardSelfConditional { condition }
+                CastPermissionRule::GraveyardSelfConditional { condition, .. }
                 | CastPermissionRule::ExileSelfConditional { condition } => {
                     return condition
                         .validate_world(vocabulary)

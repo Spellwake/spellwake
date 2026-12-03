@@ -2789,6 +2789,41 @@ fn lower_face_v2_inner(
                 {
                     *exile_if_graveyard = true;
                 }
+            } else if let v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body,
+            } = eff
+                && let [
+                    v2::Effect::ApplyContinuous {
+                        effect,
+                        duration: v2::Duration::ForAsLongAs(condition),
+                    },
+                ] = body.as_slice()
+                && let v2::StaticAbility::ZoneCastPermission {
+                    player,
+                    filter,
+                    subject: Some(v2::SubjectRef::SelfObject),
+                    zone: Some(zr),
+                    mode,
+                    condition: inner_cond,
+                } = effect.as_ref()
+                && zr.zone == v2::ZoneKind::Graveyard
+            {
+                let merged_cond = match inner_cond {
+                    Some(ic) => {
+                        v2::ConditionExpr::And(condition.clone(), Box::new(ic.clone()))
+                    }
+                    None => (**condition).clone(),
+                };
+                let lifted = v2::StaticAbility::ZoneCastPermission {
+                    player: *player,
+                    filter: filter.clone(),
+                    subject: Some(v2::SubjectRef::SelfObject),
+                    zone: Some(*zr),
+                    mode: mode.clone(),
+                    condition: Some(merged_cond),
+                };
+                lower_static_into_program(&lifted, &mut program, &mut ctx)?;
             } else if let v2::Effect::BranchCondition {
                 condition,
                 then_body,
@@ -2821,38 +2856,78 @@ fn lower_face_v2_inner(
                     condition: Some(merged_cond),
                 };
                 lower_static_into_program(&lifted, &mut program, &mut ctx)?;
-            } else if let Some(
-                spellwake_engine::program::GraveyardSelfCast::ConditionalAlternative {
-                    exile_if_graveyard,
+            } else if matches!(
+                eff,
+                v2::Effect::ApplyReplacement { replacement, .. }
+                    if matches!(
+                        replacement.as_ref(),
+                        v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead)
+                    ) || matches!(
+                        replacement.as_ref(),
+                        v2::Replacement::EventInstead {
+                            event: v2::TriggerEvent::ZoneChange {
+                                to: Some(v2::ZoneKind::Graveyard),
+                                ..
+                            },
+                            instead,
+                        } if matches!(
+                            instead.as_slice(),
+                            [v2::Effect::ZoneOp {
+                                op: v2::ZoneOpKind::Exile { .. },
+                                ..
+                            }]
+                        )
+                    )
+            ) && (matches!(
+                program.graveyard_self_cast,
+                Some(spellwake_engine::program::GraveyardSelfCast::ConditionalAlternative {
+                    exile_if_graveyard: false,
                     ..
-                },
-            ) = &mut program.graveyard_self_cast
-                && !*exile_if_graveyard
-                && matches!(
-                    eff,
-                    v2::Effect::ApplyReplacement { replacement, .. }
-                        if matches!(
-                            replacement.as_ref(),
-                            v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead)
-                        ) || matches!(
-                            replacement.as_ref(),
-                            v2::Replacement::EventInstead {
-                                event: v2::TriggerEvent::ZoneChange {
-                                    to: Some(v2::ZoneKind::Graveyard),
+                })
+            ) || program
+                .continuous
+                .iter()
+                .chain(&program.additional_battlefield_abilities)
+                .any(|ab| {
+                    matches!(
+                        ab,
+                        spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                            permission:
+                                spellwake_engine::characteristics::CastPermissionRule::GraveyardSelfConditional {
+                                    exile_if_graveyard: false,
                                     ..
                                 },
-                                instead,
-                            } if matches!(
-                                instead.as_slice(),
-                                [v2::Effect::ZoneOp {
-                                    op: v2::ZoneOpKind::Exile { .. },
+                            ..
+                        }
+                    )
+                })) {
+                if let Some(
+                    spellwake_engine::program::GraveyardSelfCast::ConditionalAlternative {
+                        exile_if_graveyard,
+                        ..
+                    },
+                ) = &mut program.graveyard_self_cast
+                {
+                    *exile_if_graveyard = true;
+                } else {
+                    for ab in program
+                        .continuous
+                        .iter_mut()
+                        .chain(&mut program.additional_battlefield_abilities)
+                    {
+                        if let spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                            permission:
+                                spellwake_engine::characteristics::CastPermissionRule::GraveyardSelfConditional {
+                                    exile_if_graveyard,
                                     ..
-                                }]
-                            )
-                        )
-                )
-            {
-                *exile_if_graveyard = true;
+                                },
+                            ..
+                        } = ab
+                        {
+                            *exile_if_graveyard = true;
+                        }
+                    }
+                }
             } else if let Some(cond) = extract_spell_conditional_flash(eff) {
                 if program.conditional_flash.is_some() {
                     return Err(LoweringError::Unsupported(
@@ -3099,7 +3174,7 @@ fn lower_face_v2_inner(
                 return Err(LoweringError::Unsupported("v2:kw:cleave"));
             };
             let (cleave_mana, cleave_x, cleave_hybrids, cleave_snow) = lower_v2_mana_cost(mc)?;
-            if cleave_x != 0 || !cleave_hybrids.is_empty() || cleave_snow != 0 {
+            if !cleave_hybrids.is_empty() || cleave_snow != 0 {
                 return Err(LoweringError::Unsupported("v2:kw:cleave"));
             }
             if program.conditional_cost.is_some() || compiled.cleave_unbracketed_effects.is_empty()
@@ -3118,6 +3193,7 @@ fn lower_face_v2_inner(
             program.conditional_cost =
                 Some(spellwake_engine::program::ConditionalCastCost::Cleave {
                     mana: cleave_mana,
+                    x_symbols: cleave_x,
                     unbracketed: Box::new(unbracketed_body),
                 });
             continue;

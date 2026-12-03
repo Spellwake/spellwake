@@ -401,6 +401,7 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: Some(source),
                 names: Some(&current.current_names),
+                related_player: None,
             };
             Some(self.validate_and_capture_multi_targets(
                 &bound_spec,

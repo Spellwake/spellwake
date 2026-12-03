@@ -10232,6 +10232,7 @@ impl EffectWindow {
         let source_ctx = TargetSourceContext {
             id: entry_source,
             names: trigger_source_names,
+            related_player: None,
         };
         if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
             && let Some(body) = payload.splice_target_bodies.get(&choice.id)
@@ -15136,6 +15137,7 @@ impl EffectWindow {
             TargetSourceContext {
                 id: ability_source,
                 names: None,
+                related_player: None,
             },
             excluded_subtypes,
             evaluated,
@@ -16412,6 +16414,7 @@ impl EffectWindow {
         let source_ctx = TargetSourceContext {
             id: source.map(|s| s.object.id()),
             names: source.map(|s| &s.current_names),
+            related_player: None,
         };
         let candidates = self
             .window
@@ -17897,6 +17900,7 @@ mod setup_life_tests {
 pub(super) struct TargetSourceContext<'a> {
     pub(super) id: Option<ObjectId>,
     pub(super) names: Option<&'a spellwake_contracts::names::ObjectNames>,
+    pub(super) related_player: Option<SeatId>,
 }
 
 const fn same_name_ability_target() -> BodyTarget {

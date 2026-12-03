@@ -230,6 +230,7 @@ impl EffectWindow {
                     let src_ctx = super::TargetSourceContext {
                         id: src_id,
                         names: src_names,
+                        related_player: None,
                     };
                     self.matches_object_clause_with_source(
                         c0,

@@ -531,6 +531,7 @@ pub(super) fn compile(
             if conditional
                 .replace(ConditionalCastCost::Cleave {
                     mana: cleave.take()?,
+                    x_symbols: 0,
                     unbracketed: Box::new(counter(spellwake_engine::program::SpellFilter::any())),
                 })
                 .is_some()

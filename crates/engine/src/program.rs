@@ -225,9 +225,10 @@ pub enum ConditionalCastCost {
         x_symbols: u8,
         each: Box<ExecutableBody>,
     },
-    /// Fixed-price cleave and the executable rules remaining after bracket removal.
+    /// Cleave alternative cost (including optional `{X}` symbols) and the executable rules remaining after bracket removal.
     Cleave {
         mana: ManaCost,
+        x_symbols: u8,
         unbracketed: Box<ExecutableBody>,
     },
     /// Sacrifice a permanent of this type and reduce the generic cost by its mana value.
