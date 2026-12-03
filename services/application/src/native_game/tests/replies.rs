@@ -1838,7 +1838,7 @@ fn mana_predicate_max_mana_value_and_spend_rider_lossless_round_trip() {
                         ..Default::default()
                     },
                 ],
-                kind: ManaSpendRiderKind::ExileOnResolveLinked,
+                kind: ManaSpendRiderKind::ExileOnResolveLinked { optional: false },
             }),
             ..Default::default()
         },

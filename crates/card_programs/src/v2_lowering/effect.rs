@@ -489,6 +489,110 @@ pub(crate) fn lower_effects_into(
     if let Some(consumed) = mutation::try_lower_bidding_sequence(effects, acc, ctx)? {
         return lower_effects_into(&effects[consumed..], acc, ctx);
     }
+    if let [
+        first_dmg @ v2::Effect::DealDamage {
+            source: orig_src,
+            target: orig_target,
+            amount: orig_amount,
+            divided_by: None,
+        },
+        v2::Effect::ReplacePrevious(rep_body),
+        rest @ ..,
+    ] = effects
+        && let [
+            v2::Effect::Optional {
+                actor: v2::PlayerRef::ThatPlayer,
+                body: opt_body,
+            },
+        ] = rep_body.as_slice()
+        && let [
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::ThatPlayer,
+                kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(choice_flt)),
+            },
+            rep_dmg @ v2::Effect::DealDamage {
+                source: rep_src,
+                target:
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent,
+                    ),
+                amount: rep_amount,
+                divided_by: None,
+            },
+        ] = opt_body.as_slice()
+        && orig_src == rep_src
+        && orig_amount == rep_amount
+        && matches!(
+            choice_flt.controller,
+            Some(ast::ControllerRelation::ThatPlayer)
+        )
+        && let Ok((bt, tc)) = atoms::lower_subject_to_target(orig_target, ctx)
+    {
+        acc.register_target(bt, tc)?;
+        sync_ctx_target_flags(acc, ctx);
+        let mut stripped_flt = choice_flt.clone();
+        stripped_flt.controller = None;
+        let ef = filter::lower_object_filter(&stripped_flt, ctx)?;
+        let chooser_rp = ResolvingPlayer::TargetController;
+        let ok_slot = ctx.alloc_binding()?;
+        let chosen_slot = ctx.alloc_binding()?;
+
+        acc.push(Instruction::BindEnv {
+            binding: ok_slot,
+            value: Box::new(ExecValue::Bool(false)),
+        });
+        acc.push(Instruction::OptionalSequence {
+            chooser: chooser_rp,
+            instructions: 1,
+        });
+        let mut choose_op = ZoneOpSpec::simple(
+            ObjectQuery::zone(
+                QueryZone::BattlefieldControlledBy(Box::new(PlayerSelector::Resolving(chooser_rp))),
+                ef,
+            ),
+            ZoneSelection::Prompt {
+                chooser: PlayerSelector::Resolving(chooser_rp),
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                hidden: false,
+            },
+            EngineZoneDest::None,
+        );
+        choose_op.bind_moved = Some(chosen_slot);
+        choose_op.bind_succeeded = Some(ok_slot);
+        acc.push(Instruction::ZoneOp(Box::new(choose_op)));
+
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::BoundBool(ok_slot)),
+            destination: 0,
+        });
+        let prev_moved = ctx.last_moved_binding;
+        ctx.last_moved_binding = Some(chosen_slot);
+        let rep_res = lower_one_effect(rep_dmg, acc, ctx);
+        ctx.last_moved_binding = prev_moved;
+        rep_res?;
+        let jump_idx = acc.instructions.len();
+        acc.push(Instruction::Jump { destination: 0 });
+
+        let fallback_idx = acc.instructions.len();
+        if let Some(Instruction::BranchCondition { destination, .. }) =
+            acc.instructions.get_mut(branch_idx)
+        {
+            *destination = fallback_idx;
+        }
+        lower_one_effect(first_dmg, acc, ctx)?;
+
+        let end_idx = acc.instructions.len();
+        if let Some(Instruction::Jump { destination }) = acc.instructions.get_mut(jump_idx) {
+            *destination = end_idx;
+        }
+        return lower_effects_into(rest, acc, ctx);
+    }
     if let Some(normalized) = normalize_that_turn_and_eoc_fusions(effects) {
         return lower_effects_into(&normalized, acc, ctx);
     }

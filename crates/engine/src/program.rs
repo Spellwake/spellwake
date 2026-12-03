@@ -2548,6 +2548,7 @@ pub struct EntryCopySpecExt {
     pub override_colors: Option<BTreeSet<Color>>,
     pub extra_artifact_subtypes: BTreeSet<ArtifactSubtype>,
     pub extra_enchantment_subtypes: BTreeSet<EnchantmentSubtype>,
+    pub extra_land_subtypes: BTreeSet<crate::land::LandType>,
     pub extra_supertypes: BTreeSet<Supertype>,
     pub keep_name: bool,
     /// Whether copying is optional ("You may have ... enter as a copy"); defaults to `true`.
@@ -2589,6 +2590,7 @@ impl EntryCopySpecExt {
             override_colors: None,
             extra_artifact_subtypes: BTreeSet::new(),
             extra_enchantment_subtypes: BTreeSet::new(),
+            extra_land_subtypes: BTreeSet::new(),
             extra_supertypes: BTreeSet::new(),
             keep_name: false,
             optional: true,

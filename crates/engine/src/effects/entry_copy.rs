@@ -416,6 +416,8 @@ impl EntryCopyPool {
                 .extend(spec.extra_artifact_subtypes.iter().copied());
             def.enchantment_subtypes
                 .extend(spec.extra_enchantment_subtypes.iter().copied());
+            def.land_subtypes
+                .extend(spec.extra_land_subtypes.iter().copied());
             if spec.override_types.is_some()
                 && spec.override_pt.is_none()
                 && !def.card_types.contains(&crate::program::CardType::Creature)
