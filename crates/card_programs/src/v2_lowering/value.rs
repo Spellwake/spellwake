@@ -2487,6 +2487,8 @@ fn lower_prior_action_count(
                     Ok(EngineValueExpr::EventValue(
                         EventValueKind::TriggeringLifeChange,
                     ))
+                } else if let Some(slot) = ctx.bindings.last_chosen_number {
+                    Ok(EngineValueExpr::BoundInt(slot))
                 } else {
                     Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
                 }

@@ -2401,7 +2401,8 @@ fn build_predefined_token_program(
         | v2::PredefinedToken::RoyalRole
         | v2::PredefinedToken::SorcererRole
         | v2::PredefinedToken::CursedRole
-        | v2::PredefinedToken::YoungHeroRole => build_role_token_program(kind),
+        | v2::PredefinedToken::YoungHeroRole
+        | v2::PredefinedToken::VirtuousRole => build_role_token_program(kind),
         v2::PredefinedToken::Role => Err(LoweringError::Unsupported(
             "v2:predefined-token-generic-role",
         )),
@@ -2748,6 +2749,26 @@ fn build_role_token_program(kind: v2::PredefinedToken) -> LowerResult<(Program, 
                 parts: StaticParts(vec![StaticPart::GrantTrigger(Box::new(attack_trig))]),
             });
             "Young Hero"
+        }
+        v2::PredefinedToken::VirtuousRole => {
+            let ench_count = NumericExpression::Count {
+                selector: PermanentSelector {
+                    controller: ControllerSelector::SourceController,
+                    required_types: BTreeSet::from([CardType::Enchantment]),
+                    ..PermanentSelector::default()
+                },
+                multiplier: 1.into(),
+                offset: 0.into(),
+            };
+            p.continuous = Some(StaticContinuousAbility::Battlefield {
+                id: StaticAbilityId(1),
+                selector: attached_sel,
+                parts: StaticParts(vec![StaticPart::ModifyPT(NumericPair {
+                    power: ench_count.clone(),
+                    toughness: ench_count,
+                })]),
+            });
+            "Virtuous"
         }
         _ => {
             return Err(LoweringError::Unsupported(

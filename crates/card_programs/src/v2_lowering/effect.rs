@@ -14271,42 +14271,8 @@ fn lower_prevent_damage_inner(
             && !acc.target_set
             && ctx.last_moved_binding.is_none());
 
-    let (source_filter, source_is_target, source_chosen_object) = match source {
-        None => (None, false, false),
-        Some(v2::SubjectRef::SelfObject) => (Some(EngineObjectFilter::self_object()), false, false),
-        Some(v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f)) => {
-            register_filter_player_targets(f, acc, ctx)?;
-            (Some(filter::lower_object_filter(f, ctx)?), false, false)
-        }
-        Some(subj @ v2::SubjectRef::TargetObject { .. }) => {
-            let (bt, tc) = atoms::lower_subject_to_target(subj, ctx)?;
-            acc.register_target(bt, tc)?;
-            ctx.has_object_target = true;
-            (None, true, false)
-        }
-        Some(v2::SubjectRef::Anaphora(
-            v2::AnaphoraRef::It
-            | v2::AnaphoraRef::ThatCreature
-            | v2::AnaphoraRef::ThatPermanent
-            | v2::AnaphoraRef::ThatObject
-            | v2::AnaphoraRef::SameTarget,
-        )) if acc.target_set => (None, true, false),
-        Some(v2::SubjectRef::Anaphora(
-            v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::ThatPermanent,
-        )) if allow_prevent_it_as_self => (Some(EngineObjectFilter::self_object()), false, false),
-        Some(v2::SubjectRef::Anaphora(
-            v2::AnaphoraRef::ThatSource | v2::AnaphoraRef::ThatObject,
-        )) if !acc.target_set
-            && ctx.last_moved_binding.is_none()
-            && ctx.in_loop_object.is_none()
-            && !ctx.in_trigger =>
-        {
-            (None, false, true)
-        }
-        Some(_) => {
-            return Err(LoweringError::Unsupported("v2:prevent-damage-source"));
-        }
-    };
+    let (source_filter, source_is_target, source_chosen_object, source_selector) =
+        mutation::lower_prevent_damage_source(source, allow_prevent_it_as_self, acc, ctx)?;
 
     if let Some(v2::SubjectRef::Compound(parts)) = target
         && amount.is_none()
@@ -14588,25 +14554,25 @@ fn lower_prevent_damage_inner(
         }
     };
 
-    acc.push(Instruction::ApplyContinuous(Box::new(
-        ApplyContinuousSpec::temporary_rule(
-            TemporaryRuleKind::PreventDamageShield {
-                amount: lowered_amount,
-                source: source_filter,
-                source_chosen_color: false,
-                source_chosen_type: false,
-                source_chosen_object,
-                source_is_target,
-                half_round_down: false,
-                recipient,
-                combat_only,
-                one_shot: source_chosen_object && amount.is_none(),
-                divided,
-                followup: None,
-            },
-            dur,
-        ),
-    )));
+    let mut shield_spec = ApplyContinuousSpec::temporary_rule(
+        TemporaryRuleKind::PreventDamageShield {
+            amount: lowered_amount,
+            source: source_filter,
+            source_chosen_color: false,
+            source_chosen_type: false,
+            source_chosen_object,
+            source_is_target,
+            half_round_down: false,
+            recipient,
+            combat_only,
+            one_shot: source_chosen_object && amount.is_none(),
+            divided,
+            followup: None,
+        },
+        dur,
+    );
+    shield_spec.selector = source_selector;
+    acc.push(Instruction::ApplyContinuous(Box::new(shield_spec)));
     Ok(())
 }
 
@@ -14841,6 +14807,12 @@ fn lower_prompt_choice(
         return Ok(());
     }
     let chooser_sel = lower_player_selector(chooser, acc, ctx)?;
+    if matches!(
+        chooser,
+        v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+    ) {
+        ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+    }
     match kind {
         v2::ChoiceKind::ChooseCharacteristic(ck) => {
             let domain = match ck {
@@ -14921,20 +14893,20 @@ fn lower_prompt_choice(
                     max: Box::new(EngineValueExpr::literal(i64::from(*max))),
                 },
             };
-            if matches!(
+            let is_number_choice = matches!(
                 ck,
                 v2::CharacteristicKind::Number
                     | v2::CharacteristicKind::NumberInRange { .. }
                     | v2::CharacteristicKind::NumberAtLeast(_)
                     | v2::CharacteristicKind::NumberAtMost(_)
-            ) {
-                ctx.has_chosen_number = true;
-            }
+            );
             let bind_to = ctx.alloc_binding()?;
-            if matches!(ck, v2::CharacteristicKind::Color) {
+            if is_number_choice {
+                ctx.has_chosen_number = true;
+                ctx.bindings.last_chosen_number = Some(bind_to);
+            } else if matches!(ck, v2::CharacteristicKind::Color) {
                 ctx.bindings.last_chosen_color = Some(bind_to);
-            }
-            if matches!(ck, v2::CharacteristicKind::Direction) {
+            } else if matches!(ck, v2::CharacteristicKind::Direction) {
                 ctx.bindings.last_chosen_direction = Some(bind_to);
             }
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
@@ -19242,7 +19214,9 @@ pub(super) fn lower_branch_condition(
     if then_body.is_empty() && else_body.is_empty() {
         return Err(LoweringError::Unsupported("v2:branch-both-empty"));
     }
-    if mutation::try_lower_die_roll_extreme_branch(cond, then_body, else_body, acc, ctx)? {
+    if mutation::try_lower_die_roll_extreme_branch(cond, then_body, else_body, acc, ctx)?
+        || mutation::try_lower_dedup_grant_ability_branch(cond, then_body, else_body, acc, ctx)?
+    {
         return Ok(());
     }
 

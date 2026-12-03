@@ -247,6 +247,7 @@ pub enum PredefinedToken {
     SorcererRole,
     CursedRole,
     YoungHeroRole,
+    VirtuousRole,
     Tarmogoyf,
     Heartwood,
     Vibranium,

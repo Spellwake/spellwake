@@ -7871,6 +7871,7 @@ impl ExecutableBody {
                         crate::toolbox::ContinuousPayload::TemporaryRule(rule) => self
                             .validate_temporary_rule(
                                 rule,
+                                spec.selector.is_some(),
                                 context,
                                 &defined_slots,
                                 &facts,
@@ -10103,6 +10104,7 @@ impl ExecutableBody {
     fn validate_temporary_rule(
         &self,
         rule: &TemporaryRuleKind,
+        has_bound_selector: bool,
         context: BodyContext<'_>,
         defined_slots: &BTreeSet<CreatureTypeSlot>,
         facts: &FlowFacts,
@@ -10607,7 +10609,7 @@ impl ExecutableBody {
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-                if *source_is_target {
+                if *source_is_target && !has_bound_selector {
                     fam = toolbox_merge_family(fam, Some(OperandFamily::Permanent))?;
                 }
                 match recipient {

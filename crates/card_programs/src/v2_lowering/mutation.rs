@@ -13815,3 +13815,168 @@ pub(crate) fn try_lower_repeat_starting_with_pay_life_loop(
     ctx.per_player_life_paid_track = Some(player_track_name);
     Ok(true)
 }
+
+/// Lower the optional damage source of a `PreventDamage` effect into
+/// `(source_filter, source_is_target, source_chosen_object, bound_source_selector)`.
+pub(super) fn lower_prevent_damage_source(
+    source: Option<&v2::SubjectRef>,
+    allow_prevent_it_as_self: bool,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<(Option<EngineObjectFilter>, bool, bool, Option<ObjectQuery>)> {
+    match source {
+        None => Ok((None, false, false, None)),
+        Some(v2::SubjectRef::SelfObject) => {
+            Ok((Some(EngineObjectFilter::self_object()), false, false, None))
+        }
+        Some(v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f)) => {
+            effect::register_filter_player_targets(f, acc, ctx)?;
+            Ok((
+                Some(filter::lower_object_filter(f, ctx)?),
+                false,
+                false,
+                None,
+            ))
+        }
+        Some(subj @ v2::SubjectRef::TargetObject { .. }) => {
+            let (bt, tc) = atoms::lower_subject_to_target(subj, ctx)?;
+            acc.register_target(bt, tc)?;
+            ctx.has_object_target = true;
+            Ok((None, true, false, None))
+        }
+        Some(v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject,
+        )) if ctx.in_loop_object.is_some() => Ok((
+            None,
+            true,
+            false,
+            ctx.in_loop_object.map(ObjectQuery::Bound),
+        )),
+        Some(v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject
+            | v2::AnaphoraRef::SameTarget,
+        )) if acc.target_set => Ok((None, true, false, None)),
+        Some(v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::ThatPermanent,
+        )) if allow_prevent_it_as_self => {
+            Ok((Some(EngineObjectFilter::self_object()), false, false, None))
+        }
+        Some(v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ThatSource | v2::AnaphoraRef::ThatObject,
+        )) if !acc.target_set
+            && ctx.last_moved_binding.is_none()
+            && ctx.in_loop_object.is_none()
+            && !ctx.in_trigger =>
+        {
+            Ok((None, false, true, None))
+        }
+        Some(_) => Err(LoweringError::Unsupported("v2:prevent-damage-source")),
+    }
+}
+
+/// Lower `If <subject> doesn't have "<ability>", it gains that ability` (e.g. Musician):
+/// tracks a deterministic per-object state track keyed by the granted ability so repeated
+/// activations on the same permanent do not grant duplicate copies of the ability.
+pub(super) fn try_lower_dedup_grant_ability_branch(
+    cond: &v2::ConditionExpr,
+    then_body: &[v2::Effect],
+    else_body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    if !else_body.is_empty() {
+        return Ok(false);
+    }
+    let v2::ConditionExpr::Not(inner) = cond else {
+        return Ok(false);
+    };
+    let v2::ConditionExpr::SubjectCheck {
+        subject: cond_subj,
+        kind: v2::SubjectConditionKind::HasAbilityText(cond_face),
+    } = inner.as_ref()
+    else {
+        return Ok(false);
+    };
+    let [
+        v2::Effect::MutateObject {
+            subject: mut_subj,
+            mutation: v2::ObjectMutation::GrantAbility(grant_face),
+            ..
+        },
+    ] = then_body
+    else {
+        return Ok(false);
+    };
+    if cond_subj.as_ref() != mut_subj || cond_face != grant_face {
+        return Ok(false);
+    }
+
+    // Resolve the object query for the per-object deduplication track.
+    let track_query = match mut_subj {
+        v2::SubjectRef::SelfObject => ObjectQuery::Source,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject
+            | v2::AnaphoraRef::SameTarget,
+        ) if ctx.in_loop_object.is_some() => {
+            ObjectQuery::Bound(ctx.in_loop_object.expect("checked is_some"))
+        }
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject
+            | v2::AnaphoraRef::SameTarget,
+        ) if acc.target_set => ObjectQuery::Targets,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject,
+        ) if ctx.in_trigger && ctx.trigger_has_object_subject => ObjectQuery::TriggerSubject,
+        _ => return Ok(false),
+    };
+
+    // Deterministic FNV-1a 64-bit hash of the granted ability IR so multiple sources granting
+    // the exact same ability share one per-object deduplication key.
+    let sig = format!("{grant_face:?}");
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in sig.as_bytes() {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    let track_key = spellwake_engine::toolbox::StateTrackKeySpec {
+        scope: spellwake_engine::toolbox::StateTrackScope::Object(Box::new(track_query)),
+        name: format!("dedup_grant_ability:{hash:016x}"),
+    };
+
+    let branch_idx = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::from_resolution(
+            spellwake_engine::program::ResolutionCondition {
+                left: EngineValueExpr::StateTrackInt(Box::new(track_key.clone())),
+                comparison: Comparison::Equal,
+                right: EngineValueExpr::literal(0),
+            },
+        )),
+        destination: 0,
+    });
+    effect::lower_effects_into(then_body, acc, ctx)?;
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(track_key),
+        op: spellwake_engine::toolbox::StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+    });
+    let after_idx = acc.instructions.len();
+    if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[branch_idx] {
+        *destination = after_idx;
+    }
+    Ok(true)
+}
