@@ -70160,3 +70160,489 @@ fn wave_b34_stronghold_gambit_multiplayer_reveal_and_least_mv_creature() {
         "Bob's Runeclaw Bear must enter under Bob's control"
     );
 }
+
+#[test]
+fn wave_c37_redistribute_life_totals_reverse_the_sands() {
+    let vocab = test_vocab();
+    let reverse = compile_card(
+        &vocab,
+        "Reverse the Sands",
+        "Sorcery",
+        Some("{6}{W}{W}"),
+        None,
+        "Redistribute any number of players' life totals. (Each of those players gets one life total back.)",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: reverse,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::White, 8), (ALICE, ManaType::Red, 1)],
+    );
+
+    // First deal 3 damage to Alice so Alice is at 17 and Bob is at 20.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 17.into());
+    assert_eq!(life(&g, BOB), 20.into());
+
+    // Cast Reverse the Sands and pass priority to resolve it.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 8)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    // Alice chooses permutation [BOB, ALICE]: Alice gets Bob's 20, Bob gets Alice's 17.
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(_))
+        ),
+        "Reverse the Sands must prompt Alice to assign redistributed life totals; got {:?}",
+        g.pending_decision()
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Players(vec![BOB, ALICE])),
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "Alice must receive Bob's 20 life total after Reverse the Sands"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        17.into(),
+        "Bob must receive Alice's 17 life total after Reverse the Sands"
+    );
+}
+
+#[test]
+fn wave_c37_skip_each_instance_of_chosen_step_or_phase_fatespinner() {
+    let vocab = test_vocab();
+    let fatespinner = compile_card(
+        &vocab,
+        "Fatespinner",
+        "Creature — Human Wizard",
+        Some("{1}{U}{U}"),
+        Some(("1", "2")),
+        "At the beginning of each opponent's upkeep, that player chooses draw step, main phase, or combat phase. The player skips each instance of the chosen step or phase this turn.",
+    );
+    assert_eq!(
+        fatespinner.triggered.len(),
+        1,
+        "Fatespinner must lower its opponent upkeep trigger"
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: fatespinner,
+        }],
+        &[],
+        10,
+    );
+
+    // Advance from Alice's turn to Bob's upkeep where Fatespinner triggers.
+    let mut safety = 0;
+    while !(g.execution().window().active_player() == BOB
+        && g.turn().is_some_and(|t| t.position().step == Step::Upkeep)
+        && !g.execution().window().entries().is_empty())
+    {
+        safety += 1;
+        assert!(
+            safety < 120,
+            "failed to reach Bob's upkeep with Fatespinner trigger; active={:?}, step={:?}",
+            g.execution().window().active_player(),
+            g.turn().map(|t| t.position().step)
+        );
+        g = pass(&g);
+    }
+
+    // Resolve Fatespinner's trigger; Bob is prompted to choose draw step (0), main phase (1), or combat phase (2).
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(_))
+        ),
+        "Fatespinner must prompt Bob to choose a step or phase; got {:?}",
+        g.pending_decision()
+    );
+    // Bob chooses option 1 ("main phase") -> must skip BOTH PrecombatMain and PostcombatMain this turn!
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+    );
+
+    let mut seen_steps = Vec::new();
+    let mut guard = 0;
+    while g.execution().window().active_player() == BOB {
+        guard += 1;
+        assert!(guard < 120, "failed to finish Bob's turn");
+        if let Some(s) = g.turn().map(|t| t.position().step)
+            && seen_steps.last().copied() != Some(s)
+        {
+            seen_steps.push(s);
+        }
+        g = pass(&g);
+    }
+    assert!(
+        seen_steps.contains(&Step::Draw),
+        "Bob must still have Draw step when skipping main phase; seen={seen_steps:?}"
+    );
+    assert!(
+        seen_steps.contains(&Step::BeginningCombat),
+        "Bob must still have Combat phase when skipping main phase; seen={seen_steps:?}"
+    );
+    assert!(
+        !seen_steps.contains(&Step::PrecombatMain) && !seen_steps.contains(&Step::PostcombatMain),
+        "Fatespinner choosing 'main phase' must skip BOTH PrecombatMain and PostcombatMain; seen={seen_steps:?}"
+    );
+}
+
+#[test]
+fn wave_c37_before_prior_fight_savage_punch_ferocious() {
+    let vocab = test_vocab();
+    let savage_punch = compile_card(
+        &vocab,
+        "Savage Punch",
+        "Sorcery",
+        Some("{1}{G}"),
+        None,
+        "Target creature you control fights target creature you don't control.\nFerocious — The creature you control gets +2/+2 until end of turn before it fights if you control a creature with power 4 or greater.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let baloth = compile_card(
+        &vocab,
+        "Ravenous Baloth",
+        "Creature — Beast",
+        Some("{2}{G}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    // Case 1: Ferocious active (Alice controls a 4/4). Alice's 2/2 gets +2/+2 (4/4) BEFORE fighting Bob's 3/3.
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: savage_punch.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: baloth,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2)],
+    );
+    let bear_id = object(&g, 2).id();
+    let giant_id = object(&g, 4).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                fixed_targets: vec![TargetRef::Object(bear_id), TargetRef::Object(giant_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "With Ferocious active, Alice's 2/2 becomes 4/4 before fighting and survives Bob's 3/3; prog={:#?}",
+        savage_punch
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "With Ferocious active, Alice's buffed 4/4 must kill Bob's 3/3 in the fight"
+    );
+
+    // Case 2: Ferocious NOT active (Alice controls only a 2/2). Alice's 2/2 dies and Bob's 3/3 survives.
+    let mut g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: savage_punch,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2)],
+    );
+    let bear2_id = object(&g2, 2).id();
+    let giant2_id = object(&g2, 3).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                fixed_targets: vec![TargetRef::Object(bear2_id), TargetRef::Object(giant2_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Without Ferocious, Alice's 2/2 must die fighting Bob's 3/3"
+    );
+    assert_eq!(
+        object(&g2, 3).zone(),
+        ObjectZone::Battlefield,
+        "Without Ferocious, Bob's 3/3 must survive fighting Alice's 2/2"
+    );
+}
+
+#[test]
+fn wave_c37_count_colors_exact_plus_one_evolving_door() {
+    let vocab = test_vocab();
+    let door = compile_card(
+        &vocab,
+        "Evolving Door",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "{1}, {T}, Sacrifice a creature: Count the colors of the sacrificed creature, then search your library for a creature card that's exactly that many colors plus one. Exile that card, then shuffle. You may cast the exiled card. Activate only as a sorcery.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let elf = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+    let watchwolf = compile_card(
+        &vocab,
+        "Watchwolf",
+        "Creature — Wolf",
+        Some("{G}{W}"),
+        Some(("3", "3")),
+        "",
+    );
+    let thoctar = compile_card(
+        &vocab,
+        "Woolly Thoctar",
+        "Creature — Beast",
+        Some("{R}{G}{W}"),
+        Some(("5", "4")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: door,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: elf,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: watchwolf,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: thoctar,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::White, 1),
+        ],
+        5,
+    );
+
+    let door_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let watchwolf_id = object(&g, 4).id();
+    let door_ab = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(door_id)
+        .unwrap()
+        .abilities
+        .activated[0];
+
+    // Activate Evolving Door: {1}, {T}, sacrifice mono-green Grizzly Bears (1 color -> search for 2-color creature).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: door_id,
+            ability: door_ab,
+            granting_effect: None,
+            target: None,
+            objects: vec![bear_id],
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Grizzly Bears must be sacrificed as part of Evolving Door's activation cost"
+    );
+
+    // Resolve Evolving Door's ability -> should prompt library search with ONLY Watchwolf (2 colors)!
+    g = pass(&g);
+    g = pass(&g);
+    match g.pending_decision().map(|d| d.frame()) {
+        Some(RuleFrame::LibraryTop(frame)) => {
+            assert_eq!(
+                frame.eligible_results(),
+                &[watchwolf_id],
+                "Sacrificing a 1-color creature must match ONLY the 2-color Watchwolf (not 1-color Elf or 3-color Thoctar)"
+            );
+            g = g.with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![0; 64]));
+            g = reply(
+                &g,
+                DecisionReply::LibraryTop(LibraryTopReply::Search {
+                    selected: Some(watchwolf_id),
+                }),
+            );
+        }
+        other => panic!("expected LibraryTop search prompt for Evolving Door, got {other:?}"),
+    }
+
+    // Watchwolf must be exiled and castable from exile!
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Exile,
+        "Watchwolf must be exiled by Evolving Door"
+    );
+}

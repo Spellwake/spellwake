@@ -350,6 +350,32 @@ impl EffectWindow {
                     }
                 }
             }
+            LifeOp::RedistributeTotals { assignment } => {
+                let assigned = cursor_snap
+                    .as_ref()
+                    .and_then(|c| c.env.get(*assignment))
+                    .and_then(|v| match v {
+                        ExecValue::Players(players) => Some(players.as_slice()),
+                        _ => None,
+                    });
+                if let Some(assigned) = assigned
+                    && assigned.len() == seats.len()
+                {
+                    let mut adjustments = BTreeMap::new();
+                    for (&recipient, &donor) in seats.iter().zip(assigned.iter()) {
+                        if let (Some(old_life), Some(new_life)) = (
+                            self.life.get(recipient).cloned(),
+                            self.life.get(donor).cloned(),
+                        ) && old_life != new_life
+                        {
+                            adjustments.insert(recipient, LifeAdjustment::Set(new_life));
+                        }
+                    }
+                    if !adjustments.is_empty() {
+                        self.adjust_players_at_cut(entry.id(), index, adjustments, ctx.append)?;
+                    }
+                }
+            }
         }
         if let Some(binding) = spec.bind_amount
             && let Some(cursor) = self.resolution_cursor_mut()

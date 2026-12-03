@@ -208,19 +208,61 @@ impl EffectWindow {
             }
             SearchCardMatcher::Filtered(obj_filter) => {
                 let excluded = BTreeSet::new();
-                let prog = self.copiable_program(id);
-                obj_filter.any_clause(|&clause| {
-                    let cost_ok = match clause.mana_value {
-                        crate::program::ManaValueFilter::ExactGenericOnly { min, max } => {
-                            prog.is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max))
-                        }
-                        _ => true,
+                let (c0, c1) = obj_filter.clauses();
+                let clause_is_dynamic = |c: &crate::program::ObjectClause| {
+                    c.dynamic_stat_bound.is_some()
+                        || c.relation_predicate.is_some()
+                        || c.bound_relation.is_some()
+                        || c.bound_color_filter.is_some()
+                };
+                let has_dynamic =
+                    clause_is_dynamic(&c0) || c1.as_ref().is_some_and(clause_is_dynamic);
+                if has_dynamic {
+                    let src_id = match entry.kind() {
+                        StackKind::CardSpell(obj) => Some(*obj),
+                        StackKind::ActivatedAbility { source, .. }
+                        | StackKind::TriggeredAbility { source, .. } => Some(source.id()),
+                        _ => None,
                     };
-                    cost_ok
-                        && clause.matches_static_characteristics(current, &excluded, || {
-                            prog.map(Program::mana_value)
-                        })
-                })
+                    let src_names = src_id
+                        .and_then(|sid| evaluated.get(sid))
+                        .map(|o| &o.current_names);
+                    let src_ctx = super::TargetSourceContext {
+                        id: src_id,
+                        names: src_names,
+                    };
+                    self.matches_object_clause_with_source(
+                        c0,
+                        current,
+                        entry.controller(),
+                        src_ctx,
+                        &excluded,
+                        evaluated,
+                    ) || c1.is_some_and(|clause| {
+                        self.matches_object_clause_with_source(
+                            clause,
+                            current,
+                            entry.controller(),
+                            src_ctx,
+                            &excluded,
+                            evaluated,
+                        )
+                    })
+                } else {
+                    let prog = self.copiable_program(id);
+                    obj_filter.any_clause(|&clause| {
+                        let cost_ok = match clause.mana_value {
+                            crate::program::ManaValueFilter::ExactGenericOnly { min, max } => {
+                                prog.is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max))
+                            }
+                            _ => true,
+                        };
+                        cost_ok
+                            && clause.matches_static_characteristics(current, &excluded, || {
+                                prog.map(Program::mana_value)
+                            })
+                    })
+                }
             }
         })
     }

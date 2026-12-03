@@ -572,7 +572,8 @@ fn body_uses_damage_dealt_by(body: &crate::program::ExecutableBody) -> bool {
             | crate::toolbox::LifeOp::Drain { amount: v, .. } => value_expr_uses_damage_dealt_by(v),
             crate::toolbox::LifeOp::LoseHalf { .. }
             | crate::toolbox::LifeOp::ExchangeTotals { .. }
-            | crate::toolbox::LifeOp::ExchangeWithStat { .. } => false,
+            | crate::toolbox::LifeOp::ExchangeWithStat { .. }
+            | crate::toolbox::LifeOp::RedistributeTotals { .. } => false,
         },
         Instruction::DealDamage(spec) => {
             matches!(

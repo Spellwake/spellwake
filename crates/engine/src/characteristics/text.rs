@@ -507,7 +507,8 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     rewrite_object_query(change, object);
                 }
                 crate::toolbox::LifeOp::LoseHalf { .. }
-                | crate::toolbox::LifeOp::ExchangeTotals { .. } => {}
+                | crate::toolbox::LifeOp::ExchangeTotals { .. }
+                | crate::toolbox::LifeOp::RedistributeTotals { .. } => {}
             },
             Instruction::DealDamage(spec) => {
                 if let crate::toolbox::DamageSourceQuery::Objects(q) = &mut spec.source {

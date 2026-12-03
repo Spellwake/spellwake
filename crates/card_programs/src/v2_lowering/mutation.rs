@@ -3797,9 +3797,34 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::GuessNumberChosen => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-guess-number-chosen",
         )),
-        v2::PlayerMutation::RedistributeLifeTotals => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-redistribute-life-totals",
-        )),
+        v2::PlayerMutation::RedistributeLifeTotals => {
+            require_instant_duration(duration, "v2:redistribute-life-totals-duration")?;
+            let chooser = atoms::lower_player_ref(player, acc, ctx)?;
+            let players = PlayerSelector::Group(AffectedPlayers::EachPlayer);
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser,
+                domain: PromptDomain::Players {
+                    selector: players.clone(),
+                    min: u8::MAX,
+                    max: u8::MAX,
+                    random: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+                players,
+                spellwake_engine::toolbox::LifeOp::RedistributeTotals {
+                    assignment: bind_to,
+                },
+            ))));
+            Ok(())
+        }
         v2::PlayerMutation::RepeatProcessSameWay { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-repeat-process-same-way",
         )),
@@ -3961,6 +3986,15 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::SkipEachInstanceOfChosenStepOrPhase => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-skip-each-instance-of-chosen-step-or-phase",
         )),
+        v2::PlayerMutation::CountColors(subj)
+            if matches!(
+                subj.as_ref(),
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::SacrificedObject)
+            ) =>
+        {
+            require_instant_duration(duration, "v2:count-colors-duration")?;
+            Ok(())
+        }
         v2::PlayerMutation::CountColors(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-count-colors",
         )),

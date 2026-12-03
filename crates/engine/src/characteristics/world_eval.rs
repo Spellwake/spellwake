@@ -8835,6 +8835,7 @@ pub(crate) fn eval_object_stat(
         | FilterStatKind::ObjectControllerLandCount
         | FilterStatKind::ObjectControllerCombatDamageSourcesOfSubtype(_) => None,
         FilterStatKind::Const(n) => Some(RulesInteger::from(i64::from(n))),
+        FilterStatKind::ColorCount => Some(RulesInteger::from_usize(p.current_colors.len())),
     }
 }
 

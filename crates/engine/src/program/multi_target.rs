@@ -631,6 +631,9 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
                     collect_object_query_bindings(object, out);
                 }
                 crate::toolbox::LifeOp::LoseHalf { .. } => {}
+                crate::toolbox::LifeOp::RedistributeTotals { assignment } => {
+                    out.insert(*assignment);
+                }
             }
         }
         Instruction::DealDamage(spec) => {
