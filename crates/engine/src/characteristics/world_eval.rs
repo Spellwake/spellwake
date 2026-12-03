@@ -844,7 +844,11 @@ pub(super) fn object_has_keyword_tag(
             )
         }),
         KeywordTag::Foretell => {
-            (cast_ok && matches!(p.printed_text.exile_action, Some(ExileAction::Foretell(_))))
+            (cast_ok
+                && matches!(
+                    p.printed_text.exile_action,
+                    Some(ExileAction::Foretell { .. })
+                ))
                 || p.keywords
                     .iter()
                     .any(|kw| matches!(kw, KeywordAbility::ForetellReduced { .. }))

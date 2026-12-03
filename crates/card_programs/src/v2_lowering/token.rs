@@ -351,6 +351,11 @@ pub(crate) fn lower_copy_exceptions(
                 out.extra_triggered
                     .extend(parts.ability_change.granted_triggers);
                 out.extra_triggered.extend(parts.extra_triggers);
+                if !parts.extra_activated_restricted.is_empty() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:copy-exception-restricted-activated-keyword",
+                    ));
+                }
                 for (mut ab, restriction) in parts.extra_activated {
                     if restriction.is_some() {
                         return Err(LoweringError::Unsupported(
@@ -921,6 +926,29 @@ fn build_custom_token_definition(
                             .activation_tables
                             .restrictions
                             .insert(id, restriction);
+                    }
+                }
+                for mut entry in parts.extra_activated_restricted {
+                    let id = ctx.alloc_activated_id();
+                    entry.ability.id = id;
+                    program.activated.push(entry.ability);
+                    if let Some(restriction) = entry.restriction {
+                        program
+                            .activation_tables
+                            .restrictions
+                            .insert(id, restriction);
+                    }
+                    if !entry.extra_costs.is_empty() {
+                        program
+                            .activation_tables
+                            .extra_costs
+                            .insert(id, entry.extra_costs);
+                    }
+                    if !entry.hybrid_symbols.is_empty() {
+                        program
+                            .activation_tables
+                            .hybrid_symbols
+                            .insert(id, entry.hybrid_symbols);
                     }
                 }
                 if let Some(toxic) = parts.ability_change.granted_toxic {
@@ -1625,6 +1653,15 @@ fn apply_copy_exceptions_to_token_copy(
                     } else {
                         spec.extra_activated.push(ab);
                     }
+                }
+                for mut entry in parts.extra_activated_restricted {
+                    entry.ability.id = ctx.alloc_activated_id();
+                    self_static_parts.push(StaticPart::GrantActivatedRestricted {
+                        ability: Box::new(entry.ability),
+                        restriction: entry.restriction.map(Box::new),
+                        extra_costs: entry.extra_costs,
+                        hybrid_symbols: entry.hybrid_symbols,
+                    });
                 }
                 if !self_static_parts.is_empty() {
                     spec.extra_static

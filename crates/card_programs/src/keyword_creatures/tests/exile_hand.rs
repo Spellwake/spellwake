@@ -105,7 +105,7 @@ fn real_foretell_and_suspend_cards_pay_and_cast_from_actual_exile() {
         };
         let raw = without_reminder(row.faces[0].oracle_text.as_deref().unwrap()).unwrap();
         let (special, cost, time) = match action {
-            ExileAction::Foretell(cost) => {
+            ExileAction::Foretell { price: cost, .. } => {
                 let price = raw
                     .lines()
                     .map(str::trim)

@@ -8521,7 +8521,10 @@ pub fn decode_for_owner(
             .map(|kind| {
                 Ok::<_, String>(match kind {
                     ExileActionWire::Foretell { cost } => {
-                        spellwake_engine::program::ExileAction::Foretell(cost.native()?)
+                        spellwake_engine::program::ExileAction::Foretell {
+                            price: cost.native()?,
+                            x_symbols: 0,
+                        }
                     }
                     ExileActionWire::Suspend { cost, counters } => {
                         spellwake_engine::program::ExileAction::Suspend {
@@ -13979,8 +13982,12 @@ pub fn printed_text(value: &PrintedText) -> Value {
     }
     if let Some(action) = &value.exile_action {
         result["exile_action"] = match action {
-            spellwake_engine::program::ExileAction::Foretell(price) => {
-                json!({"tag":"Foretell","cost":cost(price)})
+            spellwake_engine::program::ExileAction::Foretell { price, x_symbols } => {
+                if *x_symbols == 0 {
+                    json!({"tag":"Foretell","cost":cost(price)})
+                } else {
+                    json!({"tag":"Foretell","cost":cost(price),"x":x_symbols})
+                }
             }
             spellwake_engine::program::ExileAction::Suspend { price, counters } => {
                 json!({"tag":"Suspend","cost":cost(price),"counters":counters})
@@ -14380,8 +14387,12 @@ pub fn view(value: &Program) -> Value {
     }
     if let Some(action) = &value.exile_action {
         result["exile_action"] = match action {
-            spellwake_engine::program::ExileAction::Foretell(price) => {
-                json!({"tag":"Foretell","cost":cost(price)})
+            spellwake_engine::program::ExileAction::Foretell { price, x_symbols } => {
+                if *x_symbols == 0 {
+                    json!({"tag":"Foretell","cost":cost(price)})
+                } else {
+                    json!({"tag":"Foretell","cost":cost(price),"x":x_symbols})
+                }
             }
             spellwake_engine::program::ExileAction::Suspend { price, counters } => {
                 json!({"tag":"Suspend","cost":cost(price),"counters":counters})

@@ -5273,6 +5273,25 @@ fn lower_case_solved(
             }
             program.activated.push(ab);
         }
+        for entry in parts.extra_activated_restricted {
+            let id = entry.ability.id;
+            if let Some(r) = entry.restriction {
+                program.activation_tables.restrictions.insert(id, r);
+            }
+            if !entry.extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, entry.extra_costs);
+            }
+            if !entry.hybrid_symbols.is_empty() {
+                program
+                    .activation_tables
+                    .hybrid_symbols
+                    .insert(id, entry.hybrid_symbols);
+            }
+            program.activated.push(entry.ability);
+        }
     }
 
     for rep in &subface.replacements {

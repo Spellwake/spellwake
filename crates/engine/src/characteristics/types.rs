@@ -3259,7 +3259,7 @@ impl PrintedText {
             return false;
         }
         if flags.contains(ObjectFilterFlags::HAS_FORETELL)
-            && !matches!(self.exile_action, Some(ExileAction::Foretell(_)))
+            && !matches!(self.exile_action, Some(ExileAction::Foretell { .. }))
         {
             return false;
         }
@@ -3621,7 +3621,7 @@ impl ObjectCharacteristics {
             let printed = !self.abilities.cast_abilities_removed
                 && matches!(
                     self.printed_text.exile_action,
-                    Some(ExileAction::Foretell(_))
+                    Some(ExileAction::Foretell { .. })
                 );
             let granted = self
                 .keywords

@@ -1370,6 +1370,34 @@ impl EffectWindow {
                             _ => None,
                         })
                         .or_else(|| {
+                            if let Some(Instruction::MutatePlayer(spec)) = body.instructions.first()
+                                && let crate::toolbox::PlayerMutation::BindResolutionX(
+                                    crate::program::ValueExpr::EventValue(
+                                        crate::program::EventValueKind::KickerCount(index),
+                                    ),
+                                ) = &spec.op
+                            {
+                                let src_id = waiting.source.object.id();
+                                return Some(
+                                    self.characteristics
+                                        .kicker_counts
+                                        .get(&src_id)
+                                        .and_then(|m| m.get(index))
+                                        .cloned()
+                                        .unwrap_or_else(|| {
+                                            if *index == 0
+                                                && self.characteristics.kicked.contains(&src_id)
+                                            {
+                                                1.into()
+                                            } else {
+                                                0.into()
+                                            }
+                                        }),
+                                );
+                            }
+                            None
+                        })
+                        .or_else(|| {
                             self.characteristics
                                 .cast_summaries
                                 .get(&waiting.source.object.id())

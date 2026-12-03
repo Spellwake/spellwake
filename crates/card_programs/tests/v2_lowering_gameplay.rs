@@ -74847,3 +74847,915 @@ fn wave_c39_chefs_kiss_retarget_at_random_excluding_controller() {
         "Alice must take 0 damage after Chef's Kiss redirects both Bolts away from Alice"
     );
 }
+
+#[test]
+fn wave_a35_arcus_acolyte_granted_outlast_hybrid_mana() {
+    // Arcus Acolyte: Reach, lifelink / Outlast {G/W} / Each other creature you control without a +1/+1 counter on it has outlast {G/W}.
+    let vocab = test_vocab();
+    let acolyte = compile_card(
+        &vocab,
+        "Arcus Acolyte",
+        "Creature \u{2014} Human Cleric Archer",
+        Some("{G}{W}"),
+        Some(("2", "2")),
+        "Reach, lifelink\nOutlast {G/W} ({G/W}, {T}: Put a +1/+1 counter on this creature. Outlast only as a sorcery.)\nEach other creature you control without a +1/+1 counter on it has outlast {G/W}.",
+    );
+    // Program sanity audit
+    assert!(
+        acolyte
+            .continuous
+            .iter()
+            .chain(&acolyte.additional_battlefield_abilities)
+            .any(|sa| matches!(
+                sa,
+                spellwake_engine::characteristics::StaticContinuousAbility::Battlefield { parts, .. }
+                    if parts.0.iter().any(|part| matches!(
+                        part,
+                        spellwake_engine::characteristics::StaticPart::GrantActivatedRestricted {
+                            restriction: Some(_),
+                            hybrid_symbols,
+                            ..
+                        } if !hybrid_symbols.is_empty()
+                    ))
+            )),
+        "Arcus Acolyte must lower granted Outlast {{G/W}} to GrantActivatedRestricted with hybrid_symbols"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: acolyte,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains,
+            },
+        ],
+        &[],
+    );
+    // Advance past Turn 1 + Bob's Turn 2 to Alice's next PrecombatMain so Bear has no summoning sickness.
+    for _ in 0..40 {
+        if g.execution().window().active_player() == BOB {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected decision advancing to Bob's turn: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    for _ in 0..40 {
+        if g.execution().window().active_player() == ALICE
+            && g.turn().expect("turn").position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected decision advancing to Alice's turn 3: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    let bear_id = object(&g, 2).id();
+    let plains_id = object(&g, 3).id();
+    let eval = g.execution().evaluated_characteristics().expect("eval");
+    let granted_effect = *eval
+        .objects
+        .get(&bear_id)
+        .expect("bear chars")
+        .granted_activated
+        .keys()
+        .next()
+        .expect("Grizzly Bears without +1/+1 counter must have granted Outlast {G/W}");
+
+    // Tap Plains for {W} and activate granted Outlast {G/W} on Grizzly Bears paying {W}.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: plains_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                spellwake_engine::mana::ManaAbilityId(1000),
+            ),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateGranted {
+            source: bear_id,
+            effect: granted_effect,
+            target: None,
+            payment: pay_mana(&[(ManaType::White, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Bear now has a +1/+1 counter (3/3) and must NO LONGER have granted Outlast.
+    let eval_after = g.execution().evaluated_characteristics().expect("eval");
+    let bear_after = eval_after.objects.get(&bear_id).expect("bear chars after");
+    let pt = bear_after.power_toughness.as_ref().expect("bear pt");
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (3.into(), 3.into()),
+        "Grizzly Bears must be 3/3 after resolving granted Outlast {{G/W}}"
+    );
+    assert!(
+        bear_after.granted_activated.is_empty(),
+        "Grizzly Bears with a +1/+1 counter must no longer receive granted Outlast from Arcus Acolyte"
+    );
+}
+
+#[test]
+fn wave_a35_twinned_vision_flashback_hybrid_mana_and_discard() {
+    // Twinned Vision: Draw a card. If this spell wasn't cast from your hand, draw two cards instead.
+    // Flashback: {1}{U/R}{U/R}, Discard a card.
+    let vocab = test_vocab();
+    let twinned = compile_card(
+        &vocab,
+        "Twinned Vision",
+        "Instant",
+        Some("{1}{U/R}"),
+        None,
+        "Draw a card. If this spell wasn't cast from your hand, draw two cards instead.\nFlashback\u{2014}{1}{U/R}{U/R}, Discard a card.",
+    );
+    // Program sanity audit
+    assert!(
+        twinned.flashback.is_some(),
+        "Twinned Vision must lower Flashback mana cost"
+    );
+    assert_eq!(
+        twinned.flashback_extra_costs.len(),
+        3,
+        "Twinned Vision must have 2 hybrid mana symbols + 1 discard in flashback_extra_costs"
+    );
+
+    let fodder = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: twinned,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: fodder,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+        ],
+        &[],
+    );
+
+    let twinned_id = object(&g, 1).id();
+    let fodder_id = object(&g, 2).id();
+    for land_card in [3u64, 4, 5] {
+        let land_id = object(&g, land_card).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state();
+    }
+
+    // Cast Twinned Vision from graveyard via Flashback: pay {G} for {1}, {U} for first {U/R}, {R} for second {U/R}, discard fodder.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: twinned_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Green, 1),
+                    (ManaType::Blue, 1),
+                    (ManaType::Red, 1),
+                ]),
+                hybrid_choices: vec![
+                    spellwake_engine::mana::HybridSide::First,
+                    spellwake_engine::mana::HybridSide::Second,
+                ],
+                objects: vec![CastResource::ExtraCost(fodder_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let alice_hand = hand_count(&g, ALICE);
+    assert_eq!(
+        alice_hand, 2,
+        "Twinned Vision cast via Flashback (not from hand) must draw 2 cards"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Exile,
+        "Twinned Vision cast via Flashback must be exiled on resolution (CR 702.34a)"
+    );
+}
+
+#[test]
+fn wave_a35_zethi_arcane_blademaster_multikicker_hybrid_mana() {
+    // Zethi, Arcane Blademaster: Multikicker {W/U}
+    let vocab = test_vocab();
+    let zethi = compile_card(
+        &vocab,
+        "Zethi, Arcane Blademaster",
+        "Legendary Creature \u{2014} Human Soldier",
+        Some("{1}{W}{U}"),
+        Some(("3", "4")),
+        "Multikicker {W/U}\nWhen Zethi, Arcane Blademaster enters, exile up to X target instant cards from your graveyard, where X is the number of times Zethi was kicked. Put a kick counter on each of them.\nWhenever Zethi attacks, copy each exiled card you own with a kick counter on it. You may cast the copies.",
+    );
+    // Program sanity audit
+    assert!(
+        matches!(
+            zethi.additional_cast_costs.as_slice(),
+            [spellwake_engine::program::AdditionalCastCost::MultikickerExtra { extra, .. }]
+                if extra.len() == 1
+        ),
+        "Zethi must lower Multikicker {{W/U}} to MultikickerExtra with 1 hybrid extra cost"
+    );
+    assert_eq!(
+        zethi.triggered.len(),
+        2,
+        "Zethi must have both ETB and attack triggers"
+    );
+
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let opt = compile_card(
+        &vocab,
+        "Opt",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Scry 1.\nDraw a card.",
+    );
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: zethi,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Graveyard,
+            program: bolt,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::Graveyard,
+            program: opt,
+        },
+    ];
+    for id in 4u64..=6 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: compile_card(
+                &vocab,
+                "Plains",
+                "Basic Land \u{2014} Plains",
+                None,
+                None,
+                "{T}: Add {W}.",
+            ),
+        });
+    }
+    for id in 7u64..=8 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: compile_card(
+                &vocab,
+                "Island",
+                "Basic Land \u{2014} Island",
+                None,
+                None,
+                "{T}: Add {U}.",
+            ),
+        });
+    }
+
+    let mut g = start_game(vocab, seeds, &[]);
+    let zethi_id = object(&g, 1).id();
+    let bolt_id = object(&g, 2).id();
+    let opt_id = object(&g, 3).id();
+    for land_card in 4u64..=8 {
+        let land_id = object(&g, land_card).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state();
+    }
+
+    // Cast Zethi paying {1}{W}{U} + Multikicker {W/U} x2 (total {W}{W}{W}{U}{U}).
+    let mut additional = BTreeMap::new();
+    additional.insert(0usize, 2.into());
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: zethi_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2), (ManaType::Blue, 1)]),
+                additional,
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Zethi -> ETB trigger asks for up to 2 target instant cards in graveyard.
+    g = resolve_top(&g);
+    if let Some(pending) = g.pending_decision() {
+        assert!(
+            matches!(pending.frame(), RuleFrame::TriggerTarget(_)),
+            "expected TriggerTarget for Zethi ETB, got {:?}",
+            pending.frame()
+        );
+        g = reply(
+            &g,
+            DecisionReply::TriggerPermanentTargets(vec![
+                TargetRef::Object(bolt_id),
+                TargetRef::Object(opt_id),
+            ]),
+        );
+    }
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Zethi ETB must exile first targeted instant"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Exile,
+        "Zethi ETB must exile second targeted instant"
+    );
+}
+
+#[test]
+fn wave_a35_starnheim_unleashed_foretell_variable_x() {
+    // Starnheim Unleashed: Create a 4/4 white Angel Warrior creature token with flying and vigilance.
+    // If this spell was foretold, create X of those tokens instead.
+    // Foretell {X}{X}{W}
+    let vocab = test_vocab();
+    let starnheim = compile_card(
+        &vocab,
+        "Starnheim Unleashed",
+        "Sorcery",
+        Some("{2}{W}{W}"),
+        None,
+        "Create a 4/4 white Angel Warrior creature token with flying and vigilance. If this spell was foretold, create X of those tokens instead.\nForetell {X}{X}{W} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)",
+    );
+    // Program sanity audit
+    assert!(
+        matches!(
+            starnheim.exile_action,
+            Some(spellwake_engine::program::ExileAction::Foretell { x_symbols: 2, .. })
+        ),
+        "Starnheim Unleashed must lower Foretell {{X}}{{X}}{{W}} with x_symbols: 2"
+    );
+
+    let starnheim_normal = starnheim.clone();
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: starnheim,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: starnheim_normal,
+        },
+    ];
+    for id in 3u64..=8 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: compile_card(
+                &vocab,
+                "Plains",
+                "Basic Land \u{2014} Plains",
+                None,
+                None,
+                "{T}: Add {W}.",
+            ),
+        });
+    }
+    let mut g = start_game(vocab, seeds, &[]);
+    let foretold_id = object(&g, 1).id();
+    let normal_id = object(&g, 2).id();
+
+    // Turn 1: tap 2 Plains and Foretell Starnheim Unleashed.
+    for land_card in 3u64..=4 {
+        let land_id = object(&g, land_card).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::Foretell {
+            source: foretold_id,
+            payment: pay_mana(&[(ManaType::White, 2)]),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Exile,
+        "Foretell must exile Starnheim Unleashed face down"
+    );
+
+    // Advance to Alice's next turn (Turn 3) so foretold card can be cast (CR 702.143a).
+    for _ in 0..40 {
+        if g.execution().window().active_player() == BOB {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing to Bob's turn: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    for _ in 0..40 {
+        if g.execution().window().active_player() == ALICE
+            && g.turn().expect("turn").position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing to Alice's turn 3: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    // Re-lookup ObjectId after Foretell moved the card to Exile (CR 400.7).
+    let foretold_id = object(&g, 1).id();
+    // Tap 5 Plains and cast foretold Starnheim Unleashed with X = 2 (cost {4}{W}).
+    for land_card in 3u64..=7 {
+        let land_id = object(&g, land_card).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: foretold_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 5)]),
+                chosen_x: Some(2.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    if let Some(pending) = g.pending_decision()
+        && let RuleFrame::TimestampOrder(order) = pending.frame()
+    {
+        let members: Vec<_> = order.members().iter().map(|m| m.member).collect();
+        g = reply(&g, DecisionReply::TimestampOrder(members));
+    }
+    let angels_after_foretold = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| {
+            o.zone() == ObjectZone::Battlefield && o.controller() == Some(ALICE) && o.is_token()
+        })
+        .count();
+    assert_eq!(
+        angels_after_foretold, 2,
+        "Foretold Starnheim Unleashed with X=2 must create 2 Angel Warrior tokens"
+    );
+
+    // Next turn (Turn 5): cast second copy normally from hand for {2}{W}{W} -> creates 1 token.
+    for _ in 0..40 {
+        if g.execution().window().active_player() == BOB {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    for _ in 0..40 {
+        if g.execution().window().active_player() == ALICE
+            && g.turn().expect("turn").position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    for land_card in 3u64..=6 {
+        let land_id = object(&g, land_card).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: normal_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let angels_after_normal = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| {
+            o.zone() == ObjectZone::Battlefield && o.controller() == Some(ALICE) && o.is_token()
+        })
+        .count();
+    assert_eq!(
+        angels_after_normal, 3,
+        "Normal (non-foretold) Starnheim Unleashed must create 1 additional Angel Warrior token (total 3)"
+    );
+}
+
+#[test]
+fn wave_a35_incubation_druid_conditional_that_color_mana() {
+    // Incubation Druid:
+    // {T}: Add one mana of any type that a land you control could produce. If this creature has a +1/+1 counter on it, add three mana of that type instead.
+    // {3}{G}{G}: Adapt 3.
+    let vocab = test_vocab();
+    let druid = compile_card(
+        &vocab,
+        "Incubation Druid",
+        "Creature \u{2014} Elf Druid",
+        Some("{1}{G}"),
+        Some(("0", "2")),
+        "{T}: Add one mana of any type that a land you control could produce. If this creature has a +1/+1 counter on it, add three mana of that type instead.\n{3}{G}{G}: Adapt 3. (If this creature has no +1/+1 counters on it, put three +1/+1 counters on it.)",
+    );
+    // Program sanity audit
+    assert_eq!(
+        druid.activated.len(),
+        2,
+        "Incubation Druid must lower both the tap-for-mana ability and Adapt 3"
+    );
+    let tap_ab_id = druid
+        .activated
+        .iter()
+        .find(|ab| ab.mana_cost == spellwake_engine::mana::ManaCost::free())
+        .expect("tap mana ability")
+        .id;
+    let adapt_ab_id = druid
+        .activated
+        .iter()
+        .find(|ab| ab.mana_cost != spellwake_engine::mana::ManaCost::free())
+        .expect("Adapt 3 ability")
+        .id;
+
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: druid,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mountain,
+        },
+    ];
+    for id in 3u64..=7 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: compile_card(
+                &vocab,
+                "Forest",
+                "Basic Land \u{2014} Forest",
+                None,
+                None,
+                "{T}: Add {G}.",
+            ),
+        });
+    }
+    let mut g = start_game(vocab, seeds, &[]);
+    let druid_id = object(&g, 1).id();
+
+    // Advance to Turn 3 so Incubation Druid has no summoning sickness.
+    for _ in 0..40 {
+        if g.execution().window().active_player() == BOB {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    for _ in 0..40 {
+        if g.execution().window().active_player() == ALICE
+            && g.turn().expect("turn").position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    // Without +1/+1 counter: tap Druid -> choose Red (from Mountain) -> adds 1 {R}.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: druid_id,
+            ability: tap_ab_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    if g.pending_decision().is_some() {
+        g = reply(&g, DecisionReply::ManaColor(ManaType::Red));
+    }
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Red),
+        1.into(),
+        "Incubation Druid without +1/+1 counters must add 1 mana of a type a land you control could produce"
+    );
+
+    // Advance to Turn 5 (Druid untaps), activate Adapt 3 ({3}{G}{G}), then tap Druid -> adds 3 {R}.
+    for _ in 0..40 {
+        if g.execution().window().active_player() == BOB {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    for _ in 0..40 {
+        if g.execution().window().active_player() == ALICE
+            && g.turn().expect("turn").position().step == Step::PrecombatMain
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    for land_card in 3u64..=7 {
+        let land_id = object(&g, land_card).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(
+                    spellwake_engine::mana::ManaAbilityId(1000),
+                ),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: druid_id,
+            ability: adapt_ab_id,
+            payment: pay_mana(&[(ManaType::Green, 5)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: druid_id,
+            ability: tap_ab_id,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    if g.pending_decision().is_some() {
+        g = reply(&g, DecisionReply::ManaColor(ManaType::Red));
+    }
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Red),
+        3.into(),
+        "Incubation Druid with +1/+1 counters must add 3 mana of a type a land you control could produce"
+    );
+}

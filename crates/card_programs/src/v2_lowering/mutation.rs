@@ -5539,6 +5539,14 @@ fn append_granted_keyword_parts(
             None => parts.push(ResolvedPartSpec::GrantActivated(Box::new(act))),
         }
     }
+    for entry in granted.extra_activated_restricted {
+        parts.push(ResolvedPartSpec::GrantActivatedRestricted {
+            ability: Box::new(entry.ability),
+            restriction: entry.restriction.map(Box::new),
+            extra_costs: entry.extra_costs,
+            hybrid_symbols: entry.hybrid_symbols,
+        });
+    }
 }
 
 fn lower_chosen_color_protection_recipients(
@@ -11876,6 +11884,26 @@ fn try_fold_aura_token_keywords(
             program.activated.push(act);
             if let Some(res) = restriction {
                 program.activation_tables.restrictions.insert(id, res);
+            }
+        }
+        for mut entry in parts.extra_activated_restricted {
+            let id = ctx.alloc_activated_id();
+            entry.ability.id = id;
+            program.activated.push(entry.ability);
+            if let Some(res) = entry.restriction {
+                program.activation_tables.restrictions.insert(id, res);
+            }
+            if !entry.extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, entry.extra_costs);
+            }
+            if !entry.hybrid_symbols.is_empty() {
+                program
+                    .activation_tables
+                    .hybrid_symbols
+                    .insert(id, entry.hybrid_symbols);
             }
         }
     }

@@ -41,7 +41,10 @@ fn foretell_is_private_and_characteristicless_and_can_cast_an_instant_on_a_later
     let mut cards = seeds();
     cards.retain(|c| !matches!(c.card.0, 2 | 6 | 7 | 8 | 12 | 13 | 14));
     let spell = cards.iter_mut().find(|c| c.card == CardId(10)).unwrap();
-    spell.program.exile_action = Some(ExileAction::Foretell(ManaCost::free()));
+    spell.program.exile_action = Some(ExileAction::Foretell {
+        price: ManaCost::free(),
+        x_symbols: 0,
+    });
     cards
         .iter_mut()
         .find(|c| c.card == CardId(5))
