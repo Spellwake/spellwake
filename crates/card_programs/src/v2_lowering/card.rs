@@ -3144,6 +3144,42 @@ fn lower_face_v2_inner(
                     body.push(folded);
                 }
             }
+            // Fold `<Self> deals N damage ... . The damage can't be prevented.` (e.g. Flames of the
+            // Blood Hand, Combust, Pinpoint Avalanche) into `KeywordAbility::DamageCannotBePrevented`
+            // on the spell so the preceding damage is actually unpreventable without making unrelated
+            // later damage unpreventable for the rest of the turn (CR 615.12).
+            let mut idx_unprev = 0usize;
+            while idx_unprev + 1 < spell_exec_effects.len() {
+                let is_self_dmg = matches!(
+                    &spell_exec_effects[idx_unprev],
+                    v2::Effect::DealDamage {
+                        source: v2::SubjectRef::SelfObject,
+                        ..
+                    }
+                );
+                let is_unprev = matches!(
+                    &spell_exec_effects[idx_unprev + 1],
+                    v2::Effect::ApplyContinuous {
+                        effect,
+                        duration: v2::Duration::UntilEndOfTurn,
+                    } if matches!(
+                        effect.as_ref(),
+                        v2::StaticAbility::RuleRestriction {
+                            subject: None,
+                            rule: v2::RuleRestrictionKind::DamageCantBePrevented,
+                            condition: None,
+                        }
+                    )
+                );
+                if is_self_dmg && is_unprev {
+                    program
+                        .printed_keywords
+                        .insert(KeywordAbility::DamageCannotBePrevented);
+                    spell_exec_effects.remove(idx_unprev + 1);
+                } else {
+                    idx_unprev += 1;
+                }
+            }
             // Hoist a trailing `When <event>, return this card from your graveyard to <zone>`
             // off an instant/sorcery spell body into a true `TriggerZone::Graveyard` triggered
             // ability (e.g. Critical Hit), rather than an UntilEndOfTurn delayed trigger.

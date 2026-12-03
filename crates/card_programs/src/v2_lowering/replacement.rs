@@ -6720,7 +6720,6 @@ fn lower_player_replacement_static(
             })
         }
         v2::PlayerReplacementKind::ModifyLifeGain { add, factor } => {
-            let rel = lower_replacement_player_relation(player)?;
             if *add < 0 {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-life-gain-negative-add",
@@ -6736,15 +6735,35 @@ fn lower_player_replacement_static(
             if add_u8 == 0 && multiply == 1 {
                 return Err(LoweringError::Unsupported("v2:replacement-life-gain-noop"));
             }
-            Ok(StaticContinuousAbility::Modifier {
-                id: ctx.alloc_static_id(),
-                rule: StaticModifierRule::ModifyLifeGain {
-                    player: rel,
-                    add: add_u8,
-                    multiply,
-                    lose_instead: false,
-                },
-            })
+            if let Ok(rel) = lower_replacement_player_relation(player) {
+                Ok(StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ModifyLifeGain {
+                        player: rel,
+                        add: add_u8,
+                        multiply,
+                        lose_instead: false,
+                    },
+                })
+            } else {
+                let affected = lower_world_affected_players(player, ctx)?;
+                let action = if add_u8 == 0 && multiply == 0 {
+                    StaticReplacementAction::Skip
+                } else {
+                    StaticReplacementAction::ModifyAmount {
+                        add: Box::new(EngineValueExpr::Literal(RulesInteger::from(i64::from(
+                            add_u8,
+                        )))),
+                        multiply,
+                    }
+                };
+                Ok(StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::LifeGain { player: affected },
+                    condition: None,
+                    action,
+                })
+            }
         }
         v2::PlayerReplacementKind::MultiplyMill { factor } => {
             if *factor <= 1 {
@@ -6997,18 +7016,41 @@ fn lower_player_replacement_static(
         v2::PlayerReplacementKind::SearchLibraryExileInstead { .. } => Err(
             LoweringError::Unsupported("v2:replacement-search-library-exile-instead"),
         ),
-        v2::PlayerReplacementKind::PayLifeExileTopInstead => Err(LoweringError::Unsupported(
-            "v2:replacement-pay-life-exile-top-instead",
-        )),
+        v2::PlayerReplacementKind::PayLifeExileTopInstead => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::PayLife { player: affected },
+                condition: None,
+                action: StaticReplacementAction::ExileTopInstead,
+            })
+        }
         v2::PlayerReplacementKind::SearchTopNInstead(_) => Err(LoweringError::Unsupported(
             "v2:replacement-search-top-n-instead",
         )),
         v2::PlayerReplacementKind::SkipDrawStepWithRider(_) => Err(LoweringError::Unsupported(
             "v2:replacement-skip-draw-step-with-rider",
         )),
-        v2::PlayerReplacementKind::MaySkipTurnIf { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-may-skip-turn-if",
-        )),
+        v2::PlayerReplacementKind::MaySkipTurnIf { condition, rider } => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            let cond = lower_static_source_condition(condition, ctx)?;
+            let mut exec_body = lower_effect_body(rider, ctx)?;
+            normalize_inline_replacement_body(&mut exec_body);
+            if exec_body.target != BodyTarget::None {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-may-skip-turn-if",
+                ));
+            }
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::BeginTurn { player: affected },
+                condition: Some(Box::new(cond)),
+                action: StaticReplacementAction::ReplaceWithBody {
+                    optional: true,
+                    body: Box::new(exec_body),
+                },
+            })
+        }
         v2::PlayerReplacementKind::LifeToZeroInstead(instead) => {
             let affected = lower_world_affected_players(player, ctx)?;
             let (optional, body_slice): (bool, &[v2::Effect]) = match instead.as_slice() {

@@ -221,6 +221,42 @@ impl EffectWindow {
                     let second_bound_target =
                         entry.targets().targets().get(1).map(|t| t.choice().target);
                     let source_damage = self.resolution_damage_source(entry).ok();
+                    let mut resolved_players = BTreeSet::new();
+                    if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                        event:
+                            crate::characteristics::ReplaceableEvent::LifeGain {
+                                player: crate::program::AffectedPlayers::One(rp),
+                            }
+                            | crate::characteristics::ReplaceableEvent::LifeLoss {
+                                player: crate::program::AffectedPlayers::One(rp),
+                            },
+                        ..
+                    } = rule.as_ref()
+                        && let Some(tref) = bound_target
+                    {
+                        match (rp, tref) {
+                            (
+                                crate::program::ResolvingPlayer::TargetPlayer
+                                | crate::program::ResolvingPlayer::TargetController,
+                                TargetRef::Player(tp),
+                            ) => {
+                                resolved_players.insert(tp);
+                            }
+                            (
+                                crate::program::ResolvingPlayer::TargetController,
+                                TargetRef::Object(obj),
+                            ) => {
+                                if let Some(ctrl) = self
+                                    .evaluated_characteristics()?
+                                    .get(obj)
+                                    .and_then(|v| v.controller)
+                                {
+                                    resolved_players.insert(ctrl);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                     self.temporary_rules.push(super::ActiveTemporaryRule {
                         id,
                         controller,
@@ -229,7 +265,7 @@ impl EffectWindow {
                         source_entry: Some(entry.id()),
                         rule: rule_kind,
                         duration: resolved_dur.clone(),
-                        resolved_players: BTreeSet::new(),
+                        resolved_players,
                         resolved_objects: locked_objects.unwrap_or_default(),
                         target: bound_target,
                         second_target: second_bound_target,

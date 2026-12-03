@@ -1181,6 +1181,11 @@ impl EffectWindow {
                 self.resume_resolution_selection(expected, frame, actor, reply)
             }
             EffectDecision::OptionalEffect(bound)
+                if self.pending_turn_replacement_decision().as_ref() == Some(frame) =>
+            {
+                self.resume_turn_replacement(expected, bound, actor, reply)
+            }
+            EffectDecision::OptionalEffect(bound)
                 if self.pending_life_replacement_decision().as_ref() == Some(frame) =>
             {
                 self.resume_life_replacement(expected, bound, actor, reply)
