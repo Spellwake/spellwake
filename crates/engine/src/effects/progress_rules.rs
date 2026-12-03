@@ -1894,11 +1894,38 @@ impl EffectWindow {
                         _ => None,
                     })
                     .ok_or(EffectError::InconsistentProgram)?;
+                let bound_player = match &resolved_expires {
+                    crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                        player,
+                        ..
+                    }
+                    | crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                        player, ..
+                    } => Some(*player),
+                    _ => entry
+                        .targets()
+                        .targets()
+                        .iter()
+                        .find_map(|t| match t.choice().target {
+                            crate::targets::TargetRef::Player(seat) => Some(seat),
+                            _ => None,
+                        })
+                        .or_else(|| {
+                            self.resolving_player(
+                                crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                            )
+                            .ok()
+                        }),
+                };
+                let mut bound_trigger = (*trigger).clone();
+                if let Some(seat) = bound_player {
+                    bound_trigger.event.bind_specific_player_scope(seat);
+                }
                 for bound_target in bound_targets {
                     self.triggers.delay_event_trigger(
                         appearance.clone(),
                         entry.controller(),
-                        (*trigger).clone(),
+                        bound_trigger.clone(),
                         (*body).clone(),
                         resolved_expires.clone(),
                         once,

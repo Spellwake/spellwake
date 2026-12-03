@@ -213,6 +213,10 @@ pub(crate) struct BindingEnv {
     pub last_chosen_color: Option<BindingId>,
     /// Most recent `PromptChoice(ChooseCharacteristic(Direction))` binding in the current body.
     pub last_chosen_direction: Option<BindingId>,
+    /// True while lowering a delayed trigger inside a player-scoped duration (e.g. "until the end
+    /// of defending player's next turn, whenever that player casts a spell..."), so `ThatPlayer`
+    /// in the delayed trigger's event lowers to `TriggerPlayerScope::Specific(None)`.
+    pub in_bound_player_delayed_trigger: bool,
     /// Most recent `PromptChoice(ChooseCharacteristic(Number*))` binding in the current body.
     pub last_chosen_number: Option<BindingId>,
     /// Explicit `PlayerSelector` override for `v2::PlayerRef::ThatPlayer` when a prior effect

@@ -110,6 +110,8 @@ pub enum TriggerPlayerScope {
     Monarch,
     /// The player chosen for this permanent (for example, "As ~ enters, choose a player").
     ChosenPlayer,
+    /// A specific player bound when a delayed trigger is scheduled (`None` before scheduling, `Some(seat)` once bound).
+    Specific(Option<crate::priority::SeatId>),
 }
 
 /// Attack-declaration matching mode.
@@ -235,6 +237,10 @@ pub enum DamageTriggerRecipient {
     /// The player who cast/controlled the spell or ability that granted this triggered ability.
     /// Lowered as `Grantor(None)` and bound to `Grantor(Some(controller))` when materialized.
     Grantor(Option<crate::priority::SeatId>),
+    /// A target of the damage-dealing spell on the stack (for example, Imodane, the Pyrohammer:
+    /// "Whenever an instant or sorcery spell you control that targets only a single creature deals
+    /// damage to that creature").
+    TargetOfSource,
 }
 
 /// Counter-change trigger kind.
@@ -730,6 +736,30 @@ pub enum TriggerEvent {
 }
 
 impl TriggerEvent {
+    /// Bind any unbound [`TriggerPlayerScope::Specific(None)`] inside this event to `seat`.
+    pub fn bind_specific_player_scope(&mut self, seat: crate::priority::SeatId) {
+        let bind = |scope: &mut TriggerPlayerScope| {
+            if matches!(scope, TriggerPlayerScope::Specific(None)) {
+                *scope = TriggerPlayerScope::Specific(Some(seat));
+            }
+        };
+        match self {
+            Self::StepBegan { player, .. }
+            | Self::ScopedPlayerAction { player, .. }
+            | Self::ScopedPlayerLosesGame(player)
+            | Self::ChoiceMade { player, .. }
+            | Self::PlayerCountersChanged { player, .. } => bind(player),
+            Self::SpellCast { caster, .. } => bind(caster),
+            Self::PlayerTapsPermanent { actor, .. } => bind(actor),
+            Self::AnyOf(events) => {
+                for ev in events {
+                    ev.bind_specific_player_scope(seat);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Whether this event uses look-back-in-time (CR 603.10) source discovery.
     #[must_use]
     pub fn is_lookback(&self) -> bool {

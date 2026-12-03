@@ -769,7 +769,17 @@ impl EffectWindow {
         )?;
         // Triggered mana abilities resolve immediately after the land ability,
         // without using the stack. Capture each surviving instance at this cut.
-        if tap_mana {
+        let was_land_ability = !triggered
+            && (sacrificed_source
+                .as_ref()
+                .map(|source| source.was_land)
+                .unwrap_or_else(|| {
+                    before.evaluated.get(source).is_some_and(|object| {
+                        object.zone == ObjectZone::Battlefield
+                            && object.has_type(crate::program::CardType::Land)
+                    })
+                }));
+        if tap_mana || was_land_ability {
             let current = self.evaluated_characteristics()?;
             let was_land = sacrificed_source
                 .as_ref()
@@ -805,6 +815,14 @@ impl EffectWindow {
                     let crate::mana::ManaOutput::Triggered(rule) = &mana.output else {
                         continue;
                     };
+                    if !tap_mana
+                        && !matches!(
+                            rule,
+                            crate::mana::TriggeredManaRule::LandTappedChosenColor { .. }
+                        )
+                    {
+                        continue;
+                    }
                     let allow_any_controller = matches!(
                         rule,
                         crate::mana::TriggeredManaRule::ImprintedLandTappedSameType
@@ -951,7 +969,21 @@ impl EffectWindow {
                             if !production.produced.contains_key(&chosen) {
                                 continue;
                             }
-                            BTreeSet::from([chosen])
+                            if !self.retained_mana.as_ref().is_some_and(|records| {
+                                !records.iter().any(|record| {
+                                    record.source == object.object
+                                        && record.ability
+                                            == crate::mana::ManaAbilityRef::Printed(mana.id)
+                                })
+                            }) {
+                                immediate_triggered_mana.push((
+                                    object.object,
+                                    mana.id,
+                                    mana_controller,
+                                    BTreeMap::from([(chosen, 1.into())]),
+                                ));
+                            }
+                            continue;
                         }
                         crate::mana::TriggeredManaRule::PermanentTappedForColorless
                             if production.produced.contains_key(&ManaType::Colourless) =>
@@ -1626,6 +1658,9 @@ impl EffectWindow {
                                                                 .entry_player_choices
                                                                 .get(&source.object)
                                                                 == Some(&player)
+                                                        }
+                                                        crate::program::TriggerPlayerScope::Specific(seat) => {
+                                                            *seat == Some(player)
                                                         }
                                                     }
                                                 }

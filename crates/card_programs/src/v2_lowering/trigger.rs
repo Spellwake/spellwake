@@ -5004,7 +5004,12 @@ fn lower_spell_cast_event(
     is_attachment: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EngineTriggerSpec> {
-    let scope = lower_trigger_player_scope(caster, is_attachment)?;
+    let scope =
+        if caster == v2::PlayerRef::ThatPlayer && ctx.bindings.in_bound_player_delayed_trigger {
+            TriggerPlayerScope::Specific(None)
+        } else {
+            lower_trigger_player_scope(caster, is_attachment)?
+        };
     if spell.is_none() && caster == v2::PlayerRef::You {
         let mut sf = SpellFilter::any();
         if from_outside_hand {
@@ -5554,6 +5559,9 @@ fn lower_damage_trigger_recipient(
                 )),
             }
         }
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::ThatPermanent,
+        ) => Ok(DamageTriggerRecipient::TargetOfSource),
         _ => Err(LoweringError::Unsupported(
             "v2:trigger-deals-damage-recipient",
         )),
