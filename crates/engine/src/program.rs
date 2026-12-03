@@ -4164,6 +4164,7 @@ pub enum TargetZone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnyTargetKind {
     Any,
+    /// Any target other than the source object (e.g. "any other target", CR 115.4).
     AnyOther,
     CreatureOrPlayer,
     PlayerOrPlaneswalker,
@@ -4570,7 +4571,7 @@ fn validate_toolbox_player_selector(
         | PlayerSelector::SeatingNeighbor { base, .. } => {
             validate_toolbox_player_selector(base, context, target, definitely_exiled_target)
         }
-        PlayerSelector::AttackedByController => Ok(None),
+        PlayerSelector::AttackedByController | PlayerSelector::VotersFor(_) => Ok(None),
         PlayerSelector::Union(sels) => {
             let mut merged = None;
             for sel in sels {

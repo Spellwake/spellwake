@@ -85337,3 +85337,736 @@ fn wave_b43_bargaining_table_x_equals_any_opponent_hand_size() {
         "Alice must draw 1 card from Bargaining Table"
     );
 }
+
+#[test]
+fn wave_c45_heartwood_storyteller_opponents_of_caster_may_draw() {
+    let vocab = Arc::new(
+        spellwake_contracts::creature_types::CreatureTypeVocabulary::new(
+            "test".to_owned(),
+            [0u8; 32],
+            vec!["Bear".to_owned(), "Treefolk".to_owned()],
+        )
+        .expect("vocab"),
+    );
+    let storyteller = compile_card(
+        &vocab,
+        "Heartwood Storyteller",
+        "Creature \u{2014} Treefolk",
+        Some("{1}{G}{G}"),
+        Some(("2", "3")),
+        "Whenever a player casts a noncreature spell, each of that player's opponents may draw a card.",
+    );
+    let salve = compile_card(
+        &vocab,
+        "Healing Salve",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Target player gains 3 life.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: storyteller,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: salve.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: salve,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: plains,
+            },
+        ],
+        &[],
+        6,
+    );
+
+    let printed_mana = |state: &GameState, card: u64| {
+        spellwake_engine::mana::ManaAbilityRef::Printed(
+            state
+                .execution()
+                .programs()
+                .find(|&(c, _)| c == CardId(card))
+                .expect("land program")
+                .1
+                .mana
+                .first()
+                .expect("land mana ability")
+                .id,
+        )
+    };
+    let hand_count = |state: &GameState, seat: SeatId| {
+        state
+            .execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|o| o.zone() == ObjectZone::Hand(seat))
+            .count()
+    };
+
+    let alice_hand_before = hand_count(&g, ALICE);
+    let bob_hand_before = hand_count(&g, BOB);
+
+    // 1. Alice casts a noncreature spell (Healing Salve) -> Bob (Alice's opponent) may draw.
+    let mut g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 4).id(),
+            ability: printed_mana(&g, 4),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    let pending = g
+        .pending_decision()
+        .expect("Bob should be prompted to draw from Heartwood Storyteller");
+    assert_eq!(pending.chooser(), BOB);
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    g = resolve_top(&g);
+
+    assert_eq!(
+        hand_count(&g, BOB),
+        bob_hand_before + 1,
+        "Bob (caster's opponent) must draw a card when Alice casts a noncreature spell"
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        alice_hand_before - 1,
+        "Alice (caster) must not draw from her own noncreature spell"
+    );
+
+    // 2. Alice casts a creature spell (Grizzly Bears) -> Storyteller must NOT trigger.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 5).id(),
+            ability: printed_mana(&g, 5),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 6).id(),
+            ability: printed_mana(&g, 6),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Creature spell must not trigger Heartwood Storyteller"
+    );
+    g = resolve_top(&g);
+
+    // 3. Alice passes priority to Bob; Bob casts a noncreature spell -> Alice (Bob's opponent) may draw!
+    let alice_hand_before_bob_spell = hand_count(&g, ALICE);
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateMana {
+            source: object(&g, 8).id(),
+            ability: printed_mana(&g, 8),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 7).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    let pending = g
+        .pending_decision()
+        .expect("Alice should be prompted to draw when Bob casts a noncreature spell");
+    assert_eq!(pending.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    g = resolve_top(&g);
+
+    assert_eq!(
+        hand_count(&g, ALICE),
+        alice_hand_before_bob_spell + 1,
+        "Alice (Bob's opponent) must draw a card when Bob casts a noncreature spell"
+    );
+}
+
+#[test]
+fn wave_c45_temporal_extortion_apnap_half_life_offer_counters_or_grants_extra_turn() {
+    let vocab = test_vocab();
+    let extortion = compile_card(
+        &vocab,
+        "Temporal Extortion",
+        "Sorcery",
+        Some("{B}{B}{B}{B}"),
+        None,
+        "When you cast this spell, any player may pay half their life, rounded up. If a player does, counter Temporal Extortion.\nTake an extra turn after this one.",
+    );
+    let ping = compile_card(
+        &vocab,
+        "Spark",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Spark deals 1 damage to any target.",
+    );
+    let swamp = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land \u{2014} Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let printed_mana = |state: &GameState, card: u64| {
+        spellwake_engine::mana::ManaAbilityRef::Printed(
+            state
+                .execution()
+                .programs()
+                .find(|&(c, _)| c == CardId(card))
+                .expect("land program")
+                .1
+                .mana
+                .first()
+                .expect("land mana ability")
+                .id,
+        )
+    };
+
+    // Subcase A: Bob has 19 life, accepts to pay ceil(19/2) = 10 life -> Temporal Extortion is countered!
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: extortion.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ping,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+        ],
+        &[],
+        6,
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 7).id(),
+            ability: printed_mana(&g, 7),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), 19.into());
+
+    for id in 3..=6 {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: object(&g, id).id(),
+                ability: printed_mana(&g, id),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    let p_alice = g.pending_decision().expect("Alice should be offered first");
+    assert_eq!(p_alice.chooser(), ALICE);
+    g = reply(&g, DecisionReply::OptionIndex(1));
+    let p_bob = g.pending_decision().expect("Bob should be offered second");
+    assert_eq!(p_bob.chooser(), BOB);
+    g = reply(&g, DecisionReply::OptionIndex(0));
+
+    assert_eq!(
+        life(&g, BOB),
+        9.into(),
+        "Bob must pay ceil(19/2) = 10 life (19 -> 9)"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Temporal Extortion must be countered into Alice's graveyard when Bob pays"
+    );
+    assert!(g.execution().window().entries().is_empty());
+
+    // Subcase B: Both players decline -> Temporal Extortion resolves and Alice gets an extra turn!
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: extortion,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp,
+            },
+        ],
+        &[],
+        6,
+    );
+    for id in 2..=5 {
+        g2 = advance(
+            &g2,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: object(&g2, id).id(),
+                ability: printed_mana(&g2, id),
+            },
+        )
+        .into_state();
+    }
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    g2 = reply(&g2, DecisionReply::OptionIndex(1));
+    g2 = reply(&g2, DecisionReply::OptionIndex(1));
+    g2 = resolve_top(&g2);
+
+    for _ in 0..80 {
+        if g2.turn().is_some_and(|t| t.position().number >= 2) {
+            break;
+        }
+        if let Some(pending) = g2.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    g2 = reply(&g2, DecisionReply::DeclareAttackers(Vec::new()));
+                }
+                _ => panic!("unexpected decision: {:?}", pending.frame()),
+            }
+            continue;
+        }
+        g2 = pass(&g2);
+    }
+    assert_eq!(
+        g2.execution().window().active_player(),
+        ALICE,
+        "Alice must take an extra turn when no player pays half their life"
+    );
+}
+
+#[test]
+fn wave_c45_elrond_secret_council_per_voter_creature_choice_and_aid_counters() {
+    let vocab = test_vocab();
+    let elrond = compile_card(
+        &vocab,
+        "Elrond of the White Council",
+        "Legendary Creature \u{2014} Elf Noble",
+        Some("{1}{G}{U}"),
+        Some(("3", "3")),
+        "Secret council \u{2014} When Elrond enters, each player secretly votes for fellowship or aid, then those votes are revealed. For each fellowship vote, the voter chooses a creature they control. You gain control of each creature chosen this way, and they gain \"This creature can't attack its owner.\" Then for each aid vote, put a +1/+1 counter on each creature you control.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let lions = compile_card(
+        &vocab,
+        "Savannah Lions",
+        "Creature \u{2014} Cat",
+        Some("{W}"),
+        Some(("2", "1")),
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: elrond,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bears,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: lions,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+        ],
+        &[],
+        6,
+    );
+
+    let printed_mana = |state: &GameState, card: u64| {
+        spellwake_engine::mana::ManaAbilityRef::Printed(
+            state
+                .execution()
+                .programs()
+                .find(|&(c, _)| c == CardId(card))
+                .expect("land program")
+                .1
+                .mana
+                .first()
+                .expect("land mana ability")
+                .id,
+        )
+    };
+
+    let elrond_id = object(&g, 1).id();
+    let bears_id = object(&g, 2).id();
+    let giant_id = object(&g, 3).id();
+    let lions_id = object(&g, 4).id();
+
+    for id in 5..=7 {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: object(&g, id).id(),
+                ability: printed_mana(&g, id),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: elrond_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2), (ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = pass(&g);
+    g = pass(&g);
+
+    // Vote: Alice votes aid (1), Bob votes fellowship (0).
+    let v_alice = g.pending_decision().expect("Alice should vote first");
+    assert_eq!(v_alice.chooser(), ALICE);
+    g = reply(&g, DecisionReply::OptionIndex(1));
+    let v_bob = g.pending_decision().expect("Bob should vote second");
+    assert_eq!(v_bob.chooser(), BOB);
+    g = reply(&g, DecisionReply::OptionIndex(0));
+
+    // For each fellowship vote, THE VOTER (Bob!) chooses a creature they control.
+    let choose_prompt = g
+        .pending_decision()
+        .expect("Bob (the fellowship voter) must be prompted to choose a creature he controls");
+    assert_eq!(
+        choose_prompt.chooser(),
+        BOB,
+        "The fellowship voter (Bob) must be the chooser, not Elrond's controller"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![giant_id])),
+    );
+
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated");
+    let elrond_bf_id = object(&g, 1).id();
+    assert_eq!(
+        eval.get(giant_id).and_then(|c| c.controller),
+        Some(ALICE),
+        "Alice must gain control of Hill Giant chosen by Bob"
+    );
+    assert_eq!(
+        eval.get(lions_id).and_then(|c| c.controller),
+        Some(BOB),
+        "Savannah Lions was not chosen and must remain under Bob's control"
+    );
+    assert_eq!(
+        eval.get(elrond_bf_id).map(|c| c.plus_one_counters.clone()),
+        Some(1.into()),
+        "Elrond must receive 1 +1/+1 counter from the aid vote"
+    );
+    assert_eq!(
+        eval.get(bears_id).map(|c| c.plus_one_counters.clone()),
+        Some(1.into()),
+        "Grizzly Bears must receive 1 +1/+1 counter from the aid vote"
+    );
+    assert_eq!(
+        eval.get(giant_id).map(|c| c.plus_one_counters.clone()),
+        Some(1.into()),
+        "Hill Giant (now controlled by Alice) must receive 1 +1/+1 counter from the aid vote"
+    );
+    assert_eq!(
+        eval.get(lions_id).map(|c| c.plus_one_counters.clone()),
+        Some(0.into()),
+        "Savannah Lions (controlled by Bob) must not receive a +1/+1 counter"
+    );
+}

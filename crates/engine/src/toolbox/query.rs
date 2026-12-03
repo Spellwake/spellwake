@@ -67,6 +67,9 @@ pub enum PlayerSelector {
         base: Box<PlayerSelector>,
         left: bool,
     },
+    /// Each voter who cast a vote for the given choice index in the most recent `Vote` during
+    /// this resolution, in vote order (repeating a seat if they cast multiple votes for it).
+    VotersFor(u8),
 }
 
 /// Game-wide player designation tested by [`PlayerSelector::WithDesignation`].
@@ -122,7 +125,7 @@ impl PlayerSelector {
             }
             Self::DealtCombatDamageByNameThisGame { base, .. }
             | Self::WithDesignation { base, .. } => base.uses_target(),
-            Self::AttackedByController => false,
+            Self::AttackedByController | Self::VotersFor(_) => false,
             Self::Union(sels) => sels.iter().any(Self::uses_target),
             Self::SeatingNeighbor { base, .. } => base.uses_target(),
         }
@@ -165,6 +168,7 @@ impl PlayerSelector {
                 Ok(())
             }
             Self::SeatingNeighbor { base, .. } => base.validate_vocabulary(vocabulary),
+            Self::VotersFor(_) => Ok(()),
         }
     }
 }

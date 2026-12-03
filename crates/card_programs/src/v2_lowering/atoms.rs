@@ -2585,7 +2585,13 @@ pub(crate) fn lower_resolving_player(
         v2::PlayerRef::OpponentWithMostLife => {
             Err(LoweringError::Unsupported("v2:player:opponent-most-life"))
         }
-        v2::PlayerRef::TheVoter => Err(LoweringError::Unsupported("v2:player:the-voter")),
+        v2::PlayerRef::TheVoter => {
+            if ctx.in_loop_player {
+                Ok(ResolvingPlayer::LoopPlayer)
+            } else {
+                Err(LoweringError::Unsupported("v2:player:the-voter"))
+            }
+        }
         v2::PlayerRef::FirstPlayer => {
             if ctx.in_trigger && ctx.trigger_has_participant {
                 Ok(ResolvingPlayer::UniqueRelatedPlayer)
@@ -2810,6 +2816,12 @@ pub(crate) fn lower_affected_players(
             } else {
                 Err(LoweringError::Unsupported("v2:stage4c:player-ref"))
             }
+        }
+        v2::PlayerRef::ThatPlayer
+            if !ctx.in_loop_player
+                && let Some(PlayerSelector::Bound(slot)) = &ctx.bindings.that_player_selector =>
+        {
+            Ok(AffectedPlayers::BoundSlot(*slot))
         }
         v2::PlayerRef::EachOtherOpponent => {
             Err(LoweringError::Unsupported("v2:player:each-other-opponent"))
@@ -3222,7 +3234,13 @@ pub(crate) fn lower_world_resolving_player(
         v2::PlayerRef::OpponentWithMostLife => {
             Err(LoweringError::Unsupported("v2:player:opponent-most-life"))
         }
-        v2::PlayerRef::TheVoter => Err(LoweringError::Unsupported("v2:player:the-voter")),
+        v2::PlayerRef::TheVoter => {
+            if ctx.in_loop_player {
+                Ok(ResolvingPlayer::LoopPlayer)
+            } else {
+                Err(LoweringError::Unsupported("v2:player:the-voter"))
+            }
+        }
         v2::PlayerRef::FirstPlayer
         | v2::PlayerRef::SecondPlayer
         | v2::PlayerRef::StartingPlayer => {

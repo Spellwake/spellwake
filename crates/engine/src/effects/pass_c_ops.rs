@@ -609,6 +609,7 @@ impl EffectWindow {
                             if let Some(cur) = self.resolution_cursor_mut() {
                                 cur.results.pending_voters = voters.into();
                                 cur.results.vote_counts = vec![0; slot_len];
+                                cur.results.vote_cast_order.clear();
                                 cur.results.winning_vote_option = None;
                                 cur.results.vote_object_candidates = obj_cands;
                                 cur.results.vote_player_candidates = player_cands;
@@ -709,6 +710,9 @@ impl EffectWindow {
                                     && let Some(slot) = cur.results.vote_counts.get_mut(slot_i)
                                 {
                                     *slot = slot.saturating_add(1);
+                                    if let Ok(choice_idx) = u8::try_from(slot_i) {
+                                        cur.results.vote_cast_order.push((choice_idx, voter));
+                                    }
                                 }
                             }
                             return Ok(StepOutcome::Continue);

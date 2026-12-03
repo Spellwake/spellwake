@@ -9649,6 +9649,7 @@ pub(super) fn lower_branch_or_else(
 pub(super) struct BranchThenScope {
     prev_paired: Option<spellwake_engine::program::RelationReference>,
     prev_excess_filter: Option<spellwake_engine::program::ObjectFilter>,
+    prev_that_player_selector: Option<spellwake_engine::toolbox::PlayerSelector>,
 }
 
 pub(super) fn push_branch_then_scope(
@@ -9659,6 +9660,7 @@ pub(super) fn push_branch_then_scope(
     let saved = BranchThenScope {
         prev_paired: ctx.paired_partner_antecedent,
         prev_excess_filter: ctx.excess_damage_filter,
+        prev_that_player_selector: ctx.bindings.that_player_selector.clone(),
     };
     if let Some(rel_ref) = paired_partner_relation_for_cond(cond, acc, ctx) {
         ctx.paired_partner_antecedent = Some(rel_ref);
@@ -9674,12 +9676,30 @@ pub(super) fn push_branch_then_scope(
             ctx.excess_damage_filter = Some(obj_filter);
         }
     }
+    if matches!(
+        cond,
+        v2::ConditionExpr::EventCheck(v2::EventCheckKind::PriorObjectEvent(
+            v2::PriorActionKind::DealtDamageThisWay
+        ))
+    ) && !ctx.in_loop_player
+        && ctx.bindings.that_player_selector.is_none()
+        && acc.target_set
+        && matches!(
+            acc.target,
+            spellwake_engine::program::BodyTarget::AnyTarget(_)
+        )
+    {
+        ctx.bindings.that_player_selector = Some(spellwake_engine::toolbox::PlayerSelector::Bound(
+            spellwake_engine::toolbox::BindingId::LAST_DAMAGED_PLAYERS,
+        ));
+    }
     saved
 }
 
 pub(super) fn pop_branch_then_scope(saved: BranchThenScope, ctx: &mut LowerCtx<'_>) {
     ctx.paired_partner_antecedent = saved.prev_paired;
     ctx.excess_damage_filter = saved.prev_excess_filter;
+    ctx.bindings.that_player_selector = saved.prev_that_player_selector;
 }
 
 pub(super) fn paired_partner_relation_for_cond(

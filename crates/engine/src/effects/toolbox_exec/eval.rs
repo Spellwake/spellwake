@@ -1044,6 +1044,18 @@ impl EffectWindow {
                     }
                 }
             }
+            PlayerSelector::VotersFor(choice_idx) => {
+                if let Some(cur) = cursor {
+                    let voters: Vec<SeatId> = cur
+                        .results
+                        .vote_cast_order
+                        .iter()
+                        .filter_map(|(idx, seat)| (*idx == *choice_idx).then_some(*seat))
+                        .collect();
+                    return Ok(voters);
+                }
+                return Ok(Vec::new());
+            }
         }
         let mut seen = BTreeSet::new();
         out.retain(|seat| seen.insert(*seat));

@@ -975,7 +975,7 @@ fn collect_player_selector_bindings(sel: &PlayerSelector, out: &mut BTreeSet<Bin
         | PlayerSelector::SeatingNeighbor { base, .. } => {
             collect_player_selector_bindings(base, out);
         }
-        PlayerSelector::AttackedByController => {}
+        PlayerSelector::AttackedByController | PlayerSelector::VotersFor(_) => {}
         PlayerSelector::Union(sels) => {
             for sel in sels {
                 collect_player_selector_bindings(sel, out);
