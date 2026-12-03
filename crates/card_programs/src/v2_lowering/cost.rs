@@ -4082,7 +4082,17 @@ fn try_lower_mana_spec_outputs(
                 }
             }
             v2::ValueExpr::CounterCount { subject, kind }
-                if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) =>
+                if matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
+                    && ((*kind == v2::CounterKind::Charge
+                        && matches!(base.as_ref(), v2::ManaSpec::Exact(_)))
+                        || matches!(
+                            base.as_ref(),
+                            v2::ManaSpec::AnyColor {
+                                amount: v2::ValueExpr::Const(1),
+                                single_color: true,
+                            } | v2::ManaSpec::ThatColor(v2::ValueExpr::Const(1))
+                                | v2::ManaSpec::ChosenColor(v2::ValueExpr::Const(1))
+                        )) =>
             {
                 match base.as_ref() {
                     v2::ManaSpec::Exact(mc) if *kind == v2::CounterKind::Charge => {

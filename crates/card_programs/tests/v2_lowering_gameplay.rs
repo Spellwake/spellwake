@@ -78586,6 +78586,18 @@ fn qa_manual_w7_empowered_autogenerator_and_astral_cornucopia_cr605_mana_abiliti
         cornucopia.activated.is_empty() && cornucopia.mana.len() == 1,
         "Astral Cornucopia must lower to a CR 605 mana ability"
     );
+    let gyre_sage = compile_card(
+        &vocab,
+        "Gyre Sage",
+        "Creature \u{2014} Elf Druid",
+        Some("{1}{G}"),
+        Some(("1", "2")),
+        "Evolve\n{T}: Add {G} for each +1/+1 counter on this creature.",
+    );
+    assert!(
+        gyre_sage.activated.is_empty() && gyre_sage.mana.len() == 1,
+        "Gyre Sage must still lower to a CR 605 mana ability"
+    );
 
     let mana_id = autogen.mana[0].id;
     let mut g = start_game_with_padding(
