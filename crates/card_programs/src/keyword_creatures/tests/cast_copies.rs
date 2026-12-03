@@ -62,6 +62,7 @@ fn all_real_cast_copy_spells_resolve_original_and_copy() {
             CastCopyKeyword::Storm => "Storm",
             CastCopyKeyword::Gravestorm => "Gravestorm",
             CastCopyKeyword::Replicate(_) => "Replicate ",
+            CastCopyKeyword::Casualty => "Casualty ",
         };
         let ProgramKind::Spell(spell) = &bound.instruction.kind else {
             panic!("instruction spell")

@@ -62,6 +62,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Cleric".to_string(),
         "Construct".to_string(),
         "Demon".to_string(),
+        "Devil".to_string(),
         "Dinosaur".to_string(),
         "Dragon".to_string(),
         "Drone".to_string(),
@@ -82947,5 +82948,577 @@ fn wave_b41_emblem_trigger_multiplier_the_masamune() {
         life(&g, BOB),
         16.into(),
         "Alice's death-trigger emblem must trigger an additional time (2 x 2 = 4 life lost -> 16 life)"
+    );
+}
+
+#[test]
+fn wave_a39_variable_x_surge_fall_of_the_titans() {
+    let vocab = test_vocab();
+    let fall = compile_card(
+        &vocab,
+        "Fall of the Titans",
+        "Instant",
+        Some("{X}{X}{R}"),
+        None,
+        "Surge {X}{R} (You may cast this spell for its surge cost if you or a teammate has cast another spell this turn.)\nFall of the Titans deals X damage to each of up to two targets.",
+    );
+    // Program sanity audit against Oracle text and CR 702.117a:
+    assert_eq!(fall.x_mana_symbols, 2, "normal cost is {{X}}{{X}}{{R}}");
+    assert_eq!(
+        fall.conditional_cost,
+        Some(spellwake_engine::program::ConditionalCastCost::Surge {
+            mana: spellwake_engine::mana::ManaCost::one(ManaType::Red),
+            x_symbols: 1,
+        }),
+        "surge cost is {{X}}{{R}} with x_symbols == 1"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let primer = compile_card(
+        &vocab,
+        "Memnite",
+        "Artifact Creature \u{2014} Construct",
+        Some("{0}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    // Negative check: Surge cannot be used before casting another spell this turn (CR 702.117a).
+    let g_no_prior = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: fall.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3), (ALICE, ManaType::Red, 1)],
+    );
+    let no_prior_err = g_no_prior.advance(GameInput {
+        basis: g_no_prior.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g_no_prior, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 3), (ManaType::Red, 1)]),
+                use_alternative: true,
+                chosen_x: Some(3.into()),
+                permanent_targets: vec![
+                    TargetRef::Player(BOB),
+                    TargetRef::Object(object(&g_no_prior, 2).id()),
+                ],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        no_prior_err.is_err(),
+        "Surge must be rejected when caster has not cast another spell this turn"
+    );
+
+    // Positive check: after casting Memnite ({0}), cast Fall of the Titans for Surge {X}{R} with X=3
+    // paying only {3}{R} (not {6}{R}), dealing 3 damage to Bob and 3 damage to Bob's 3/3 creature.
+    let g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: fall.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: primer,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3), (ALICE, ManaType::Red, 1)],
+    );
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 3), (ManaType::Red, 1)]),
+                use_alternative: true,
+                chosen_x: Some(3.into()),
+                permanent_targets: vec![
+                    TargetRef::Player(BOB),
+                    TargetRef::Object(object(&g, 2).id()),
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        17.into(),
+        "Bob takes 3 damage from Surge X=3"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 3/3 dies to 3 damage from Surge X=3"
+    );
+
+    // Normal cast check: without Surge, X=2 requires {4}{R} (2 * 2 + R) and deals 2 damage.
+    let g_normal = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: fall,
+        }],
+        &[(ALICE, ManaType::Colourless, 4), (ALICE, ManaType::Red, 1)],
+    );
+    let g_normal = advance(
+        &g_normal,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_normal, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 4), (ManaType::Red, 1)]),
+                use_alternative: false,
+                chosen_x: Some(2.into()),
+                permanent_targets: vec![TargetRef::Player(BOB)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g_normal = resolve_top(&g_normal);
+    assert_eq!(
+        life(&g_normal, BOB),
+        18.into(),
+        "Normal cast X=2 deals 2 damage"
+    );
+}
+
+#[test]
+fn wave_a39_casualty_n_copies_spell_with_new_target() {
+    let vocab = test_vocab();
+    let light_em_up = compile_card(
+        &vocab,
+        "Light 'Em Up",
+        "Sorcery",
+        Some("{1}{R}"),
+        None,
+        "Casualty 2 (As you cast this spell, you may sacrifice a creature with power 2 or greater. When you do, copy this spell and you may choose a new target for the copy.)\nLight 'Em Up deals 2 damage to target creature or planeswalker.",
+    );
+    assert_eq!(
+        light_em_up.casualty,
+        Some(spellwake_engine::program::CasualtySpec {
+            threshold: spellwake_engine::program::CasualtyThreshold::Fixed(2),
+            copy_nonlegendary: false,
+            copy_starting_loyalty_from_x: false,
+        })
+    );
+    let small_creature = compile_card(
+        &vocab,
+        "Squire",
+        "Creature \u{2014} Human Soldier",
+        Some("{1}{W}"),
+        Some(("1", "2")),
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Negative check: sacrificing a 1-power creature for Casualty 2 is rejected (CR 702.153a).
+    let g_bad = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: light_em_up.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: small_creature,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 1), (ALICE, ManaType::Red, 1)],
+    );
+    let bad_res = g_bad.advance(GameInput {
+        basis: g_bad.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g_bad, 1).id(),
+            target: Some(TargetRef::Object(object(&g_bad, 3).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Red, 1)]),
+                objects: vec![CastResource::Casualty(object(&g_bad, 2).id())],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bad_res.is_err(),
+        "Casualty 2 must reject sacrificing a 1-power creature"
+    );
+
+    // Positive check: sacrifice a 2/2 creature for Casualty 2, copy Light 'Em Up, retarget copy to
+    // Bob's second 2/2, and destroy both of Bob's creatures.
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: light_em_up,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 1), (ALICE, ManaType::Red, 1)],
+    );
+    let bob_bear_1 = object(&g, 3).id();
+    let bob_bear_2 = object(&g, 4).id();
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Object(bob_bear_1)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Red, 1)]),
+                objects: vec![CastResource::Casualty(object(&g, 2).id())],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "sacrificed creature moves to graveyard"
+    );
+    // Stack has [Light 'Em Up, Casualty trigger]. Pass priority to resolve the Casualty trigger.
+    let g = resolve_top(&g);
+    // Casualty trigger prompts for copy target choice -> change to Bob's second bear.
+    let g = reply(
+        &g,
+        DecisionReply::CopyTargets(CopyTargetChoice::Change(TargetRef::Object(bob_bear_2))),
+    );
+    // Resolve the copy (kills bob_bear_2), then resolve the original (kills bob_bear_1).
+    let g = resolve_top(&g);
+    let g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "original Light 'Em Up destroys Bob's first 2/2"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Casualty copy of Light 'Em Up destroys Bob's second 2/2"
+    );
+}
+
+#[test]
+fn wave_a39_casualty_x_planeswalker_ob_nixilis_the_adversary() {
+    let vocab = test_vocab();
+    let ob_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000a391".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000a391".to_string()),
+        name: "Ob Nixilis, the Adversary".to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: "Ob Nixilis, the Adversary".to_string(),
+            type_line: Some("Legendary Planeswalker \u{2014} Nixilis".to_string()),
+            oracle_text: Some(
+                "Casualty X. The copy isn't legendary and has starting loyalty X. (As you cast this spell, you may sacrifice a creature with power X. When you do, copy this spell. The copy becomes a token.)\n\
+                 +1: Each opponent loses 2 life unless they discard a card. If you control a Demon or Devil, you gain 2 life.\n\
+                 \u{2212}2: Create a 1/1 red Devil creature token with \"When this token dies, it deals 1 damage to any target.\"\n\
+                 \u{2212}7: Target player draws seven cards and loses 7 life."
+                    .to_string(),
+            ),
+            mana_cost: Some("{1}{B}{R}".to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let ob_inv = spellwake_content::Inventory::single_custom(
+        ob_card,
+        vec![Some("3".to_string())],
+        vec![None],
+        None,
+        vec!["B".to_string(), "R".to_string()],
+    );
+    let ob_nixilis = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &ob_inv.cards[0],
+        Some(&ob_inv),
+        &vocab,
+        true,
+    )
+    .expect("Ob Nixilis, the Adversary compiles");
+    ob_nixilis
+        .validate(&vocab)
+        .expect("Ob Nixilis, the Adversary validates");
+    // Program sanity audit against Oracle text and CR 702.153a:
+    assert!(
+        ob_nixilis
+            .supertypes
+            .contains(&spellwake_engine::program::Supertype::Legendary)
+    );
+    assert_eq!(
+        ob_nixilis.casualty,
+        Some(spellwake_engine::program::CasualtySpec {
+            threshold: spellwake_engine::program::CasualtyThreshold::VariableX,
+            copy_nonlegendary: true,
+            copy_starting_loyalty_from_x: true,
+        })
+    );
+    assert_eq!(
+        ob_nixilis.activated.len(),
+        3,
+        "Ob Nixilis has all 3 loyalty abilities (+1, -2, -7)"
+    );
+
+    let four_four = compile_card(
+        &vocab,
+        "Ravenous Baloth",
+        "Creature \u{2014} Beast",
+        Some("{2}{G}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+    let zero_two = compile_card(
+        &vocab,
+        "Ornithopter",
+        "Artifact Creature \u{2014} Construct",
+        Some("{0}"),
+        Some(("0", "2")),
+        "Flying",
+    );
+
+    // 1. Sacrifice a 4/4 creature for Casualty X: copy enters as a nonlegendary token with 4
+    // loyalty counters; original enters as legendary with 3 loyalty counters; both survive (no
+    // legend rule violation).
+    let g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ob_nixilis.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: four_four,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+        ],
+    );
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 1),
+                    (ManaType::Black, 1),
+                    (ManaType::Red, 1),
+                ]),
+                objects: vec![CastResource::Casualty(object(&g, 2).id())],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Graveyard(ALICE));
+    // Resolve Casualty trigger -> creates copy on stack; resolve copy; resolve original.
+    let g = resolve_top(&g);
+    let g = resolve_top(&g);
+    let g = resolve_top(&g);
+
+    let orig_id = object(&g, 1).id();
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "original Ob Nixilis is on the battlefield"
+    );
+    assert_eq!(
+        g.execution().loyalty_counters().get(&orig_id).cloned(),
+        Some(3.into()),
+        "original Ob Nixilis has printed starting loyalty 3"
+    );
+
+    let cards = g.execution().window().cards();
+    let copy_ids: Vec<_> = cards
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.id() != orig_id && o.is_token())
+        .map(GameObject::id)
+        .collect();
+    assert_eq!(
+        copy_ids.len(),
+        1,
+        "both the nonlegendary token copy and legendary original survive on the battlefield"
+    );
+    let copy_id = copy_ids[0];
+    assert_eq!(
+        g.execution().loyalty_counters().get(&copy_id).cloned(),
+        Some(4.into()),
+        "Casualty X=4 copy enters with starting loyalty 4"
+    );
+    let copy_chars = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    assert!(
+        !copy_chars
+            .get(copy_id)
+            .expect("copy characteristics")
+            .defined
+            .supertypes
+            .contains(&spellwake_engine::program::Supertype::Legendary),
+        "Casualty copy of Ob Nixilis is not legendary"
+    );
+
+    // 2. Sacrifice a 0/2 creature for Casualty X (X=0): copy enters with 0 loyalty and dies to
+    // SBA (CR 704.5i), while original enters with 3 loyalty and survives.
+    let g0 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ob_nixilis,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: zero_two,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 1),
+        ],
+    );
+    let g0 = advance(
+        &g0,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g0, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 1),
+                    (ManaType::Black, 1),
+                    (ManaType::Red, 1),
+                ]),
+                objects: vec![CastResource::Casualty(object(&g0, 2).id())],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g0 = resolve_top(&g0);
+    let g0 = resolve_top(&g0);
+    let g0 = resolve_top(&g0);
+    let orig0_id = object(&g0, 1).id();
+    assert_eq!(
+        g0.execution().loyalty_counters().get(&orig0_id).cloned(),
+        Some(3.into())
+    );
+    let cards0 = g0.execution().window().cards();
+    let surviving_tokens = cards0
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
+        .count();
+    assert_eq!(
+        surviving_tokens, 0,
+        "Casualty X=0 copy enters with 0 loyalty and dies to SBA"
     );
 }

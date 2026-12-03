@@ -11729,6 +11729,9 @@ pub fn body(value: &ExecutableBody) -> Value {
                             spellwake_engine::program::CastCopyKeyword::Replicate(i) => {
                                 json!({"op":"CopyOnCast","keyword":"Replicate","replicate":i})
                             }
+                            spellwake_engine::program::CastCopyKeyword::Casualty => {
+                                json!({"op":"CopyOnCast","keyword":"Casualty"})
+                            }
                         },
                         _ => json!({"op":"StackOp","spec":format!("{spec:?}")}),
                     }

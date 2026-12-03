@@ -4362,8 +4362,24 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Casualty => {
-            let n = extract_positive_u8(&spec.param, "v2:kw:casualty-param")?;
-            if program.casualty.replace(n).is_some() {
+            let threshold = match &spec.param {
+                Some(v2::KeywordParam::VariableX) => {
+                    spellwake_engine::program::CasualtyThreshold::VariableX
+                }
+                _ => spellwake_engine::program::CasualtyThreshold::Fixed(extract_positive_u8(
+                    &spec.param,
+                    "v2:kw:casualty-param",
+                )?),
+            };
+            if program
+                .casualty
+                .replace(spellwake_engine::program::CasualtySpec {
+                    threshold,
+                    copy_nonlegendary: false,
+                    copy_starting_loyalty_from_x: false,
+                })
+                .is_some()
+            {
                 return Err(LoweringError::Unsupported("v2:kw:duplicate-casualty"));
             }
             Ok(())
