@@ -1291,12 +1291,44 @@ impl EffectWindow {
             }
         }
         let raw_max = if let Some(expr) = &spec.dynamic_max {
-            let val = self.resolve_value_expr_with_source(
-                controller,
-                expr,
-                None,
-                source.map(|s| s.object.id()),
-            )?;
+            let val = if let crate::program::ValueExpr::ObjectStat {
+                subject: crate::program::ValueObjectRef::TriggerSubject,
+                stat,
+            } = expr.as_ref()
+            {
+                let subj_id = self
+                    .triggers
+                    .waiting()
+                    .get(&instance)
+                    .and_then(|w| w.causes.members().first())
+                    .and_then(|m| m.subject_object_id());
+                if let Some(id) = subj_id {
+                    if *stat == crate::program::ObjectStatKind::ModesChosen {
+                        RulesInteger::from_usize(
+                            self.characteristics
+                                .spell_chosen_mode_counts
+                                .get(&id)
+                                .copied()
+                                .unwrap_or(0),
+                        )
+                    } else if let Some(v) = self.current_characteristics(id)?
+                        && let Some(stat_val) = self.read_live_object_stat(id, &v, *stat)
+                    {
+                        stat_val
+                    } else {
+                        0.into()
+                    }
+                } else {
+                    0.into()
+                }
+            } else {
+                self.resolve_value_expr_with_source(
+                    controller,
+                    expr,
+                    None,
+                    source.map(|s| s.object.id()),
+                )?
+            };
             u8::try_from(val.max(0.into()).to_usize().unwrap_or(0)).unwrap_or(u8::MAX)
         } else {
             spec.maximum

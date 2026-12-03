@@ -14571,6 +14571,12 @@ impl EffectWindow {
                 }
             };
             let cand_val = match bound.stat {
+                crate::program::FilterStatKind::IsModal => {
+                    let is_modal = self
+                        .copiable_program(p.object)
+                        .is_some_and(Program::is_modal_spell);
+                    Some(RulesInteger::from(i64::from(is_modal)))
+                }
                 crate::program::FilterStatKind::ObjectControllerGraveyardSize => {
                     let seat = p.controller.unwrap_or(p.owner);
                     Some(RulesInteger::from_usize(

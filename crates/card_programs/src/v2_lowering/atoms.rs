@@ -5726,6 +5726,18 @@ pub(crate) fn lower_anaphora_to_query(
                     filter: None,
                 });
             }
+            if ctx.last_antecedent_is_source
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatLand
+                        | v2::AnaphoraRef::ThatObject
+                )
+            {
+                return Ok(ObjectQuery::Source);
+            }
             if ctx.in_trigger && ctx.trigger_has_object_subject {
                 return Ok(ObjectQuery::TriggerSubject);
             }
@@ -5910,9 +5922,7 @@ pub(crate) fn lower_anaphora_to_query(
             Err(LoweringError::Unsupported("v2:subject:unbound-anaphora"))
         }
         v2::AnaphoraRef::SameTarget => {
-            if has_obj_target {
-                Ok(ObjectQuery::Targets)
-            } else if let BodyTarget::MultiTarget(spec) = &acc.target
+            if let BodyTarget::MultiTarget(spec) = &acc.target
                 && let Some(slot) = spec
                     .slots
                     .iter()
@@ -5920,6 +5930,8 @@ pub(crate) fn lower_anaphora_to_query(
                     .find(|s| !matches!(s.kind, SingleTargetKind::Player { .. }))
             {
                 Ok(ObjectQuery::Bound(slot.bind_to))
+            } else if has_obj_target {
+                Ok(ObjectQuery::Targets)
             } else if let Some(binding) = ctx.last_moved_binding {
                 Ok(ObjectQuery::Bound(binding))
             } else if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {

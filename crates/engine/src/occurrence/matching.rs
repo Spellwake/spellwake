@@ -6791,6 +6791,28 @@ fn matches_cast_spell_filter(
     }
     let clause_matches_spell = |c: crate::program::ObjectClause| {
         if let Some(bound) = c.dynamic_stat_bound
+            && bound.stat == crate::program::FilterStatKind::IsModal
+            && let crate::program::DynamicBoundValue::Const(rhs) = bound.value
+        {
+            let is_modal = after
+                .cards
+                .get(cast.spell().object.id())
+                .and_then(|phys| {
+                    after.characteristics.copiable_definition_in_world(
+                        phys,
+                        after.cards,
+                        after.programs,
+                    )
+                })
+                .is_some_and(|(prog, _)| prog.is_modal_spell());
+            if !bound.op.evaluate(
+                &RulesInteger::from(i64::from(is_modal)),
+                &RulesInteger::from(i64::from(rhs)),
+            ) {
+                return false;
+            }
+        }
+        if let Some(bound) = c.dynamic_stat_bound
             && let (
                 crate::program::FilterStatKind::Const(n),
                 crate::program::DynamicBoundValue::CandidateColorManaSymbols(colors),

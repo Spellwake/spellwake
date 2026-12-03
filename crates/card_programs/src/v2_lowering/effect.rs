@@ -32796,18 +32796,18 @@ fn rewrite_player_selector_target_refs(
             rewrite_condition_target_refs(condition, slot, is_player_slot);
         }
         PlayerSelector::StatExtremum { base, .. }
-        | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. } => {
+        | PlayerSelector::DealtCombatDamageByNameThisGame { base, .. }
+        | PlayerSelector::WithDesignation { base, .. } => {
             rewrite_player_selector_target_refs(base, slot, is_player_slot);
         }
-        PlayerSelector::Union(sels) => {
-            for sel in sels {
-                rewrite_player_selector_target_refs(sel, slot, is_player_slot);
-            }
-        }
+        PlayerSelector::Union(sels) => sels
+            .iter_mut()
+            .for_each(|sel| rewrite_player_selector_target_refs(sel, slot, is_player_slot)),
         PlayerSelector::Bound(_)
         | PlayerSelector::Fixed(_)
         | PlayerSelector::Group(_)
-        | PlayerSelector::EachOtherOpponent => {}
+        | PlayerSelector::EachOtherOpponent
+        | PlayerSelector::AttackedByController => {}
     }
 }
 

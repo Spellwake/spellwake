@@ -2673,6 +2673,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::ManaSymbolsOfColor(_)
                             | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
                             | crate::program::ObjectStatKind::TotalToxic
+                            | crate::program::ObjectStatKind::ModesChosen
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
                             | crate::program::ObjectStatKind::SharedColorsWithSourceChosen
                             | crate::program::ObjectStatKind::ExcessDamageDealtThisResolution => {
@@ -2705,6 +2706,7 @@ fn numeric(
                             | crate::program::ObjectStatKind::ManaSymbolsOfColor(_)
                             | crate::program::ObjectStatKind::TimesRegeneratedThisTurn
                             | crate::program::ObjectStatKind::TotalToxic
+                            | crate::program::ObjectStatKind::ModesChosen
                             | crate::program::ObjectStatKind::SharedCardTypesWithSourceExiled
                             | crate::program::ObjectStatKind::SharedColorsWithSourceChosen
                             | crate::program::ObjectStatKind::ExcessDamageDealtThisResolution => {

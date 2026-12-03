@@ -2087,6 +2087,52 @@ pub(crate) fn lower_condition_expr(
         v2::ConditionExpr::Not(inner) => Ok(EngineConditionExpr::Not(Box::new(
             lower_condition_expr(inner, ctx)?,
         ))),
+        v2::ConditionExpr::PlayerCheck {
+            player: v2::PlayerRef::You,
+            kind: v2::PlayerConditionKind::HasInitiativeOrAttackingHasInitiative,
+        } => Ok(EngineConditionExpr::PlayerCount {
+            selector: Box::new(spellwake_engine::toolbox::PlayerSelector::WithDesignation {
+                base: Box::new(spellwake_engine::toolbox::PlayerSelector::Union(vec![
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::toolbox::PlayerSelector::AttackedByController,
+                ])),
+                designation: spellwake_engine::toolbox::PlayerDesignation::Initiative,
+            }),
+            op: Comparison::GreaterOrEqual,
+            count: 1,
+        }),
+        v2::ConditionExpr::PlayerCheck {
+            player: _,
+            kind: v2::PlayerConditionKind::PlayedOrCastThisWay { .. },
+        } => {
+            if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
+                Ok(EngineConditionExpr::Not(Box::new(
+                    EngineConditionExpr::NonEmpty(Box::new(ObjectQuery::Tagged {
+                        key: tag_key.clone(),
+                        value: Some(spellwake_engine::toolbox::TagValue::Unit),
+                        zone: tag_zone.clone(),
+                        filter: None,
+                    })),
+                )))
+            } else if let Some(binding) = ctx.last_moved_binding {
+                Ok(EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::QueryCount(Box::new(
+                        ObjectQuery::BoundFiltered {
+                            binding,
+                            filter: Box::new(EngineObjectFilter::any()),
+                        },
+                    ))),
+                    op: Comparison::Equal,
+                    right: Box::new(EngineValueExpr::literal(0)),
+                })
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:cond:player:unsupported-pillar5",
+                ))
+            }
+        }
         v2::ConditionExpr::SourcesDealtDamageThisTurn {
             controller,
             min_count,
