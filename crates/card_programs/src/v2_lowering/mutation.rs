@@ -7297,9 +7297,17 @@ fn lower_player_action(
         v2::PlayerActionKind::DoubleAllUnspentMana => Err(LoweringError::Unsupported(
             "v2:player-action-double-all-unspent-mana",
         )),
-        v2::PlayerActionKind::ReverseTurnOrder => Err(LoweringError::Unsupported(
-            "v2:player-action-reverse-turn-order",
-        )),
+        v2::PlayerActionKind::ReverseTurnOrder => {
+            require_instant_duration(duration, "v2:player-action-reverse-turn-order")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::TurnFlow(
+                    spellwake_engine::toolbox::TurnFlowOp::ReverseTurnOrder,
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::RollAgain => {
             Err(LoweringError::Unsupported("v2:player-action-roll-again"))
         }

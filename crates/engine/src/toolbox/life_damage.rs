@@ -646,6 +646,8 @@ pub enum TurnFlowOp {
         after_phase: bool,
         count: ValueExpr,
     },
+    /// Reverse the game's turn order (CR 800.4 / Aeon Engine).
+    ReverseTurnOrder,
 }
 
 /// Player designation and global-clock mutations executed by [`PlayerMutation::Designation`].

@@ -71733,3 +71733,658 @@ fn wave_b35_search_for_blex_put_into_hand_this_way_live_gameplay() {
         "Putting 0 cards into hand with Search for Blex must lose 0 life"
     );
 }
+
+#[test]
+fn wave_c38_aeon_engine_reverses_multiplayer_turn_order() {
+    let vocab = test_vocab();
+    let aeon = compile_card(
+        &vocab,
+        "Aeon Engine",
+        "Artifact",
+        Some("{5}"),
+        None,
+        "This artifact enters tapped.\n{T}, Exile this artifact: Reverse the game's turn order. (For example, if play had proceeded clockwise around the table, it now goes counterclockwise.)",
+    );
+    let charlie = SeatId(2);
+    let filler = Program::artifact(None, vec![]);
+    let mut cards = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Battlefield { controller: ALICE },
+        program: aeon,
+    }];
+    let mut next_id = 10u64;
+    for seat in [ALICE, BOB, charlie] {
+        for _ in 0..4 {
+            cards.push(SeedCard {
+                card: CardId(next_id),
+                owner: seat,
+                destination: ObjectDestination::LibraryBottom,
+                program: filler.clone(),
+            });
+            next_id += 1;
+        }
+    }
+    let names = Arc::new(NameRules::literal_names());
+    let ctx = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut g = GameState::initialize_scheduled(
+        GameId(1),
+        ctx,
+        GameSeed::with_uniform_life(
+            vec![ALICE, BOB, charlie],
+            ALICE,
+            cards,
+            vec![CardId(1)],
+            vec![],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            Arc::clone(&vocab),
+            names,
+        ),
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("init 3-player game")
+    .into_state();
+
+    // Verify normal 3-player turn order first: Turn 1 (Alice) -> Turn 2 (Bob) -> Turn 3 (Charlie) -> Turn 4 (Alice).
+    // Aeon Engine enters tapped on Turn 1, then untaps on Alice's Turn 4 untap step.
+    for (expected_turn, expected_seat) in [(2u64, BOB), (3u64, charlie), (4u64, ALICE)] {
+        for _ in 0..80 {
+            if g.turn().is_some_and(|t| {
+                t.position().number == expected_turn && t.position().step == Step::PrecombatMain
+            }) {
+                break;
+            }
+            g = pass(&g);
+        }
+        assert_eq!(
+            g.execution().window().active_player(),
+            expected_seat,
+            "Before reversal, Turn {expected_turn} must belong to {expected_seat:?}"
+        );
+    }
+
+    let aeon_id = object(&g, 1).id();
+    let aeon_ab = g
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .get(aeon_id)
+        .unwrap()
+        .abilities
+        .activated[0];
+
+    // Activate Aeon Engine on Turn 4: {T}, Exile this artifact -> reverses turn order to [charlie, BOB, ALICE].
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: aeon_id,
+            ability: aeon_ab,
+            payment: Default::default(),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Exile,
+        "Aeon Engine must be exiled as part of its activation cost"
+    );
+    // Resolve Aeon Engine's ability across all 3 players.
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Aeon Engine ability must finish resolving"
+    );
+
+    // Advance to Turn 5: in reversed turn order, Charlie (not Bob!) must take Turn 5!
+    for _ in 0..80 {
+        if g.turn().is_some_and(|t| t.position().number == 5) {
+            break;
+        }
+        g = pass(&g);
+    }
+    assert_eq!(
+        g.execution().window().active_player(),
+        charlie,
+        "After reversing [ALICE, BOB, CHARLIE], Turn 5 must belong to Charlie instead of Bob"
+    );
+
+    // Advance to Turn 6: after Charlie in reversed order comes Bob!
+    for _ in 0..80 {
+        if g.turn().is_some_and(|t| t.position().number == 6) {
+            break;
+        }
+        g = pass(&g);
+    }
+    assert_eq!(
+        g.execution().window().active_player(),
+        BOB,
+        "In reversed turn order [CHARLIE, BOB, ALICE], Turn 6 must belong to Bob"
+    );
+}
+
+#[test]
+fn wave_c38_starlight_spectacular_ordered_permutation_index_boost() {
+    let vocab = test_vocab();
+    let starlight = compile_card(
+        &vocab,
+        "Starlight Spectacular",
+        "Enchantment",
+        Some("{2}{W}{W}"),
+        None,
+        "Parade! — At the beginning of combat on your turn, choose creatures you control one at a time until each creature you control has been chosen. Each of those creatures gets +1/+1 until end of turn for each creature chosen before it. (Places everyone! The first creature in line gets +0/+0.)",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let lion = compile_card(
+        &vocab,
+        "Silvercoat Lion",
+        "Creature — Cat",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let runeclaw = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: starlight,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: lion,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: runeclaw,
+            },
+        ],
+        &[],
+        4,
+    );
+
+    let bear_id = object(&g, 2).id();
+    let lion_id = object(&g, 3).id();
+    let runeclaw_id = object(&g, 4).id();
+
+    // Advance to Beginning of Combat -> Starlight Spectacular triggers.
+    for _ in 0..20 {
+        if g.turn()
+            .is_some_and(|t| t.position().step == Step::BeginningCombat)
+            && !g.execution().window().entries().is_empty()
+        {
+            break;
+        }
+        g = pass(&g);
+    }
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Starlight Spectacular must trigger at beginning of combat"
+    );
+    // Resolve trigger -> prompts Alice for ordered permutation of all 3 creatures.
+    g = pass(&g);
+    g = pass(&g);
+    match g.pending_decision().map(|d| d.frame()) {
+        Some(RuleFrame::PromptChoice(frame)) => match &frame.domain {
+            spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                candidates,
+                min,
+                max,
+                ..
+            } => {
+                assert_eq!(candidates.len(), 3, "must offer all 3 creatures");
+                assert_eq!(*min, 3, "must require choosing all 3 creatures");
+                assert_eq!(*max, 3, "must cap at 3 creatures");
+            }
+            other => panic!("expected Objects prompt for Starlight Spectacular, got {other:?}"),
+        },
+        other => panic!("expected PromptChoice for Starlight Spectacular, got {other:?}"),
+    }
+
+    // Choose order: [lion (index 0 -> +0/+0), bear (index 1 -> +1/+1), runeclaw (index 2 -> +2/+2)].
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+            lion_id,
+            bear_id,
+            runeclaw_id,
+        ])),
+    );
+
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let pt_of = |id| {
+        eval.get(id)
+            .and_then(|o| o.power_toughness.as_ref())
+            .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()))
+    };
+    assert_eq!(
+        pt_of(lion_id),
+        Some((2.into(), 2.into())),
+        "1st chosen creature (Lion) gets +0/+0 -> 2/2"
+    );
+    assert_eq!(
+        pt_of(bear_id),
+        Some((3.into(), 3.into())),
+        "2nd chosen creature (Bear) gets +1/+1 -> 3/3"
+    );
+    assert_eq!(
+        pt_of(runeclaw_id),
+        Some((4.into(), 4.into())),
+        "3rd chosen creature (Runeclaw) gets +2/+2 -> 4/4"
+    );
+}
+
+#[test]
+fn wave_c38_kathril_aspect_warper_keyword_counter_distribution() {
+    let vocab = test_vocab();
+    let kathril = compile_card(
+        &vocab,
+        "Kathril, Aspect Warper",
+        "Legendary Creature — Nightmare Insect",
+        Some("{2}{W}{B}{G}"),
+        Some(("3", "3")),
+        "When Kathril enters, put a flying counter on any creature you control if a creature card in your graveyard has flying. Repeat this process for first strike, double strike, deathtouch, hexproof, indestructible, lifelink, menace, reach, trample, and vigilance. Then put a +1/+1 counter on Kathril for each counter put on a creature this way.",
+    );
+    let serra = compile_card(
+        &vocab,
+        "Serra Angel",
+        "Creature — Angel",
+        Some("{3}{W}{W}"),
+        Some(("4", "4")),
+        "Flying, vigilance",
+    );
+    let hawk = compile_card(
+        &vocab,
+        "Healer's Hawk",
+        "Creature — Bird",
+        Some("{W}"),
+        Some(("1", "1")),
+        "Flying, lifelink",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: kathril,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: serra,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: hawk,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        4,
+    );
+
+    let kathril_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+
+    // Cast Kathril -> resolves -> enters -> ETB triggers.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: kathril_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::White, 1),
+                    (ManaType::Black, 1),
+                    (ManaType::Green, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let kathril_id = object(&g, 1).id();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Kathril ETB trigger must be on the stack"
+    );
+
+    // Resolve Kathril's ETB trigger -> graveyard has 3 distinct keywords: Flying, Lifelink, Vigilance!
+    // Prompts Alice 3 times (once per present keyword):
+    // 1. Flying -> choose Grizzly Bears
+    // 2. Lifelink -> choose Kathril
+    // 3. Vigilance -> choose Kathril
+    g = pass(&g);
+    g = pass(&g);
+    let mut choices = vec![bear_id, kathril_id, kathril_id].into_iter();
+    let mut prompt_count = 0usize;
+    while let Some(RuleFrame::PromptChoice(_)) = g.pending_decision().map(|d| d.frame()) {
+        let pick = choices
+            .next()
+            .expect("expected exactly 3 keyword counter prompts (Flying, Lifelink, Vigilance)");
+        prompt_count += 1;
+        g = reply(
+            &g,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pick])),
+        );
+    }
+    assert_eq!(
+        prompt_count, 3,
+        "Kathril must prompt exactly 3 times for Flying, Lifelink, and Vigilance"
+    );
+
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let bear_eval = eval.get(bear_id).unwrap();
+    let kathril_eval = eval.get(kathril_id).unwrap();
+    assert!(
+        bear_eval.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Grizzly Bears must have gained Flying from the flying counter"
+    );
+    assert!(
+        kathril_eval.has_keyword(spellwake_engine::characteristics::KeywordAbility::Lifelink),
+        "Kathril must have gained Lifelink from the lifelink counter"
+    );
+    assert!(
+        kathril_eval.has_keyword(spellwake_engine::characteristics::KeywordAbility::Vigilance),
+        "Kathril must have gained Vigilance from the vigilance counter"
+    );
+    let kathril_pt = kathril_eval
+        .power_toughness
+        .as_ref()
+        .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()));
+    assert_eq!(
+        kathril_pt,
+        Some((6.into(), 6.into())),
+        "Kathril (3/3) must receive 3 +1/+1 counters (one for each keyword counter placed) -> 6/6"
+    );
+}
+
+#[test]
+fn wave_c38_fiery_gambit_push_your_luck_win_and_lose_abort() {
+    let vocab = test_vocab();
+    let gambit = compile_card(
+        &vocab,
+        "Fiery Gambit",
+        "Sorcery",
+        Some("{2}{R}"),
+        None,
+        "Flip a coin until you lose a flip or choose to stop flipping. If you lose a flip, Fiery Gambit has no effect. If you win one or more flips, Fiery Gambit deals 3 damage to target creature. If you win two or more flips, Fiery Gambit deals 6 damage to each opponent. If you win three or more flips, draw nine cards and untap all lands you control.",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Rumbling Baloth",
+        "Creature — Beast",
+        Some("{2}{G}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    // Scenario A: Win 3 flips in a row, then choose Stop -> deals 3 to target creature, 6 to Bob, draws 9, untaps Mountain!
+    let mut g_win = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gambit.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: beast.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        12,
+    );
+    let mtn_id = object(&g_win, 3).id();
+    let mtn_mana_ab = g_win
+        .execution()
+        .programs()
+        .find(|&(c, _)| c == CardId(3))
+        .unwrap()
+        .1
+        .mana[0]
+        .id;
+    // Tap Mountain for {R} so it starts tapped before Fiery Gambit resolves.
+    g_win = advance(
+        &g_win,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: mtn_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mtn_mana_ab),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g_win, 3).tapped(),
+        Some(true),
+        "Mountain must be tapped after producing {{R}}"
+    );
+    let beast_id = object(&g_win, 2).id();
+    g_win = advance(
+        &g_win,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_win, 1).id(),
+            target: Some(TargetRef::Object(beast_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Deterministic entropy: 3 winning flips [1, 1, 1].
+    g_win = g_win.with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![1, 1, 1]));
+    g_win = pass(&g_win);
+    g_win = pass(&g_win);
+    // Win 1 -> Repeat (option 0), Win 2 -> Repeat (option 0), Win 3 -> Stop (option 1).
+    for choice in [0u8, 0u8, 1u8] {
+        assert!(
+            matches!(
+                g_win.pending_decision().map(|d| d.frame()),
+                Some(RuleFrame::PromptChoice(_))
+            ),
+            "expected Repeat/Stop prompt after winning flip"
+        );
+        g_win = reply(
+            &g_win,
+            DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![choice])),
+        );
+    }
+    assert_eq!(
+        g_win.execution().battlefield_marked_damage(beast_id),
+        Some(3.into()),
+        "Winning 3 flips must deal 3 damage to target creature"
+    );
+    assert_eq!(
+        life(&g_win, BOB),
+        14.into(),
+        "Winning 3 flips must deal 6 damage to each opponent (20 -> 14)"
+    );
+    let drawn_count = (1000..1012u64)
+        .filter(|&c| object(&g_win, c).zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(drawn_count, 9, "Winning 3 flips must draw 9 cards");
+    assert_eq!(
+        object(&g_win, 3).tapped(),
+        Some(false),
+        "Winning 3 flips must untap all lands Alice controls"
+    );
+
+    // Scenario B: Win flip 1, push luck (Repeat), lose flip 2 -> Fiery Gambit has NO EFFECT!
+    let mut g_lose = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gambit,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: beast,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        12,
+    );
+    let mtn_id2 = object(&g_lose, 3).id();
+    let mtn_mana_ab2 = g_lose
+        .execution()
+        .programs()
+        .find(|&(c, _)| c == CardId(3))
+        .unwrap()
+        .1
+        .mana[0]
+        .id;
+    g_lose = advance(
+        &g_lose,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: mtn_id2,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mtn_mana_ab2),
+        },
+    )
+    .into_state();
+    let beast_id2 = object(&g_lose, 2).id();
+    g_lose = advance(
+        &g_lose,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_lose, 1).id(),
+            target: Some(TargetRef::Object(beast_id2)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Deterministic entropy: win flip 1, lose flip 2 -> [1, 0].
+    g_lose = g_lose.with_entropy(spellwake_engine::shuffle::EntropyTape::new(vec![1, 0]));
+    g_lose = pass(&g_lose);
+    g_lose = pass(&g_lose);
+    // After win 1, push luck -> Repeat (option 0) -> loses flip 2 -> resolution aborts with no effect!
+    g_lose = reply(
+        &g_lose,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    assert!(
+        g_lose.pending_decision().is_none(),
+        "Losing flip 2 must terminate the loop immediately without prompting again"
+    );
+    assert_eq!(
+        g_lose.execution().battlefield_marked_damage(beast_id2),
+        Some(0.into()),
+        "Losing a flip must cause Fiery Gambit to have no effect (0 damage to target creature)"
+    );
+    assert_eq!(
+        life(&g_lose, BOB),
+        20.into(),
+        "Losing a flip must deal 0 damage to Bob"
+    );
+    assert_eq!(
+        object(&g_lose, 3).tapped(),
+        Some(true),
+        "Losing a flip must not untap Alice's Mountain"
+    );
+}

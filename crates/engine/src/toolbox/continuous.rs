@@ -97,15 +97,24 @@ pub enum ContinuousPayload {
     /// object in `other`; when `other` is `None`, exchanges the first two objects in
     /// `spec.selector`.
     ExchangeTextBox { other: Option<Box<ObjectQuery>> },
+    /// CR 608.2d: Grant each object in the ordered `binding` sequence `+(power * idx) / +(toughness * idx)`
+    /// for its 0-based position `idx` (first chosen object gets `+0/+0`, second gets `+power/+toughness`, etc.).
+    OrderedIndexBoost {
+        binding: super::BindingId,
+        power: spellwake_contracts::RulesInteger,
+        toughness: spellwake_contracts::RulesInteger,
+    },
 }
 
 impl ContinuousPayload {
     #[must_use]
     pub fn uses_target(&self) -> bool {
         match self {
-            Self::Static(_) | Self::ScalePt { .. } | Self::CombatAction(_) | Self::Emblem(_) => {
-                false
-            }
+            Self::Static(_)
+            | Self::ScalePt { .. }
+            | Self::OrderedIndexBoost { .. }
+            | Self::CombatAction(_)
+            | Self::Emblem(_) => false,
             Self::ResolvedParts(parts) => parts.0.iter().any(|part| match part {
                 crate::characteristics::ResolvedPartSpec::ModifyPTExpr { power, toughness }
                 | crate::characteristics::ResolvedPartSpec::SetPTExpr { power, toughness } => {
@@ -183,6 +192,7 @@ impl ContinuousPayload {
                     .map_err(|_| DefinitionError::InvalidInstruction)
             }
             Self::SkipStep { player, .. } => player.validate_vocabulary(vocabulary),
+            Self::OrderedIndexBoost { .. } => Ok(()),
             Self::Static(_)
             | Self::TemporaryRule(_)
             | Self::ResolvedParts(_)

@@ -1648,6 +1648,9 @@ pub enum CoinFlipMode {
     Count(ValueExpr),
     /// Flip coins until losing a flip.
     UntilLose,
+    /// Flip a single coin, incrementing `last_coin_flips_won` on a win while recording this
+    /// flip's outcome in `last_coin_flip_won` (used in push-your-luck repeat loops such as Fiery Gambit).
+    AccumulateSingle,
 }
 
 /// Damage source resolved dynamically by `Instruction::DealDamage`.
