@@ -1631,12 +1631,14 @@ pub(crate) fn lower_granted_keywords(
             (v2::KeywordKind::Equip, Some(v2::KeywordParam::Cost(costs))) => {
                 let (mana_cost, source_cost, hybrids, extra_costs) =
                     lower_activation_cost_parts(costs, false, ctx)?;
+                let equip_filter =
+                    ensure_controlled_creature_equip_filter(ObjectFilter::creature());
                 let ability = ActivatedAbility {
                     id: ActivatedAbilityId(0),
                     mana_cost,
                     source_cost,
                     body: ExecutableBody::new(
-                        BodyTarget::SINGLE_CREATURE,
+                        BodyTarget::filtered_permanent(equip_filter),
                         vec![Instruction::MutateObject(Box::new(
                             MutateObjectSpec::attach_ability(AttachAbility::Equip),
                         ))],
@@ -1679,13 +1681,15 @@ pub(crate) fn lower_granted_keywords(
             }
             (v2::KeywordKind::Reconfigure, Some(v2::KeywordParam::Cost(costs))) => {
                 let mana = extract_fixed_mana_from_costs(costs, "v2:kw:reconfigure-cost")?;
+                let equip_filter =
+                    ensure_controlled_creature_equip_filter(ObjectFilter::creature());
                 out.extra_activated.push((
                     ActivatedAbility {
                         id: ActivatedAbilityId(0),
                         mana_cost: mana.clone(),
                         source_cost: SourceCost::None,
                         body: ExecutableBody::new(
-                            BodyTarget::SINGLE_CREATURE,
+                            BodyTarget::filtered_permanent(equip_filter),
                             vec![Instruction::MutateObject(Box::new(
                                 MutateObjectSpec::attach_ability(AttachAbility::Reconfigure),
                             ))],
@@ -2027,7 +2031,12 @@ pub(crate) fn apply_face_keyword(
         // Equip <cost> / Equip <filter> <cost>
         v2::KeywordKind::Equip => {
             let (target, costs) = match &spec.param {
-                Some(v2::KeywordParam::Cost(costs)) => (BodyTarget::SINGLE_CREATURE, costs),
+                Some(v2::KeywordParam::Cost(costs)) => (
+                    BodyTarget::filtered_permanent(ensure_controlled_creature_equip_filter(
+                        ObjectFilter::creature(),
+                    )),
+                    costs,
+                ),
                 Some(v2::KeywordParam::FilterAndCost(flt, costs)) => {
                     let mut obj = lower_object_filter(flt, ctx)?;
                     obj = ensure_controlled_creature_equip_filter(obj);
@@ -2088,12 +2097,14 @@ pub(crate) fn apply_face_keyword(
                         .extra_costs
                         .insert(attach_id, extra_costs.clone());
                 }
+                let equip_filter =
+                    ensure_controlled_creature_equip_filter(ObjectFilter::creature());
                 program.activated.push(ActivatedAbility {
                     id: attach_id,
                     mana_cost: mana.clone(),
                     source_cost: SourceCost::None,
                     body: ExecutableBody::new(
-                        BodyTarget::SINGLE_CREATURE,
+                        BodyTarget::filtered_permanent(equip_filter),
                         vec![Instruction::MutateObject(Box::new(
                             MutateObjectSpec::attach_ability(AttachAbility::Reconfigure),
                         ))],

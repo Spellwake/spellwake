@@ -1073,6 +1073,7 @@ impl EffectWindow {
         body: &ExecutableBody,
         controller: SeatId,
         source: Option<&crate::occurrence::SupportedAppearance>,
+        excluding_entry: Option<StackEntryId>,
     ) -> Result<Option<FixedClauseDomains>, EffectError> {
         let mut per_clause: Vec<Vec<TargetRef>> = Vec::new();
         let mut min_total = 0usize;
@@ -1115,15 +1116,23 @@ impl EffectWindow {
                         bound_clause.target = BodyTarget::filtered_permanent(
                             filter.bind_first_target_controller(seat),
                         );
-                        for target in
-                            self.trigger_target_domain(&bound_clause, controller, source)?
-                        {
+                        for target in self.trigger_target_domain_excluding(
+                            &bound_clause,
+                            controller,
+                            source,
+                            excluding_entry,
+                        )? {
                             union.insert(target);
                         }
                     }
                     union.into_iter().collect()
                 } else {
-                    self.trigger_target_domain(clause, controller, source)?
+                    self.trigger_target_domain_excluding(
+                        clause,
+                        controller,
+                        source,
+                        excluding_entry,
+                    )?
                 };
                 if domain.len() < min {
                     return Ok(None);
@@ -1244,6 +1253,7 @@ impl EffectWindow {
         controller: SeatId,
         source: Option<&crate::occurrence::SupportedAppearance>,
         ability_id: Option<crate::program::TriggeredAbilityId>,
+        excluding_entry: Option<StackEntryId>,
     ) -> Result<crate::occurrence::TriggerModesChoice, EffectError> {
         let excluded_modes: Option<&BTreeSet<u8>> = match (spec.uniqueness, source, ability_id) {
             (crate::program::ModalUniqueness::OncePerTurn, Some(src), Some(id)) => {
@@ -1262,9 +1272,12 @@ impl EffectWindow {
             }
             if body_has_fixed_target_clauses(body) {
                 let bound_body = self.bound_trigger_fixed_clause_body(body, instance, source)?;
-                if let Some((bounds, targets)) =
-                    self.trigger_fixed_clause_domains(&bound_body, controller, source)?
-                {
+                if let Some((bounds, targets)) = self.trigger_fixed_clause_domains(
+                    &bound_body,
+                    controller,
+                    source,
+                    excluding_entry,
+                )? {
                     modes.push(crate::occurrence::TriggerModeOption {
                         index: mode_idx,
                         multiple: Some(bounds),
@@ -1277,7 +1290,7 @@ impl EffectWindow {
             let target_required = body.target != BodyTarget::None;
             let bounds = self.trigger_effective_target_bounds(body, instance);
             let targets = if target_required {
-                self.trigger_target_domain(body, controller, source)?
+                self.trigger_target_domain_excluding(body, controller, source, excluding_entry)?
             } else {
                 Vec::new()
             };
@@ -1497,6 +1510,7 @@ impl EffectWindow {
                     placement.controller,
                     source,
                     ability_id,
+                    Some(placement.entry),
                 )
             })
             .transpose()?;
@@ -1545,14 +1559,23 @@ impl EffectWindow {
         } else if has_fixed {
             let bound_body =
                 self.bound_trigger_fixed_clause_body(body, placement.instance, source)?;
-            let Some((bounds, union)) =
-                self.trigger_fixed_clause_domains(&bound_body, placement.controller, source)?
+            let Some((bounds, union)) = self.trigger_fixed_clause_domains(
+                &bound_body,
+                placement.controller,
+                source,
+                Some(placement.entry),
+            )?
             else {
                 return Ok(None);
             };
             (union, Some(bounds))
         } else {
-            let domain = self.trigger_target_domain(body, placement.controller, source)?;
+            let domain = self.trigger_target_domain_excluding(
+                body,
+                placement.controller,
+                source,
+                Some(placement.entry),
+            )?;
             let bounds = self.trigger_effective_target_bounds(body, placement.instance);
             let min_targets = bounds.map_or(1, |(min, _)| min);
             if domain.len() < min_targets
@@ -1992,8 +2015,13 @@ impl EffectWindow {
                     .get(usize::from(index))
                     .is_some_and(|option| body_has_fixed_target_clauses(option))
                 {
-                    self.trigger_target_domain(clause, frame.chooser(), source)
-                        .is_ok_and(|domain| domain.contains(&target))
+                    self.trigger_target_domain_excluding(
+                        clause,
+                        frame.chooser(),
+                        source,
+                        Some(frame.entry()),
+                    )
+                    .is_ok_and(|domain| domain.contains(&target))
                 } else {
                     modal
                         .modes
@@ -2278,7 +2306,7 @@ impl EffectWindow {
             let emblem_has_legal_choice = if waiting.body.triggered_modes().is_some() {
                 true
             } else if has_fixed {
-                self.trigger_fixed_clause_domains(&waiting.body, waiting.controller, None)?
+                self.trigger_fixed_clause_domains(&waiting.body, waiting.controller, None, None)?
                     .is_some()
             } else {
                 let domain = self.trigger_target_domain(&waiting.body, waiting.controller, None)?;
@@ -2401,6 +2429,7 @@ impl EffectWindow {
                 placement.controller,
                 Some(&waiting.source),
                 Some(waiting.definition),
+                Some(placement.entry),
             )?;
             domain.optional || domain.maximum >= domain.minimum
         } else if has_fixed {
@@ -2413,6 +2442,7 @@ impl EffectWindow {
                 &bound_body,
                 placement.controller,
                 Some(&waiting.source),
+                Some(placement.entry),
             )?
             .is_some()
         } else if let BodyTarget::MultiTarget(multi_spec) = &waiting.body.target {
@@ -2440,10 +2470,11 @@ impl EffectWindow {
         } else if waiting.body.target == BodyTarget::None {
             return self.finish_trigger_placement(placement, None, append);
         } else {
-            let domain = self.trigger_target_domain(
+            let domain = self.trigger_target_domain_excluding(
                 &waiting.body,
                 placement.controller,
                 Some(&waiting.source),
+                Some(placement.entry),
             )?;
             let min_targets = self
                 .trigger_effective_target_bounds(&waiting.body, placement.instance)

@@ -1286,6 +1286,31 @@ impl EffectWindow {
                     )?;
                 }
             }
+            Some(ManaSideEffect::LoseLife {
+                each_player,
+                amount,
+            }) => {
+                let targets: Vec<SeatId> = if each_player {
+                    next.window.participants().to_vec()
+                } else {
+                    vec![actor]
+                };
+                let adjustments: BTreeMap<SeatId, crate::life::LifeAdjustment> = targets
+                    .iter()
+                    .map(|&seat| (seat, crate::life::LifeAdjustment::Lose(amount.clone())))
+                    .collect();
+                next.life
+                    .apply_adjustments(&adjustments)
+                    .map_err(|_| EffectError::InvalidCastResource)?;
+                for seat in targets {
+                    let lost = next
+                        .characteristics
+                        .life_lost_this_turn
+                        .entry(seat)
+                        .or_insert_with(|| 0.into());
+                    *lost = lost.plus(&amount);
+                }
+            }
             None => {}
         }
         match selected {

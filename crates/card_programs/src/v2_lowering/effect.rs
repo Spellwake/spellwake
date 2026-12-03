@@ -16699,12 +16699,23 @@ fn lower_optional_core(
     });
     lower_effects_into(body_to_lower, acc, ctx)?;
     let raw_count = acc.instructions.len().saturating_sub(opt_idx + 1);
-    // "You may play/cast those cards this turn" is a play permission, not a Take/Decline resolution choice.
+    // "You may play/cast those cards this turn" / "You may cast spells this turn as though they had flash"
+    // is a cast/play permission, not a Take/Decline resolution choice (CR 608.2c, 609.4).
     if raw_count == 1
         && matches!(
             &acc.instructions[opt_idx + 1],
             Instruction::ApplyContinuous(spec)
-                if matches!(spec.payload, spellwake_engine::toolbox::ContinuousPayload::PlayPermission { .. })
+                if matches!(
+                    &spec.payload,
+                    spellwake_engine::toolbox::ContinuousPayload::PlayPermission { .. }
+                ) || matches!(
+                    &spec.payload,
+                    spellwake_engine::toolbox::ContinuousPayload::TemporaryRule(rule)
+                        if matches!(
+                            rule.as_ref(),
+                            spellwake_engine::program::TemporaryRuleKind::FilteredFlash { .. }
+                        )
+                )
         )
     {
         acc.instructions.remove(opt_idx);

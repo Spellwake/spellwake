@@ -16540,6 +16540,16 @@ impl EffectWindow {
         controller: SeatId,
         source: Option<&crate::occurrence::SupportedAppearance>,
     ) -> Result<Vec<TargetRef>, EffectError> {
+        self.trigger_target_domain_excluding(body, controller, source, None)
+    }
+    /// Enumerate legal targets for a triggered ability, excluding `excluding_entry` (CR 115.5).
+    fn trigger_target_domain_excluding(
+        &self,
+        body: &ExecutableBody,
+        controller: SeatId,
+        source: Option<&crate::occurrence::SupportedAppearance>,
+        excluding_entry: Option<StackEntryId>,
+    ) -> Result<Vec<TargetRef>, EffectError> {
         let evaluated = self.evaluated_characteristics()?;
         let protection_source = source
             .map(|s| self.waiting_protection_source(s, &evaluated))
@@ -16565,6 +16575,7 @@ impl EffectWindow {
                 self.window
                     .entries()
                     .iter()
+                    .filter(move |entry| Some(entry.id()) != excluding_entry)
                     .map(|entry| TargetRef::Stack(entry.id())),
             );
         Ok(candidates

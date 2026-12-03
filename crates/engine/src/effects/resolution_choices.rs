@@ -1839,6 +1839,26 @@ impl EffectWindow {
                                     combat.attacker(card).is_some()
                                         || combat.blocker(card).is_some()
                                 })
+                            } else if let crate::toolbox::ObjectMutation::Counters(
+                                crate::toolbox::CounterOp::Remove {
+                                    kind: Some(kind),
+                                    amount,
+                                }
+                                | crate::toolbox::CounterOp::RemoveExact {
+                                    kind: Some(kind),
+                                    amount,
+                                },
+                            ) = &spec.op
+                            {
+                                let needed = self
+                                    .resolve_value_expr(entry.controller(), amount)?
+                                    .max(0.into());
+                                self.window
+                                    .cards()
+                                    .get(card)
+                                    .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
+                                    && (!needed.is_positive()
+                                        || self.counters_of_kind(card, *kind) >= needed)
                             } else {
                                 self.window
                                     .cards()

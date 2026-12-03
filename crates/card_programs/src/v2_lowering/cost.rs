@@ -3514,6 +3514,19 @@ fn try_lower_pure_mana_abilities(
                 }
                 side_effect = Some(ManaSideEffect::GainLife(i64::from(*n).into()));
             }
+            v2::Effect::AdjustLife {
+                player: p @ (v2::PlayerRef::You | v2::PlayerRef::EachPlayer),
+                amount: v2::ValueExpr::Const(n),
+                op: v2::LifeOp::Lose,
+            } if *n > 0 => {
+                if side_effect.is_some() {
+                    return Ok(None);
+                }
+                side_effect = Some(ManaSideEffect::LoseLife {
+                    each_player: matches!(p, v2::PlayerRef::EachPlayer),
+                    amount: i64::from(*n).into(),
+                });
+            }
             v2::Effect::DealDamage {
                 source: v2::SubjectRef::SelfObject,
                 target: v2::SubjectRef::Player(v2::PlayerRef::You),

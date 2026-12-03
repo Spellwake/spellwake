@@ -3295,12 +3295,18 @@ pub(crate) fn lower_static_into_program(
                 .activation_tables
                 .restrictions
                 .insert(id, lowered_res);
+            let equip_filter = {
+                let mut c = ObjectClause::any();
+                c.any_types = EngineCardTypeMask::CREATURE;
+                c.controller = ControllerFilter::You;
+                ObjectFilter::from_clause(c)
+            };
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost,
                 source_cost,
                 body: ExecutableBody::new(
-                    BodyTarget::SINGLE_CREATURE,
+                    BodyTarget::filtered_permanent(equip_filter),
                     vec![Instruction::MutateObject(Box::new(
                         MutateObjectSpec::attach_ability(AttachAbility::Equip),
                     ))],
