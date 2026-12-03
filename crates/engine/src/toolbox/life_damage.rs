@@ -648,6 +648,12 @@ pub enum TurnFlowOp {
     },
     /// Reverse the game's turn order (CR 800.4 / Aeon Engine).
     ReverseTurnOrder,
+    /// CR 725: Restart the game, optionally keeping exiled cards matching `keep_exiled` in exile
+    /// and binding their object IDs to `bind_preserved` (e.g. Karn Liberated).
+    RestartGame {
+        keep_exiled: Option<Box<crate::program::ObjectFilter>>,
+        bind_preserved: Option<crate::toolbox::BindingId>,
+    },
 }
 
 /// Player designation and global-clock mutations executed by [`PlayerMutation::Designation`].

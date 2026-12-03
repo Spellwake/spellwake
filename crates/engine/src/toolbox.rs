@@ -45,7 +45,8 @@ pub use query::{
     ObjectQuery, PlayerDesignation, PlayerExtremumStat, PlayerSelector, QuerySlice, QueryZone,
 };
 pub use stack_op::{
-    CounterDestination, ImmediateCastSpec, StackOpKind, StackOpSpec, StackTargetSelector,
+    CounterDestination, ImmediateCastSpec, NamedCardCopySpec, StackOpKind, StackOpSpec,
+    StackTargetSelector,
 };
 pub use tags::{
     ObjectTagStore, SideDeck, SideDeckKind, SideDeckOpKind, SideDeckOpSpec, SideDeckStore,

@@ -652,6 +652,43 @@ impl GameObjects {
         self.current.values()
     }
 
+    /// CR 725: Restart the game by removing non-card objects (tokens, emblems, copies) and
+    /// returning every non-preserved card to its owner's library while leaving cards in
+    /// `preserved_exile` untouched in exile.
+    pub(crate) fn restart_game_objects(
+        &mut self,
+        preserved_exile: &BTreeSet<ObjectId>,
+    ) -> Result<(), ObjectIdentityError> {
+        let revision = self.next_revision(self.revision)?;
+        self.phased_out.clear();
+        self.current.retain(|_, object| object.card_id().is_some());
+        self.by_card.retain(|_, id| self.current.contains_key(id));
+        for zone_ids in self.ordered_zones.values_mut() {
+            zone_ids.retain(|id| self.current.contains_key(id));
+        }
+
+        let to_library: Vec<(ObjectId, ObjectDestination)> = self
+            .current
+            .iter()
+            .filter_map(|(&id, obj)| {
+                if preserved_exile.contains(&id) {
+                    return None;
+                }
+                if obj.zone() == ObjectZone::Library(obj.owner()) {
+                    return None;
+                }
+                Some((id, ObjectDestination::LibraryBottom))
+            })
+            .collect();
+
+        self.revision = revision;
+        if !to_library.is_empty() {
+            let (moved, _) = self.apply_zone_moves(self.revision, &to_library)?;
+            *self = moved;
+        }
+        Ok(())
+    }
+
     /// CR 800.4a removes owned objects in place, without a destination or new identity.
     pub(crate) fn remove_departed_owners(
         &mut self,

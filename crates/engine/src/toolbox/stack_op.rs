@@ -139,6 +139,39 @@ impl ImmediateCastSpec {
     }
 }
 
+/// Specification for [`StackOpKind::CreateNamedCardCopy`]: create a copy of a card defined by
+/// name (CR 707.13, e.g. Garth One-Eye) from a prior `PromptDomain::Options` binding and
+/// optionally cast the copy immediately during resolution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedCardCopySpec {
+    /// Binding holding the chosen option index from a preceding `PromptDomain::Options`.
+    pub choice_binding: crate::toolbox::BindingId,
+    /// Card names aligned with the option indices.
+    pub labels: Vec<String>,
+    /// Self-contained card `Program` templates keyed by card name.
+    pub templates: Vec<(String, crate::program::Program)>,
+    /// Player who creates and may cast the copy.
+    pub caster: PlayerSelector,
+    /// Whether casting the copy is optional ("You may cast the copy").
+    pub optional: bool,
+    /// Whether the copy is cast without paying its mana cost.
+    pub without_paying_mana_cost: bool,
+}
+
+impl NamedCardCopySpec {
+    #[must_use]
+    pub fn uses_target(&self) -> bool {
+        self.caster.uses_target()
+    }
+
+    pub(crate) fn validate_vocabulary(
+        &self,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<(), DefinitionError> {
+        self.caster.validate_vocabulary(vocabulary)
+    }
+}
+
 /// Orthogonal stack manipulation operation executed by [`StackOpSpec`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StackOpKind {
@@ -223,6 +256,9 @@ pub enum StackOpKind {
     },
     /// CR 608.2g: immediately cast a spell (or play a land if allowed) from `query` during resolution.
     ImmediateCast(Box<ImmediateCastSpec>),
+    /// CR 707.13: create a copy of a card defined by name (from a prior option choice binding)
+    /// and optionally cast it immediately during resolution (e.g. Garth One-Eye).
+    CreateNamedCardCopy(Box<NamedCardCopySpec>),
 }
 
 impl StackOpKind {
@@ -241,6 +277,7 @@ impl StackOpKind {
             }
             Self::Discover { player, value } => player.uses_target() || value.uses_target(),
             Self::ImmediateCast(spec) => spec.uses_target(),
+            Self::CreateNamedCardCopy(spec) => spec.uses_target(),
             Self::Counter { .. }
             | Self::Retarget { .. }
             | Self::RetargetAtRandom { .. }
@@ -294,6 +331,9 @@ impl StackOpKind {
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
             }
             Self::ImmediateCast(spec) => {
+                spec.validate_vocabulary(vocabulary)?;
+            }
+            Self::CreateNamedCardCopy(spec) => {
                 spec.validate_vocabulary(vocabulary)?;
             }
             _ => {}

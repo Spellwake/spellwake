@@ -218,6 +218,12 @@ pub(crate) struct BindingEnv {
     /// Source-scoped `StateTrackKeySpec` counting cumulative counters placed across a repeated
     /// counter-placement sequence (e.g. Kathril, Aspect Warper).
     pub last_counters_placed_key: Option<spellwake_engine::toolbox::StateTrackKeySpec>,
+    /// Multi-target player slot bindings for `PlayerRef::FirstPlayer` and `PlayerRef::SecondPlayer`
+    /// (e.g. "Choose target player and another target player. The first player ... the second player ...").
+    pub first_player_binding: Option<BindingId>,
+    pub second_player_binding: Option<BindingId>,
+    /// Binding holding the chosen option index from the most recent `ChooseFromNamedOptions`.
+    pub last_option_choice_binding: Option<BindingId>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.

@@ -1953,6 +1953,94 @@ impl EffectWindow {
             PlayerMutation::TurnFlow(TurnFlowOp::ReverseTurnOrder) => {
                 self.window.reverse_turn_order();
             }
+            PlayerMutation::TurnFlow(TurnFlowOp::RestartGame {
+                keep_exiled,
+                bind_preserved,
+            }) => {
+                // CR 725.1-725.4: Collect exiled cards to keep in exile before resetting the game.
+                let source_id = self.entry_source_object(Some(entry));
+                let preserved: Vec<ObjectId> = if let Some(filter) = keep_exiled.as_deref() {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    evaluated
+                        .objects
+                        .iter()
+                        .filter(|(_, o)| {
+                            o.zone == ObjectZone::Exile
+                                && self.matches_object_filter(
+                                    *filter, o, controller, source_id, &excluded, &evaluated,
+                                )
+                        })
+                        .map(|(&id, _)| id)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let preserved_set: BTreeSet<ObjectId> = preserved.iter().copied().collect();
+
+                // Reset stack, objects, active player (CR 725.3), and opening hands (CR 725.2).
+                self.window = self
+                    .window
+                    .restart_game(entry.id(), controller, &preserved_set)?;
+                self.prune_payloads();
+
+                // Reset life totals to each player's configured starting life total (CR 725.2).
+                self.life.reset_to_starting();
+
+                // Clear all transient/game-scoped state for the restarted game.
+                let preserve_damage_track = self.characteristics.track_damage_dealt_by;
+                let preserve_commander_colors =
+                    self.characteristics.commander_chosen_colors.clone();
+                *self.characteristics = crate::characteristics::CharacteristicState::default();
+                self.characteristics.track_damage_dealt_by = preserve_damage_track;
+                self.characteristics.commander_chosen_colors = preserve_commander_colors;
+
+                self.mana.clear();
+                self.restricted_mana.clear();
+                self.triggered_mana_queue.clear();
+                self.combat = None;
+                self.damage.clear();
+                self.deathtouch_damage.clear();
+                self.regeneration_shields.clear();
+                self.damage_exile_until_cleanup.clear();
+                self.extra_turns.clear();
+                self.additional_combats = 0;
+                self.additional_combats_no_main = 0;
+                self.additional_steps.clear();
+                self.additional_step_after_phase = false;
+                self.additional_step_resume = None;
+                self.pending_turn_controls.clear();
+                self.active_turn_controller = None;
+                self.skip_turns_remaining.clear();
+                self.skip_steps_remaining.clear();
+                self.skipped_turns.clear();
+                self.triggers.clear_waiting_at_end_turn();
+                self.current_turn_number = 1;
+                self.cards_drawn_this_turn.clear();
+                self.creatures_died_this_turn = 0.into();
+                self.token_creators_this_turn.clear();
+                self.spells_cast_by_player.clear();
+                self.activated_this_turn.clear();
+                self.temporary_rules.clear();
+                self.goaded.clear();
+                self.permanent_goaded.clear();
+                self.timed_goads.clear();
+                self.object_tags = Default::default();
+                self.state_tracks = Default::default();
+
+                // Expose preserved exiled cards to follow-up instructions (CR 725.4).
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_moved_objects = preserved.clone();
+                    cursor.results.last_action_succeeded = true;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(preserved.len()));
+                    if let Some(slot) = bind_preserved {
+                        cursor
+                            .env
+                            .bind(*slot, crate::toolbox::ExecValue::Objects(preserved));
+                    }
+                }
+            }
             PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat {
                 untap,
                 followed_by_main,
