@@ -1284,7 +1284,8 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
                         | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
                         | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
-                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. } => {}
+                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileTopInstead => {}
                                 crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                                     optional,
                                     body,
@@ -1425,7 +1426,8 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
                         | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
                         | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
-                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. } => {}
+                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileTopInstead => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             optional,
                             body,

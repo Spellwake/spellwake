@@ -2517,6 +2517,11 @@ impl GameState {
             (RuleFrame::ZoneReplacement(_), _) if self.execution.has_pending_cost_or_linked() => {
                 true
             }
+            (RuleFrame::OptionalEffect(_), TurnWork::Cleanup)
+                if self.execution.has_pending_turn_replacement() =>
+            {
+                true
+            }
             (RuleFrame::ZoneReplacement(frame), TurnWork::Cleanup)
                 if self.execution.has_check_replacement_work() =>
             {
@@ -2694,7 +2699,11 @@ impl GameState {
                 }
                 self.execution = state;
                 self.pending = None;
-                if let Some(schedule) = schedule {
+                if let Some((deferred_schedule, preselected_active)) =
+                    self.execution.take_deferred_turn_schedule()
+                {
+                    self.accept_schedule_with_active(deferred_schedule, preselected_active, facts)?;
+                } else if let Some(schedule) = schedule {
                     self.accept_schedule(schedule, facts)?;
                 }
             }
@@ -3009,6 +3018,14 @@ impl GameState {
         next: TurnScheduler,
         facts: &mut TransitionFacts,
     ) -> Result<(), GameError> {
+        self.accept_schedule_with_active(next, None, facts)
+    }
+    fn accept_schedule_with_active(
+        &mut self,
+        next: TurnScheduler,
+        preselected_active: Option<SeatId>,
+        facts: &mut TransitionFacts,
+    ) -> Result<(), GameError> {
         let previous_turn = self
             .turn
             .as_ref()
@@ -3018,7 +3035,41 @@ impl GameState {
         let position = next.position();
         let before = self.execution.window().active_player();
         let after = if previous.number != position.number {
-            let next_active = self.execution.take_next_active_player()?;
+            let next_active = if let Some(seat) = preselected_active {
+                seat
+            } else {
+                let max_skips = self.execution.window().participants().len().max(1) * 8;
+                let mut chosen = None;
+                for _ in 0..max_skips {
+                    let candidate = self.execution.take_next_active_player()?;
+                    if let Some(rep) = self
+                        .execution
+                        .find_begin_turn_replacement(candidate, &BTreeSet::new())?
+                    {
+                        if rep.optional {
+                            self.execution.suspend_begin_turn_replacement(
+                                next,
+                                candidate,
+                                rep,
+                                BTreeSet::new(),
+                            );
+                            return Ok(());
+                        }
+                        let append = self
+                            .execution
+                            .execute_begin_turn_replacement_now(&rep, position)?;
+                        facts.rules_journal.append(append);
+                        self.execution.advance_turn_order_after_skip(candidate)?;
+                        continue;
+                    }
+                    chosen = Some(candidate);
+                    break;
+                }
+                match chosen {
+                    Some(seat) => seat,
+                    None => self.execution.take_next_active_player()?,
+                }
+            };
             self.execution.activate_turn_control_for_turn(next_active);
             next_active
         } else {

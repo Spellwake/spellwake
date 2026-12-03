@@ -298,6 +298,9 @@ impl EffectWindow {
     /// Current actual effect-time choice, derived at the latest executor revision.
     /// A color child exposes its own decision until its mana ability completes.
     pub fn pending_resolution_decision(&self) -> Option<EffectDecision> {
+        if let Some(frame) = self.pending_turn_replacement_decision() {
+            return Some(frame);
+        }
         if let Some(frame) = self.pending_life_replacement_decision() {
             return Some(frame);
         }
@@ -1263,7 +1266,7 @@ impl EffectWindow {
                     Ok(!seats.is_empty()
                         && seats
                             .iter()
-                            .all(|s| self.life.get(*s).is_some_and(|total| *total >= cost)))
+                            .all(|s| self.can_pay_life_at(&evaluated, *s, &cost)))
                 } else if spec.players.uses_target() {
                     let entry = self
                         .window

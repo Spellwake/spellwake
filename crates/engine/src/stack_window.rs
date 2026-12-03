@@ -3476,6 +3476,21 @@ impl StackWindow {
             self.apply_recorded_zone_moves(revision, &[(aura, ObjectDestination::Graveyard)])?;
         Ok((next, moves.pop()))
     }
+    /// Exile cards from a library during a `PayLife` -> `ExileTopInstead` replacement
+    /// (CR 119.4 / 614.1a, e.g. Ashiok, Wicked Manipulator), valid in both cost-payment
+    /// and resolution phases.
+    pub(crate) fn exile_library_cards_for_replacement(
+        &self,
+        ids: &[ObjectId],
+    ) -> Result<(Self, Vec<ObjectMovement>), StackWindowError> {
+        let revision = self.next_revision(self.revision())?;
+        let moves: Vec<(ObjectId, ObjectDestination)> = ids
+            .iter()
+            .copied()
+            .map(|id| (id, ObjectDestination::Exile))
+            .collect();
+        self.apply_recorded_zone_moves(revision, &moves)
+    }
     /// Apply the eligible commanders selected by their owners during CR 903.9a checks.
     pub(crate) fn return_commanders(
         &self,

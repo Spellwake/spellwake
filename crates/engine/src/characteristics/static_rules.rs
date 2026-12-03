@@ -845,6 +845,14 @@ pub enum ReplaceableEvent {
     LifeToZeroOrLess {
         player: crate::program::AffectedPlayers,
     },
+    /// Turn-beginning replacement for matching players (CR 614.1a / 614.10, e.g. Time Vault).
+    BeginTurn {
+        player: crate::program::AffectedPlayers,
+    },
+    /// Life-payment replacement for matching players (CR 119.4 / 614.1a, e.g. Ashiok, Wicked Manipulator).
+    PayLife {
+        player: crate::program::AffectedPlayers,
+    },
 }
 
 /// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).
@@ -942,6 +950,10 @@ pub enum StaticReplacementAction {
     /// getting additional counters of that kind for the rest of the turn
     /// (CR 614.1a / 122.1a, e.g. Melira, the Living Cure).
     CapPerTurn { max: u8 },
+    /// Exile that many cards from the top of the affected player's library instead of paying
+    /// life, provided their library has at least that many cards (CR 119.4 / 614.1a, e.g. Ashiok,
+    /// Wicked Manipulator).
+    ExileTopInstead,
 }
 
 /// Optional cost paid to modify a die roll result under [`StaticReplacementAction::ModifyDieRollResult`].
@@ -2145,7 +2157,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ExileAndPlayWithoutPaying
                     | StaticReplacementAction::FlipTwoCoinsIgnoreOne
                     | StaticReplacementAction::ForceCoinFlipWin { .. }
-                    | StaticReplacementAction::CapPerTurn { .. } => {}
+                    | StaticReplacementAction::CapPerTurn { .. }
+                    | StaticReplacementAction::ExileTopInstead => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         for definition in definitions {
                             definition.rewrite_creature_types(change);
@@ -2642,7 +2655,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ExileAndPlayWithoutPaying
                     | StaticReplacementAction::FlipTwoCoinsIgnoreOne
                     | StaticReplacementAction::ForceCoinFlipWin { .. }
-                    | StaticReplacementAction::CapPerTurn { .. } => {}
+                    | StaticReplacementAction::CapPerTurn { .. }
+                    | StaticReplacementAction::ExileTopInstead => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         if definitions.is_empty() {
                             return Err(CharacteristicDefinitionError::EmptyParts);

@@ -2604,7 +2604,7 @@ impl EffectWindow {
                 .find_map(|(mana, life)| {
                     if life.is_positive()
                         && (evaluated.life_and_creature_costs_prohibited()
-                            || self.life.get(actor).is_none_or(|total| total < &life))
+                            || !self.can_pay_life_at(&evaluated, actor, &life))
                     {
                         return None;
                     }
@@ -2621,7 +2621,7 @@ impl EffectWindow {
                 .find_map(|(mana, life)| {
                     if life.is_positive()
                         && (evaluated.life_and_creature_costs_prohibited()
-                            || self.life.get(actor).is_none_or(|total| total < &life))
+                            || !self.can_pay_life_at(&evaluated, actor, &life))
                     {
                         return None;
                     }

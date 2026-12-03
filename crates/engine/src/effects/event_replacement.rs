@@ -501,13 +501,22 @@ pub(super) enum TokenCreationReplacementOutcome {
 
 /// Active replacement effect whose action executes an inline body in place of the event.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct EventBodyReplacement {
+pub(crate) struct EventBodyReplacement {
     pub(super) source: Option<ObjectId>,
     pub(super) ability: StaticAbilityId,
     pub(super) controller: SeatId,
     pub(super) affected_player: SeatId,
-    pub(super) optional: bool,
+    pub(crate) optional: bool,
     pub(super) body: ExecutableBody,
+}
+
+/// Pending optional turn-beginning replacement waiting for player choice (CR 614.10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingTurnReplacement {
+    pub(crate) next_turn: crate::turn::TurnScheduler,
+    pub(crate) active_player: SeatId,
+    pub(crate) candidate: EventBodyReplacement,
+    pub(crate) declined: BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
 }
 
 /// Suspended optional life-change replacement awaiting `DecisionReply::OptionalEffect`.
@@ -796,6 +805,232 @@ impl EffectWindow {
                 .chain(&program.additional_battlefield_abilities)
                 .any(is_draw_body)
         })
+    }
+
+    /// Find the first active `ReplaceableEvent::BeginTurn` replacement applying to `active_player`
+    /// whose condition holds and which has not already been declined for this turn-begin event
+    /// (CR 614.1a / 614.10, e.g. Time Vault).
+    pub(crate) fn find_begin_turn_replacement(
+        &self,
+        active_player: SeatId,
+        declined: &BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
+    ) -> Result<Option<EventBodyReplacement>, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let mut matched: Option<EventBodyReplacement> = None;
+        let mut check = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
+            if matched.is_some() {
+                return;
+            }
+            let StaticContinuousAbility::EventReplacement {
+                id,
+                event: ReplaceableEvent::BeginTurn { player },
+                condition,
+                action: StaticReplacementAction::ReplaceWithBody { optional, body },
+            } = ab
+            else {
+                return;
+            };
+            let key = (src, *id);
+            if declined.contains(&key) || self.active_event_replacements.contains(&key) {
+                return;
+            }
+            let player_ok = match player {
+                AffectedPlayers::One(ResolvingPlayer::Controller) => active_player == ctrl,
+                AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
+                    active_player != ctrl
+                }
+                AffectedPlayers::EachPlayer => true,
+                _ => false,
+            };
+            if !player_ok {
+                return;
+            }
+            let cond_ok = condition.as_deref().is_none_or(|cond| {
+                self.eval_static_source_condition_at(
+                    &evaluated,
+                    cond,
+                    src,
+                    ctrl,
+                    Some(active_player),
+                )
+            });
+            if cond_ok {
+                matched = Some(EventBodyReplacement {
+                    source: src,
+                    ability: *id,
+                    controller: ctrl,
+                    affected_player: active_player,
+                    optional: *optional,
+                    body: (**body).clone(),
+                });
+            }
+        };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            if let Some(ctrl) = perm.controller {
+                for ab in perm.active_battlefield_rules() {
+                    check(Some(perm.object), ctrl, ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if !active.consumed
+                && let Some(ab) = self.active_temporary_static(active, &evaluated)
+            {
+                check(active.source_object, active.controller, ab);
+            }
+        }
+        Ok(matched)
+    }
+
+    pub(crate) fn suspend_begin_turn_replacement(
+        &mut self,
+        next_turn: crate::turn::TurnScheduler,
+        active_player: SeatId,
+        candidate: EventBodyReplacement,
+        declined: BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
+    ) {
+        self.pending_turn_replacement = Some(Box::new(PendingTurnReplacement {
+            next_turn,
+            active_player,
+            candidate,
+            declined,
+        }));
+    }
+
+    pub(crate) fn take_deferred_turn_schedule(
+        &mut self,
+    ) -> Option<(crate::turn::TurnScheduler, Option<SeatId>)> {
+        self.deferred_turn_schedule.take()
+    }
+
+    pub(crate) fn execute_begin_turn_replacement_now(
+        &mut self,
+        rep: &EventBodyReplacement,
+        position: crate::turn::TurnPosition,
+    ) -> Result<RulesJournal, EffectError> {
+        let mut append = RulesJournal::default();
+        self.execute_inline_replacement_body(rep, EventCause::StepBegan { position }, &mut append)?;
+        Ok(append)
+    }
+
+    /// Whether a turn-beginning replacement decision is currently pending.
+    pub(crate) fn has_pending_turn_replacement(&self) -> bool {
+        self.pending_turn_replacement.is_some()
+    }
+
+    /// Pending optional decision for a suspended turn-beginning replacement, if any.
+    pub(super) fn pending_turn_replacement_decision(&self) -> Option<EffectDecision> {
+        let work = self.pending_turn_replacement.as_ref()?;
+        Some(EffectDecision::OptionalEffect(
+            OptionalEffectFrame::event_replacement(self.revision, work.candidate.affected_player),
+        ))
+    }
+
+    /// Resume a suspended optional turn-beginning replacement after `DecisionReply::OptionalEffect`.
+    pub(super) fn resume_turn_replacement(
+        &self,
+        expected: u64,
+        frame: &OptionalEffectFrame,
+        actor: SeatId,
+        reply: DecisionReply,
+    ) -> Result<RuleProgress, EffectError> {
+        let revision = self.next_revision(expected)?;
+        if self.pending_turn_replacement_decision().as_ref()
+            != Some(&EffectDecision::OptionalEffect(frame.clone()))
+        {
+            return Err(EffectError::WrongOptionalEffectFrame);
+        }
+        if actor != frame.chooser() {
+            return Err(EffectError::WrongChooser);
+        }
+        let DecisionReply::OptionalEffect(choice) = reply else {
+            return Err(EffectError::WrongDecisionKind);
+        };
+        if !matches!(
+            choice,
+            OptionalEffectChoice::Take | OptionalEffectChoice::Decline
+        ) {
+            return Err(EffectError::IllegalOptionalEffect);
+        }
+        let mut next = self.clone();
+        next.revision = revision;
+        let Some(work) = next.pending_turn_replacement.take() else {
+            return Err(EffectError::WrongOptionalEffectFrame);
+        };
+        let mut append = RulesJournal::default();
+        let mut declined = work.declined;
+        match choice {
+            OptionalEffectChoice::Take => {
+                next.execute_inline_replacement_body(
+                    &work.candidate,
+                    EventCause::StepBegan {
+                        position: work.next_turn.position(),
+                    },
+                    &mut append,
+                )?;
+                next.advance_turn_order_after_skip(work.active_player)?;
+                next.deferred_turn_schedule = Some((work.next_turn, None));
+            }
+            OptionalEffectChoice::Decline => {
+                declined.insert((work.candidate.source, work.candidate.ability));
+                if let Some(next_rep) =
+                    next.find_begin_turn_replacement(work.active_player, &declined)?
+                {
+                    if next_rep.optional {
+                        next.suspend_begin_turn_replacement(
+                            work.next_turn,
+                            work.active_player,
+                            next_rep,
+                            declined,
+                        );
+                        let frame = next
+                            .pending_turn_replacement_decision()
+                            .ok_or(EffectError::WrongOptionalEffectFrame)?;
+                        return Ok(RuleProgress::new(
+                            next,
+                            RuleResult::Pending {
+                                checks: CheckJournal::default(),
+                                draws: DrawJournal::default(),
+                                frame,
+                                journal: DamageJournal::default(),
+                                declarations: Vec::new(),
+                                assignments: Vec::new(),
+                            },
+                            append,
+                        ));
+                    }
+                    next.execute_inline_replacement_body(
+                        &next_rep,
+                        EventCause::StepBegan {
+                            position: work.next_turn.position(),
+                        },
+                        &mut append,
+                    )?;
+                    next.advance_turn_order_after_skip(work.active_player)?;
+                    next.deferred_turn_schedule = Some((work.next_turn, None));
+                } else {
+                    next.deferred_turn_schedule = Some((work.next_turn, Some(work.active_player)));
+                }
+            }
+            _ => return Err(EffectError::IllegalOptionalEffect),
+        }
+        Ok(RuleProgress::new(
+            next,
+            RuleResult::Complete {
+                checks: CheckJournal::default(),
+                draws: DrawJournal::default(),
+                completion: RuleCompletion::Resolution,
+                journal: DamageJournal::default(),
+                declarations: Vec::new(),
+                assignments: Vec::new(),
+                permanent_entry: None,
+            },
+            append,
+        ))
     }
 
     /// Pending optional decision for a suspended life-change body replacement, if any.
@@ -1410,7 +1645,8 @@ impl EffectWindow {
             | StaticReplacementAction::ExileAndPlayWithoutPaying
             | StaticReplacementAction::FlipTwoCoinsIgnoreOne
             | StaticReplacementAction::ForceCoinFlipWin { .. }
-            | StaticReplacementAction::CapPerTurn { .. } => Ok(false),
+            | StaticReplacementAction::CapPerTurn { .. }
+            | StaticReplacementAction::ExileTopInstead => Ok(false),
         }
     }
 
@@ -1604,7 +1840,8 @@ impl EffectWindow {
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
                 | StaticReplacementAction::ForceCoinFlipWin { .. }
-                | StaticReplacementAction::CapPerTurn { .. } => {}
+                | StaticReplacementAction::CapPerTurn { .. }
+                | StaticReplacementAction::ExileTopInstead => {}
             }
             Ok(None)
         };
@@ -1810,7 +2047,8 @@ impl EffectWindow {
                 | StaticReplacementAction::RemoveAllMarkedDamage
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
-                | StaticReplacementAction::ForceCoinFlipWin { .. } => {}
+                | StaticReplacementAction::ForceCoinFlipWin { .. }
+                | StaticReplacementAction::ExileTopInstead => {}
                 StaticReplacementAction::CapPerTurn { max } => {
                     cap_per_turn = Some(match cap_per_turn {
                         Some((prev_src, prev_max)) if prev_max <= *max => (prev_src, prev_max),
@@ -2683,7 +2921,8 @@ impl EffectWindow {
                 | StaticReplacementAction::ExileAndPlayWithoutPaying
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
                 | StaticReplacementAction::ForceCoinFlipWin { .. }
-                | StaticReplacementAction::CapPerTurn { .. } => {}
+                | StaticReplacementAction::CapPerTurn { .. }
+                | StaticReplacementAction::ExileTopInstead => {}
             }
         };
 

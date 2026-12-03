@@ -31,7 +31,10 @@ impl EffectWindow {
     ) -> Result<RuleProgress, EffectError> {
         loop {
             self.settle_departed_payer(&mut append)?;
-            if let Some(frame) = self.pending_life_replacement_decision() {
+            if let Some(frame) = self
+                .pending_turn_replacement_decision()
+                .or_else(|| self.pending_life_replacement_decision())
+            {
                 return Ok(RuleProgress::new(
                     self,
                     RuleResult::Pending {
@@ -3181,6 +3184,25 @@ impl EffectWindow {
                             [self.resolving_player_identity_at(*player, cursor.as_ref())?]
                                 .into_iter()
                                 .collect()
+                        }
+                        TemporaryRuleKind::TemporaryStatic { ability, .. } => {
+                            if let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                                event:
+                                    crate::characteristics::ReplaceableEvent::LifeGain {
+                                        player: crate::program::AffectedPlayers::One(rp),
+                                    }
+                                    | crate::characteristics::ReplaceableEvent::LifeLoss {
+                                        player: crate::program::AffectedPlayers::One(rp),
+                                    },
+                                ..
+                            } = ability.as_ref()
+                            {
+                                self.resolving_player_identity_at(*rp, cursor.as_ref())
+                                    .into_iter()
+                                    .collect()
+                            } else {
+                                BTreeSet::new()
+                            }
                         }
                         _ => BTreeSet::new(),
                     };

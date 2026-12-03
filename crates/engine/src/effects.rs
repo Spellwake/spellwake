@@ -1502,6 +1502,8 @@ pub struct EffectWindow {
     typed_exile_pending: BTreeMap<StackEntryId, (StackEntryId, CardType)>,
     draw_replacement: Option<Box<draw_replacement::DrawReplacement>>,
     pending_life_replacement: Option<Box<event_replacement::PendingLifeReplacement>>,
+    pending_turn_replacement: Option<Box<event_replacement::PendingTurnReplacement>>,
+    deferred_turn_schedule: Option<(crate::turn::TurnScheduler, Option<SeatId>)>,
     active_event_replacements:
         BTreeSet<(Option<ObjectId>, crate::characteristics::StaticAbilityId)>,
     pending_proliferates: Option<u8>,
@@ -2794,6 +2796,8 @@ impl EffectWindow {
             typed_exile_cohorts:BTreeMap::new(),typed_exile_pending:BTreeMap::new(),
             draw_replacement: None,
             pending_life_replacement: None,
+            pending_turn_replacement: None,
+            deferred_turn_schedule: None,
             active_event_replacements: BTreeSet::new(),
             pending_proliferates: None,
             adventured:BTreeSet::new(),

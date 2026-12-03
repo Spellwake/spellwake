@@ -114,7 +114,7 @@ impl EffectWindow {
                 for seat in seats {
                     if !cost.is_positive()
                         || (!evaluated.life_and_creature_costs_prohibited()
-                            && self.life.get(seat).is_some_and(|total| *total >= cost))
+                            && self.can_pay_life_at(&evaluated, seat, &cost))
                     {
                         if cost.is_positive() {
                             self.pay_life_at_cut(

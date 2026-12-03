@@ -506,6 +506,23 @@ impl EffectWindow {
         false
     }
 
+    /// Advance ordinary turn-order pointer after a `BeginTurn` replacement skips `skipped_active`'s turn.
+    /// Extra turns already set `resume_turn_order_at` when popped, so only ordinary turns advance it.
+    pub(crate) fn advance_turn_order_after_skip(
+        &mut self,
+        skipped_active: SeatId,
+    ) -> Result<(), EffectError> {
+        if self.resume_turn_order_at.is_none() {
+            let next_ordinary = self
+                .window
+                .original_turn_order_from(skipped_active)?
+                .nth(1)
+                .ok_or(EffectError::WrongPhase)?;
+            self.resume_turn_order_at = Some(next_ordinary);
+        }
+        Ok(())
+    }
+
     /// Choose the next actual turn and remember departed seats passed along the way.
     /// Most recently created extra turns precede ordinary rotation (CR 500.7).
     /// Skipped turns for living players (CR 614.10 / CR 614.10a) are consumed without

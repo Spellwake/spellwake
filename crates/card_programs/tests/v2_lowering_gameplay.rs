@@ -97400,3 +97400,613 @@ fn qa_wave11_cr305_8_magmatic_hellkite_excludes_basic_land() {
         "Basic Swamp must remain untouched on the battlefield"
     );
 }
+
+fn wave_b52_compile_planeswalker(
+    vocab: &CreatureTypeVocabulary,
+    name: &str,
+    type_line: &str,
+    mana_cost: &str,
+    loyalty: &str,
+    oracle_text: &str,
+) -> Program {
+    let card = InventoryCard {
+        scryfall_id: format!("00000000-0000-0000-0000-{name}"),
+        oracle_id: Some(name.to_lowercase().replace(' ', "-")),
+        name: name.to_string(),
+        layout: "normal".to_string(),
+        faces: vec![CatalogFace {
+            name: name.to_string(),
+            mana_cost: Some(mana_cost.to_string()),
+            type_line: Some(type_line.to_string()),
+            oracle_text: Some(oracle_text.to_string()),
+            power: None,
+            toughness: None,
+        }],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let inv = spellwake_content::Inventory::single_custom(
+        card,
+        vec![Some(loyalty.to_string())],
+        vec![None],
+        None,
+        Vec::new(),
+    );
+    let program = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+        &inv.cards[0],
+        Some(&inv),
+        vocab,
+        true,
+    )
+    .unwrap_or_else(|e| panic!("failed to compile {name}: {e:?}"));
+    program
+        .validate(vocab)
+        .unwrap_or_else(|e| panic!("failed to validate {name}: {e:?}"));
+    program
+}
+
+#[test]
+fn wave_b52_time_vault_begin_turn_skip_and_untap() {
+    let vocab = test_vocab();
+    let time_vault = compile_card(
+        &vocab,
+        "Time Vault",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "This artifact enters tapped.\nThis artifact doesn't untap during your untap step.\nIf you would begin your turn while this artifact is tapped, you may skip that turn instead. If you do, untap this artifact.\n{T}: Take an extra turn after this one.",
+    );
+    let vault_extra_turn_ab = time_vault.activated[0].id;
+    let filler = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let mut seeds = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: time_vault,
+    }];
+    for i in 2..=12 {
+        seeds.push(SeedCard {
+            card: CardId(i),
+            owner: if i % 2 == 0 { ALICE } else { BOB },
+            destination: ObjectDestination::LibraryTop,
+            program: filler.clone(),
+        });
+    }
+    let mut g = start_game(vocab, seeds, &[(ALICE, ManaType::Colourless, 2)]);
+    let vault_id = object(&g, 1).id();
+    g = wave_b50_cast(&g, ALICE, vault_id, None, &[(ManaType::Colourless, 2)]);
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(true),
+        "Time Vault must enter tapped"
+    );
+
+    // Advance from Alice's turn 1 -> Bob's turn 2 -> end of Bob's turn 2.
+    // Right as Alice's turn 3 would begin while Time Vault is tapped, the engine must prompt ALICE.
+    let mut guard = 0usize;
+    while g.pending_decision().is_none() && guard < 120 {
+        g = pass(&g);
+        guard += 1;
+    }
+    let Some(pending) = g.pending_decision() else {
+        panic!("expected OptionalEffect prompt for Time Vault BeginTurn skip");
+    };
+    let RuleFrame::OptionalEffect(opt_frame) = pending.frame() else {
+        panic!("expected OptionalEffect frame, got {:?}", pending.frame());
+    };
+    assert_eq!(opt_frame.chooser(), ALICE);
+
+    // Branch A: Alice declines to skip her turn -> Alice begins her turn normally, Time Vault stays tapped.
+    let g_declined = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+    assert_eq!(g_declined.execution().window().active_player(), ALICE);
+    assert_eq!(
+        object(&g_declined, 1).tapped(),
+        Some(true),
+        "Declining Time Vault skip must leave Time Vault tapped (doesn't untap during untap step)"
+    );
+
+    // Branch B: Alice chooses Take -> Time Vault untaps, Alice's turn is skipped, and Bob begins the next turn!
+    let mut g_taken = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert_eq!(
+        object(&g_taken, 1).tapped(),
+        Some(false),
+        "Choosing to skip turn with Time Vault must untap Time Vault"
+    );
+    assert_eq!(
+        g_taken.execution().window().active_player(),
+        BOB,
+        "Skipping Alice's turn must advance directly to Bob's turn"
+    );
+
+    // Advance through Bob's turn -> Alice's next turn begins WITHOUT prompting because Time Vault is untapped!
+    let mut guard2 = 0usize;
+    while g_taken.execution().window().active_player() != ALICE && guard2 < 120 {
+        assert!(
+            g_taken.pending_decision().is_none(),
+            "Untapped Time Vault must not prompt to skip turn"
+        );
+        g_taken = pass(&g_taken);
+        guard2 += 1;
+    }
+    assert_eq!(g_taken.execution().window().active_player(), ALICE);
+    while g_taken.turn().expect("turn").position().step != Step::PrecombatMain {
+        g_taken = pass(&g_taken);
+    }
+    let vault_bf = object(&g_taken, 1).id();
+    g_taken = advance(
+        &g_taken,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: vault_bf,
+            ability: vault_extra_turn_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    g_taken = resolve_top(&g_taken);
+    assert_eq!(object(&g_taken, 1).tapped(), Some(true));
+
+    // End Alice's turn -> Alice's extra turn would begin while Time Vault is tapped, prompting ALICE again!
+    let mut guard3 = 0usize;
+    while g_taken.pending_decision().is_none() && guard3 < 120 {
+        g_taken = pass(&g_taken);
+        guard3 += 1;
+    }
+    assert!(
+        g_taken.pending_decision().is_some_and(
+            |p| matches!(p.frame(), RuleFrame::OptionalEffect(f) if f.chooser() == ALICE)
+        ),
+        "Extra turn while Time Vault is tapped must also trigger the optional BeginTurn skip prompt"
+    );
+}
+
+#[test]
+fn wave_b52_ashiok_wicked_manipulator_pay_life_exile_top() {
+    let vocab = test_vocab();
+    let ashiok = wave_b52_compile_planeswalker(
+        &vocab,
+        "Ashiok, Wicked Manipulator",
+        "Legendary Planeswalker — Ashiok",
+        "{3}{B}{B}",
+        "5",
+        "If you would pay life while your library has at least that many cards in it, exile that many cards from the top of your library instead.\n+1: Look at the top two cards of your library. Exile one of them and put the other into your hand.\n−2: Create two 1/1 black Nightmare creature tokens with \"At the beginning of combat on your turn, if a card was put into exile this turn, put a +1/+1 counter on this token.\"\n−7: Target player exiles the top X cards of their library, where X is the total mana value of cards you own in exile.",
+    );
+    let pay_life_engine = compile_card(
+        &vocab,
+        "Life Engine",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "Pay 3 life: Draw a card.",
+    );
+    let pay_ab = pay_life_engine.activated[0].id;
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let filler = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land — Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ashiok,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pay_life_engine,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(14),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 3),
+            (BOB, ManaType::Red, 1),
+        ],
+    );
+    let ashiok_hand = object(&g, 1).id();
+    g = wave_b50_cast(
+        &g,
+        ALICE,
+        ashiok_hand,
+        None,
+        &[(ManaType::Black, 2), (ManaType::Colourless, 3)],
+    );
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+
+    let exile_count = |game: &GameState| -> usize {
+        (10..=14)
+            .filter(|&c| object(game, c).zone() == ObjectZone::Exile)
+            .count()
+    };
+
+    // Case A: Alice activates "Pay 3 life: Draw a card" while her library has >= 3 cards.
+    // Ashiok replaces paying 3 life with exiling the top 3 cards of Alice's library!
+    let lib_before = g.execution().window().cards().library(ALICE).len();
+    assert!(lib_before >= 3);
+    let engine_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: engine_id,
+            ability: pay_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "Ashiok must replace paying 3 life with exiling 3 cards, leaving life at 20"
+    );
+    assert_eq!(
+        exile_count(&g),
+        3,
+        "Top 3 cards of Alice's library must be exiled"
+    );
+    assert_eq!(
+        g.execution().window().cards().library(ALICE).len(),
+        lib_before - 3,
+        "Library size must drop by 3 when paying 3 life is replaced with exiling top 3 cards"
+    );
+    g = resolve_top(&g);
+
+    // Drain Alice's library down to fewer than 3 cards via repeated Ashiok-replaced activations.
+    while g.execution().window().cards().library(ALICE).len() >= 3 {
+        let before_step = g.execution().window().cards().library(ALICE).len();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateUntargetedAbility {
+                source: engine_id,
+                ability: pay_ab,
+                payment: None,
+            },
+        )
+        .into_state();
+        assert_eq!(life(&g, ALICE), 20.into());
+        assert_eq!(
+            g.execution().window().cards().library(ALICE).len(),
+            before_step - 3
+        );
+        g = resolve_top(&g);
+    }
+    let lib_low = g.execution().window().cards().library(ALICE).len();
+    assert!((1..3).contains(&lib_low));
+
+    // Case B: Alice now has fewer than 3 cards in library. Activating "Pay 3 life: Draw a card"
+    // must NOT be replaced by Ashiok; Alice pays 3 life (20 -> 17) and exiles 0 more cards!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: engine_id,
+            ability: pay_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        life(&g, ALICE),
+        17.into(),
+        "When library has fewer than 3 cards, Ashiok must not replace paying 3 life"
+    );
+    assert_eq!(
+        g.execution().window().cards().library(ALICE).len(),
+        lib_low,
+        "Library must not lose cards to exile when library has fewer than 3 cards"
+    );
+    g = resolve_top(&g);
+
+    // Case C: Non-payment life loss (Lightning Bolt dealing 3 damage to Alice) is NOT replaced by Ashiok.
+    g = pass(&g);
+    let bolt_id = object(&g, 3).id();
+    g = wave_b50_cast(
+        &g,
+        BOB,
+        bolt_id,
+        Some(TargetRef::Player(ALICE)),
+        &[(ManaType::Red, 1)],
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        14.into(),
+        "Damage is not paying life and must not be replaced by Ashiok"
+    );
+}
+
+#[test]
+fn wave_b52_flames_of_the_blood_hand_unpreventable_and_target_lifegain_skip() {
+    let vocab = test_vocab();
+    let flames = compile_card(
+        &vocab,
+        "Flames of the Blood Hand",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "Flames of the Blood Hand deals 4 damage to target player or planeswalker. The damage can't be prevented. If that player or that planeswalker's controller would gain life this turn, that player gains no life instead.",
+    );
+    let prevent_shield = compile_card(
+        &vocab,
+        "Healing Salve Lite",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Prevent the next 4 damage that would be dealt to you this turn.",
+    );
+    let gain_five = compile_card(
+        &vocab,
+        "Gain Five",
+        "Instant",
+        Some("{W}"),
+        None,
+        "You gain 5 life.",
+    );
+    let walker = wave_b52_compile_planeswalker(
+        &vocab,
+        "Jace Beleren",
+        "Legendary Planeswalker — Jace",
+        "{1}{U}{U}",
+        "3",
+        "+2: Each player draws a card.",
+    );
+
+    // Case A: Target player with an active 4-damage prevention shield.
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flames.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: prevent_shield,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: gain_five.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gain_five.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 2),
+            (ALICE, ManaType::White, 1),
+            (BOB, ManaType::White, 2),
+        ],
+    );
+
+    // Bob casts prevention shield first.
+    g = pass(&g);
+    let shield_id = object(&g, 2).id();
+    g = wave_b50_cast(&g, BOB, shield_id, None, &[(ManaType::White, 1)]);
+    g = resolve_top(&g);
+
+    // Alice casts Flames of the Blood Hand targeting Bob -> 4 damage must NOT be prevented!
+    let flames_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: flames_id,
+            target: None,
+            payment: CastingPayment {
+                mana: Some(ManaPayment {
+                    spend: vec![
+                        ManaSpend {
+                            mana_type: ManaType::Red,
+                            amount: 1.into(),
+                        },
+                        ManaSpend {
+                            mana_type: ManaType::Colourless,
+                            amount: 2.into(),
+                        },
+                    ],
+                    ..ManaPayment::default()
+                }),
+                slot_targets: vec![vec![TargetRef::Player(BOB)]],
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Flames of the Blood Hand's 4 damage must not be prevented by Bob's prevention shield"
+    );
+
+    // Bob tries to gain 5 life this turn -> replaced with gaining no life!
+    g = pass(&g);
+    let bob_gain = object(&g, 3).id();
+    g = wave_b50_cast(&g, BOB, bob_gain, None, &[(ManaType::White, 1)]);
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Targeted player must gain no life for the rest of the turn"
+    );
+
+    // Alice gains 5 life this turn -> must succeed (replacement only affects Bob)!
+    let alice_gain = object(&g, 4).id();
+    g = wave_b50_cast(&g, ALICE, alice_gain, None, &[(ManaType::White, 1)]);
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        25.into(),
+        "Untargeted player Alice must still be able to gain life"
+    );
+
+    // Case B: Alice casts Jace Beleren (3 loyalty); Bob casts Flames of the Blood Hand targeting Jace
+    // -> kills Jace AND prevents Alice (Jace's controller) from gaining life for the rest of the turn!
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: flames,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: walker,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gain_five,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 2),
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::White, 1),
+            (BOB, ManaType::Red, 1),
+            (BOB, ManaType::Colourless, 2),
+        ],
+    );
+    let jace_hand = object(&g2, 2).id();
+    g2 = wave_b50_cast(
+        &g2,
+        ALICE,
+        jace_hand,
+        None,
+        &[(ManaType::Blue, 2), (ManaType::Colourless, 1)],
+    );
+    g2 = resolve_top(&g2);
+    assert_eq!(object(&g2, 2).zone(), ObjectZone::Battlefield);
+    // Alice passes priority to Bob; Bob casts Flames of the Blood Hand targeting Alice's Jace!
+    g2 = pass(&g2);
+    let walker_id = object(&g2, 2).id();
+    let flames2 = object(&g2, 1).id();
+    g2 = advance(
+        &g2,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: flames2,
+            target: None,
+            payment: CastingPayment {
+                mana: Some(ManaPayment {
+                    spend: vec![
+                        ManaSpend {
+                            mana_type: ManaType::Red,
+                            amount: 1.into(),
+                        },
+                        ManaSpend {
+                            mana_type: ManaType::Colourless,
+                            amount: 2.into(),
+                        },
+                    ],
+                    ..ManaPayment::default()
+                }),
+                slot_targets: vec![vec![TargetRef::Object(walker_id)]],
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Planeswalker must die to 4 damage from Flames of the Blood Hand"
+    );
+    // Alice tries to gain 5 life later in the same turn -> must be replaced with gaining no life!
+    let alice_gain2 = object(&g2, 3).id();
+    g2 = wave_b50_cast(&g2, ALICE, alice_gain2, None, &[(ManaType::White, 1)]);
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        life(&g2, ALICE),
+        20.into(),
+        "Targeted planeswalker's controller must gain no life this turn even after the planeswalker dies"
+    );
+}

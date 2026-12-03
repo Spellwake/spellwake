@@ -254,16 +254,48 @@ impl EffectWindow {
                             if let Some(relation) = rel_opt {
                                 let applies = match relation {
                                     crate::program::AffectedPlayers::BoundSlot(_) => false,
-                                    crate::program::AffectedPlayers::One(
-                                        crate::program::ResolvingPlayer::Controller,
-                                    ) => player == active.controller,
+                                    crate::program::AffectedPlayers::One(rp) => match rp {
+                                        crate::program::ResolvingPlayer::Controller => {
+                                            player == active.controller
+                                        }
+                                        crate::program::ResolvingPlayer::TargetPlayer => {
+                                            if !active.resolved_players.is_empty() {
+                                                active.resolved_players.contains(&player)
+                                            } else {
+                                                matches!(
+                                                    active.target,
+                                                    Some(TargetRef::Player(tp)) if tp == player
+                                                )
+                                            }
+                                        }
+                                        crate::program::ResolvingPlayer::TargetController => {
+                                            if !active.resolved_players.is_empty() {
+                                                active.resolved_players.contains(&player)
+                                            } else {
+                                                match active.target {
+                                                    Some(TargetRef::Player(tp)) => tp == player,
+                                                    Some(TargetRef::Object(obj)) => {
+                                                        current.get(obj).and_then(|v| v.controller)
+                                                            == Some(player)
+                                                    }
+                                                    _ => false,
+                                                }
+                                            }
+                                        }
+                                        _ => {
+                                            if !active.resolved_players.is_empty() {
+                                                active.resolved_players.contains(&player)
+                                            } else {
+                                                true
+                                            }
+                                        }
+                                    },
                                     crate::program::AffectedPlayers::EachOpponent
                                     | crate::program::AffectedPlayers::EachOtherPlayer => self
                                         .combat_rules
                                         .opponents(self.window.participants(), active.controller)?
                                         .contains(&player),
                                     crate::program::AffectedPlayers::EachPlayer
-                                    | crate::program::AffectedPlayers::One(_)
                                     | crate::program::AffectedPlayers::OpponentsOf(_)
                                     | crate::program::AffectedPlayers::EachPlayerExcept(_) => true,
                                 };
@@ -303,7 +335,8 @@ impl EffectWindow {
                                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
                                         | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
                                         | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
-                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. } => {}
+                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileTopInstead => {}
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }
@@ -534,7 +567,8 @@ impl EffectWindow {
                                         | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
                                         | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
                                         | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
-                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. } => {}
+                        | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
+                        | crate::characteristics::StaticReplacementAction::ExileTopInstead => {}
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }
@@ -679,6 +713,94 @@ impl EffectWindow {
         Ok(())
     }
 
+    /// Whether an active `ReplaceableEvent::PayLife` + `StaticReplacementAction::ExileTopInstead`
+    /// replacement applies to `player` paying `amount` life (CR 119.4 / 614.1a, e.g. Ashiok,
+    /// Wicked Manipulator), requiring `player`'s library to have at least `amount` cards.
+    pub(super) fn pay_life_exile_top_active(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        player: SeatId,
+        amount: &RulesInteger,
+    ) -> bool {
+        let Some(needed) = amount.to_usize() else {
+            return false;
+        };
+        if needed == 0 || self.window.cards().library(player).len() < needed {
+            return false;
+        }
+        let matches_rule = |src: Option<ObjectId>,
+                            ctrl: SeatId,
+                            ab: &crate::characteristics::StaticContinuousAbility|
+         -> bool {
+            let crate::characteristics::StaticContinuousAbility::EventReplacement {
+                event: crate::characteristics::ReplaceableEvent::PayLife { player: rel },
+                condition,
+                action: crate::characteristics::StaticReplacementAction::ExileTopInstead,
+                ..
+            } = ab
+            else {
+                return false;
+            };
+            let player_ok = match rel {
+                crate::program::AffectedPlayers::One(
+                    crate::program::ResolvingPlayer::Controller,
+                ) => player == ctrl,
+                crate::program::AffectedPlayers::EachOpponent
+                | crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
+                crate::program::AffectedPlayers::EachPlayer => true,
+                _ => false,
+            };
+            if !player_ok {
+                return false;
+            }
+            condition.as_deref().is_none_or(|cond| {
+                self.eval_static_source_condition_at(evaluated, cond, src, ctrl, Some(player))
+            })
+        };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            if let Some(ctrl) = perm.controller
+                && perm
+                    .active_battlefield_rules()
+                    .any(|ab| matches_rule(Some(perm.object), ctrl, ab))
+            {
+                return true;
+            }
+        }
+        for active in &self.temporary_rules {
+            if !active.consumed
+                && let Some(ab) = self.active_temporary_static(active, evaluated)
+                && matches_rule(active.source_object, active.controller, ab)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether `player` can currently pay `amount` life, accounting for `PayLife` ->
+    /// `ExileTopInstead` replacement effects (CR 119.4 / 614.1a).
+    pub(super) fn can_pay_life_at(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        player: SeatId,
+        amount: &RulesInteger,
+    ) -> bool {
+        if !amount.is_positive() {
+            return true;
+        }
+        if !self.window.participants().contains(&player) {
+            return false;
+        }
+        if self.pay_life_exile_top_active(evaluated, player, amount) {
+            return true;
+        }
+        self.life.get(player).is_some_and(|total| total >= amount)
+    }
+
     pub(super) fn pay_life_at_cut(
         &mut self,
         player: SeatId,
@@ -690,24 +812,52 @@ impl EffectWindow {
         if amount == 0.into() {
             return Ok(());
         }
-        if !amount.is_positive()
-            || !self.window.participants().contains(&player)
-            || self.life.get(player).is_none_or(|total| total < &amount)
-        {
+        if !amount.is_positive() || !self.window.participants().contains(&player) {
             return Err(EffectError::InvalidCastResource);
         }
         let before = self.rules_snapshot(turn)?;
-        if self
-            .life_total_cant_change_players(&before.view().evaluated)
-            .contains(&player)
-            || self.life_loss_prohibitions().contains(&player)
-        {
-            return Err(EffectError::InvalidCastResource);
-        }
         if matches!(
             cause,
             EventCause::ActivatedAbilityCost { .. } | EventCause::CastLifePayment { .. }
         ) && before.view().evaluated.life_and_creature_costs_prohibited()
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
+        if self.pay_life_exile_top_active(&before.view().evaluated, player, &amount)
+            && let Some(needed) = amount.to_usize()
+        {
+            let top_ids: Vec<ObjectId> = self
+                .window
+                .cards()
+                .library(player)
+                .iter()
+                .take(needed)
+                .copied()
+                .collect();
+            if top_ids.len() == needed {
+                let (next_window, movements) =
+                    self.window.exile_library_cards_for_replacement(&top_ids)?;
+                self.window = next_window;
+                return self.emit_from(cause, &before, turn, append, |old, new, controllers| {
+                    let mut occs = Vec::with_capacity(movements.len());
+                    for movement in &movements {
+                        occs.push(zone_occurrence_at(
+                            old,
+                            new,
+                            movement,
+                            crate::occurrence::ZoneReason::ExiledByEffect,
+                            controllers,
+                        )?);
+                    }
+                    Ok(occs)
+                });
+            }
+        }
+        if self.life.get(player).is_none_or(|total| total < &amount)
+            || self
+                .life_total_cant_change_players(&before.view().evaluated)
+                .contains(&player)
+            || self.life_loss_prohibitions().contains(&player)
         {
             return Err(EffectError::InvalidCastResource);
         }
