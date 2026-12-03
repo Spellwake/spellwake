@@ -555,6 +555,8 @@ pub enum StaticDamageRecipient {
     ChosenPlayerOrPermanent,
     /// Matches the bound/related player or a permanent they control (Lightning, Army of One).
     TargetPlayerOrPermanent,
+    /// Matches the other chosen player in a two-player entry choice or a permanent they control (Bitter Feud).
+    OtherChosenPlayerOrPermanent,
 }
 
 /// Whether a generalized [`StaticDamageRule::ModifyDamage`] matches combat, noncombat, or any damage.
@@ -833,6 +835,14 @@ pub enum ReplaceableEvent {
     /// Connive replacement when a permanent matching `filter` would connive (CR 614.1a / 701.47, e.g. Leader, Super-Genius).
     Connive {
         filter: crate::program::ObjectFilter,
+    },
+    /// Learn replacement for matching players (CR 701.46 / 614.1a, e.g. Retriever Phoenix).
+    Learn {
+        player: crate::program::AffectedPlayers,
+    },
+    /// Life-total-reduced-to-0-or-less replacement for matching players (CR 614.1a / 119.8, e.g. Enduring Angel).
+    LifeToZeroOrLess {
+        player: crate::program::AffectedPlayers,
     },
 }
 

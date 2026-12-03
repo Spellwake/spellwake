@@ -94886,3 +94886,531 @@ fn wave_a44_zurs_weirding_reveal_and_opponent_pay_life() {
         "When no other player pays life, Alice must draw the card normally"
     );
 }
+
+fn wave_b50_cast(
+    g: &GameState,
+    actor: SeatId,
+    spell: spellwake_engine::object_identity::ObjectId,
+    target: Option<TargetRef>,
+    mana: &[(ManaType, i64)],
+) -> GameState {
+    advance(
+        g,
+        actor,
+        GameCommand::CastWithResources {
+            spell,
+            target,
+            payment: CastingPayment {
+                mana: pay_mana(mana),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state()
+}
+
+#[test]
+fn wave_b50_learn_graveyard_replacement_retriever_phoenix_live_gameplay() {
+    let vocab = test_vocab();
+    let phoenix = compile_card(
+        &vocab,
+        "Retriever Phoenix",
+        "Creature — Phoenix",
+        Some("{3}{R}"),
+        Some(("2", "2")),
+        "Flying, haste\nWhen this creature enters, if you cast it, learn. (You may reveal a Lesson card you own from outside the game and put it into your hand, or discard a card to draw a card.)\nAs long as this card is in your graveyard, if you would learn, you may instead return this card to the battlefield.",
+    );
+    let learn_spell = compile_card(
+        &vocab,
+        "Study Prompt",
+        "Sorcery",
+        Some("{1}{R}"),
+        None,
+        "Learn.",
+    );
+    let lesson = compile_card(
+        &vocab,
+        "Environmental Sciences",
+        "Sorcery — Lesson",
+        Some("{2}"),
+        None,
+        "You gain 2 life.",
+    );
+
+    assert!(
+        phoenix
+            .continuous
+            .iter()
+            .chain(&phoenix.additional_battlefield_abilities)
+            .any(|ab| {
+                matches!(
+                    ab,
+                    spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
+                        id,
+                        event: spellwake_engine::characteristics::ReplaceableEvent::Learn { .. },
+                        condition,
+                        action: spellwake_engine::characteristics::StaticReplacementAction::ReplaceWithBody {
+                            optional: true,
+                            ..
+                        },
+                    } if condition.is_some() || phoenix.static_conditions.contains_key(id)
+                )
+            }),
+        "Retriever Phoenix must lower to conditional optional Learn EventReplacement: {phoenix:#?}"
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: phoenix,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: learn_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: learn_spell,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::OutsideTheGame,
+                program: lesson,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (ALICE, ManaType::Colourless, 2)],
+    );
+
+    // Case A: Retriever Phoenix is in graveyard -> casting Learn offers replacement option 0.
+    let s1 = object(&g, 2).id();
+    g = wave_b50_cast(
+        &g,
+        ALICE,
+        s1,
+        None,
+        &[(ManaType::Red, 1), (ManaType::Colourless, 1)],
+    );
+    g = resolve_top(&g);
+    let dec = g.pending_decision().expect("Learn prompt must appear");
+    match dec.frame() {
+        RuleFrame::PromptChoice(frame) => match &frame.domain {
+            spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. } => {
+                assert!(
+                    labels[0].contains("replacement"),
+                    "Option 0 must offer Learn replacement; got {labels:?}"
+                );
+            }
+            other => panic!("expected Options prompt for Learn, got {other:?}"),
+        },
+        other => panic!("expected PromptChoice for Learn, got {other:?}"),
+    }
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Battlefield,
+        "Choosing replacement must return Retriever Phoenix from graveyard to battlefield"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::OutsideTheGame(ALICE),
+        "Lesson must stay outside the game when Learn was replaced"
+    );
+
+    // Case B: Retriever Phoenix is now on the battlefield -> Learn must NOT offer replacement.
+    let s2 = object(&g, 3).id();
+    g = wave_b50_cast(
+        &g,
+        ALICE,
+        s2,
+        None,
+        &[(ManaType::Red, 1), (ManaType::Colourless, 1)],
+    );
+    g = resolve_top(&g);
+    let dec2 = g.pending_decision().expect("Learn prompt must appear");
+    let lesson_idx = match dec2.frame() {
+        RuleFrame::PromptChoice(frame) => match &frame.domain {
+            spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. } => {
+                assert!(
+                    !labels.iter().any(|l| l.contains("replacement")),
+                    "Replacement must NOT be offered when Retriever Phoenix is on the battlefield: {labels:?}"
+                );
+                labels
+                    .iter()
+                    .position(|l| l.contains("Lesson"))
+                    .expect("Lesson option") as u8
+            }
+            other => panic!("expected Options prompt for Learn, got {other:?}"),
+        },
+        other => panic!("expected PromptChoice for Learn, got {other:?}"),
+    };
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![lesson_idx])),
+    );
+    let lesson_id = object(&g, 4).id();
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![lesson_id])),
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "Normal Learn must move Lesson from OutsideTheGame to Alice's hand"
+    );
+}
+
+#[test]
+fn wave_b50_life_to_zero_replacement_enduring_angel_live_gameplay() {
+    let vocab = test_vocab();
+    let enduring_card = InventoryCard {
+        scryfall_id: "00000000-0000-0000-0000-00000000b501".to_string(),
+        oracle_id: Some("00000000-0000-0000-0000-00000000b501".to_string()),
+        name: "Enduring Angel // Angelic Enforcer".to_string(),
+        layout: "transform".to_string(),
+        faces: vec![
+            CatalogFace {
+                name: "Enduring Angel".to_string(),
+                type_line: Some("Creature — Angel".to_string()),
+                oracle_text: Some(
+                    "Flying, double strike\n\
+                     You have hexproof.\n\
+                     If your life total would be reduced to 0 or less, instead transform this creature and your life total becomes 3. Then if this creature didn't transform this way, you lose the game."
+                        .to_string(),
+                ),
+                mana_cost: Some("{2}{W}{W}{W}".to_string()),
+                power: Some("3".to_string()),
+                toughness: Some("3".to_string()),
+            },
+            CatalogFace {
+                name: "Angelic Enforcer".to_string(),
+                type_line: Some("Creature — Angel".to_string()),
+                oracle_text: Some(
+                    "Flying\n\
+                     You have hexproof.\n\
+                     Angelic Enforcer's power and toughness are each equal to your life total.\n\
+                     Whenever this creature attacks, double your life total."
+                        .to_string(),
+                ),
+                mana_cost: Some(String::new()),
+                power: Some("*".to_string()),
+                toughness: Some("*".to_string()),
+            },
+        ],
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: true,
+        program_evidence: "v2-gameplay-test",
+    };
+    let enduring_prog = compile_v2_with_reason(&enduring_card, &vocab)
+        .unwrap_or_else(|e| panic!("failed to compile Enduring Angel // Angelic Enforcer: {e:?}"));
+    enduring_prog
+        .validate(&vocab)
+        .expect("valid Enduring Angel");
+
+    assert!(
+        enduring_prog
+            .continuous
+            .iter()
+            .chain(&enduring_prog.additional_battlefield_abilities)
+            .any(|ab| {
+                matches!(
+                    ab,
+                    spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
+                        event: spellwake_engine::characteristics::ReplaceableEvent::LifeToZeroOrLess { .. },
+                        action: spellwake_engine::characteristics::StaticReplacementAction::ReplaceWithBody {
+                            optional: false,
+                            ..
+                        },
+                        ..
+                    }
+                )
+            }),
+        "Enduring Angel must lower to LifeToZeroOrLess EventReplacement: {enduring_prog:#?}"
+    );
+
+    let burn5 = compile_card(
+        &vocab,
+        "Lethal Shock",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Lethal Shock deals 5 damage to target player.",
+    );
+    let lose25 = compile_card(
+        &vocab,
+        "Lethal Drain",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "You lose 25 life.",
+    );
+
+    // Case A: Non-lethal 5 damage (20 -> 15) does NOT transform; lethal 25 life loss transforms into Angelic Enforcer and sets life to 3!
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: enduring_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: burn5,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lose25.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Black, 1)],
+    );
+
+    let b_id = object(&g, 2).id();
+    g = wave_b50_cast(
+        &g,
+        ALICE,
+        b_id,
+        Some(TargetRef::Player(ALICE)),
+        &[(ManaType::Red, 1)],
+    );
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 15.into());
+    assert!(
+        !object(&g, 1).transformed(),
+        "Non-lethal damage must NOT transform Enduring Angel"
+    );
+
+    let l_id = object(&g, 3).id();
+    g = wave_b50_cast(&g, ALICE, l_id, None, &[(ManaType::Black, 1)]);
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        3.into(),
+        "Enduring Angel replacement must set Alice's life to 3"
+    );
+    assert!(
+        object(&g, 1).transformed(),
+        "Enduring Angel must transform into Angelic Enforcer"
+    );
+    assert_eq!(
+        g.outcome(),
+        None,
+        "Alice must NOT lose the game when Enduring Angel successfully transforms"
+    );
+
+    // Case B: Single-faced card with Enduring Angel's text (cannot transform) -> Alice loses the game!
+    let single_faced_angel = compile_card(
+        &vocab,
+        "Enduring Angel",
+        "Creature — Angel",
+        Some("{2}{W}{W}{W}"),
+        Some(("3", "3")),
+        "Flying, double strike\nYou have hexproof.\nIf your life total would be reduced to 0 or less, instead transform this creature and your life total becomes 3. Then if this creature didn't transform this way, you lose the game.",
+    );
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: single_faced_angel,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lose25,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 1)],
+    );
+    let l2_id = object(&g2, 11).id();
+    g2 = wave_b50_cast(&g2, ALICE, l2_id, None, &[(ManaType::Black, 1)]);
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        g2.outcome(),
+        Some(spellwake_engine::draw::GameOutcome::Winner(BOB)),
+        "When Enduring Angel fails to transform, Alice must lose the game and Bob must win (CR 701.28)"
+    );
+}
+
+#[test]
+fn wave_b50_paired_chosen_player_damage_bitter_feud_live_gameplay() {
+    let vocab = test_vocab();
+    let bitter_feud = compile_card(
+        &vocab,
+        "Bitter Feud",
+        "Enchantment",
+        Some("{4}{R}"),
+        None,
+        "As this enchantment enters, choose two players.\nIf a source controlled by one of the chosen players would deal damage to the other chosen player or a permanent that player controls, that source deals double that damage to that player or permanent instead.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Mini Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Mini Shock deals 2 damage to any target.",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Sturdy Beast",
+        "Creature — Beast",
+        Some("{3}{G}"),
+        Some(("5", "5")),
+        "",
+    );
+
+    let bf_perm = bitter_feud.permanent().expect("bitter feud permanent");
+    assert_eq!(
+        bf_perm.entry_tap,
+        Some(spellwake_engine::land::EntryTap::ChooseTwoPlayers)
+    );
+    assert!(
+        bitter_feud
+            .continuous
+            .iter()
+            .chain(&bitter_feud.additional_battlefield_abilities)
+            .any(|ab| {
+                matches!(
+                    ab,
+                    spellwake_engine::characteristics::StaticContinuousAbility::DamageRule {
+                        rule: spellwake_engine::characteristics::StaticDamageRule::ModifyDamage {
+                            recipient: spellwake_engine::characteristics::StaticDamageRecipient::OtherChosenPlayerOrPermanent,
+                            op: spellwake_engine::characteristics::StaticDamageOp::Multiply(2),
+                            ..
+                        },
+                        ..
+                    }
+                )
+            }),
+        "Bitter Feud must lower to OtherChosenPlayerOrPermanent Multiply(2): {bitter_feud:#?}"
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bitter_feud,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 3),
+            (ALICE, ManaType::Colourless, 4),
+            (BOB, ManaType::Red, 1),
+        ],
+    );
+
+    // Cast Bitter Feud and choose [ALICE, BOB].
+    let bf_id = object(&g, 1).id();
+    g = wave_b50_cast(
+        &g,
+        ALICE,
+        bf_id,
+        None,
+        &[(ManaType::Red, 1), (ManaType::Colourless, 4)],
+    );
+    g = resolve_top(&g);
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Players([ALICE, BOB])),
+    );
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+
+    // Case A: Alice deals 2 damage to Bob -> doubled to 4 (20 -> 16).
+    let s1 = object(&g, 2).id();
+    g = wave_b50_cast(
+        &g,
+        ALICE,
+        s1,
+        Some(TargetRef::Player(BOB)),
+        &[(ManaType::Red, 1)],
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Bitter Feud must double Alice's 2 damage to Bob -> 4 damage"
+    );
+
+    // Case B (negative): Alice deals 2 damage to Alice -> NOT doubled (20 -> 18).
+    let s2 = object(&g, 3).id();
+    g = wave_b50_cast(
+        &g,
+        ALICE,
+        s2,
+        Some(TargetRef::Player(ALICE)),
+        &[(ManaType::Red, 1)],
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        18.into(),
+        "Bitter Feud must NOT double damage dealt by a chosen player to themselves"
+    );
+
+    // Case C: Bob deals 2 damage to Alice's 5/5 creature -> doubled to 4 damage marked!
+    g = pass(&g);
+    let s3 = object(&g, 4).id();
+    let beast_id = object(&g, 5).id();
+    g = wave_b50_cast(
+        &g,
+        BOB,
+        s3,
+        Some(TargetRef::Object(beast_id)),
+        &[(ManaType::Red, 1)],
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().battlefield_marked_damage(beast_id),
+        Some(4.into()),
+        "Bitter Feud must double Bob's 2 damage to Alice's permanent -> 4 damage marked"
+    );
+}

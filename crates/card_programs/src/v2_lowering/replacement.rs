@@ -5304,10 +5304,26 @@ fn lower_replacement_to_static_ability_inner(
                 });
             }
             let op = lower_modify_damage_op(*add, *factor)?;
-            let (src_flt, src_ctrl) = lower_damage_source_filter(source.as_ref(), ctx)?;
             let recipient = match target {
                 Some(t) => lower_damage_recipient(t, ctx)?,
                 None => StaticDamageRecipient::Any,
+            };
+            let (src_flt, src_ctrl) = if recipient
+                == StaticDamageRecipient::OtherChosenPlayerOrPermanent
+                && source
+                    .as_ref()
+                    .is_some_and(|s| s.controller == Some(ControllerRelation::ChosenPlayer))
+            {
+                let mut stripped = source.as_ref().expect("checked").clone();
+                stripped.controller = None;
+                let flt = if stripped.is_empty() {
+                    None
+                } else {
+                    Some(lower_object_filter(&stripped, ctx)?)
+                };
+                (flt, PlayerRelation::AnyParticipant)
+            } else {
+                lower_damage_source_filter(source.as_ref(), ctx)?
             };
             Ok(StaticContinuousAbility::DamageRule {
                 id: ctx.alloc_static_id(),
@@ -6870,8 +6886,38 @@ fn lower_player_replacement_static(
                 rule: StaticDrawRule::DrawFromExiledPile { player: affected },
             })
         }
-        v2::PlayerReplacementKind::LearnInstead(_) => {
-            Err(LoweringError::Unsupported("v2:replacement-learn-instead"))
+        v2::PlayerReplacementKind::LearnInstead(instead) => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            let (optional, body_slice): (bool, &[v2::Effect]) = match instead.as_slice() {
+                [v2::Effect::Optional { body, .. }] => (true, body.as_slice()),
+                slice => (false, slice),
+            };
+            let prev_last_player = ctx
+                .last_player_target
+                .replace(ResolvingPlayer::UniqueRelatedPlayer);
+            let body_res = lower_effect_body(body_slice, ctx);
+            ctx.last_player_target = prev_last_player;
+            let mut exec_body = body_res?;
+            normalize_inline_replacement_body(&mut exec_body);
+            if exec_body.target != BodyTarget::None {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-targeted-instead-body",
+                ));
+            }
+            if !is_supported_inline_replacement_body(&exec_body) {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-instead-body-unsupported",
+                ));
+            }
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::Learn { player: affected },
+                condition: None,
+                action: StaticReplacementAction::ReplaceWithBody {
+                    optional,
+                    body: Box::new(exec_body),
+                },
+            })
         }
         v2::PlayerReplacementKind::RollDiceIgnoreOne { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-roll-dice-ignore-one",
@@ -6891,9 +6937,39 @@ fn lower_player_replacement_static(
         v2::PlayerReplacementKind::MaySkipTurnIf { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-may-skip-turn-if",
         )),
-        v2::PlayerReplacementKind::LifeToZeroInstead(_) => Err(LoweringError::Unsupported(
-            "v2:replacement-life-to-zero-instead",
-        )),
+        v2::PlayerReplacementKind::LifeToZeroInstead(instead) => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            let (optional, body_slice): (bool, &[v2::Effect]) = match instead.as_slice() {
+                [v2::Effect::Optional { body, .. }] => (true, body.as_slice()),
+                slice => (false, slice),
+            };
+            let prev_last_player = ctx
+                .last_player_target
+                .replace(ResolvingPlayer::UniqueRelatedPlayer);
+            let body_res = lower_effect_body(body_slice, ctx);
+            ctx.last_player_target = prev_last_player;
+            let mut exec_body = body_res?;
+            normalize_inline_replacement_body(&mut exec_body);
+            if exec_body.target != BodyTarget::None {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-targeted-instead-body",
+                ));
+            }
+            if !is_supported_inline_replacement_body(&exec_body) {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-instead-body-unsupported",
+                ));
+            }
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::LifeToZeroOrLess { player: affected },
+                condition: None,
+                action: StaticReplacementAction::ReplaceWithBody {
+                    optional,
+                    body: Box::new(exec_body),
+                },
+            })
+        }
         v2::PlayerReplacementKind::DiscardToLibraryTopOptional => Err(LoweringError::Unsupported(
             "v2:replacement-discard-to-library-top-optional",
         )),
@@ -8111,6 +8187,7 @@ fn is_supported_inline_replacement_body_with(
                     ) | ObjectMutation::TapState(TapStateOp::Set(_))
                         | ObjectMutation::Orientation(
                             spellwake_engine::toolbox::OrientationOp::TurnFaceDown
+                                | spellwake_engine::toolbox::OrientationOp::Transform
                         )
                         | ObjectMutation::Regenerate
                         | ObjectMutation::Attach(
@@ -10187,6 +10264,20 @@ fn lower_compound_damage_recipient(
             && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()))
         {
             return Ok(StaticDamageRecipient::ChosenPlayerOrPermanent);
+        }
+        if player == v2::PlayerRef::OtherChosenPlayer
+            && matches!(
+                f.controller,
+                Some(
+                    ControllerRelation::ThatPlayer
+                        | ControllerRelation::ChosenPlayer
+                        | ControllerRelation::ItsController
+                )
+            )
+            && is_plain_damage_recipient_filter(f)
+            && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()))
+        {
+            return Ok(StaticDamageRecipient::OtherChosenPlayerOrPermanent);
         }
         if player == v2::PlayerRef::ThatPlayer
             && (ctx.in_trigger || ctx.last_player_target.is_some())
