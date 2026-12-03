@@ -555,6 +555,9 @@ fn mark_rounding_in_effects(effects: &mut [Effect], target: crate::ast::Rounding
             Effect::AdjustLife { amount, .. } | Effect::DealDamage { amount, .. } => {
                 mark_rounding_in_value(amount, target);
             }
+            Effect::CreateToken { count, .. } => {
+                mark_rounding_in_value(count, target);
+            }
             Effect::ZoneOp { count, subject, .. } => {
                 if let Some(cs) = count {
                     mark_rounding_in_value(&mut cs.count, target);
@@ -4252,7 +4255,17 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 return Ok(effs);
             }
             ts.restore(rcp);
-            if ts.eat_rounded_modifier().is_some() && ts.is_eof() {
+            if let Some(round_up) = ts.eat_rounded_modifier()
+                && ts.is_eof()
+            {
+                mark_rounding_in_effects(
+                    &mut effs,
+                    if round_up {
+                        crate::ast::Rounding::Up
+                    } else {
+                        crate::ast::Rounding::Down
+                    },
+                );
                 return Ok(effs);
             }
             ts.restore(rcp);

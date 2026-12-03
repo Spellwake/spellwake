@@ -49,6 +49,17 @@ impl EffectWindow {
                                 .filter(|ability| watcher.abilities.triggered.contains(&ability.id))
                                 .chain(watcher.granted_triggers.values().flatten())
                                 .any(|ability| {
+                                    if matches!(
+                                        ability.condition.event,
+                                        TriggerEvent::PlayerAction {
+                                            action:
+                                                crate::program::PlayerTriggerAction::CommittedCrime,
+                                            ..
+                                        }
+                                    ) && controller != entry.controller()
+                                    {
+                                        return true;
+                                    }
                                     let TriggerEvent::Targeted {
                                         subject,
                                         by_opponent,

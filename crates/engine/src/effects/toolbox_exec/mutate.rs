@@ -596,11 +596,13 @@ impl EffectWindow {
         };
         let mut mutated = Vec::new();
         let mut succeeded = false;
+        let mut action_count_override: Option<usize> = None;
 
         match &spec.op {
             ObjectMutation::TapState(TapStateOp::Set(tap)) => {
                 let changing: Vec<ObjectId> = selected
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .filter(|id| {
                         self.window.cards().get(*id).and_then(GameObject::tapped) == Some(!*tap)
                     })
@@ -616,9 +618,10 @@ impl EffectWindow {
                         self.untap_for_effect_with_stun(entry.id(), &changing)?
                     };
                     self.emit_from(cause, &before, None, ctx.append, |_, _, _| Ok(occurrences))?;
-                    mutated = changing;
                     succeeded = true;
                 }
+                action_count_override = Some(changing.len());
+                mutated = selected;
             }
             ObjectMutation::TapState(TapStateOp::Toggle) => {
                 let to_tap: Vec<ObjectId> = selected
@@ -2341,7 +2344,9 @@ impl EffectWindow {
                 )
             ) {
                 cur.results.last_action_succeeded = succeeded;
-                cur.results.last_action_count = Some(RulesInteger::from_usize(mutated.len()));
+                cur.results.last_action_count = Some(RulesInteger::from_usize(
+                    action_count_override.unwrap_or(mutated.len()),
+                ));
             }
             cur.results.last_action_lki = mutated_lki;
             cur.results.last_action_snapshots = mutated_snaps;
