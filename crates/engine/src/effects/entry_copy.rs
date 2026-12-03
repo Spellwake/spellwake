@@ -803,7 +803,7 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
                 | EventValueKind::EvidenceCollected
                 | EventValueKind::AdditionalCostPaid
         ),
-        ValueExpr::Scale { expr, .. } | ValueExpr::DivConst { expr, .. } => {
+        ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
             expr_uses_entrant_source(expr)
         }
         ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {

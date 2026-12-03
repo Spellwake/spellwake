@@ -4706,11 +4706,18 @@ impl EffectWindow {
         super::characteristic_observations::published(self, &records);
         append.append(records);
         let mut linked = Vec::new();
+        let mut linked_to_hand = Vec::new();
         let mut to_phase_in = Vec::new();
         let mut to_tap_on_phase_in = Vec::new();
         for source in departing_link_sources {
             if let Some(objects) = self.characteristics.linked_exiles.remove(&source) {
-                linked.extend(objects);
+                for id in objects {
+                    if self.characteristics.linked_exile_return_to_hand.remove(&id) {
+                        linked_to_hand.push(id);
+                    } else {
+                        linked.push(id);
+                    }
+                }
             }
             if let Some(phased) = self.phased_out_until_source_leaves.remove(&source) {
                 for (obj_id, tap) in phased {
@@ -4751,6 +4758,22 @@ impl EffectWindow {
                     )?;
                 }
             }
+        }
+        if !linked_to_hand.is_empty() {
+            let hand_destinations: BTreeMap<ObjectId, crate::program::PublicZoneDestination> =
+                linked_to_hand
+                    .iter()
+                    .copied()
+                    .map(|id| (id, crate::program::PublicZoneDestination::Hand))
+                    .collect();
+            self.return_linked_exiles(
+                &linked_to_hand,
+                BTreeMap::new(),
+                &hand_destinations,
+                LinkedReturnOrigin::Exile,
+                None,
+                append,
+            )?;
         }
         if !linked.is_empty() {
             if let Some(work) = &mut self.linked_return_work {

@@ -76442,3 +76442,597 @@ fn wave_c40_karn_liberated_restart_game_preserves_non_aura_exiled_permanents() {
         "Permanents not exiled with Karn must be returned to owners' libraries on restart"
     );
 }
+
+#[test]
+fn wave_b37_mathemagics_pow_base_draws_two_to_the_x() {
+    let vocab = test_vocab();
+    let mathemagics = compile_card(
+        &vocab,
+        "Mathemagics",
+        "Sorcery",
+        Some("{X}{U}{U}"),
+        None,
+        "Target player draws 2\u{02e3} cards. (2\u{2070} = 1, 2\u{00b9} = 2, 2\u{00b2} = 4, 2\u{00b3} = 8, 2\u{2074} = 16, 2\u{2075} = 32, and so on.)",
+    );
+    let filler = Program::artifact(None, vec![]);
+
+    // Subtest 1: X = 0 -> target player draws 2^0 = 1 card.
+    let mut cards = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: mathemagics.clone(),
+    }];
+    for id in 2..=14 {
+        cards.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: filler.clone(),
+        });
+    }
+    let mut g = start_game_with_padding(vocab.clone(), cards, &[(ALICE, ManaType::Blue, 2)], 5);
+    let hand_before = hand_count(&g, ALICE);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                chosen_x: Some(spellwake_contracts::RulesInteger::from(0)),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        hand_count(&g, ALICE),
+        hand_before - 1 + 1,
+        "Mathemagics with X=0 must draw 2^0 = 1 card"
+    );
+
+    // Subtest 2: X = 3 -> target player draws 2^3 = 8 cards.
+    let mut cards2 = vec![SeedCard {
+        card: CardId(1),
+        owner: ALICE,
+        destination: ObjectDestination::Hand,
+        program: mathemagics,
+    }];
+    for id in 2..=14 {
+        cards2.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: filler.clone(),
+        });
+    }
+    let mut g2 = start_game_with_padding(vocab, cards2, &[(ALICE, ManaType::Blue, 5)], 5);
+    let hand_before2 = hand_count(&g2, ALICE);
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 5)]),
+                chosen_x: Some(spellwake_contracts::RulesInteger::from(3)),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        hand_count(&g2, ALICE),
+        hand_before2 - 1 + 8,
+        "Mathemagics with X=3 must draw 2^3 = 8 cards"
+    );
+}
+
+#[test]
+fn wave_b37_promising_stairs_distinct_unlocked_room_door_names_win() {
+    use spellwake_contracts::names::{EnglishCardName, ObjectNames};
+    use spellwake_engine::activated::ActivatedAbilityId;
+    use spellwake_engine::mana::ManaCost;
+    use spellwake_engine::program::{EnchantmentSubtype, SplitCard, SplitHalf};
+
+    let vocab = test_vocab();
+    let make_room = |left_name: &str, right_name: &str| -> Program {
+        let mut left = Program::enchantment(Some(ManaCost::free()));
+        left.names = ObjectNames::single(EnglishCardName::new(left_name.into()).unwrap());
+        left.enchantment_subtypes.insert(EnchantmentSubtype::Room);
+        let mut right = Program::enchantment(Some(ManaCost::free()));
+        right.names = ObjectNames::single(EnglishCardName::new(right_name.into()).unwrap());
+        right.enchantment_subtypes.insert(EnchantmentSubtype::Room);
+        let combined = SplitCard {
+            left,
+            right,
+            aftermath: false,
+            fuse: false,
+        }
+        .into_program()
+        .expect("room split card");
+        combined.validate(&vocab).expect("room valid");
+        combined
+    };
+
+    let mut elevator_left = Program::enchantment(Some(ManaCost::free()));
+    elevator_left.names =
+        ObjectNames::single(EnglishCardName::new("Central Elevator".into()).unwrap());
+    elevator_left
+        .enchantment_subtypes
+        .insert(EnchantmentSubtype::Room);
+    let mut promising_right = compile_card(
+        &vocab,
+        "Promising Stairs",
+        "Enchantment — Room",
+        Some("{0}"),
+        None,
+        "At the beginning of your upkeep, surveil 1. You win the game if there are eight or more different names among unlocked doors of Rooms you control.",
+    );
+    promising_right.names =
+        ObjectNames::single(EnglishCardName::new("Promising Stairs".into()).unwrap());
+    let stairs_room = SplitCard {
+        left: elevator_left,
+        right: promising_right,
+        aftermath: false,
+        fuse: false,
+    }
+    .into_program()
+    .expect("Central Elevator // Promising Stairs combine");
+    stairs_room.validate(&vocab).expect("stairs valid");
+
+    let r2 = make_room("Door A", "Door B");
+    let r3 = make_room("Door C", "Door D");
+    let r4 = make_room("Door E", "Door F");
+    let r5_dup = make_room("Door A", "Door G");
+
+    let mut g = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: stairs_room,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: r2,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: r3,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: r4,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: r5_dup,
+            },
+        ],
+        &[],
+        8,
+    );
+
+    let cast_and_unlock_both = |mut game: GameState,
+                                card_num: u64,
+                                cast_half: SplitHalf,
+                                unlock_other: bool|
+     -> GameState {
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: object(&game, card_num).id(),
+                target: None,
+                payment: CastingPayment {
+                    split_half: Some(cast_half),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state();
+        game = resolve_top(&game);
+        if unlock_other {
+            let act_id = match cast_half {
+                SplitHalf::Left => ActivatedAbilityId(2),
+                SplitHalf::Right => ActivatedAbilityId(1),
+            };
+            game = advance(
+                &game,
+                ALICE,
+                GameCommand::ActivateUntargetedAbility {
+                    source: object(&game, card_num).id(),
+                    ability: act_id,
+                    payment: Some(ManaPayment::default()),
+                },
+            )
+            .into_state();
+            if !game.execution().window().entries().is_empty() {
+                game = resolve_top(&game);
+            }
+        }
+        game
+    };
+
+    // Cast Promising Stairs (Right unlocked -> "Promising Stairs", 1 distinct).
+    // Cast r2 (both unlocked -> Door A, Door B -> 3 distinct).
+    // Cast r3 (both unlocked -> Door C, Door D -> 5 distinct).
+    // Cast r4 (both unlocked -> Door E, Door F -> 7 distinct).
+    // Cast r5_dup (Left unlocked -> duplicate "Door A" -> 8 total unlocked doors, ONLY 7 distinct names!).
+    g = cast_and_unlock_both(g, 1, SplitHalf::Right, false);
+    g = cast_and_unlock_both(g, 2, SplitHalf::Left, true);
+    g = cast_and_unlock_both(g, 3, SplitHalf::Left, true);
+    g = cast_and_unlock_both(g, 4, SplitHalf::Left, true);
+    g = cast_and_unlock_both(g, 5, SplitHalf::Left, false);
+
+    // Advance to Alice's next upkeep: Promising Stairs triggers, surveils 1, and must NOT win (only 7 distinct names).
+    while !(g.execution().window().active_player() == ALICE
+        && g.turn().expect("turn").position().step == Step::Upkeep
+        && !g.execution().window().entries().is_empty())
+    {
+        if matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g = pass(&g);
+        }
+    }
+    g = resolve_top(&g);
+    if let Some(RuleFrame::LibraryTop(frame)) = g.pending_decision().map(|d| d.frame()) {
+        let top_first = frame.domain_top_first().to_vec();
+        g = reply(
+            &g,
+            DecisionReply::LibraryTop(LibraryTopReply::Surveil {
+                top_first,
+                to_graveyard: vec![],
+            }),
+        );
+    }
+    assert!(
+        g.outcome().is_none(),
+        "With 8 unlocked doors but only 7 distinct names, Promising Stairs must NOT win the game"
+    );
+
+    // Advance to Alice's PrecombatMain and unlock Central Elevator (8th distinct unlocked door name).
+    while !(g.execution().window().active_player() == ALICE
+        && g.turn().expect("turn").position().step == Step::PrecombatMain
+        && g.pending_decision().is_none())
+    {
+        g = pass(&g);
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 1).id(),
+            ability: ActivatedAbilityId(1),
+            payment: Some(ManaPayment::default()),
+        },
+    )
+    .into_state();
+    if !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+
+    // Advance to Alice's next upkeep: now 8 distinct unlocked door names -> Alice wins!
+    while !(g.execution().window().active_player() == ALICE
+        && g.turn().expect("turn").position().step == Step::Upkeep
+        && !g.execution().window().entries().is_empty())
+    {
+        if matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g = pass(&g);
+        }
+    }
+    g = resolve_top(&g);
+    if let Some(RuleFrame::LibraryTop(frame)) = g.pending_decision().map(|d| d.frame()) {
+        let top_first = frame.domain_top_first().to_vec();
+        g = reply(
+            &g,
+            DecisionReply::LibraryTop(LibraryTopReply::Surveil {
+                top_first,
+                to_graveyard: vec![],
+            }),
+        );
+    }
+    assert!(
+        g.outcome().is_some(),
+        "With 8 distinct unlocked door names, Promising Stairs must win the game for Alice"
+    );
+}
+
+#[test]
+fn wave_b37_cloak_and_dagger_multi_target_choose_one_exile_until_leaves() {
+    let vocab = test_vocab();
+    let cloak = compile_card(
+        &vocab,
+        "Cloak and Dagger, Entwined",
+        "Legendary Creature — Human Wizard",
+        Some("{2}{W}{B}"),
+        Some(("2", "3")),
+        "Deathtouch, lifelink\nWhen Cloak and Dagger enter, choose target opponent and up to one target creature they control. They reveal their hand. You may exile a nonland card from their hand or the chosen creature until Cloak and Dagger leave the battlefield.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let opt = compile_card(
+        &vocab,
+        "Opt",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Scry 1. Draw a card.",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    // Subtest A: Exile ONE nonland card from Bob's hand (not both, and not Bob's creature),
+    // then destroy Cloak and Dagger -> exiled card returns to Bob's hand (CR 610.3).
+    let mut g = start_game_with_padding(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cloak.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: opt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Black, 4),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        6,
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 2),
+                    (ManaType::White, 1),
+                    (ManaType::Black, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g); // Cloak and Dagger enters -> ETB MultiTarget prompt
+    let bob_bear_id = object(&g, 3).id();
+    g = reply(
+        &g,
+        DecisionReply::TriggerSlotTargets {
+            slot_targets: vec![
+                vec![TargetRef::Player(BOB)],
+                vec![TargetRef::Object(bob_bear_id)],
+            ],
+            target_division: vec![],
+        },
+    );
+    g = resolve_top(&g); // Resolve ETB: reveals Bob's hand, then prompts OptionalSequence
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    let bob_bolt_id = object(&g, 4).id();
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bob_bolt_id])),
+    );
+
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Exile,
+        "Chosen nonland hand card must be exiled"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Hand(BOB),
+        "Other nonland card in Bob's hand must NOT be exiled"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Bob's targeted creature must remain on battlefield when hand card was chosen"
+    );
+
+    // Destroy Cloak and Dagger -> exiled hand card returns to Bob's hand.
+    let cloak_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(cloak_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Hand(BOB),
+        "Exiled hand card must return to Bob's hand when Cloak and Dagger leaves"
+    );
+
+    // Subtest B: Choose Bob's targeted creature instead -> creature exiled, hand untouched, returns to battlefield on leave.
+    let mut g2 = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cloak,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Black, 4),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        6,
+    );
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 2),
+                    (ManaType::White, 1),
+                    (ManaType::Black, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    let bob_bear_id2 = object(&g2, 3).id();
+    g2 = reply(
+        &g2,
+        DecisionReply::TriggerSlotTargets {
+            slot_targets: vec![
+                vec![TargetRef::Player(BOB)],
+                vec![TargetRef::Object(bob_bear_id2)],
+            ],
+            target_division: vec![],
+        },
+    );
+    g2 = resolve_top(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bob_bear_id2])),
+    );
+
+    assert_eq!(
+        object(&g2, 3).zone(),
+        ObjectZone::Exile,
+        "Chosen creature must be exiled"
+    );
+    assert_eq!(
+        object(&g2, 4).zone(),
+        ObjectZone::Hand(BOB),
+        "Bob's hand card must remain in hand when creature was chosen"
+    );
+
+    let cloak_id2 = object(&g2, 1).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 2).id(),
+            target: Some(TargetRef::Object(cloak_id2)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        object(&g2, 3).zone(),
+        ObjectZone::Battlefield,
+        "Exiled creature must return to battlefield when Cloak and Dagger leaves"
+    );
+}

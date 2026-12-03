@@ -1176,7 +1176,7 @@ fn collect_value_expr_bindings(expr: &ValueExpr, out: &mut BTreeSet<BindingId>) 
             collect_value_expr_bindings(a, out);
             collect_value_expr_bindings(b, out);
         }
-        ValueExpr::Scale { expr: inner, .. } | ValueExpr::DivConst { expr: inner, .. } => {
+        ValueExpr::Scale { expr: inner, .. } | ValueExpr::UnaryMath { expr: inner, .. } => {
             collect_value_expr_bindings(inner, out);
         }
         ValueExpr::Conditional {

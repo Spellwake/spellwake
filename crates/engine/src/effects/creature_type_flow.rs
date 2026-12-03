@@ -885,11 +885,7 @@ impl EffectWindow {
                     step_override,
                 )?
                 .times(factor)),
-            ValueExpr::DivConst {
-                expr,
-                divisor,
-                round_up,
-            } => {
+            ValueExpr::UnaryMath { expr, op } => {
                 let value = self.resolve_value_expr_with_source_and_step(
                     controller,
                     expr,
@@ -897,19 +893,7 @@ impl EffectWindow {
                     explicit_source,
                     step_override,
                 )?;
-                let d = usize::from(divisor.get());
-                if d == 2 {
-                    Ok(if *round_up {
-                        value.nonnegative_half_rounded_up()
-                    } else {
-                        value.nonnegative_half_rounded_down()
-                    })
-                } else if let Some(n) = value.to_usize() {
-                    let result = if *round_up { n.div_ceil(d) } else { n / d };
-                    Ok(RulesInteger::from_usize(result))
-                } else {
-                    Err(EffectError::InconsistentProgram)
-                }
+                op.evaluate(value).ok_or(EffectError::InconsistentProgram)
             }
             ValueExpr::Add(a, b) => {
                 let lhs = self.resolve_value_expr_with_source_and_step(

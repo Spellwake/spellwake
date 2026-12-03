@@ -1070,6 +1070,46 @@ impl TurnEventQuery {
 }
 
 /// Composable numeric expression unifying effect amounts and resolution-condition operands.
+/// Constant-parameter unary arithmetic operation evaluated by [`ValueExpr::UnaryMath`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnaryMathOp {
+    /// Integer division of a sub-expression by a positive constant (rounding down or up).
+    DivConst { divisor: NonZeroU16, round_up: bool },
+    /// Raise `base` to the evaluated nonnegative integer exponent (`base ^ expr`), returning `0`
+    /// for negative exponents and saturating exponents above `30` to avoid overflow (CR 107.1).
+    PowBase { base: i32 },
+}
+
+impl UnaryMathOp {
+    /// Evaluate this unary arithmetic operation on `value`.
+    #[must_use]
+    pub fn evaluate(self, value: RulesInteger) -> Option<RulesInteger> {
+        match self {
+            Self::DivConst { divisor, round_up } => {
+                let d = usize::from(divisor.get());
+                if d == 2 {
+                    Some(if round_up {
+                        value.nonnegative_half_rounded_up()
+                    } else {
+                        value.nonnegative_half_rounded_down()
+                    })
+                } else {
+                    let n = value.to_usize()?;
+                    let result = if round_up { n.div_ceil(d) } else { n / d };
+                    Some(RulesInteger::from_usize(result))
+                }
+            }
+            Self::PowBase { base } => {
+                let Some(exp) = value.to_usize() else {
+                    return Some(RulesInteger::from(0));
+                };
+                let clamped = u32::try_from(exp.min(30)).unwrap_or(30);
+                Some(RulesInteger::from(i64::from(base).saturating_pow(clamped)))
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValueExpr {
     /// Exact signed integer literal.
@@ -1143,11 +1183,10 @@ pub enum ValueExpr {
         expr: Box<ValueExpr>,
         factor: RulesInteger,
     },
-    /// Integer division of a sub-expression by a positive constant (rounding down or up).
-    DivConst {
+    /// Constant-parameter unary arithmetic operation on a sub-expression.
+    UnaryMath {
         expr: Box<ValueExpr>,
-        divisor: NonZeroU16,
-        round_up: bool,
+        op: UnaryMathOp,
     },
     /// Sum of two sub-expressions.
     Add(Box<ValueExpr>, Box<ValueExpr>),
@@ -1314,13 +1353,27 @@ impl ValueExpr {
         }
     }
 
+    /// Divide this expression by `divisor`, rounding down or up.
+    #[must_use]
+    pub fn div_const(self, divisor: NonZeroU16, round_up: bool) -> Self {
+        Self::UnaryMath {
+            expr: Box::new(self),
+            op: UnaryMathOp::DivConst { divisor, round_up },
+        }
+    }
+
     /// Divide this expression by `divisor`, rounding down.
     #[must_use]
     pub fn div_down(self, divisor: NonZeroU16) -> Self {
-        Self::DivConst {
-            expr: Box::new(self),
-            divisor,
-            round_up: false,
+        self.div_const(divisor, false)
+    }
+
+    /// Raise `base` to the power of this expression (`base ^ self`).
+    #[must_use]
+    pub fn pow_base(base: i32, exp: Self) -> Self {
+        Self::UnaryMath {
+            expr: Box::new(exp),
+            op: UnaryMathOp::PowBase { base },
         }
     }
 
@@ -1417,7 +1470,7 @@ impl ValueExpr {
             | Self::LastActionMatchingCount(filter)
             | Self::Aggregate { filter, .. }
             | Self::ZoneAggregate { filter, .. } => filter.excludes_ability_source(),
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.references_ability_source()
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -1750,7 +1803,7 @@ impl ValueExpr {
                     | EventValueKind::DistinctCardTypesCastThisTurn
                     | EventValueKind::DistinctCardTypesSacrificedThisTurn
             ),
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => expr.is_world_evaluable(),
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => expr.is_world_evaluable(),
             Self::Add(a, b) | Self::Sub(a, b) => a.is_world_evaluable() && b.is_world_evaluable(),
             Self::Conditional {
                 left,
@@ -2107,7 +2160,7 @@ impl ValueExpr {
                 },
                 _ => false,
             },
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.is_trigger_world_evaluable()
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -2182,7 +2235,7 @@ impl ValueExpr {
                 }
                 Ok(())
             }
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_trigger_world_condition(vocabulary)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -2240,7 +2293,7 @@ impl ValueExpr {
                 }
                 Ok(())
             }
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_world_condition(vocabulary)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -2329,7 +2382,7 @@ impl ValueExpr {
                 chooser: Some(p), ..
             } => p.validate_vocabulary(vocabulary),
             Self::TurnEvent(q) => q.validate_vocabulary(vocabulary),
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_vocabulary(vocabulary)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -2524,7 +2577,7 @@ impl ValueExpr {
                     | ResolvingPlayer::TargetOwner
                     | ResolvingPlayer::TargetSpellController
             ),
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => expr.uses_target(),
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => expr.uses_target(),
             Self::Add(a, b) | Self::Sub(a, b) => a.uses_target() || b.uses_target(),
             Self::Conditional {
                 left,
@@ -2916,7 +2969,7 @@ impl ValueExpr {
                 } => Ok(Some(OperandFamily::ExiledCard)),
                 _ => Err(DefinitionError::OperandFamily),
             },
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.required_operand_family(target)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -2969,7 +3022,7 @@ impl ValueExpr {
                     }
                 }
             }
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.rewrite_creature_type(from, to);
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -3061,7 +3114,7 @@ impl ValueExpr {
                 }
                 expr.validate_amount(defined_slots, context, facts, vocabulary)
             }
-            Self::DivConst { expr, .. } => {
+            Self::UnaryMath { expr, .. } => {
                 expr.validate_amount(defined_slots, context, facts, vocabulary)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {
@@ -4306,7 +4359,7 @@ impl ValueExpr {
                 | EventValueKind::TriggerSpellManaSpent
                 | EventValueKind::EnteredKickerX => Ok(()),
             },
-            Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
+            Self::Scale { expr, .. } | Self::UnaryMath { expr, .. } => {
                 expr.validate_condition(context, vocabulary)
             }
             Self::Add(a, b) | Self::Sub(a, b) => {

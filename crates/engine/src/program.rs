@@ -532,7 +532,7 @@ pub use value_expr::{
     MatchObjectRef, ObjectStatKind, OpponentTurnStat, PhaseCheck, PlayerCountMetric,
     PlayerStatExpr, QueryAggregateOp, SourceStateExpr, SourceZoneKind, StatAggregate,
     StickerMetadataQuery, TrackedPlayerStat, TurnEventAggregate, TurnEventMetric, TurnEventQuery,
-    ValueExpr, ValueObjectRef, ValueZone,
+    UnaryMathOp, ValueExpr, ValueObjectRef, ValueZone,
 };
 #[cfg(test)]
 mod cast_trigger_tests;

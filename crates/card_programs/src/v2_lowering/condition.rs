@@ -3720,16 +3720,8 @@ pub(crate) fn lower_resolution_condition(
                 val.clone(),
                 EngineValueExpr::Sub(Box::new(EngineValueExpr::literal(0)), Box::new(val)),
             );
-            let half_up = EngineValueExpr::DivConst {
-                expr: Box::new(abs_val.clone()),
-                divisor: TWO,
-                round_up: true,
-            };
-            let half_down = EngineValueExpr::DivConst {
-                expr: Box::new(abs_val),
-                divisor: TWO,
-                round_up: false,
-            };
+            let half_up = EngineValueExpr::div_const(abs_val.clone(), TWO, true);
+            let half_down = EngineValueExpr::div_const(abs_val, TWO, false);
             Ok(ResolutionCondition {
                 left: half_up,
                 comparison: if *odd {
@@ -4310,9 +4302,32 @@ pub(crate) fn lower_resolution_condition(
             ))
         }
         v2::ConditionExpr::UnlockedDoorsAtLeast {
+            player,
+            min_count,
             different_names: true,
-            ..
-        } => Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5")),
+        } => {
+            let rp = lower_world_resolving_player(*player, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:cond:unsupported-pillar5"))?;
+            let room_filter = EngineObjectFilter::Clause(spellwake_engine::program::ObjectClause {
+                subtypes: spellwake_engine::program::SubtypeFilter::Enchantment(
+                    spellwake_engine::program::EnchantmentSubtype::Room,
+                ),
+                ..spellwake_engine::program::ObjectClause::default()
+            });
+            let query = ObjectQuery::zone(
+                QueryZone::BattlefieldControlledBy(Box::new(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(rp),
+                )),
+                room_filter,
+            );
+            Ok(rc_ge_u16(
+                EngineValueExpr::QueryAggregate {
+                    query: Box::new(query),
+                    op: spellwake_engine::program::QueryAggregateOp::DistinctNames,
+                },
+                u16::from(*min_count),
+            ))
+        }
         v2::ConditionExpr::DidntDiscardCountThisWay {
             player: v2::PlayerRef::You,
             filter,

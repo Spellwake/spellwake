@@ -976,11 +976,11 @@ pub(crate) fn lower_value_expr(
                 .ok()
                 .and_then(NonZeroU16::new)
                 .ok_or(LoweringError::Unsupported("v2:value:invalid-divisor"))?;
-            Ok(EngineValueExpr::DivConst {
-                expr: Box::new(lower_value_expr(inner, ctx)?),
-                divisor: d,
-                round_up: matches!(rounding, ast::Rounding::Up),
-            })
+            Ok(EngineValueExpr::div_const(
+                lower_value_expr(inner, ctx)?,
+                d,
+                matches!(rounding, ast::Rounding::Up),
+            ))
         }
         // --- Stage 4B Pillar 5 ---
         v2::ValueExpr::StartingLifeTotal(player) => {
@@ -1010,13 +1010,11 @@ pub(crate) fn lower_value_expr(
                 Some(v) => v,
                 None => unreachable!(),
             };
-            Ok(EngineValueExpr::DivConst {
-                expr: Box::new(EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(
-                    rp,
-                ))),
-                divisor: TWO,
-                round_up: matches!(rounding, ast::Rounding::Up),
-            })
+            Ok(EngineValueExpr::div_const(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::StartingLife(rp)),
+                TWO,
+                matches!(rounding, ast::Rounding::Up),
+            ))
         }
         v2::ValueExpr::CoinsHeadsCount => {
             Ok(EngineValueExpr::EventValue(EventValueKind::CoinFlipsWon))
@@ -1563,11 +1561,7 @@ pub(crate) fn lower_value_expr(
                 if count == 1 {
                     Ok(base)
                 } else if let Some(divisor) = NonZeroU16::new(count) {
-                    Ok(EngineValueExpr::DivConst {
-                        expr: Box::new(base),
-                        divisor,
-                        round_up: false,
-                    })
+                    Ok(EngineValueExpr::div_const(base, divisor, false))
                 } else {
                     Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
                 }
@@ -2021,7 +2015,8 @@ pub(crate) fn lower_value_expr(
             {
                 return Ok(EngineValueExpr::literal(RulesInteger::from(val)));
             }
-            Err(LoweringError::Unsupported("v2:stage4c:value"))
+            let exp_expr = lower_value_expr(exp, ctx)?;
+            Ok(EngineValueExpr::pow_base(*base, exp_expr))
         }
         v2::ValueExpr::PlayerStatDifferenceFromMax { player, stat } => {
             let rp = lower_world_resolving_player(*player, ctx)?;

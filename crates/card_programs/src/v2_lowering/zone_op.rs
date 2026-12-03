@@ -3903,9 +3903,22 @@ fn build_source_and_selection(
     let source = build_source_query(subject, from, except, acc, ctx)?;
 
     let Some(cs) = eff_count else {
+        let selection = if is_singular_compound_hand_or_object_choice(subject) {
+            let chooser = atoms::lower_player_ref(actor, acc, ctx)?;
+            ZoneSelection::Prompt {
+                chooser,
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                category: ChoiceCategory::Generic,
+                hidden: false,
+            }
+        } else {
+            ZoneSelection::All
+        };
         return Ok(BuiltZoneSource {
             source,
-            selection: ZoneSelection::All,
+            selection,
             prior_source_binding: None,
             is_one_of_them: false,
             max_total_power: None,
@@ -6746,6 +6759,37 @@ fn reject_modifiers(modifiers: &v2::EntryModifiers, code: &'static str) -> Lower
         return Err(LoweringError::Unsupported(code));
     }
     Ok(())
+}
+
+fn is_singular_compound_hand_or_object_choice(subject: &v2::SubjectRef) -> bool {
+    let v2::SubjectRef::Compound(parts) = subject else {
+        return false;
+    };
+    if parts.len() != 2 {
+        return false;
+    }
+    let is_hand_group = |s: &v2::SubjectRef| {
+        matches!(
+            s,
+            v2::SubjectRef::Group(f)
+                if f.any_card
+                    && f.zones.len() == 1
+                    && f.zones[0].zone == v2::ZoneKind::Hand
+        )
+    };
+    let is_single_anaphora = |s: &v2::SubjectRef| {
+        matches!(
+            s,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::SameTarget
+                    | v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+            )
+        )
+    };
+    (is_hand_group(&parts[0]) && is_single_anaphora(&parts[1]))
+        || (is_hand_group(&parts[1]) && is_single_anaphora(&parts[0]))
 }
 
 fn is_plain_generic_card_filter(filter: &v2::ObjectFilter) -> bool {
