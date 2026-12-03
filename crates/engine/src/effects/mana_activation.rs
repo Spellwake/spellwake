@@ -324,11 +324,23 @@ impl EffectWindow {
             if recipient.is_some() {
                 return Err(EffectError::InvalidCastResource);
             }
-            if payment.is_some() || bundle.is_some() || !restricted.is_empty() {
+            if bundle.is_some() {
                 return Err(EffectError::InvalidManaPayment(
                     ManaPaymentError::WrongTotal,
                 ));
             }
+            let sac_spend = if let Some(ref cost) = mana_cost {
+                self.prepare_restricted_mana_payment(cost, payment, actor, restricted, |rule| {
+                    self.restriction_allows_ability(rule, current, cost, false, None)
+                })?
+            } else {
+                if payment.is_some() || !restricted.is_empty() {
+                    return Err(EffectError::InvalidManaPayment(
+                        ManaPaymentError::WrongTotal,
+                    ));
+                }
+                Vec::new()
+            };
             return match sac_cost {
                 ManaSacrificeCost::Source { tap } => {
                     if cost_objects.is_some_and(|objects| !objects.is_empty()) {
@@ -350,6 +362,9 @@ impl EffectWindow {
                         discard_hand,
                         current.has_type(CardType::Land),
                         inner,
+                        &sac_spend,
+                        payment,
+                        restricted,
                     )
                 }
                 ManaSacrificeCost::ControlledCreature { tap }
@@ -398,6 +413,9 @@ impl EffectWindow {
                         discard_hand,
                         current.has_type(CardType::Land),
                         resolved_inner,
+                        &sac_spend,
+                        payment,
+                        restricted,
                     )
                 }
             };
@@ -1247,11 +1265,29 @@ impl EffectWindow {
                 .or_insert_with(|| 0.into());
             *lost = lost.plus(&cost_life);
         }
-        let (life_gain, controller_damage) = match side_effect {
-            Some(ManaSideEffect::GainLife(life)) => (Some(life), None),
-            Some(ManaSideEffect::DamageController(damage)) => (None, Some(damage)),
-            None => (None, None),
-        };
+        let mut life_gain = None;
+        let mut controller_damage = None;
+        match side_effect {
+            Some(ManaSideEffect::GainLife(life)) => life_gain = Some(life),
+            Some(ManaSideEffect::DamageController(damage)) => controller_damage = Some(damage),
+            Some(ManaSideEffect::SkipNextUntap) => {
+                next.skip_next_controller_untap.insert(source);
+            }
+            Some(ManaSideEffect::AddCounter { kind, count }) => {
+                if let Some(nz) = std::num::NonZeroU8::new(count) {
+                    next.pay_counter_delta_at_cut(
+                        source,
+                        kind,
+                        crate::activated::CounterCostDelta::Add(nz),
+                        None,
+                        crate::occurrence::EventCause::ManaAbilityCost { source, ability },
+                        None,
+                        &mut append,
+                    )?;
+                }
+            }
+            None => {}
+        }
         match selected {
             ManaOutput::Fixed(produced) => {
                 let total = produced
@@ -1403,6 +1439,51 @@ impl EffectWindow {
                         ManaActivationResult::Complete { production },
                         append,
                     ))
+                }
+                CounterManaYield::SourceCountersChosenColor(counter_kind) => {
+                    let count = next
+                        .characteristics
+                        .permanent_counter_count(source, counter_kind);
+                    if count.is_positive() {
+                        let frame = ManaColorChoice {
+                            revision,
+                            source,
+                            ability,
+                            chooser: actor,
+                            amount: count,
+                            colors: ManaOutput::all_colors(),
+                        };
+                        next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                            frame: frame.clone(),
+                            parent,
+                            controller_damage,
+                            triggered: false,
+                            activation_controller: None,
+                            restriction: resolved_restriction,
+                            sacrificed_source: None,
+                        })));
+                        Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Pending { frame },
+                            append,
+                        ))
+                    } else {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ))
+                    }
                 }
                 CounterManaYield::RemoveChargeForColor | CounterManaYield::RemoveCounter { .. } => {
                     Err(EffectError::InconsistentProgram)

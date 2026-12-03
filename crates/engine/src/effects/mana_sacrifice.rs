@@ -17,6 +17,9 @@ impl EffectWindow {
         discard_hand: bool,
         was_land: bool,
         output: ManaOutput,
+        spend: &[crate::mana::ManaSpend],
+        payment: Option<&crate::mana::ManaPayment>,
+        restricted: &[crate::mana::RestrictedManaSpend],
     ) -> Result<ManaActivationProgress, EffectError> {
         let before = self.rules_snapshot(None)?;
         let window = match (&parent, tap) {
@@ -56,6 +59,16 @@ impl EffectWindow {
         let mut next = self.clone();
         next.revision = revision;
         next.window = window;
+        if !spend.is_empty() || !restricted.is_empty() {
+            next.debit_restricted_mana(actor, restricted)?;
+            next.spend_mana_lots(
+                actor,
+                spend,
+                restricted,
+                payment.map(|allocation| &allocation.from_lots),
+            )?;
+            next.debit_mana(actor, spend);
+        }
         let mut append = RulesJournal::default();
         if tap {
             let after = next

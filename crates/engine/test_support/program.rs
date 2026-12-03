@@ -13675,6 +13675,9 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             CounterManaYield::RemoveCounter { kind, mana_type } => {
                 json!({"tag":"RemoveCounter","kind":format!("{kind:?}"),"mana_type":format!("{mana_type:?}")})
             }
+            CounterManaYield::SourceCountersChosenColor(kind) => {
+                json!({"tag":"SourceCountersChosenColor","kind":format!("{kind:?}")})
+            }
         },
         ManaOutput::TwoColors { distinct: true } => json!({"tag":"TwoDistinctColors"}),
         ManaOutput::TwoColors { distinct: false } => json!({"tag":"TwoColors","distinct":false}),

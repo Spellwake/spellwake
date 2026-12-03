@@ -78454,3 +78454,219 @@ fn wave_b38_thieves_auction_round_robin_exiled_pool_exhaustion() {
     assert_eq!(object(&g, 4).tapped(), Some(true));
     assert_eq!(object(&g, 5).tapped(), Some(true));
 }
+#[test]
+fn qa_manual_w7_thalakos_lowlands_skip_next_untap_is_cr605_mana_ability() {
+    let vocab = test_vocab();
+    let lowlands = compile_card(
+        &vocab,
+        "Thalakos Lowlands",
+        "Land",
+        None,
+        None,
+        "{T}: Add {C}.\n{T}: Add {W} or {U}. This land doesn't untap during your next untap step.",
+    );
+    assert!(
+        lowlands.activated.is_empty(),
+        "Thalakos Lowlands must lower both abilities to CR 605 mana abilities, not stack activated: {:?}",
+        lowlands.activated
+    );
+    assert_eq!(lowlands.mana.len(), 2);
+    let wu_id = lowlands.mana[1].id;
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: lowlands,
+        }],
+        &[],
+        3,
+    );
+    let land_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: land_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(wu_id),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        0,
+        "Thalakos Lowlands colored mana ability must not use the stack (CR 605.3b)"
+    );
+    g = reply(&g, DecisionReply::ManaColor(ManaType::White));
+    assert_eq!(g.execution().mana(ALICE, ManaType::White), 1.into());
+    assert_eq!(object(&g, 1).tapped(), Some(true));
+}
+
+#[test]
+fn qa_manual_w7_strixhaven_stadium_add_point_counter_is_cr605_mana_ability() {
+    let vocab = test_vocab();
+    let stadium = compile_card(
+        &vocab,
+        "Strixhaven Stadium",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "{T}: Add {C}. Put a point counter on this artifact.\nWhenever a creature deals combat damage to you, remove a point counter from this artifact.\nWhenever a creature you control deals combat damage to an opponent, put a point counter on this artifact. Then if it has ten or more point counters on it, remove them all and that player loses the game.",
+    );
+    assert!(
+        stadium.activated.is_empty(),
+        "Strixhaven Stadium mana ability must lower to CR 605 mana, not stack activated: {:?}",
+        stadium.activated
+    );
+    assert_eq!(stadium.mana.len(), 1);
+    let mana_id = stadium.mana[0].id;
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: stadium,
+        }],
+        &[],
+        3,
+    );
+    let stadium_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: stadium_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        0,
+        "Strixhaven Stadium mana ability must resolve immediately without using the stack"
+    );
+    assert_eq!(g.execution().mana(ALICE, ManaType::Colourless), 1.into());
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let chars = eval.get(stadium_id).unwrap();
+    assert!(
+        chars.has_any_counter && !chars.present_counter_kinds.is_empty(),
+        "Strixhaven Stadium must put a point counter on itself when tapped for mana"
+    );
+}
+
+#[test]
+fn qa_manual_w7_empowered_autogenerator_and_astral_cornucopia_cr605_mana_abilities() {
+    let vocab = test_vocab();
+    let autogen = compile_card(
+        &vocab,
+        "Empowered Autogenerator",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "This artifact enters tapped.\n{T}: Put a charge counter on this artifact. Add one mana of any one color for each charge counter on this artifact.",
+    );
+    let cornucopia = compile_card(
+        &vocab,
+        "Astral Cornucopia",
+        "Artifact",
+        Some("{X}{X}{X}"),
+        None,
+        "This artifact enters with X charge counters on it.\n{T}: Choose a color. Add one mana of that color for each charge counter on this artifact.",
+    );
+    assert!(
+        autogen.activated.is_empty() && autogen.mana.len() == 1,
+        "Empowered Autogenerator must lower to a CR 605 mana ability"
+    );
+    assert!(
+        cornucopia.activated.is_empty() && cornucopia.mana.len() == 1,
+        "Astral Cornucopia must lower to a CR 605 mana ability"
+    );
+
+    let mana_id = autogen.mana[0].id;
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: autogen,
+        }],
+        &[],
+        3,
+    );
+    let ag_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: ag_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        0,
+        "Empowered Autogenerator must not use the stack (CR 605.3b)"
+    );
+    // Puts 1 charge counter on itself BEFORE reading charge count -> prompts for 1 colored mana.
+    g = reply(&g, DecisionReply::ManaColor(ManaType::Green));
+    assert_eq!(g.execution().mana(ALICE, ManaType::Green), 1.into());
+}
+
+#[test]
+fn qa_manual_w7_coal_golem_paid_sacrifice_mana_ability_spends_and_produces() {
+    let vocab = test_vocab();
+    let golem = compile_card(
+        &vocab,
+        "Coal Golem",
+        "Artifact Creature \u{2014} Golem",
+        Some("{5}"),
+        Some(("3", "3")),
+        "{3}, Sacrifice this creature: Add {R}{R}{R}.",
+    );
+    assert!(
+        golem.activated.is_empty() && golem.mana.len() == 1,
+        "Coal Golem must lower to a CR 605 mana ability"
+    );
+    let mana_id = golem.mana[0].id;
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: golem,
+        }],
+        &[(ALICE, ManaType::Colourless, 3)],
+        3,
+    );
+    let golem_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateManaWithPayment {
+            source: golem_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]).unwrap(),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        0,
+        "Coal Golem mana ability must resolve immediately without using the stack"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Coal Golem must be sacrificed as part of its mana ability cost"
+    );
+    assert_eq!(g.execution().mana(ALICE, ManaType::Colourless), 0.into());
+    assert_eq!(g.execution().mana(ALICE, ManaType::Red), 3.into());
+}
