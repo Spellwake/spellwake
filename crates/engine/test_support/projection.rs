@@ -2124,6 +2124,7 @@ fn cast_resource(resource: spellwake_engine::mana::CastResource) -> Value {
         CastResource::Improvise(artifact) => json!({"tag":"Improvise","artifact":opaque(artifact)}),
         CastResource::Retrace(card) => json!({"tag":"Retrace","card":opaque(card)}),
         CastResource::Emerge(card) => json!({"tag":"Emerge","card":opaque(card)}),
+        CastResource::Offering(card) => json!({"tag":"Offering","card":opaque(card)}),
         CastResource::Sneak(card) => json!({"tag":"Sneak","card":opaque(card)}),
         CastResource::TapCreatureForSpell(card) => {
             json!({"tag":"TapCreatureForSpell","card":opaque(card)})

@@ -1660,6 +1660,12 @@ impl EffectWindow {
         let mut flash_extra_mana: Option<ManaCost> = None;
         let mut flash_extra_cost_active = false;
         let mut flash = sneak_defender.is_some()
+            || (payment.use_alternative
+                && !via_granted_escape
+                && matches!(
+                    program.conditional_cost,
+                    Some(crate::program::ConditionalCastCost::Offering { .. })
+                ))
             || current_spell.has_keyword(KeywordAbility::Flash)
             || self.spell_has_granted_keyword_in(
                 &current,
@@ -2470,6 +2476,45 @@ impl EffectWindow {
             }
             _ => return Err(EffectError::InvalidCastResource),
         };
+        let mut offering = payment.objects.iter().filter_map(|res| {
+            if let CastResource::Offering(id) = res {
+                Some(*id)
+            } else {
+                None
+            }
+        });
+        let offering_sacrifice = offering.next();
+        let offering_quality = match &current_spell.printed_text.conditional_cost {
+            Some(crate::program::ConditionalCastCost::Offering { quality, .. })
+                if payment.use_alternative && !via_granted_escape =>
+            {
+                Some(*quality)
+            }
+            _ => None,
+        };
+        let offering_discount = match (offering_quality, offering_sacrifice) {
+            (None, None) => None,
+            (Some(quality), Some(id))
+                if offering.next().is_none()
+                    && id != spell
+                    && current.get(id).is_some_and(|s| {
+                        s.zone == ObjectZone::Battlefield
+                            && s.controller == Some(actor)
+                            && match quality {
+                                crate::program::OfferingQuality::Subtype(sub) => {
+                                    s.current_creature_subtypes.contains(&sub)
+                                }
+                                crate::program::OfferingQuality::CardType(ct) => s.has_type(ct),
+                            }
+                    }) =>
+            {
+                let sac_cost = self
+                    .permanent_mana_cost(id)
+                    .ok_or(EffectError::InvalidCastResource)?;
+                Some(sac_cost)
+            }
+            _ => return Err(EffectError::InvalidCastResource),
+        };
         let required_hand_exiles = match &current_spell.printed_text.conditional_cost {
             Some(crate::program::ConditionalCastCost::ExileHandCards { count, .. })
                 if payment.use_alternative && !via_granted_escape =>
@@ -2749,9 +2794,8 @@ impl EffectWindow {
                             .as_ref()
                             .is_some_and(|history| history.lost_life.iter().any(|p| *p != actor))
                 }
-                ConditionalCastCost::Awaken { .. }
-                | ConditionalCastCost::Impending { .. }
-                | ConditionalCastCost::Offering { .. } => true,
+                ConditionalCastCost::Awaken { .. } | ConditionalCastCost::Impending { .. } => true,
+                ConditionalCastCost::Offering { .. } => offering_discount.is_some(),
                 ConditionalCastCost::Harmonize(_) => {
                     from_graveyard || source.zone() == ObjectZone::Hand(actor)
                 }
@@ -3583,6 +3627,9 @@ impl EffectWindow {
         }
         if let Some(discount) = emerge_discount {
             cost.generic = cost.generic.minus(&discount).max(0.into());
+        }
+        if let Some(discount) = offering_discount {
+            cost.reduce_by_mana_cost(&discount);
         }
         for (rule_idx, active) in self.temporary_rules.iter().enumerate() {
             if active.consumed {

@@ -2701,6 +2701,12 @@ pub(crate) fn apply_face_keyword(
             set_conditional_cost(program, ConditionalCastCost::Sneak(mana))
         }
         v2::KeywordKind::Mayhem => {
+            if spec.param.is_none() && program.has_type(CardType::Land) {
+                return set_conditional_cost(
+                    program,
+                    ConditionalCastCost::Mayhem(ManaCost::generic(0.into())),
+                );
+            }
             let variants = extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:mayhem-cost")?;
             if variants.len() == 1 {
                 set_conditional_cost(program, ConditionalCastCost::Mayhem(variants[0].clone()))
@@ -4483,6 +4489,9 @@ pub(crate) fn apply_face_keyword(
             let Some(v2::KeywordParam::Filter(flt)) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:offering-untyped-prefix"));
             };
+            let Some(mana) = program.printed_mana_cost().cloned() else {
+                return Err(LoweringError::Unsupported("v2:kw:offering-no-mana-cost"));
+            };
             if flt.subtypes.len() == 1 {
                 let expected = v2::ObjectFilter {
                     subtypes: flt.subtypes.clone(),
@@ -4494,12 +4503,47 @@ pub(crate) fn apply_face_keyword(
                 let Some(subtype) = ctx.vocab.resolve_label(&flt.subtypes[0]) else {
                     return Err(LoweringError::Unsupported("v2:kw:offering-subtype-unknown"));
                 };
-                let Some(mana) = program.printed_mana_cost().cloned() else {
-                    return Err(LoweringError::Unsupported("v2:kw:offering-no-mana-cost"));
-                };
                 return set_conditional_cost(
                     program,
-                    ConditionalCastCost::Offering { mana, subtype },
+                    ConditionalCastCost::Offering {
+                        mana,
+                        quality: spellwake_engine::program::OfferingQuality::Subtype(subtype),
+                    },
+                );
+            }
+            let type_mask = flt.all_types.union(flt.any_types);
+            let single_card_type = if type_mask == AstCardTypeMask::ARTIFACT {
+                Some(CardType::Artifact)
+            } else if type_mask == AstCardTypeMask::CREATURE {
+                Some(CardType::Creature)
+            } else if type_mask == AstCardTypeMask::ENCHANTMENT {
+                Some(CardType::Enchantment)
+            } else if type_mask == AstCardTypeMask::LAND {
+                Some(CardType::Land)
+            } else if type_mask == AstCardTypeMask::PLANESWALKER {
+                Some(CardType::Planeswalker)
+            } else if type_mask == AstCardTypeMask::BATTLE {
+                Some(CardType::Battle)
+            } else if type_mask == AstCardTypeMask::KINDRED {
+                Some(CardType::Kindred)
+            } else {
+                None
+            };
+            if let Some(card_type) = single_card_type {
+                let expected = v2::ObjectFilter {
+                    all_types: flt.all_types,
+                    any_types: flt.any_types,
+                    ..Default::default()
+                };
+                if *flt.as_ref() != expected {
+                    return Err(LoweringError::Unsupported("v2:kw:offering-filter"));
+                }
+                return set_conditional_cost(
+                    program,
+                    ConditionalCastCost::Offering {
+                        mana,
+                        quality: spellwake_engine::program::OfferingQuality::CardType(card_type),
+                    },
                 );
             }
             Err(LoweringError::Unsupported(

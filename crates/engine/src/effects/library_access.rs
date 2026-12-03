@@ -1270,6 +1270,18 @@ impl EffectWindow {
         }) {
             return Ok(true);
         }
+        if matches!(
+            view.printed_text.conditional_cost,
+            Some(crate::program::ConditionalCastCost::Mayhem(_))
+        ) && self
+            .cast_history
+            .as_ref()
+            .and_then(|history| history.discarded.get(&id))
+            .copied()
+            == Some(actor)
+        {
+            return Ok(true);
+        }
         if self.temporary_rules.iter().any(|active| {
             if active.consumed {
                 return false;
