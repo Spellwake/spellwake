@@ -4032,24 +4032,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
         }
         ValueExpr::TurnEvent(query) => eval_world_turn_event_query(ctx, query),
         ValueExpr::Scale { expr, factor } => eval_world_value_expr(ctx, expr).times(factor),
-        ValueExpr::DivConst {
-            expr,
-            divisor,
-            round_up,
-        } => {
+        ValueExpr::UnaryMath { expr, op } => {
             let value = eval_world_value_expr(ctx, expr);
-            let d = usize::from(divisor.get());
-            if d == 2 {
-                if *round_up {
-                    value.nonnegative_half_rounded_up()
-                } else {
-                    value.nonnegative_half_rounded_down()
-                }
-            } else if let Some(n) = value.to_usize() {
-                RulesInteger::from_usize(if *round_up { n.div_ceil(d) } else { n / d })
-            } else {
-                0.into()
-            }
+            op.evaluate(value).unwrap_or_else(|| 0.into())
         }
         ValueExpr::Add(a, b) => eval_world_value_expr(ctx, a).plus(&eval_world_value_expr(ctx, b)),
         ValueExpr::Sub(a, b) => eval_world_value_expr(ctx, a).minus(&eval_world_value_expr(ctx, b)),
@@ -6750,7 +6735,7 @@ fn expr_can_eval_in_prune(expr: &ValueExpr) -> bool {
         ValueExpr::Devotion(_)
         | ValueExpr::CountAttackingController
         | ValueExpr::DistinctManaValuesInGraveyard(_) => false,
-        ValueExpr::Scale { expr, .. } | ValueExpr::DivConst { expr, .. } => {
+        ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
             expr_can_eval_in_prune(expr)
         }
         ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {

@@ -1096,6 +1096,17 @@ impl EffectWindow {
                         let before = self.rules_snapshot(None)?;
                         let movements = self.move_zone_op_batch(&to_move)?;
                         newly_exiled = movements.iter().map(|m| m.after.id()).collect();
+                        if matches!(delayed_return, Some(DelayedReturnTiming::UntilSourceLeaves)) {
+                            for m in &movements {
+                                if matches!(m.before.zone(), ObjectZone::Hand(_))
+                                    && m.after.zone() == ObjectZone::Exile
+                                {
+                                    self.characteristics
+                                        .linked_exile_return_to_hand
+                                        .insert(m.after.id());
+                                }
+                            }
+                        }
                         moved_pre_ids.extend(movements.iter().map(|m| m.before.id()));
                         moved_ids.extend(newly_exiled.iter().copied());
                         if matches!(

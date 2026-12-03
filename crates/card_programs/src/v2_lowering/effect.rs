@@ -4619,7 +4619,12 @@ fn lower_step_with_target_dispatch(
                     saved_ctx.restore(ctx);
                     return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
                 }
-                extend_shifted_instructions(acc, sub_acc.instructions);
+                if ctx.in_trigger && !ctx.in_loop_player {
+                    *acc = saved_acc;
+                    saved_ctx.restore(ctx);
+                    return lower_one_effect(eff, acc, ctx);
+                }
+                super::ctx::extend_shifted_instructions(acc, sub_acc.instructions);
                 return Ok(());
             }
             Err(LoweringError::Unsupported("v2:target:compound-subject"))
@@ -4654,7 +4659,6 @@ fn lower_step_with_target_dispatch(
             }
         }
     }
-
     let already_fixed_clauses = acc
         .instructions
         .iter()
@@ -32381,7 +32385,7 @@ fn try_lift_per_player_target_loop_with_condition(
         *acc = saved_acc;
         return Ok(false);
     }
-    extend_shifted_instructions(acc, rewritten);
+    super::ctx::extend_shifted_instructions(acc, rewritten);
     ctx.has_object_target = !is_player_slot;
     if !is_player_slot {
         ctx.last_moved_binding = Some(slot_id);
@@ -32556,7 +32560,7 @@ fn try_append_sub_acc_as_multi_slot(
                 return Ok(false);
             }
         }
-        extend_shifted_instructions(acc, sub_acc.instructions);
+        super::ctx::extend_shifted_instructions(acc, sub_acc.instructions);
         return Ok(true);
     }
 
@@ -32624,21 +32628,8 @@ fn try_append_sub_acc_as_multi_slot(
     if acc.register_multi_slot(slot).is_err() {
         return Ok(false);
     }
-    extend_shifted_instructions(acc, rewritten);
+    super::ctx::extend_shifted_instructions(acc, rewritten);
     Ok(true)
-}
-
-/// Append instructions lowered inside an isolated `BodyAcc::new()` onto `acc`,
-/// relocating all internal jump/branch destinations by `acc.instructions.len()`.
-fn extend_shifted_instructions(acc: &mut BodyAcc, mut added: Vec<Instruction>) {
-    if let Ok(delta) = isize::try_from(acc.instructions.len())
-        && delta > 0
-    {
-        for ins in &mut added {
-            ins.shift_jumps(delta, 0);
-        }
-    }
-    acc.instructions.extend(added);
 }
 
 fn rewrite_target_refs_to_binding(
@@ -33192,7 +33183,7 @@ fn rewrite_value_expr_target_refs(
             rewrite_value_expr_target_refs(b, slot, is_player_slot);
         }
         EngineValueExpr::Scale { expr: inner, .. }
-        | EngineValueExpr::DivConst { expr: inner, .. } => {
+        | EngineValueExpr::UnaryMath { expr: inner, .. } => {
             rewrite_value_expr_target_refs(inner, slot, is_player_slot);
         }
         EngineValueExpr::Conditional {

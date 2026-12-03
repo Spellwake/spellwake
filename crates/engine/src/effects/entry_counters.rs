@@ -74,7 +74,7 @@ fn value_expr_uses_damage_pairs(expr: &crate::program::ValueExpr) -> bool {
             | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
             | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. },
         ) => filter_uses_damage_pairs(**filter),
-        ValueExpr::Scale { expr, .. } | ValueExpr::DivConst { expr, .. } => {
+        ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
             value_expr_uses_damage_pairs(expr)
         }
         ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {
@@ -424,7 +424,7 @@ fn value_expr_uses_damage_dealt_by(expr: &crate::program::ValueExpr) -> bool {
     use crate::program::{PlayerStatExpr, ValueExpr};
     match expr {
         ValueExpr::PlayerStat(PlayerStatExpr::DamageDealtThisTurn { .. }) => true,
-        ValueExpr::Scale { expr, .. } | ValueExpr::DivConst { expr, .. } => {
+        ValueExpr::Scale { expr, .. } | ValueExpr::UnaryMath { expr, .. } => {
             value_expr_uses_damage_dealt_by(expr)
         }
         ValueExpr::Add(a, b) | ValueExpr::Sub(a, b) => {

@@ -6554,7 +6554,7 @@ pub(super) fn bind_chosen_player_in_world_expr(expr: &mut EngineValueExpr) {
             _ => {}
         },
         EngineValueExpr::Scale { expr: inner, .. }
-        | EngineValueExpr::DivConst { expr: inner, .. } => {
+        | EngineValueExpr::UnaryMath { expr: inner, .. } => {
             bind_chosen_player_in_world_expr(inner);
         }
         EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) => {
@@ -6879,7 +6879,7 @@ fn bind_attached_host_controller_in_world_expr(expr: &mut EngineValueExpr) {
             bind_attached_host_controller_in_world_expr(b);
         }
         EngineValueExpr::Scale { expr: inner, .. }
-        | EngineValueExpr::DivConst { expr: inner, .. } => {
+        | EngineValueExpr::UnaryMath { expr: inner, .. } => {
             bind_attached_host_controller_in_world_expr(inner);
         }
         EngineValueExpr::Conditional {
@@ -6915,7 +6915,7 @@ fn bind_chosen_number_in_world_expr(expr: &mut EngineValueExpr) {
             bind_chosen_number_in_world_expr(b);
         }
         EngineValueExpr::Scale { expr: inner, .. }
-        | EngineValueExpr::DivConst { expr: inner, .. } => {
+        | EngineValueExpr::UnaryMath { expr: inner, .. } => {
             bind_chosen_number_in_world_expr(inner);
         }
         EngineValueExpr::Conditional {

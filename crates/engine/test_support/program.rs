@@ -39,7 +39,8 @@ use spellwake_engine::{
         ResolvingPlayer, SourceRelation, SpellDefinition, SpellFilter, StackTargetKind,
         StatAggregate, StateThresholdKind, StatusTriggerKind, SubtypeFilter, Supertype, TargetZone,
         TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec,
-        TriggerZone, TriggeredAbility, TriggeredAbilityId, ValueExpr, ValueObjectRef, ValueZone,
+        TriggerZone, TriggeredAbility, TriggeredAbilityId, UnaryMathOp, ValueExpr, ValueObjectRef,
+        ValueZone,
     },
     program::{
         PublicZoneDestination, ZoneActionKind, ZoneActionPredicate, ZoneObjectKind,
@@ -10730,16 +10731,19 @@ pub fn instruction_amount(value: &ValueExpr) -> Value {
             }
             _ => json!({"tag":"Scale","expr":instruction_amount(expr),"factor":factor}),
         },
-        ValueExpr::DivConst {
+        ValueExpr::UnaryMath {
             expr,
-            divisor,
-            round_up: false,
-        } if divisor.get() == 2 => match expr.as_ref() {
-            ValueExpr::Count {
-                zone: ValueZone::Battlefield,
-                filter,
-                controller_scope: None,
-            } => {
+            op: UnaryMathOp::DivConst { divisor, round_up },
+        } => match (round_up, divisor.get(), expr.as_ref()) {
+            (
+                false,
+                2,
+                ValueExpr::Count {
+                    zone: ValueZone::Battlefield,
+                    filter,
+                    controller_scope: None,
+                },
+            ) => {
                 if let ObjectFilter::Clause(c) = filter.as_ref()
                     && let SubtypeFilter::Has(kind) = c.subtypes
                     && **filter == ObjectFilter::any().controlled().with_subtype(kind)
@@ -10751,6 +10755,10 @@ pub fn instruction_amount(value: &ValueExpr) -> Value {
             }
             _ => json!({"tag":"DivConst","expr":instruction_amount(expr),"divisor":divisor.get()}),
         },
+        ValueExpr::UnaryMath {
+            expr,
+            op: UnaryMathOp::PowBase { base },
+        } => json!({"tag":"PowBase","base":base,"exp":instruction_amount(expr)}),
         ValueExpr::Add(a, b) => {
             json!({"tag":"Add","left":instruction_amount(a),"right":instruction_amount(b)})
         }

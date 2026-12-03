@@ -511,6 +511,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) imprinted_cards: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) ability_donors_in_exile: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) linked_exiles: BTreeMap<ObjectId, Vec<ObjectId>>,
+    /// CR 610.3: exiled cards linked via `UntilSourceLeaves` that came from a hand return to hand.
+    pub(crate) linked_exile_return_to_hand: BTreeSet<ObjectId>,
     pub(crate) linked_put_onto_battlefield: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) granted_suspend: BTreeSet<ObjectId>,
     pub(crate) chosen_entry_players: BTreeMap<ObjectId, [crate::priority::SeatId; 2]>,
@@ -800,6 +802,7 @@ impl Default for CharacteristicState {
             imprinted_cards: BTreeMap::new(),
             ability_donors_in_exile: BTreeMap::new(),
             linked_exiles: BTreeMap::new(),
+            linked_exile_return_to_hand: BTreeSet::new(),
             linked_put_onto_battlefield: BTreeMap::new(),
             granted_suspend: BTreeSet::new(),
             chosen_entry_players: BTreeMap::new(),

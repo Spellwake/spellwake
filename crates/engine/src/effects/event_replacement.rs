@@ -2364,26 +2364,10 @@ impl EffectWindow {
             ValueExpr::Scale { expr, factor } => Ok(self
                 .resolve_inline_value_expr_env(rep, expr, event_amount, inline_env)?
                 .times(factor)),
-            ValueExpr::DivConst {
-                expr,
-                divisor,
-                round_up,
-            } => {
+            ValueExpr::UnaryMath { expr, op } => {
                 let value =
                     self.resolve_inline_value_expr_env(rep, expr, event_amount, inline_env)?;
-                let d = usize::from(divisor.get());
-                if d == 2 {
-                    Ok(if *round_up {
-                        value.nonnegative_half_rounded_up()
-                    } else {
-                        value.nonnegative_half_rounded_down()
-                    })
-                } else if let Some(n) = value.to_usize() {
-                    let result = if *round_up { n.div_ceil(d) } else { n / d };
-                    Ok(RulesInteger::from_usize(result))
-                } else {
-                    Err(EffectError::InconsistentProgram)
-                }
+                op.evaluate(value).ok_or(EffectError::InconsistentProgram)
             }
             ValueExpr::Add(a, b) => {
                 let lhs = self.resolve_inline_value_expr_env(rep, a, event_amount, inline_env)?;

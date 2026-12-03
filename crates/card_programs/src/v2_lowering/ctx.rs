@@ -1616,7 +1616,7 @@ fn rewrite_value_expr_target_player_to_loop(expr: &mut EngineValueExpr) -> bool 
             let y = rewrite_value_expr_target_player_to_loop(b);
             x || y
         }
-        EngineValueExpr::Scale { expr, .. } | EngineValueExpr::DivConst { expr, .. } => {
+        EngineValueExpr::Scale { expr, .. } | EngineValueExpr::UnaryMath { expr, .. } => {
             rewrite_value_expr_target_player_to_loop(expr)
         }
         EngineValueExpr::Conditional {
@@ -2649,4 +2649,20 @@ fn rebind_player_sel(sel: &mut PlayerSelector, from: BindingId, to: BindingId) {
         PlayerSelector::Filtered { base, .. } => rebind_player_sel(base, from, to),
         _ => {}
     }
+}
+
+/// Append instructions lowered inside an isolated `BodyAcc::new()` onto `acc`,
+/// relocating all internal jump/branch destinations by `acc.instructions.len()`.
+pub(crate) fn extend_shifted_instructions(
+    acc: &mut BodyAcc,
+    mut added: Vec<spellwake_engine::program::Instruction>,
+) {
+    if let Ok(delta) = isize::try_from(acc.instructions.len())
+        && delta > 0
+    {
+        for ins in &mut added {
+            ins.shift_jumps(delta, 0);
+        }
+    }
+    acc.instructions.extend(added);
 }

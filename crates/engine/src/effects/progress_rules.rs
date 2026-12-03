@@ -5092,7 +5092,7 @@ fn substitute_chosen_x_in_expr(expr: &mut ValueExpr, resolved_x: &RulesInteger) 
         ValueExpr::EventValue(crate::program::EventValueKind::ChosenX) => {
             *expr = ValueExpr::Literal(resolved_x.clone());
         }
-        ValueExpr::Scale { expr: inner, .. } | ValueExpr::DivConst { expr: inner, .. } => {
+        ValueExpr::Scale { expr: inner, .. } | ValueExpr::UnaryMath { expr: inner, .. } => {
             substitute_chosen_x_in_expr(inner, resolved_x);
         }
         ValueExpr::Add(left, right) | ValueExpr::Sub(left, right) => {
