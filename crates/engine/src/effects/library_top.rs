@@ -990,7 +990,9 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
                         | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
-                        | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying => {}
+                        | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying
+                        | crate::characteristics::StaticReplacementAction::FlipTwoCoinsIgnoreOne
+                        | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. } => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             ..
                         } => {

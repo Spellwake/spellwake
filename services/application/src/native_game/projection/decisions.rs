@@ -1343,7 +1343,8 @@ impl Projection<'_, '_> {
                             },
                         )
                     }
-                    DrawReplacementDomain::Collector(seats) => {
+                    DrawReplacementDomain::Collector(seats)
+                    | DrawReplacementDomain::OpponentLibrary(seats) => {
                         let targets = seats
                             .iter()
                             .map(|&seat| self.target(TargetRef::Player(seat)))
@@ -1351,6 +1352,26 @@ impl Projection<'_, '_> {
                         (
                             DecisionKind::OpponentChoice,
                             PlayerDomain::Targets { targets },
+                        )
+                    }
+                    DrawReplacementDomain::RevealOpponentPayLife { card, life_cost } => {
+                        let name = self.revealed_library_card_name(*card)?;
+                        let options = vec![
+                            self.option(
+                                NativeReference::MiracleReveal(true),
+                                format!("Pay {life_cost} life to put {name} into graveyard"),
+                            )?,
+                            self.option(
+                                NativeReference::MiracleReveal(false),
+                                "Let player draw".to_owned(),
+                            )?,
+                        ];
+                        (
+                            DecisionKind::OptionalEffect,
+                            PlayerDomain::Options {
+                                options,
+                                query: None,
+                            },
                         )
                     }
                     DrawReplacementDomain::Bottom(objects) => {
@@ -2530,6 +2551,12 @@ impl Projection<'_, '_> {
                     spellwake_engine::effects::DrawReplacementDomain::Bottom(_) => {
                         "Order the revealed cards from top to bottom on the bottom of your library."
                     }
+                    spellwake_engine::effects::DrawReplacementDomain::OpponentLibrary(_) => {
+                        "Choose an opponent whose library you will exile the top card from."
+                    }
+                    spellwake_engine::effects::DrawReplacementDomain::RevealOpponentPayLife {
+                        ..
+                    } => "Pay life to put the revealed card into its owner's graveyard instead of letting it be drawn.",
                 }
                 .into(),
             ),

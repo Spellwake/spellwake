@@ -699,7 +699,9 @@ pub(super) fn try_parse_extended_post_modifier(
         return Ok(true);
     }
     if ts.eat_phrase(&["they", "exiled", "with"]) && (ts.eat_tilde() || ts.eat_word("it")) {
-        let _ = ts.eat_phrase(&["this", "turn"]);
+        if ts.eat_phrase(&["this", "turn"]) {
+            flt.flags = flt.flags.union(FilterFlags::ENTERED_THIS_TURN);
+        }
         flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
         return Ok(true);
     }

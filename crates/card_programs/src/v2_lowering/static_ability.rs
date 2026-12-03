@@ -14320,7 +14320,7 @@ fn build_visibility_permission(
             }
         }
         v2::VisibilityKind::LookAtExiledWithSelf => {
-            if player == v2::PlayerRef::You {
+            if matches!(player, v2::PlayerRef::You | v2::PlayerRef::EachPlayer) {
                 Ok(CastPermissionRule::LookAtSourceExiledCards)
             } else {
                 Err(LoweringError::Unsupported(
@@ -16285,7 +16285,18 @@ fn lower_play_from_zone_permission(
         && zr.zone == v2::ZoneKind::Exile
         && !top_only
     {
-        let ef = match filter {
+        let mut cleaned_exile = filter.cloned();
+        let mut exiled_this_turn = false;
+        if let Some(ref mut f) = cleaned_exile {
+            if f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) {
+                f.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+            }
+            if f.flags.contains(v2::FilterFlags::ENTERED_THIS_TURN) {
+                f.flags.0 &= !v2::FilterFlags::ENTERED_THIS_TURN.0;
+                exiled_this_turn = true;
+            }
+        }
+        let ef = match cleaned_exile.as_ref() {
             Some(f) => lower_object_filter(f, ctx)?,
             None => ObjectFilter::any(),
         };
@@ -16303,6 +16314,7 @@ fn lower_play_from_zone_permission(
                         own_turn_only: raw_cond.is_some(),
                         spend_mana_as_any_color: any_color,
                         linked_to_source: true,
+                        exiled_this_turn,
                         any_player: true,
                         any_type: any_color,
                         ..Default::default()

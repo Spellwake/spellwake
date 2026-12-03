@@ -94138,3 +94138,751 @@ fn wave_b49_combined_entry_choice_pay_life_multiversal_passage_live_gameplay() {
         "Multiversal Passage must gain chosen basic land type Mountain"
     );
 }
+
+#[test]
+fn wave_a44_coin_flip_replacements_krarks_thumb_and_edgar() {
+    use spellwake_engine::characteristics::{
+        ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
+    };
+
+    let vocab = test_vocab();
+    let thumb_prog = compile_card(
+        &vocab,
+        "Krark's Thumb",
+        "Legendary Artifact",
+        Some("{2}"),
+        None,
+        "If you would flip a coin, instead flip two coins and ignore one.",
+    );
+    // Program sanity audit for Krark's Thumb.
+    assert!(
+        thumb_prog
+            .continuous
+            .iter()
+            .chain(&thumb_prog.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                StaticContinuousAbility::EventReplacement {
+                    event: ReplaceableEvent::FlipCoin { .. },
+                    action: StaticReplacementAction::FlipTwoCoinsIgnoreOne,
+                    ..
+                }
+            )),
+        "Krark's Thumb must lower to ReplaceableEvent::FlipCoin + FlipTwoCoinsIgnoreOne"
+    );
+    assert!(thumb_prog.activated.is_empty());
+    assert!(thumb_prog.mana.is_empty());
+
+    let edgar_prog = compile_card(
+        &vocab,
+        "Edgar, King of Figaro",
+        "Legendary Creature \u{2014} Human Artificer Noble",
+        Some("{4}{U}{U}"),
+        Some(("4", "5")),
+        "When Edgar enters, draw a card for each artifact you control.\nTwo-Headed Coin \u{2014} The first time you flip one or more coins each turn, those coins come up heads and you win those flips.",
+    );
+    // Program sanity audit for Edgar, King of Figaro.
+    assert_eq!(
+        edgar_prog.triggered.len(),
+        1,
+        "Edgar must have its ETB draw trigger"
+    );
+    assert!(
+        edgar_prog
+            .continuous
+            .iter()
+            .chain(&edgar_prog.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                StaticContinuousAbility::EventReplacement {
+                    event: ReplaceableEvent::FlipCoin { .. },
+                    action: StaticReplacementAction::ForceCoinFlipWin {
+                        first_each_turn: true
+                    },
+                    ..
+                }
+            )),
+        "Edgar must lower to ReplaceableEvent::FlipCoin + ForceCoinFlipWin {{ first_each_turn: true }}"
+    );
+
+    // Simple repeatable coin-flip spell: flip a coin; if you win, gain 3 life.
+    let flipper = compile_card(
+        &vocab,
+        "Lucky Charm",
+        "Instant",
+        Some("{1}"),
+        None,
+        "Flip a coin. If you win the flip, you gain 3 life.",
+    );
+
+    // 1. Krark's Thumb: tape [0, 1] -> raw first flip loses, second wins; Thumb keeps the win!
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: thumb_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flipper.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        vec![0, 1, 0, 0],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 2).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        23.into(),
+        "Krark's Thumb must flip two coins [0, 1], ignore the loss, and win the flip (+3 life)"
+    );
+
+    // 2. Edgar, King of Figaro: tape [0, 0, 0, 0] -> all raw flips lose.
+    // First flip this turn MUST win (+3 life); second flip this turn MUST lose (stays 23).
+    let mut g2 = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: edgar_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flipper.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flipper,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 4)],
+        vec![0, 0, 0, 0],
+    );
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g2, 2).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        life(&g2, ALICE),
+        23.into(),
+        "Edgar must force the first coin flip each turn to win (+3 life)"
+    );
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g2, 3).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        life(&g2, ALICE),
+        23.into(),
+        "Edgar must NOT force a second coin flip in the same turn (raw 0 loses, life stays 23)"
+    );
+}
+
+#[test]
+fn wave_a44_uba_mask_exile_drawn_and_per_player_this_turn_play() {
+    use spellwake_engine::characteristics::{
+        CastPermissionRule, StaticContinuousAbility, StaticDrawRule,
+    };
+
+    let vocab = test_vocab();
+    let uba_mask = compile_card(
+        &vocab,
+        "Uba Mask",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "If a player would draw a card, that player exiles that card face up instead.\nEach player may play lands and cast spells from among cards they exiled with this artifact this turn.",
+    );
+    // Program sanity audit for Uba Mask.
+    assert!(
+        uba_mask
+            .continuous
+            .iter()
+            .chain(&uba_mask.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                StaticContinuousAbility::DrawRule {
+                    rule: StaticDrawRule::ExileDrawn {
+                        from_opponent_library: false,
+                        face_down: false,
+                        ..
+                    },
+                    ..
+                }
+            )),
+        "Uba Mask must lower to StaticDrawRule::ExileDrawn {{ from_opponent_library: false, face_down: false }}"
+    );
+    assert!(
+        uba_mask
+            .continuous
+            .iter()
+            .chain(&uba_mask.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                StaticContinuousAbility::CastPermission {
+                    permission: CastPermissionRule::ZoneCastExt(spec),
+                    ..
+                } if spec.linked_to_source && spec.exiled_this_turn && spec.any_player && spec.lands_allowed
+            )),
+        "Uba Mask must grant per-player linked exiled_this_turn play permission including lands"
+    );
+
+    let draw_spell = compile_card(
+        &vocab,
+        "Cantrip Test",
+        "Sorcery",
+        Some("{1}"),
+        None,
+        "Draw a card.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: uba_mask,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: draw_spell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+
+    // Alice casts draw spell -> Uba Mask replaces the draw with exiling Forest face up!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 2).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Exile,
+        "Uba Mask must exile the drawn card instead of putting it into hand"
+    );
+    assert_eq!(
+        g.execution().face_down_exile_viewer(object(&g, 3).id()),
+        None,
+        "Uba Mask must exile the card face up"
+    );
+
+    // Alice can play the Forest she exiled with Uba Mask this turn!
+    let exiled_forest = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::PlayLand {
+            land: exiled_forest,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Alice must be able to play a land she exiled with Uba Mask this turn"
+    );
+}
+
+#[test]
+fn wave_a44_shared_fate_exile_opponent_library_face_down_and_play() {
+    use spellwake_engine::characteristics::{
+        CastPermissionRule, StaticContinuousAbility, StaticDrawRule,
+    };
+
+    let vocab = test_vocab();
+    let shared_fate = compile_card(
+        &vocab,
+        "Shared Fate",
+        "Enchantment",
+        Some("{4}{U}"),
+        None,
+        "If a player would draw a card, that player exiles the top card of one of their opponents' libraries face down instead.\nEach player may look at cards they exiled with this enchantment, and they may play lands and cast spells from among those cards.",
+    );
+    // Program sanity audit for Shared Fate.
+    assert!(
+        shared_fate
+            .continuous
+            .iter()
+            .chain(&shared_fate.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                StaticContinuousAbility::DrawRule {
+                    rule: StaticDrawRule::ExileDrawn {
+                        from_opponent_library: true,
+                        face_down: true,
+                        ..
+                    },
+                    ..
+                }
+            )),
+        "Shared Fate must lower to StaticDrawRule::ExileDrawn {{ from_opponent_library: true, face_down: true }}"
+    );
+    assert!(
+        shared_fate
+            .continuous
+            .iter()
+            .chain(&shared_fate.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                StaticContinuousAbility::CastPermission {
+                    permission: CastPermissionRule::ZoneCastExt(spec),
+                    ..
+                } if spec.linked_to_source && !spec.exiled_this_turn && spec.any_player && spec.lands_allowed
+            )),
+        "Shared Fate must grant persistent per-player linked exile play permission"
+    );
+
+    let draw_spell = compile_card(
+        &vocab,
+        "Cantrip Test",
+        "Sorcery",
+        Some("{1}"),
+        None,
+        "Draw a card.",
+    );
+    let bob_bolt = compile_card(
+        &vocab,
+        "Healing Boon",
+        "Instant",
+        Some("{1}"),
+        None,
+        "You gain 4 life.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: shared_fate,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: draw_spell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bob_bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3)],
+    );
+
+    // Alice draws -> Shared Fate exiles top of Bob's library face down for Alice.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 2).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let exiled_id = object(&g, 3).id();
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Exile,
+        "Shared Fate must exile the top card of Bob's library"
+    );
+    assert_eq!(
+        g.execution().face_down_exile_viewer(exiled_id),
+        Some(ALICE),
+        "Shared Fate must exile the card face down and allow only the exiling player (Alice) to look at it"
+    );
+
+    // Alice can cast Bob's exiled spell from exile!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: exiled_id,
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, ALICE),
+        24.into(),
+        "Alice must be able to cast the spell she exiled from Bob's library via Shared Fate"
+    );
+}
+
+#[test]
+fn wave_a44_parallel_thoughts_exile_pile_and_optional_draw() {
+    use spellwake_engine::characteristics::{StaticContinuousAbility, StaticDrawRule};
+    use spellwake_engine::effects::OptionalEffectChoice;
+
+    let vocab = test_vocab();
+    let parallel = compile_card(
+        &vocab,
+        "Parallel Thoughts",
+        "Enchantment",
+        Some("{3}{U}{U}"),
+        None,
+        "When this enchantment enters, search your library for seven cards, exile them in a face-down pile, and shuffle that pile. Then shuffle your library.\nIf you would draw a card, you may instead put the top card of the pile you exiled into your hand.",
+    );
+    // Program sanity audit for Parallel Thoughts.
+    assert_eq!(
+        parallel.triggered.len(),
+        1,
+        "Parallel Thoughts must have its ETB search-and-exile trigger"
+    );
+    assert!(
+        parallel
+            .continuous
+            .iter()
+            .chain(&parallel.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                StaticContinuousAbility::DrawRule {
+                    rule: StaticDrawRule::DrawFromExiledPile { .. },
+                    ..
+                }
+            )),
+        "Parallel Thoughts must lower to StaticDrawRule::DrawFromExiledPile"
+    );
+
+    let draw_spell = compile_card(
+        &vocab,
+        "Draw Two Test",
+        "Sorcery",
+        Some("{1}"),
+        None,
+        "Draw two cards.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: parallel,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: draw_spell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2), (ALICE, ManaType::Colourless, 5)],
+        vec![0, 0, 0, 0, 0, 0, 0, 0],
+    );
+
+    // Cast Parallel Thoughts; ETB triggers and prompts library search.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Blue, 2), (ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g); // enchantment enters, ETB trigger goes on stack
+    g = resolve_top(&g); // ETB trigger begins library search
+
+    // Choose CardId(3) for the exiled face-down pile (leaving CardId(4) in library).
+    let card3_id = object(&g, 3).id();
+    g = reply(
+        &g,
+        DecisionReply::LibraryTop(LibraryTopReply::SearchWithEntryColors {
+            selected: vec![card3_id],
+            colors: vec![],
+        }),
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Exile,
+        "Searched card must be exiled in Parallel Thoughts' pile"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Library(ALICE),
+        "Unchosen card must remain in Alice's library"
+    );
+
+    // Cast Draw Two Test:
+    // Draw #1: Choose Take -> puts CardId(3) from exiled pile into hand!
+    // Draw #2: Choose Decline -> draws CardId(4) normally from library!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 2).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::OptionalEffect(_))
+        ),
+        "Parallel Thoughts must prompt Alice to optionally put the top card of the exiled pile into hand"
+    );
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "Taking Parallel Thoughts' replacement must put the exiled pile card into Alice's hand"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Library(ALICE),
+        "Library card must not yet be drawn after replacing draw #1"
+    );
+
+    // Draw #2 prompts again -> Decline -> draws CardId(4) from library.
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::OptionalEffect(_))
+        ),
+        "Parallel Thoughts must prompt on draw #2 as well"
+    );
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "Declining Parallel Thoughts' replacement must draw normally from library"
+    );
+}
+
+#[test]
+fn wave_a44_zurs_weirding_reveal_and_opponent_pay_life() {
+    use spellwake_engine::characteristics::{StaticContinuousAbility, StaticDrawRule};
+    use spellwake_engine::effects::{DrawReplacementChoice, DrawReplacementDomain};
+
+    let vocab = test_vocab();
+    let weirding = compile_card(
+        &vocab,
+        "Zur's Weirding",
+        "Enchantment",
+        Some("{3}{U}"),
+        None,
+        "Players play with their hands revealed.\nIf a player would draw a card, they reveal it instead. Then any other player may pay 2 life. If a player does, put that card into its owner's graveyard. Otherwise, that player draws a card.",
+    );
+    // Program sanity audit for Zur's Weirding.
+    assert!(
+        weirding
+            .continuous
+            .iter()
+            .chain(&weirding.additional_battlefield_abilities)
+            .any(|ab| matches!(
+                ab,
+                StaticContinuousAbility::DrawRule {
+                    rule: StaticDrawRule::RevealOptionalOpponentPayLife { life_cost: 2, .. },
+                    ..
+                }
+            )),
+        "Zur's Weirding must lower to StaticDrawRule::RevealOptionalOpponentPayLife {{ life_cost: 2 }}"
+    );
+
+    let draw_two = compile_card(
+        &vocab,
+        "Draw Two Test",
+        "Sorcery",
+        Some("{1}"),
+        None,
+        "Draw two cards.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: weirding,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: draw_two,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+
+    // Alice casts Draw Two Test.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 2).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Draw #1: Bob is prompted with RevealOpponentPayLife { life_cost: 2 }.
+    let frame1 = g
+        .pending_decision()
+        .expect("Zur's Weirding must prompt Bob on draw #1");
+    assert_eq!(frame1.chooser(), BOB);
+    assert!(
+        matches!(
+            frame1.frame(),
+            RuleFrame::DrawReplacement(df)
+                if matches!(df.domain, DrawReplacementDomain::RevealOpponentPayLife { life_cost: 2, .. })
+        ),
+        "Zur's Weirding must prompt DrawReplacementDomain::RevealOpponentPayLife"
+    );
+
+    // Bob pays 2 life -> top card (CardId(4), seeded last via LibraryTop) goes to Alice's graveyard and Bob drops to 18 life!
+    g = reply(
+        &g,
+        DecisionReply::DrawReplacement(DrawReplacementChoice::PayLifeToMill(true)),
+    );
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Paying for Zur's Weirding must cost Bob 2 life"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "When Bob pays 2 life, the revealed top card must be put into its owner's graveyard"
+    );
+
+    // Draw #2: Bob is prompted again -> Bob declines -> Alice draws CardId(3) normally!
+    assert_eq!(
+        g.pending_decision().map(|d| d.chooser()),
+        Some(BOB),
+        "Zur's Weirding must prompt Bob on draw #2"
+    );
+    g = reply(
+        &g,
+        DecisionReply::DrawReplacement(DrawReplacementChoice::PayLifeToMill(false)),
+    );
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Declining Zur's Weirding must not cost Bob life"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "When no other player pays life, Alice must draw the card normally"
+    );
+}

@@ -616,6 +616,15 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
         .keywords
         .iter()
         .any(|k| k.kind == v2::KeywordKind::Hideaway)
+        || face.replacements.iter().any(|r| {
+            matches!(
+                r,
+                v2::Replacement::PlayerRule {
+                    rule: v2::PlayerReplacementKind::DrawFromExiledPile,
+                    ..
+                }
+            )
+        })
     {
         return true;
     }

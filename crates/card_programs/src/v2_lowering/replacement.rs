@@ -6732,9 +6732,17 @@ fn lower_player_replacement_static(
                 "v2:replacement-split-draw-player",
             )),
         },
-        v2::PlayerReplacementKind::ExileDrawnCardsFaceUp => Err(LoweringError::Unsupported(
-            "v2:replacement-exile-drawn-face-up",
-        )),
+        v2::PlayerReplacementKind::ExileDrawnCardsFaceUp => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::DrawRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDrawRule::ExileDrawn {
+                    player: affected,
+                    from_opponent_library: false,
+                    face_down: false,
+                },
+            })
+        }
         v2::PlayerReplacementKind::DrawExceptFirstInstead { instead } => {
             let affected = lower_world_affected_players(player, ctx)?;
             let (optional, body_slice): (bool, &[v2::Effect]) = match instead.as_slice() {
@@ -6830,15 +6838,38 @@ fn lower_player_replacement_static(
                 },
             })
         }
-        v2::PlayerReplacementKind::FlipTwoCoinsIgnoreOne => Err(LoweringError::Unsupported(
-            "v2:replacement-flip-two-coins-ignore-one",
-        )),
-        v2::PlayerReplacementKind::FirstCoinFlipHeads { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-first-coin-flip-heads",
-        )),
-        v2::PlayerReplacementKind::DrawFromExiledPile => Err(LoweringError::Unsupported(
-            "v2:replacement-draw-from-exiled-pile",
-        )),
+        v2::PlayerReplacementKind::FlipTwoCoinsIgnoreOne => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::FlipCoin { player: affected },
+                condition: None,
+                action: StaticReplacementAction::FlipTwoCoinsIgnoreOne,
+            })
+        }
+        v2::PlayerReplacementKind::FirstCoinFlipHeads { win_flips } => {
+            if !*win_flips {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-first-coin-flip-heads",
+                ));
+            }
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::FlipCoin { player: affected },
+                condition: None,
+                action: StaticReplacementAction::ForceCoinFlipWin {
+                    first_each_turn: true,
+                },
+            })
+        }
+        v2::PlayerReplacementKind::DrawFromExiledPile => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::DrawRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDrawRule::DrawFromExiledPile { player: affected },
+            })
+        }
         v2::PlayerReplacementKind::LearnInstead(_) => {
             Err(LoweringError::Unsupported("v2:replacement-learn-instead"))
         }
@@ -6872,12 +6903,50 @@ fn lower_player_replacement_static(
         v2::PlayerReplacementKind::PoisonCapOnePerTurn => Err(LoweringError::Unsupported(
             "v2:replacement-poison-cap-one-per-turn",
         )),
-        v2::PlayerReplacementKind::DrawRevealOptionalPayDiscard { .. } => Err(
-            LoweringError::Unsupported("v2:replacement-draw-reveal-optional-pay-discard"),
-        ),
-        v2::PlayerReplacementKind::DrawExileOpponentLibraryFaceDown => Err(
-            LoweringError::Unsupported("v2:replacement-draw-exile-opponent-library-face-down"),
-        ),
+        v2::PlayerReplacementKind::DrawRevealOptionalPayDiscard {
+            cost,
+            otherwise_draw,
+        } => {
+            if !*otherwise_draw {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-draw-reveal-optional-pay-discard",
+                ));
+            }
+            let v2::Cost::PayLife(v2::ValueExpr::Const(life)) = cost.as_ref() else {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-draw-reveal-optional-pay-discard",
+                ));
+            };
+            let Ok(life_cost) = u8::try_from(*life) else {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-draw-reveal-optional-pay-discard",
+                ));
+            };
+            if life_cost == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-draw-reveal-optional-pay-discard",
+                ));
+            }
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::DrawRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDrawRule::RevealOptionalOpponentPayLife {
+                    player: affected,
+                    life_cost,
+                },
+            })
+        }
+        v2::PlayerReplacementKind::DrawExileOpponentLibraryFaceDown => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::DrawRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDrawRule::ExileDrawn {
+                    player: affected,
+                    from_opponent_library: true,
+                    face_down: true,
+                },
+            })
+        }
         v2::PlayerReplacementKind::CopySpellPlusOne { .. } => {
             let affected = lower_world_affected_players(player, ctx)?;
             Ok(StaticContinuousAbility::EventReplacement {

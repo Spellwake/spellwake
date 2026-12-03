@@ -95,6 +95,20 @@ impl EffectWindow {
                 .is_some_and(|list| list.contains(&card))
     }
 
+    pub(super) fn is_linked_exile_of_for_player(
+        &self,
+        source: ObjectId,
+        card: ObjectId,
+        actor: SeatId,
+    ) -> bool {
+        self.is_linked_exile_of(source, card)
+            && self
+                .characteristics
+                .linked_exile_actors
+                .get(&card)
+                .is_none_or(|&exiler| exiler == actor)
+    }
+
     /// Evaluate live library-top permissions against the current characteristic cut.
     /// Only the exact current top card can be disclosed or played.
     pub fn library_top_access(
@@ -687,7 +701,7 @@ impl EffectWindow {
             if !spec.lands_allowed
                 || spec.plot_from_zone
                 || spec.grant_plot_equal_to_mana_cost
-                || rule_ctrl != actor
+                || (!spec.any_player && rule_ctrl != actor)
             {
                 return;
             }
@@ -728,7 +742,8 @@ impl EffectWindow {
                 return;
             }
             if spec.linked_to_source
-                && !rule_source.is_some_and(|src_obj| self.is_linked_exile_of(src_obj, id))
+                && !rule_source
+                    .is_some_and(|src_obj| self.is_linked_exile_of_for_player(src_obj, id, actor))
             {
                 return;
             }
@@ -974,8 +989,9 @@ impl EffectWindow {
         for permanent in current
             .objects
             .values()
-            .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
+            .filter(|p| p.zone == ObjectZone::Battlefield)
         {
+            let controlled_by_actor = permanent.controller == Some(actor);
             for ab in permanent
                 .printed_text
                 .continuous
@@ -1000,7 +1016,7 @@ impl EffectWindow {
                                 free,
                                 any_color,
                             },
-                    } => Some((
+                    } if controlled_by_actor => Some((
                         *id,
                         **filter,
                         *linked_to_source,
@@ -1023,7 +1039,7 @@ impl EffectWindow {
                                 own_turn_only,
                                 ..
                             },
-                    } => Some((
+                    } if controlled_by_actor => Some((
                         *id,
                         **filter,
                         *linked_to_source,
@@ -1037,9 +1053,10 @@ impl EffectWindow {
                     crate::characteristics::StaticContinuousAbility::CastPermission {
                         id,
                         permission: crate::characteristics::CastPermissionRule::ZoneCastExt(spec),
-                    } if spec
-                        .zones
-                        .contains(&crate::characteristics::CastPermissionZone::Exile) =>
+                    } if (controlled_by_actor || spec.any_player)
+                        && spec
+                            .zones
+                            .contains(&crate::characteristics::CastPermissionZone::Exile) =>
                     {
                         Some((
                             *id,
@@ -1072,7 +1089,9 @@ impl EffectWindow {
                 if own_turn_only && self.window.active_player() != actor {
                     continue;
                 }
-                if linked_to_source && !self.is_linked_exile_of(permanent.object, spell) {
+                if linked_to_source
+                    && !self.is_linked_exile_of_for_player(permanent.object, spell, actor)
+                {
                     continue;
                 }
                 if exiled_this_turn && spell < self.turn_start_incarnation {
