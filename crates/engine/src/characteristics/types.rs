@@ -1225,6 +1225,15 @@ impl ResolvedPart {
     }
 }
 // Embeds `Copy` `BlockingRestriction` inline to match `ResolvedPart` without extra boxing.
+/// Resolution-time dynamic protection quality (CR 702.16, 613.1f).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DynamicProtectionKind {
+    /// Protection from each opponent of the resolving controller.
+    EachOpponent,
+    /// Protection from each color of the object(s) resolved by `query` at resolution time.
+    ColorsOf(Box<crate::toolbox::ObjectQuery>),
+}
+
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolvedPartSpec {
@@ -1279,8 +1288,8 @@ pub enum ResolvedPartSpec {
     GrantStatic(Box<StaticContinuousAbility>),
     /// Layer 6 effect granting a zone-change replacement ability to affected permanents (CR 613.1f).
     GrantZoneReplacement(Box<crate::program::ZoneReplacementAbility>),
-    /// Layer 6 protection from each opponent of the resolving controller.
-    ProtectionFromEachOpponent,
+    /// Layer 6 dynamic protection resolved at effect resolution time (CR 702.16, 613.1f).
+    DynamicProtection(DynamicProtectionKind),
     /// Layer 6 targeting restriction preventing spells/abilities of `ColorMask` from targeting affected permanents.
     CannotBeTargetedByColors(crate::program::ColorMask),
     /// Layer 6 targeting restriction preventing spells (but not abilities) of `ColorMask` from targeting affected permanents.
@@ -1333,7 +1342,7 @@ impl ResolvedPartSpec {
             | Self::CombatDeclarationTax(_)
             | Self::GrantStatic(_)
             | Self::GrantZoneReplacement(_)
-            | Self::ProtectionFromEachOpponent
+            | Self::DynamicProtection(_)
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
             | Self::MustBlockSubject(_)
@@ -2389,6 +2398,13 @@ impl ResolvedPartsSpec {
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
             }
+            if let ResolvedPartSpec::DynamicProtection(DynamicProtectionKind::ColorsOf(query)) =
+                part
+            {
+                query
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+            }
             if let ResolvedPartSpec::GrantActivated(ability)
             | ResolvedPartSpec::GrantActivatedRestricted { ability, .. }
             | ResolvedPartSpec::GrantLoyalty { ability, .. } = part
@@ -2602,12 +2618,14 @@ impl ResolvedPartsSpec {
                             },
                         })
                     }
-                    ResolvedPartSpec::ProtectionFromEachOpponent => {
+                    ResolvedPartSpec::DynamicProtection(kind) => {
                         let mut ab = AbilityChange::default();
-                        for &opp in opponents {
-                            ab.granted_keywords.insert(KeywordAbility::ProtectionFrom(
-                                ProtectionFromQuality::Player(opp),
-                            ));
+                        if matches!(kind, DynamicProtectionKind::EachOpponent) {
+                            for &opp in opponents {
+                                ab.granted_keywords.insert(KeywordAbility::ProtectionFrom(
+                                    ProtectionFromQuality::Player(opp),
+                                ));
+                            }
                         }
                         ResolvedPart::Abilities(ab)
                     }

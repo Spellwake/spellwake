@@ -1159,6 +1159,14 @@ impl EffectWindow {
                             if !linked.contains(&exiled_id) {
                                 linked.push(exiled_id);
                             }
+                            if !matches!(
+                                delayed_return,
+                                Some(DelayedReturnTiming::UntilSourceLeaves)
+                            ) {
+                                self.characteristics
+                                    .linked_exile_no_auto_return
+                                    .insert(exiled_id);
+                            }
                             self.object_tags.set(
                                 exiled_id,
                                 TagKey::LinkedSource(src),

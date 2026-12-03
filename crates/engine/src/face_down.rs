@@ -24,8 +24,9 @@ pub enum FaceUpAbility {
         mana: ManaCost,
         extra_costs: Vec<crate::activated::ExtraActivationCost>,
     },
-    /// CR 702.37 Morph with variable `{X}` in its morph cost (e.g. `{X}{X}{R}`, `{X}{B}{B}`).
-    MorphVariableX {
+    /// CR 702.37 / 702.168 Morph or Disguise with variable `{X}` in its turn-face-up cost.
+    VariableX {
+        kind: FaceDownKind,
         mana: ManaCost,
         x_count: u8,
     },
@@ -34,11 +35,11 @@ impl FaceUpAbility {
     /// Public face-down characteristics granted by this ability.
     pub fn kind(&self) -> FaceDownKind {
         match self {
-            Self::Morph(_)
-            | Self::Megamorph(_)
-            | Self::MorphWithExtra { .. }
-            | Self::MorphVariableX { .. } => FaceDownKind::Morph,
+            Self::Morph(_) | Self::Megamorph(_) | Self::MorphWithExtra { .. } => {
+                FaceDownKind::Morph
+            }
             Self::Disguise(_) => FaceDownKind::Disguise,
+            Self::VariableX { kind, .. } => *kind,
         }
     }
     /// Printed mana payment for the turn-face-up special action.
@@ -48,7 +49,7 @@ impl FaceUpAbility {
             | Self::Megamorph(cost)
             | Self::Disguise(cost)
             | Self::MorphWithExtra { mana: cost, .. }
-            | Self::MorphVariableX { mana: cost, .. } => cost,
+            | Self::VariableX { mana: cost, .. } => cost,
         }
     }
     /// Composable non-mana costs paid alongside mana when turning face up.
@@ -56,10 +57,7 @@ impl FaceUpAbility {
     pub fn extra_costs(&self) -> &[crate::activated::ExtraActivationCost] {
         match self {
             Self::MorphWithExtra { extra_costs, .. } => extra_costs,
-            Self::Morph(_)
-            | Self::Megamorph(_)
-            | Self::Disguise(_)
-            | Self::MorphVariableX { .. } => &[],
+            Self::Morph(_) | Self::Megamorph(_) | Self::Disguise(_) | Self::VariableX { .. } => &[],
         }
     }
 }

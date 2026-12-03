@@ -1056,14 +1056,22 @@ pub(super) fn object_has_keyword_tag(
                 FaceUpAbility::Morph(_)
                     | FaceUpAbility::Megamorph(_)
                     | FaceUpAbility::MorphWithExtra { .. }
-                    | FaceUpAbility::MorphVariableX { .. }
+                    | FaceUpAbility::VariableX {
+                        kind: crate::face_down::FaceDownKind::Morph,
+                        ..
+                    }
             )
         }),
-        KeywordTag::Disguise => p
-            .printed_text
-            .face_up_abilities
-            .iter()
-            .any(|f| matches!(f, FaceUpAbility::Disguise(_))),
+        KeywordTag::Disguise => p.printed_text.face_up_abilities.iter().any(|f| {
+            matches!(
+                f,
+                FaceUpAbility::Disguise(_)
+                    | FaceUpAbility::VariableX {
+                        kind: crate::face_down::FaceDownKind::Disguise,
+                        ..
+                    }
+            )
+        }),
         KeywordTag::Equip => {
             matches!(
                 p.attachment_kind,

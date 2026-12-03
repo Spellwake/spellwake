@@ -2864,6 +2864,10 @@ impl TriggerState {
         self.triggering_causes.remove(&id)
     }
 
+    pub(crate) fn turned_face_up_chosen_x(&self, id: TriggerInstanceId) -> Option<&RulesInteger> {
+        self.turned_face_up_chosen_x.get(&id)
+    }
+
     pub(crate) fn take_turned_face_up_chosen_x(
         &mut self,
         id: TriggerInstanceId,

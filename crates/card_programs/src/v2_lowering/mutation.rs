@@ -5588,6 +5588,9 @@ fn append_granted_keyword_parts(
             hybrid_symbols: entry.hybrid_symbols,
         });
     }
+    for dyn_prot in granted.dynamic_protections {
+        parts.push(ResolvedPartSpec::DynamicProtection(dyn_prot));
+    }
 }
 
 fn lower_chosen_color_protection_recipients(

@@ -4718,13 +4718,25 @@ impl EffectWindow {
         let mut to_phase_in = Vec::new();
         let mut to_tap_on_phase_in = Vec::new();
         for source in departing_link_sources {
-            if let Some(objects) = self.characteristics.linked_exiles.remove(&source) {
-                for id in objects {
-                    if self.characteristics.linked_exile_return_to_hand.remove(&id) {
+            if let Some(objects) = self.characteristics.linked_exiles.get_mut(&source) {
+                let mut retained = Vec::new();
+                for id in std::mem::take(objects) {
+                    if self
+                        .characteristics
+                        .linked_exile_no_auto_return
+                        .contains(&id)
+                    {
+                        retained.push(id);
+                    } else if self.characteristics.linked_exile_return_to_hand.remove(&id) {
                         linked_to_hand.push(id);
                     } else {
                         linked.push(id);
                     }
+                }
+                if retained.is_empty() {
+                    self.characteristics.linked_exiles.remove(&source);
+                } else {
+                    *objects = retained;
                 }
             }
             if let Some(phased) = self.phased_out_until_source_leaves.remove(&source) {

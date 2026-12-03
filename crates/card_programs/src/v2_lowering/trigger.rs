@@ -549,13 +549,19 @@ fn lower_triggered_ability_with_engine_guards(
     {
         ctx.attached_host_antecedent = true;
     }
-    if !ctx.trigger_has_object_subject
-        && let Some(cond) = effective_spec.intervening_if.as_ref()
-    {
+    if let Some(cond) = effective_spec.intervening_if.as_ref() {
         match cond_sole_object_antecedent(cond) {
-            CondAntecedent::SelfObject => ctx.self_antecedent = true,
-            CondAntecedent::AttachedHost => ctx.attached_host_antecedent = true,
-            CondAntecedent::None | CondAntecedent::Ambiguous => {}
+            CondAntecedent::SelfObject => {
+                if ctx.trigger_has_object_subject {
+                    ctx.last_antecedent_is_source = true;
+                } else {
+                    ctx.self_antecedent = true;
+                }
+            }
+            CondAntecedent::AttachedHost if !ctx.trigger_has_object_subject => {
+                ctx.attached_host_antecedent = true;
+            }
+            CondAntecedent::AttachedHost | CondAntecedent::None | CondAntecedent::Ambiguous => {}
         }
     }
     let prev_extremum_stat = ctx.extremum_player_stat.clone();
