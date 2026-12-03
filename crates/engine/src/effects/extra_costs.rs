@@ -175,6 +175,12 @@ impl EffectWindow {
                 }
                 self.skip_next_controller_untap.insert(id);
             }
+            ExtraActivationCost::SourceAction(SourceActivationCost::ChooseCreatureType) => {
+                let id = source.ok_or(EffectError::InvalidCastResource)?;
+                if !self.entry_creature_type_choices.contains_key(&id) {
+                    return Err(EffectError::InvalidCastResource);
+                }
+            }
             ExtraActivationCost::RollDie { sides, count } => {
                 let n = usize::from(count.get());
                 let evaluated = self.evaluated_characteristics()?;

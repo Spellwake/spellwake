@@ -6368,6 +6368,7 @@ impl EffectWindow {
                 restricted_mana: Vec::new(),
                 objects: Vec::new(),
                 additional: BTreeMap::new(),
+                chosen_creature_type: None,
             },
             turn,
         )
@@ -6539,12 +6540,20 @@ impl EffectWindow {
                 &mut append,
             )?;
         }
-        let spell_extra_costs: Vec<_> = self
+        let spell_obj = self
             .window
             .entries()
             .iter()
             .find(|e| e.id() == entry)
-            .and_then(|e| self.window.spell_object(e))
+            .and_then(|e| self.window.spell_object(e));
+        if let Some(ct) = payment.chosen_creature_type {
+            if self.creature_vocabulary.label(ct).is_none() {
+                return Err(EffectError::InvalidCastResource);
+            }
+            let src = spell_obj.ok_or(EffectError::InvalidCastResource)?;
+            self.entry_creature_type_choices.insert(src, ct);
+        }
+        let spell_extra_costs: Vec<_> = spell_obj
             .and_then(|id| self.copiable_program(id))
             .map(|p| p.extra_cast_costs.clone())
             .unwrap_or_default();
@@ -6566,7 +6575,7 @@ impl EffectWindow {
                 .cloned();
             self.pay_extra_costs_at_cut(
                 actor,
-                None,
+                spell_obj,
                 entry,
                 crate::occurrence::EventCause::CastLifePayment { entry },
                 &spell_extra_costs,
@@ -16834,8 +16843,15 @@ impl EffectWindow {
             &linked_counter_sources,
             self.window.cards(),
         );
-        self.entry_creature_type_choices
-            .retain(|object, _| current.contains(object) || referenced.contains(object));
+        self.entry_creature_type_choices.retain(|object, _| {
+            current.contains(object)
+                || referenced.contains(object)
+                || self
+                    .window
+                    .cards()
+                    .get(*object)
+                    .is_some_and(|c| c.zone() == ObjectZone::Stack)
+        });
         self.damage_state.retain_recipients(&current);
     }
 

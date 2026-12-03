@@ -206,7 +206,23 @@ impl EffectWindow {
                 });
                 name_ok && extra_ok
             }
-            SearchCardMatcher::Filtered(obj_filter) => {
+            SearchCardMatcher::Filtered(raw_filter) => {
+                let obj_filter = {
+                    let mut bound = **raw_filter;
+                    let x_val = entry
+                        .chosen_x()
+                        .and_then(RulesInteger::to_usize)
+                        .unwrap_or(0);
+                    let x_u32 = u32::try_from(x_val).unwrap_or(u32::MAX);
+                    let x_u16 = u16::try_from(x_val).unwrap_or(u16::MAX);
+                    if bound.has_mana_value_at_most_x() {
+                        bound = bound.bind_mana_value_at_most_x(x_u32);
+                    }
+                    if bound.has_power_at_most_x() {
+                        bound = bound.bind_power_at_most_x(x_u16);
+                    }
+                    bound
+                };
                 let excluded = BTreeSet::new();
                 let (c0, c1) = obj_filter.clauses();
                 let clause_is_dynamic = |c: &crate::program::ObjectClause| {

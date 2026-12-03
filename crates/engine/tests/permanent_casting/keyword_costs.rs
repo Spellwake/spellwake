@@ -177,6 +177,7 @@ fn convoke_improvise_and_delve_pay_actual_symbols_atomically_without_spending_ma
             mana: None,
             restricted_mana: Vec::new(),
             objects,
+            chosen_creature_type: None,
         },
     };
     for bad in [
@@ -266,6 +267,7 @@ fn delve_cannot_exile_the_flashback_spell_paying_its_own_cost() {
                 mana: None,
                 restricted_mana: Vec::new(),
                 objects: vec![CastResource::Delve(spell)],
+                chosen_creature_type: None,
             },
         },
         EffectError::InvalidCastResource,
@@ -306,6 +308,7 @@ fn optional_cast(game: &GameState, choices: &[(usize, i64)]) -> GameCommand {
             mana: Some(payment(&[(ManaType::Red, 1 + total.max(0))])),
             restricted_mana: Vec::new(),
             objects: vec![],
+            chosen_creature_type: None,
         },
     }
 }

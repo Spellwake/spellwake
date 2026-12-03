@@ -56,6 +56,9 @@ pub enum ActivationRestriction {
     OnlySpendEntryChosenColor,
     /// Activate only if announced X is strictly greater than zero.
     XNonZero,
+    /// Activate only if announced X equals this world-evaluable value expression
+    /// evaluated from some opponent's perspective (e.g. Bargaining Table).
+    XEqualsAnyOpponentValue(Box<crate::program::ValueExpr>),
     /// CR 702.142 Boast: activate only if this creature attacked this turn and only once each turn.
     Boast,
     /// Activate only if a composable [`crate::toolbox::ConditionExpr`] evaluates true at activation time.
@@ -1043,6 +1046,8 @@ pub enum SourceActivationCost {
     ReturnToHand,
     Discard,
     Exert,
+    /// Choose a creature type as part of casting the spell or activating the ability.
+    ChooseCreatureType,
 }
 
 /// Additional non-mana cost paid atomically alongside an activated ability's `SourceCost`

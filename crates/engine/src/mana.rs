@@ -218,6 +218,8 @@ pub struct CastingPayment {
     /// Explicit part of the color allocation paid with restricted mana.
     pub restricted_mana: Vec<RestrictedManaSpend>,
     pub objects: Vec<CastResource>,
+    /// Creature type chosen as an additional cast cost (e.g. Celestial Reunion).
+    pub chosen_creature_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
 }
 
 /// An explicit cost; a zero cost is distinct from an absent, unpayable cost.
