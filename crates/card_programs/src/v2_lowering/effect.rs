@@ -117,7 +117,7 @@ fn current_repeat_continue_slot() -> Option<BindingId> {
     REPEAT_CONTINUE_SLOT.with(Cell::get)
 }
 
-fn lower_player_selector(
+pub(super) fn lower_player_selector(
     player: v2::PlayerRef,
     acc: &mut BodyAcc,
     ctx: &LowerCtx<'_>,
@@ -1638,6 +1638,67 @@ pub(crate) fn lower_effects_into(
                 continue;
             }
             i = next_i;
+            continue;
+        }
+
+        // 3a2a0. Fuse `[PromptChoice(ChooseCharacteristic(LandType | BasicLandType)),
+        //        PromptChoice(ChooseCharacteristic(BasicLandType)),
+        //        MutateObject(Each(flt_with_WithFirstChosenType), BecomeTypeOfSecondChosen, dur)]`
+        //        (CR 305.7 + CR 611.2c, e.g. Vision Charm).
+        //        Snapshot matching lands immediately after the first choice (while
+        //        `chosen_basic_land_type` holds the first chosen land type), then prompt for
+        //        the second (basic land type) and apply `ChosenBasicLandType { add: false }`.
+        if let v2::Effect::PromptChoice {
+            kind:
+                v2::ChoiceKind::ChooseCharacteristic(
+                    v2::CharacteristicKind::LandType | v2::CharacteristicKind::BasicLandType,
+                ),
+            ..
+        } = &effects[i]
+            && let Some(v2::Effect::PromptChoice {
+                kind: v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::BasicLandType),
+                ..
+            }) = effects.get(i + 1)
+            && let Some(v2::Effect::MutateObject {
+                subject: v2::SubjectRef::Each(flt),
+                mutation: v2::ObjectMutation::BecomeTypeOfSecondChosen,
+                duration,
+            }) = effects.get(i + 2)
+            && flt
+                .predicates
+                .iter()
+                .any(|p| matches!(p, v2::FilterPredicate::WithFirstChosenType))
+        {
+            lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
+            let mut first_flt = flt.clone();
+            first_flt
+                .predicates
+                .retain(|p| !matches!(p, v2::FilterPredicate::WithFirstChosenType));
+            first_flt
+                .predicates
+                .push(v2::FilterPredicate::OfChosenPlaneswalkerType);
+            let matched_ef = filter::lower_object_filter(&first_flt, ctx)?;
+            let matched_slot = ctx.alloc_binding()?;
+            let mut snap_spec = ZoneOpSpec::move_all(
+                ObjectQuery::zone(QueryZone::Battlefield, matched_ef),
+                EngineZoneDest::None,
+            );
+            snap_spec.bind_moved = Some(matched_slot);
+            acc.push(Instruction::ZoneOp(Box::new(snap_spec)));
+            lower_step_with_target_dispatch(&effects[i + 1], acc, ctx)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                spellwake_engine::toolbox::ApplyContinuousSpec::resolved_parts(
+                    ObjectQuery::Bound(matched_slot),
+                    spellwake_engine::characteristics::ResolvedPartsSpec(vec![
+                        spellwake_engine::characteristics::ResolvedPartSpec::ChosenBasicLandType {
+                            add: false,
+                        },
+                    ]),
+                    dur,
+                ),
+            )));
+            i += 3;
             continue;
         }
 
@@ -20371,6 +20432,47 @@ fn lower_for_each(
             Ok(())
         }
         v2::ForEachDomain::Object(obj_filter) => {
+            if obj_filter.any_types == spellwake_oracle_compiler::ast::CardTypeMask::PLANESWALKER
+                && obj_filter.all_types.is_empty()
+                && obj_filter.forbidden_types.is_empty()
+                && obj_filter.subtypes.is_empty()
+                && obj_filter.forbidden_subtypes.is_empty()
+                && obj_filter.predicates.is_empty()
+                && obj_filter.zones.is_empty()
+                && obj_filter.controller
+                    == Some(spellwake_oracle_compiler::ast::ControllerRelation::You)
+                && {
+                    let inner = match body {
+                        [
+                            v2::Effect::Optional {
+                                actor: v2::PlayerRef::You,
+                                body: inner_body,
+                            },
+                        ] => inner_body.as_slice(),
+                        other => other,
+                    };
+                    matches!(
+                        inner,
+                        [v2::Effect::MutatePlayer {
+                            player: v2::PlayerRef::You,
+                            mutation: v2::PlayerMutation::ActivateLoyaltyAsThoughUnactivated(_),
+                            duration: v2::Duration::UntilEndOfTurn,
+                        }]
+                    )
+                }
+            {
+                // CR 606.3 / The Chain Veil: grants one additional loyalty activation this turn
+                // for each planeswalker you control (including planeswalkers that enter later
+                // this turn), stacking if activated multiple times.
+                acc.instructions
+                    .push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        EnginePlayerMutation::TurnFlow(
+                            spellwake_engine::toolbox::TurnFlowOp::AdditionalLoyaltyActivation,
+                        ),
+                    ))));
+                return Ok(());
+            }
             if try_lower_for_each_moved_controller_tokens(obj_filter, body, acc, ctx)? {
                 return Ok(());
             }
@@ -20786,8 +20888,23 @@ fn lower_for_each(
         v2::ForEachDomain::VoteReceived(subj) => {
             mutation::lower_for_each_vote_received(subj, body, acc, ctx)
         }
-        v2::ForEachDomain::DieResultValue(_) => {
-            Err(LoweringError::Unsupported("v2:for-each-die-result-value"))
+        v2::ForEachDomain::DieResultValue(val) => {
+            if *val == 0 || *val > 20 {
+                return Err(LoweringError::Unsupported("v2:for-each-die-result-value"));
+            }
+            let mut sub_acc = BodyAcc::new();
+            lower_effects_into(body, &mut sub_acc, ctx)?;
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                        name: format!("last_roll_value_{val}"),
+                    },
+                )),
+                sub_body,
+            ))));
+            Ok(())
         }
         v2::ForEachDomain::DieResultParity { .. } => {
             Err(LoweringError::Unsupported("v2:for-each-die-result-parity"))

@@ -7652,8 +7652,13 @@ fn lower_player_check_condition(
                 },
             ))))
         }
-        v2::PlayerConditionKind::RolledDoubles
-        | v2::PlayerConditionKind::GuessedCorrectly
+        v2::PlayerConditionKind::RolledDoubles => Ok(rc_ge_one(EngineValueExpr::StateTrackInt(
+            Box::new(spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: "last_roll_doubles".to_owned(),
+            }),
+        ))),
+        v2::PlayerConditionKind::GuessedCorrectly
         | v2::PlayerConditionKind::AttackingPlayer(_)
         | v2::PlayerConditionKind::HasInitiativeOrAttackingHasInitiative
         | v2::PlayerConditionKind::ExiledTwoCardsWithSameName

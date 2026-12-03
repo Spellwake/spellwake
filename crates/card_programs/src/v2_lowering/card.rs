@@ -3347,6 +3347,27 @@ fn lower_face_v2_inner(
         .contains(&EnchantmentSubtype::Class);
     let mut current_class_level: Option<u8> = None;
     let mut table_rows: Vec<(u16, Option<u16>, bool, &v2::TableRowPayload)> = Vec::new();
+    let mut die_table_rows_consumed = false;
+    let die_keyword_rows: Vec<(u16, u16, &[v2::KeywordSpec])> = compiled
+        .abilities
+        .iter()
+        .filter_map(|ab| match ab {
+            v2::Ability::TableRow {
+                min,
+                max,
+                open_ended: false,
+                payload: v2::TableRowPayload::Face(subface),
+            } if !subface.keywords.is_empty()
+                && subface.abilities.is_empty()
+                && subface.statics.is_empty()
+                && subface.replacements.is_empty()
+                && subface.spell_effects.is_empty() =>
+            {
+                Some((*min, max.unwrap_or(*min), subface.keywords.as_slice()))
+            }
+            _ => None,
+        })
+        .collect();
     let mut sticker_sheet = StickerSheetDef::default();
 
     for ab in &compiled.abilities {
@@ -3357,7 +3378,14 @@ fn lower_face_v2_inner(
                 restrictions,
             } => {
                 clear_ctx_body_state(&mut ctx);
-                let fused_body = fuse_create_token_grant_ability(body);
+                let mut fused_body = fuse_create_token_grant_ability(body);
+                if !die_keyword_rows.is_empty()
+                    && let Some(expanded) =
+                        expand_other_die_result_table_grants(&fused_body, &die_keyword_rows)
+                {
+                    fused_body = expanded;
+                    die_table_rows_consumed = true;
+                }
                 if let Some(lvl) = extract_class_level_up_level(&fused_body) {
                     lower_activated_ability(
                         cost,
@@ -3387,7 +3415,14 @@ fn lower_face_v2_inner(
                 }
             }
             v2::Ability::Triggered { trigger, body } => {
-                let fused_body = normalize_triggered_body_effects(trigger, body);
+                let mut fused_body = normalize_triggered_body_effects(trigger, body);
+                if !die_keyword_rows.is_empty()
+                    && let Some(expanded) =
+                        expand_other_die_result_table_grants(&fused_body, &die_keyword_rows)
+                {
+                    fused_body = expanded;
+                    die_table_rows_consumed = true;
+                }
                 if !is_spell && let Some(rule) = try_lower_triggered_mana_rule(trigger, &fused_body)
                 {
                     program.mana.push(ManaAbility {
@@ -3741,7 +3776,7 @@ fn lower_face_v2_inner(
         program.sticker_sheet = Some(Box::new(sticker_sheet));
     }
 
-    if !table_rows.is_empty() {
+    if !table_rows.is_empty() && !die_table_rows_consumed {
         let has_station = compiled
             .keywords
             .iter()
@@ -5480,6 +5515,48 @@ fn extract_class_level_up_level(body: &[v2::Effect]) -> Option<u8> {
         }
     }
     found
+}
+
+fn expand_other_die_result_table_grants(
+    body: &[v2::Effect],
+    rows: &[(u16, u16, &[v2::KeywordSpec])],
+) -> Option<Vec<v2::Effect>> {
+    let mut expanded = Vec::with_capacity(body.len() + rows.len());
+    let mut changed = false;
+    for eff in body {
+        if let v2::Effect::ForEach {
+            over: v2::ForEachDomain::OtherDieResult,
+            body: inner,
+        } = eff
+            && let [
+                v2::Effect::MutateObject {
+                    subject,
+                    mutation: v2::ObjectMutation::GainIndicatedAbilityFromDieTable,
+                    duration,
+                },
+            ] = inner.as_slice()
+        {
+            for &(min, max, kws) in rows {
+                for val in min..=max {
+                    let Ok(die_val) = u8::try_from(val) else {
+                        return None;
+                    };
+                    expanded.push(v2::Effect::ForEach {
+                        over: v2::ForEachDomain::DieResultValue(die_val),
+                        body: vec![v2::Effect::MutateObject {
+                            subject: subject.clone(),
+                            mutation: v2::ObjectMutation::GrantKeywords(kws.to_vec()),
+                            duration: duration.clone(),
+                        }],
+                    });
+                }
+            }
+            changed = true;
+        } else {
+            expanded.push(eff.clone());
+        }
+    }
+    changed.then_some(expanded)
 }
 
 fn body_has_empty_die_roll(body: &ExecutableBody) -> bool {

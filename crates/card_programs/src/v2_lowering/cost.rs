@@ -165,9 +165,13 @@ pub(crate) fn lower_activated_ability(
     let mut spend_only_color_on_x: Option<ManaType> = None;
     let mut x_cant_be_zero = false;
     let mut only_spend_entry_chosen_color = false;
+    let mut max_per_turn_values: Vec<EngineValueExpr> = Vec::new();
     for eff in body {
         if let v2::Effect::Restriction(rs) = eff {
             all_restrictions.extend(rs.iter().cloned());
+        } else if let v2::Effect::ActivateLimitByValue { max } = eff {
+            let lowered = super::value::lower_value_expr(max, ctx)?;
+            max_per_turn_values.push(lowered);
         } else if matches!(
             eff,
             v2::Effect::MutatePlayer {
@@ -540,6 +544,12 @@ pub(crate) fn lower_activated_ability(
             restriction = Some(combine_restrictions(
                 restriction,
                 EngineActivationRestriction::OnlySpendEntryChosenColor,
+            ));
+        }
+        for max_expr in max_per_turn_values {
+            restriction = Some(combine_restrictions(
+                restriction,
+                EngineActivationRestriction::MaxPerTurnValue(Box::new(max_expr)),
             ));
         }
 
