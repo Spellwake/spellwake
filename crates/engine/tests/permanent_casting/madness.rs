@@ -48,6 +48,7 @@ fn setup_discard(target: bool, competing: bool) -> GameState {
                 replace_with: PublicZoneDestination::Exile,
                 choice: ZoneReplacementChoice::Mandatory,
                 from_zone: None,
+                exclude_from_zone: None,
                 cast_from_exile: false,
             });
     }

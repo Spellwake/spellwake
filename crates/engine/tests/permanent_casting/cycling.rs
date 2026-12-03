@@ -630,6 +630,7 @@ fn unearth_replacement_competes_in_the_sba_reducer_and_applies_only_once() {
                     replace_with: Dest::Graveyard,
                     choice: ZoneReplacementChoice::Mandatory,
                     from_zone: None,
+                    exclude_from_zone: None,
                     cast_from_exile: false,
                 });
         }

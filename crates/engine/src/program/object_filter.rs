@@ -1713,6 +1713,64 @@ pub struct SpellTargetRequirement {
     pub min_power: Option<i16>,
 }
 
+/// Compositional predicate on the battlefield permanent an Aura, Equipment, or Fortification
+/// is attached to (CR 303.4 / 701.3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AttachedHostFilter {
+    pub any_types: CardTypeMask,
+    pub required_types: CardTypeMask,
+    pub forbidden_types: CardTypeMask,
+    pub controller: ControllerFilter,
+    pub owner: ControllerFilter,
+    pub combat: CombatFilter,
+    pub tapped: Option<bool>,
+    pub token: Option<bool>,
+    pub color: ObjectColorFilter,
+    pub subtypes: SubtypeFilter,
+}
+
+impl AttachedHostFilter {
+    /// Convert this host filter into a standalone [`ObjectClause`] with no nested attachment filter.
+    #[must_use]
+    pub const fn to_clause(self) -> ObjectClause {
+        let mut clause = ObjectClause::any();
+        clause.any_types = self.any_types;
+        clause.required_types = self.required_types;
+        clause.forbidden_types = self.forbidden_types;
+        clause.controller = self.controller;
+        clause.owner = self.owner;
+        clause.combat = self.combat;
+        clause.tapped = self.tapped;
+        clause.token = self.token;
+        clause.color = self.color;
+        clause.subtypes = self.subtypes;
+        clause
+    }
+
+    /// Extract an [`AttachedHostFilter`] from a plain [`ObjectClause`], returning `None` if the
+    /// clause uses predicates outside the host-filter subset so callers fail closed.
+    #[must_use]
+    pub fn from_clause(clause: ObjectClause) -> Option<Self> {
+        let candidate = Self {
+            any_types: clause.any_types,
+            required_types: clause.required_types,
+            forbidden_types: clause.forbidden_types,
+            controller: clause.controller,
+            owner: clause.owner,
+            combat: clause.combat,
+            tapped: clause.tapped,
+            token: clause.token,
+            color: clause.color,
+            subtypes: clause.subtypes,
+        };
+        if candidate.to_clause() == clause {
+            Some(candidate)
+        } else {
+            None
+        }
+    }
+}
+
 /// Parameterized turn-history predicate on an [`ObjectClause`], keeping one-off turn checks
 /// out of the fixed 256-bit [`ObjectFilterFlags`] mask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1855,6 +1913,8 @@ pub struct ObjectClause {
     pub relation_predicate: Option<ObjectRelationPredicate>,
     /// Optional compositional requirement on what a stack spell or ability targets.
     pub target_requirement: Option<SpellTargetRequirement>,
+    /// Optional compositional predicate on the battlefield permanent this object is attached to.
+    pub attached_host: Option<AttachedHostFilter>,
 }
 
 impl ObjectClause {
@@ -1903,6 +1963,7 @@ impl ObjectClause {
             dynamic_stat_bound: None,
             relation_predicate: None,
             target_requirement: None,
+            attached_host: None,
         }
     }
 
@@ -4066,6 +4127,9 @@ impl ObjectFilter {
     pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
         fn rewrite_clause(c: &mut ObjectClause, from: CreatureTypeId, to: CreatureTypeId) {
             c.subtypes.rewrite(from, to);
+            if let Some(host) = &mut c.attached_host {
+                host.subtypes.rewrite(from, to);
+            }
             if let PowerFilter::CompareAnchor { anchor, .. } = &mut c.power {
                 anchor.rewrite(from, to);
             }
@@ -4110,6 +4174,9 @@ impl ObjectFilter {
             vocabulary: &CreatureTypeVocabulary,
         ) -> Result<(), DefinitionError> {
             c.subtypes.validate_vocabulary(vocabulary)?;
+            if let Some(host) = c.attached_host {
+                host.subtypes.validate_vocabulary(vocabulary)?;
+            }
             if let PowerFilter::CompareAnchor { anchor, .. } = c.power {
                 anchor.validate_vocabulary(vocabulary)?;
             }
@@ -4217,6 +4284,7 @@ impl ObjectFilter {
                 || c.dynamic_stat_bound.is_some()
                 || c.relation_predicate.is_some()
                 || c.target_requirement.is_some()
+                || c.attached_host.is_some()
             {
                 return false;
             }

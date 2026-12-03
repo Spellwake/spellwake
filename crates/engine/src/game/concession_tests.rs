@@ -819,6 +819,7 @@ fn concession_library_partition_replacement_optional_and_final_order_cuts() {
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::OptionalAffectedPlayer,
         from_zone: None,
+        exclude_from_zone: None,
         cast_from_exile: false,
     });
     let mut cards = library;

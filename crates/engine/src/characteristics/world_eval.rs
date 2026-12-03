@@ -459,6 +459,7 @@ pub(crate) fn matches_compact_clause(
     if clause.exact_name.is_some()
         || clause.required_counter_kind.is_some()
         || clause.forbidden_counter_kind.is_some()
+        || clause.attached_host.is_some()
     {
         return false;
     }
@@ -1933,6 +1934,20 @@ fn matches_world_clause_with_loop(
         )
     {
         return false;
+    }
+    if let Some(host_filter) = clause.attached_host {
+        let host_clause = host_filter.to_clause();
+        let attached_ok = matches!(
+            p.attached_to,
+            Some(TargetRef::Object(host))
+                if ctx.objects.get(&host).is_some_and(|h| {
+                    h.zone == ObjectZone::Battlefield
+                        && matches_world_clause_with_loop(ctx, loop_player, host_clause, h)
+                })
+        );
+        if !attached_ok {
+            return false;
+        }
     }
     let global_stat = clause
         .flags

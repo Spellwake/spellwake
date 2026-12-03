@@ -4057,11 +4057,146 @@ pub(crate) fn try_lower_multiplayer_secret_choice(
 
 /// Lower a life-bidding auction prefix (Pain's Reward, Mages' Contest, Illicit Auction) ending
 /// in `Effect::BiddingAction(BiddingActionKind::EndIfHighBidStands)`.
+/// Lower `[DealDamage { source: SelfObject, target, amount }, ReplacePrevious([Optional { actor: ThatPlayer, body: [PromptChoice(ChooseObject(filter)), DealDamage { source: SelfObject, target: It, amount }] }])]`
+/// (CR 608.2d / 614.9, e.g. Flaming Gambit): the targeted player or targeted planeswalker's
+/// controller may choose a matching creature they control to receive the damage instead.
+fn try_lower_damage_redirect_sequence(
+    effects: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if acc.target_set {
+        return Ok(None);
+    }
+    let [
+        v2::Effect::DealDamage {
+            source: v2::SubjectRef::SelfObject,
+            amount,
+            divided_by: None,
+            ..
+        },
+        v2::Effect::ReplacePrevious(repl_body),
+        ..,
+    ] = effects
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::Optional {
+            actor: v2::PlayerRef::ThatPlayer,
+            body: opt_body,
+        },
+    ] = repl_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::ThatPlayer,
+            kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::Group(choose_filter)),
+        },
+        v2::Effect::DealDamage {
+            source: v2::SubjectRef::SelfObject,
+            target: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+            amount: repl_amount,
+            divided_by: None,
+        },
+    ] = opt_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    if repl_amount != amount
+        || !matches!(
+            choose_filter.controller,
+            Some(ast::ControllerRelation::ThatPlayer)
+        )
+    {
+        return Ok(None);
+    }
+
+    let mut orig_acc = BodyAcc::new();
+    super::effect::lower_effects_into(&effects[0..1], &mut orig_acc, ctx)?;
+    if !orig_acc.target_set || orig_acc.instructions.len() != 1 {
+        return Ok(None);
+    }
+    let Instruction::DealDamage(ref orig_spec) = orig_acc.instructions[0] else {
+        return Ok(None);
+    };
+    let repl_damage_source = orig_spec.source.clone();
+    let repl_damage_amount = orig_spec.amount.clone();
+
+    let mut stripped_filter = choose_filter.clone();
+    stripped_filter.controller = None;
+    let redirect_filter = filter::lower_object_filter(&stripped_filter, ctx)?;
+
+    let chooser = match &orig_acc.target {
+        BodyTarget::MultiTarget(spec) if spec.slots.len() == 1 => {
+            PlayerSelector::Bound(spec.slots[0].bind_to)
+        }
+        _ => PlayerSelector::Resolving(ResolvingPlayer::TargetController),
+    };
+    acc.target = orig_acc.target;
+    acc.target_set = true;
+    let candidates = ObjectQuery::zone(
+        QueryZone::BattlefieldControlledBy(Box::new(chooser.clone())),
+        redirect_filter,
+    );
+    let chosen_slot = ctx.alloc_binding()?;
+    acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+        chooser,
+        domain: PromptDomain::Objects {
+            query: candidates,
+            min: Box::new(EngineValueExpr::literal(0)),
+            max: Box::new(EngineValueExpr::literal(1)),
+            constraint: None,
+            max_total_power: None,
+            min_total_power: None,
+            hidden: false,
+            append_bindings: false,
+        },
+        category: ChoiceCategory::Generic,
+        bind_to: chosen_slot,
+        bind_unchosen: None,
+        tag_partition: None,
+        auto_resolve_trivial: true,
+        option_branches: Vec::new(),
+    })));
+    let branch_idx = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::NonEmpty(Box::new(ObjectQuery::Bound(
+            chosen_slot,
+        )))),
+        destination: 0,
+    });
+    acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+        repl_damage_source,
+        spellwake_engine::toolbox::DamageTargetQuery::Objects(ObjectQuery::Bound(chosen_slot)),
+        repl_damage_amount,
+    ))));
+    let jump_idx = acc.instructions.len();
+    acc.push(Instruction::Jump { destination: 0 });
+    let else_idx = acc.instructions.len();
+    if let Some(Instruction::BranchCondition { destination, .. }) =
+        acc.instructions.get_mut(branch_idx)
+    {
+        *destination = else_idx;
+    }
+    acc.instructions.extend(orig_acc.instructions);
+    let end_idx = acc.instructions.len();
+    if let Some(Instruction::Jump { destination }) = acc.instructions.get_mut(jump_idx) {
+        *destination = end_idx;
+    }
+    Ok(Some(2))
+}
+
 pub(crate) fn try_lower_bidding_sequence(
     effects: &[v2::Effect],
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<usize>> {
+    if let Some(consumed) = try_lower_damage_redirect_sequence(effects, acc, ctx)? {
+        return Ok(Some(consumed));
+    }
     // Non-secret per-player option choice + `ForEach(PlayerWhoChoseOption(label))` clauses
     // (Master of Ceremonies, Seize the Spotlight): fuse into `ForEachPlayer(chooser, [PromptChoice(Options { option_branches })])`.
     if let Some(v2::Effect::MutatePlayer {
