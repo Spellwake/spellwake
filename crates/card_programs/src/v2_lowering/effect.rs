@@ -27663,6 +27663,280 @@ fn effect_has_nested_repeat_continue(eff: &v2::Effect) -> bool {
     }
 }
 
+fn try_lower_repeat_exile_until_hand_or_duplicate_name(
+    process: &[v2::Effect],
+    until_cond: &v2::ConditionExpr,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let [
+        v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::You,
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down,
+                    counters: None,
+                },
+            subject: v2::SubjectRef::Group(ex_flt),
+            from,
+            to: None,
+            except: None,
+            count:
+                Some(v2::CountSpec {
+                    count: v2::ValueExpr::Const(1),
+                    up_to: false,
+                    any_number: false,
+                }),
+            ..
+        },
+        v2::Effect::Unless {
+            body: unless_body,
+            payer: None,
+            cost: None,
+            condition:
+                Some(v2::ConditionExpr::SharesTypeWith {
+                    subject: share_subj,
+                    other: share_other,
+                    kind: v2::SharedProperty::Name,
+                }),
+        },
+    ] = process
+    else {
+        return Ok(false);
+    };
+    if !matches!(
+        share_subj.as_ref(),
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCard)
+    ) {
+        return Ok(false);
+    }
+    let v2::SubjectRef::Group(other_flt) = share_other.as_ref() else {
+        return Ok(false);
+    };
+
+    let from_your_library = matches!(
+        from.as_slice(),
+        [v2::ZoneRef {
+            zone: v2::ZoneKind::Library,
+            owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+        }]
+    );
+    if !from_your_library || !ex_flt.predicates.is_empty() || !ex_flt.stat_bounds.is_empty() {
+        return Ok(false);
+    }
+
+    let has_exiled_this_way = other_flt.predicates.iter().any(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+        )
+    });
+    let has_exclude_it = other_flt.predicates.iter().any(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::Exclude(subj)
+                if matches!(
+                    subj.as_ref(),
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCard)
+                )
+        )
+    });
+    if !has_exiled_this_way || !has_exclude_it {
+        return Ok(false);
+    }
+
+    let [
+        v2::Effect::Optional {
+            actor: v2::PlayerRef::You,
+            body: opt_body,
+        },
+    ] = unless_body.as_slice()
+    else {
+        return Ok(false);
+    };
+    let [
+        v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::You,
+            op: v2::ZoneOpKind::Move,
+            subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::It),
+            to:
+                Some(v2::ZoneDest {
+                    zone: v2::ZoneKind::Hand,
+                    owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+                    ..
+                }),
+            except: None,
+            count: None,
+            ..
+        },
+    ] = opt_body.as_slice()
+    else {
+        return Ok(false);
+    };
+
+    let v2::ConditionExpr::Or(lhs, rhs) = until_cond else {
+        return Ok(false);
+    };
+    let branches = [lhs.as_ref(), rhs.as_ref()];
+    let has_put_into_hand = branches.iter().any(|b| {
+        matches!(
+            b,
+            v2::ConditionExpr::PlayerPutCardIntoZoneThisWay {
+                player: v2::PlayerRef::You,
+                dest: v2::ZoneDest {
+                    zone: v2::ZoneKind::Hand,
+                    owner: v2::ZoneOwner::You | v2::ZoneOwner::Default,
+                    ..
+                },
+                ..
+            }
+        )
+    });
+    let has_dup_name = branches.iter().any(|b| {
+        matches!(
+            b,
+            v2::ConditionExpr::PlayerCheck {
+                player: v2::PlayerRef::You,
+                kind: v2::PlayerConditionKind::ExiledTwoCardsWithSameName,
+            }
+        )
+    });
+    if !has_put_into_hand || !has_dup_name {
+        return Ok(false);
+    }
+
+    let seen_slot = ctx.alloc_binding()?;
+    let cur_card_slot = ctx.alloc_binding()?;
+    let took_hand_slot = ctx.alloc_binding()?;
+    let dup_name_slot = ctx.alloc_binding()?;
+
+    let mut init_seen =
+        ZoneOpSpec::simple(ObjectQuery::Empty, ZoneSelection::All, EngineZoneDest::None);
+    init_seen.bind_moved = Some(seen_slot);
+    acc.push(Instruction::ZoneOp(Box::new(init_seen)));
+
+    let mut init_cur =
+        ZoneOpSpec::simple(ObjectQuery::Empty, ZoneSelection::All, EngineZoneDest::None);
+    init_cur.bind_moved = Some(cur_card_slot);
+    acc.push(Instruction::ZoneOp(Box::new(init_cur)));
+
+    let you_sel = PlayerSelector::Resolving(ResolvingPlayer::Controller);
+    let mut sub_acc = BodyAcc::new();
+
+    sub_acc.push(Instruction::BindEnv {
+        binding: took_hand_slot,
+        value: Box::new(ExecValue::Bool(false)),
+    });
+    sub_acc.push(Instruction::BindEnv {
+        binding: dup_name_slot,
+        value: Box::new(ExecValue::Bool(false)),
+    });
+
+    let mut exile_top = ZoneOpSpec::simple(
+        ObjectQuery::ZoneScan {
+            zone: QueryZone::Library(Box::new(you_sel.clone())),
+            filter: Box::new(EngineObjectFilter::any()),
+            slice: QuerySlice::Top(Box::new(EngineValueExpr::literal(1))),
+        },
+        ZoneSelection::All,
+        EngineZoneDest::Exile {
+            face_down: *face_down,
+            viewer: face_down.then_some(you_sel.clone()),
+            link_to_source: false,
+            delayed_return: None,
+            link_group: None,
+        },
+    );
+    exile_top.bind_moved = Some(cur_card_slot);
+    sub_acc.push(Instruction::ZoneOp(Box::new(exile_top)));
+
+    let mut same_name_clause = spellwake_engine::program::ObjectClause::any();
+    same_name_clause.relation_predicate =
+        Some(spellwake_engine::program::ObjectRelationPredicate {
+            property: spellwake_engine::program::SharedObjectProperty::Name,
+            reference: spellwake_engine::program::RelationReference::Bound(seen_slot),
+            negated: false,
+            match_all: false,
+        });
+    let dup_branch_idx = sub_acc.instructions.len();
+    sub_acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::AnyMatch {
+            query: Box::new(ObjectQuery::Bound(cur_card_slot)),
+            filter: Box::new(EngineObjectFilter::from_clause(same_name_clause)),
+        }),
+        destination: 0,
+    });
+    sub_acc.push(Instruction::BindEnv {
+        binding: dup_name_slot,
+        value: Box::new(ExecValue::Bool(true)),
+    });
+    let after_dup_idx = sub_acc.instructions.len();
+    if let Some(Instruction::BranchCondition { destination, .. }) =
+        sub_acc.instructions.get_mut(dup_branch_idx)
+    {
+        *destination = after_dup_idx;
+    }
+
+    let mut union_seen = ZoneOpSpec::simple(
+        ObjectQuery::Union(vec![
+            ObjectQuery::Bound(seen_slot),
+            ObjectQuery::Bound(cur_card_slot),
+        ]),
+        ZoneSelection::All,
+        EngineZoneDest::None,
+    );
+    union_seen.bind_moved = Some(seen_slot);
+    sub_acc.push(Instruction::ZoneOp(Box::new(union_seen)));
+
+    let opt_branch_idx = sub_acc.instructions.len();
+    sub_acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::And(vec![
+            EngineConditionExpr::NonEmpty(Box::new(ObjectQuery::Bound(cur_card_slot))),
+            EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(dup_name_slot))),
+        ])),
+        destination: 0,
+    });
+    sub_acc.push(Instruction::OptionalSequence {
+        chooser: ResolvingPlayer::Controller,
+        instructions: 1,
+    });
+    let mut to_hand = ZoneOpSpec::simple(
+        ObjectQuery::Bound(cur_card_slot),
+        ZoneSelection::All,
+        EngineZoneDest::Hand,
+    );
+    to_hand.bind_succeeded = Some(took_hand_slot);
+    sub_acc.push(Instruction::ZoneOp(Box::new(to_hand)));
+    let end_idx = sub_acc.instructions.len();
+    if let Some(Instruction::BranchCondition { destination, .. }) =
+        sub_acc.instructions.get_mut(opt_branch_idx)
+    {
+        *destination = end_idx;
+    }
+
+    let sub_body = sub_acc.into_body()?;
+    acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+        body: sub_body,
+        count: None,
+        continue_if: Some(EngineConditionExpr::And(vec![
+            EngineConditionExpr::NonEmpty(Box::new(ObjectQuery::Bound(cur_card_slot))),
+            EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(took_hand_slot))),
+            EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(dup_name_slot))),
+            EngineConditionExpr::NonEmpty(Box::new(ObjectQuery::zone(
+                QueryZone::Library(Box::new(you_sel)),
+                EngineObjectFilter::any(),
+            ))),
+        ])),
+        check_before_first: false,
+        optional_repeat_by: None,
+        reset_continue_slot: None,
+        max_iterations: 256,
+        completed_iterations: 0,
+    })));
+    ctx.last_moved_binding = Some(seen_slot);
+    Ok(true)
+}
+
 fn lower_repeat_sub_body(
     process: &[v2::Effect],
     continue_slot: Option<BindingId>,
@@ -28020,6 +28294,11 @@ fn try_lower_repeat_process_segment(
             if let Some(until_cond) = until {
                 if count.is_some() || !for_filters.is_empty() {
                     return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+                }
+                if try_lower_repeat_exile_until_hand_or_duplicate_name(
+                    process, until_cond, acc, ctx,
+                )? {
+                    return Ok(Some(k + 1));
                 }
                 let sub_body = lower_repeat_sub_body(process, None, acc, ctx)?;
                 if let v2::ConditionExpr::PutIntoZoneUntilFilterOrCount {

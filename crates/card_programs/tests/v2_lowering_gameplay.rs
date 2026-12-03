@@ -70646,3 +70646,483 @@ fn wave_c37_count_colors_exact_plus_one_evolving_door() {
         "Watchwolf must be exiled by Evolving Door"
     );
 }
+
+#[test]
+fn wave_a33_inspire_awe_demorgan_enchanted_and_enchantment_combat_prevention() {
+    let vocab = test_vocab();
+
+    let inspire_awe = compile_card(
+        &vocab,
+        "Inspire Awe",
+        "Instant",
+        Some("{3}{G}"),
+        None,
+        "Prevent all combat damage that would be dealt this turn except combat damage that would be dealt by enchanted creatures and enchantment creatures. Scry 2.",
+    );
+    assert!(matches!(
+        inspire_awe.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+    assert!(inspire_awe.activated.is_empty() && inspire_awe.triggered.is_empty());
+
+    let plain_bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let enchanted_bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let aura = compile_card(
+        &vocab,
+        "Giant Strength",
+        "Enchantment \u{2014} Aura",
+        Some("{R}{R}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +1/+1.",
+    );
+    let ench_creature = compile_card(
+        &vocab,
+        "Nyxborn Wolf",
+        "Enchantment Creature \u{2014} Wolf",
+        Some("{2}{G}"),
+        Some(("3", "1")),
+        "Haste",
+    );
+    let lib1 = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+    let lib2 = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: inspire_awe,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plain_bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: enchanted_bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: aura,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ench_creature,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: lib1,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: lib2,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 4), (ALICE, ManaType::Red, 2)],
+    );
+
+    let inspire_id = object(&g, 1).id();
+    let plain_bear_id = object(&g, 2).id();
+    let ench_bear_id = object(&g, 3).id();
+    let aura_id = object(&g, 4).id();
+    let ench_creature_id = object(&g, 5).id();
+    let lib1_id = object(&g, 6).id();
+    let lib2_id = object(&g, 7).id();
+
+    // Enchant Runeclaw Bear with Giant Strength (+1/+1 -> 3/3).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: aura_id,
+            target: Some(TargetRef::Object(ench_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let aura_bf_id = object(&g, 4).id();
+    assert_eq!(
+        g.execution().attached_to(aura_bf_id),
+        Some(TargetRef::Object(ench_bear_id))
+    );
+
+    // Cast Inspire Awe ({3}{G}) and handle its Scry 2 choice.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: inspire_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let mut saw_scry = false;
+    for _ in 0..10 {
+        if g.execution().window().entries().is_empty() && g.pending_decision().is_none() {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::LibraryTop(_) => {
+                    saw_scry = true;
+                    g = reply(
+                        &g,
+                        DecisionReply::LibraryTop(LibraryTopReply::Scry {
+                            top_first: vec![lib2_id, lib1_id],
+                            bottom_top_first: Vec::new(),
+                        }),
+                    );
+                }
+                other => panic!("unexpected decision in Inspire Awe test: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert!(saw_scry, "Inspire Awe must prompt Scry 2");
+
+    // Advance through combat, attacking with all 3 creatures and declaring no blockers.
+    let mut declared_attackers = false;
+    let mut declared_blockers = false;
+    for _ in 0..30 {
+        if g.turn().expect("turn").position().step == Step::PostcombatMain {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) if !declared_attackers => {
+                    declared_attackers = true;
+                    g = reply(
+                        &g,
+                        DecisionReply::DeclareAttackers(vec![
+                            spellwake_engine::combat::AttackDeclaration {
+                                attacker: plain_bear_id,
+                                defender: BOB,
+                                defending_planeswalker: None,
+                            },
+                            spellwake_engine::combat::AttackDeclaration {
+                                attacker: ench_bear_id,
+                                defender: BOB,
+                                defending_planeswalker: None,
+                            },
+                            spellwake_engine::combat::AttackDeclaration {
+                                attacker: ench_creature_id,
+                                defender: BOB,
+                                defending_planeswalker: None,
+                            },
+                        ]),
+                    );
+                }
+                RuleFrame::Combat(_) if !declared_blockers => {
+                    declared_blockers = true;
+                    g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+                }
+                other => panic!("unexpected decision during Inspire Awe combat: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    // Plain 2/2 Bear's combat damage was prevented; Enchanted 3/3 Bear + Enchantment 3/1 Wolf dealt 6 total.
+    assert_eq!(
+        life(&g, BOB),
+        14.into(),
+        "Inspire Awe must prevent plain creature combat damage while allowing enchanted creature (3) and enchantment creature (3) through"
+    );
+}
+
+#[test]
+fn wave_a33_tainted_pact_exile_until_hand_or_duplicate_name() {
+    let vocab = test_vocab();
+
+    let pact = compile_card(
+        &vocab,
+        "Tainted Pact",
+        "Instant",
+        Some("{1}{B}"),
+        None,
+        "Exile the top card of your library. You may put that card into your hand unless it has the same name as another card exiled this way. Repeat this process until you put a card into your hand or you exile two cards with the same name, whichever comes first.",
+    );
+    assert!(matches!(
+        pact.kind,
+        spellwake_engine::program::ProgramKind::Spell(_)
+    ));
+    assert!(pact.activated.is_empty() && pact.triggered.is_empty());
+
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "",
+    );
+    let swamp = compile_card(&vocab, "Swamp", "Basic Land \u{2014} Swamp", None, None, "");
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "",
+    );
+
+    // Case 1: Library top-to-bottom is [Forest, Mountain, Island].
+    // Decline Forest, take Mountain -> Mountain enters hand, Forest stays exiled, Island stays in library.
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: pact.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 2)],
+    );
+
+    let pact_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: pact_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    let mut opt_count = 0usize;
+    for _ in 0..16 {
+        if g.execution().window().entries().is_empty() && g.pending_decision().is_none() {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    opt_count += 1;
+                    let choice = if opt_count == 1 {
+                        OptionalEffectChoice::Decline
+                    } else {
+                        OptionalEffectChoice::Take
+                    };
+                    g = reply(&g, DecisionReply::OptionalEffect(choice));
+                }
+                other => panic!("unexpected decision in Tainted Pact case 1: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    assert_eq!(
+        opt_count, 2,
+        "Must prompt twice (decline Forest, take Mountain)"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Exile,
+        "Declined Forest stays in exile"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "Accepted Mountain moves to hand"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Library(ALICE),
+        "Island remains in library"
+    );
+
+    // Case 2: Library top-to-bottom is [Swamp, Plains, Swamp, Island].
+    // Decline Swamp (1), decline Plains (2), exile second Swamp (3) -> duplicate name.
+    // Must NOT prompt to take second Swamp and must stop immediately leaving Island in library.
+    let mut g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: pact,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: plains,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: swamp,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 2)],
+    );
+
+    let pact2_id = object(&g2, 1).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: pact2_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    let mut opt_count2 = 0usize;
+    for _ in 0..20 {
+        if g2.execution().window().entries().is_empty() && g2.pending_decision().is_none() {
+            break;
+        }
+        if let Some(pending) = g2.pending_decision() {
+            match pending.frame() {
+                RuleFrame::OptionalEffect(_) => {
+                    opt_count2 += 1;
+                    g2 = reply(
+                        &g2,
+                        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                    );
+                }
+                other => panic!("unexpected decision in Tainted Pact case 2: {other:?}"),
+            }
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+
+    assert_eq!(
+        opt_count2, 2,
+        "Must prompt only for the first Swamp and Plains, NOT for the duplicate second Swamp"
+    );
+    assert_eq!(
+        object(&g2, 5).zone(),
+        ObjectZone::Exile,
+        "First Swamp stays in exile"
+    );
+    assert_eq!(
+        object(&g2, 4).zone(),
+        ObjectZone::Exile,
+        "Plains stays in exile"
+    );
+    assert_eq!(
+        object(&g2, 3).zone(),
+        ObjectZone::Exile,
+        "Duplicate second Swamp stays in exile"
+    );
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Library(ALICE),
+        "Island remains in library"
+    );
+}
