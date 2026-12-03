@@ -280,6 +280,7 @@ pub enum Cost {
     },
     DiscardHand,
     ExileSelf,
+    ExileGrantingSource,
     ExileSelfFromGraveyard,
     ExileSelfFromHand,
     Exile {

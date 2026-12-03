@@ -87,6 +87,7 @@ pub(crate) struct GrantedRestrictedActivated {
     pub restriction: Option<ActivationRestriction>,
     pub extra_costs: Vec<ExtraActivationCost>,
     pub hybrid_symbols: Vec<spellwake_engine::mana::HybridSymbol>,
+    pub cost_reduction: Option<spellwake_engine::program::ValueExpr>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1622,6 +1623,7 @@ pub(crate) fn lower_granted_keywords(
                             restriction: Some(ActivationRestriction::Sorcery),
                             extra_costs,
                             hybrid_symbols: hybrids,
+                            cost_reduction: None,
                         });
                 } else {
                     out.extra_activated
@@ -1651,6 +1653,7 @@ pub(crate) fn lower_granted_keywords(
                             restriction: None,
                             extra_costs,
                             hybrid_symbols: hybrids,
+                            cost_reduction: None,
                         });
                 } else {
                     out.extra_activated.push((ability, None));

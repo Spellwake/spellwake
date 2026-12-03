@@ -1154,6 +1154,7 @@ pub enum ResolvedPart {
         restriction: Option<Box<crate::activated::ActivationRestriction>>,
         extra_costs: Vec<crate::activated::ExtraActivationCost>,
         hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+        cost_reduction: Option<Box<crate::program::ValueExpr>>,
     },
     /// Grant an activated loyalty ability (CR 606; e.g. Rowan's Talent).
     GrantLoyalty {
@@ -1272,6 +1273,7 @@ pub enum ResolvedPartSpec {
         restriction: Option<Box<crate::activated::ActivationRestriction>>,
         extra_costs: Vec<crate::activated::ExtraActivationCost>,
         hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+        cost_reduction: Option<Box<crate::program::ValueExpr>>,
     },
     GrantLoyalty {
         ability: Box<crate::activated::ActivatedAbility>,
@@ -1970,6 +1972,7 @@ pub enum StaticPart {
         restriction: Option<Box<crate::activated::ActivationRestriction>>,
         extra_costs: Vec<crate::activated::ExtraActivationCost>,
         hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+        cost_reduction: Option<Box<crate::program::ValueExpr>>,
     },
     /// Grant an activated loyalty ability (CR 606; e.g. Rowan's Talent).
     GrantLoyalty {
@@ -2413,6 +2416,7 @@ impl ResolvedPartsSpec {
                 if let ResolvedPartSpec::GrantActivatedRestricted {
                     restriction,
                     extra_costs,
+                    cost_reduction,
                     ..
                 } = part
                 {
@@ -2425,6 +2429,11 @@ impl ResolvedPartsSpec {
                         extra
                             .validate(vocabulary)
                             .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
+                    }
+                    if let Some(reduction) = cost_reduction {
+                        reduction
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
                 }
                 if !ability.mana_cost.valid() {
@@ -2740,11 +2749,13 @@ impl ResolvedPartsSpec {
                         restriction,
                         extra_costs,
                         hybrid_symbols,
+                        cost_reduction,
                     } => ResolvedPart::GrantActivatedRestricted {
                         ability: ability.clone(),
                         restriction: restriction.clone(),
                         extra_costs: extra_costs.clone(),
                         hybrid_symbols: hybrid_symbols.clone(),
+                        cost_reduction: cost_reduction.clone(),
                     },
                     ResolvedPartSpec::GrantLoyalty {
                         ability,

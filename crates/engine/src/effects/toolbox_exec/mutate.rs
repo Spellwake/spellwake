@@ -1904,6 +1904,7 @@ impl EffectWindow {
                         )),
                         extra_costs: Vec::new(),
                         hybrid_symbols,
+                        cost_reduction: None,
                     }]);
                     let before = self.rules_snapshot(None)?;
                     let effect = self.characteristics.add_effect(

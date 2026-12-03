@@ -463,11 +463,25 @@ impl<'a> TokenStream<'a> {
         &self,
         quoted: &str,
     ) -> Result<crate::v2::ir::CompiledFaceV2, ParseError> {
+        // Distinguish `Exile ~` in an activation cost prefix (referring to the outer granting
+        // card's name, e.g. an Equipment) from `Exile this creature` (normalized to `~` inside
+        // the inner face compilation) without touching effect bodies after `:`.
+        let normalized_quoted = quoted.find(':').and_then(|colon_idx| {
+            let (cost_part, rest) = quoted.split_at(colon_idx);
+            if cost_part.contains("Exile ~") || cost_part.contains("exile ~") {
+                let rewritten_cost = cost_part
+                    .replace("Exile ~", "Exile granting source")
+                    .replace("exile ~", "exile granting source");
+                Some(format!("{rewritten_cost}{rest}"))
+            } else {
+                None
+            }
+        });
         let compiled = crate::v2::card::compile_face_v2(
             crate::FaceInput {
                 name: "~",
                 type_line: "Permanent",
-                oracle_text: quoted,
+                oracle_text: normalized_quoted.as_deref().unwrap_or(quoted),
             },
             self.vocab,
         );

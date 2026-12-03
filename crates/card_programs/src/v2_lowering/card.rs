@@ -100,6 +100,7 @@ pub(crate) struct GrantedActivatedEntry {
     pub restriction: Option<ActivationRestriction>,
     pub extra_costs: Vec<spellwake_engine::activated::ExtraActivationCost>,
     pub hybrid_symbols: Vec<spellwake_engine::mana::HybridSymbol>,
+    pub cost_reduction: Option<spellwake_engine::program::ValueExpr>,
 }
 
 fn granted_extra_cost_is_safe(
@@ -109,6 +110,10 @@ fn granted_extra_cost_is_safe(
     match cost {
         spellwake_engine::activated::ExtraActivationCost::PaySnowMana(_)
         | spellwake_engine::activated::ExtraActivationCost::Unattach { self_source: true }
+        | spellwake_engine::activated::ExtraActivationCost::ExileSource {
+            granting_source: true,
+            ..
+        }
         | spellwake_engine::activated::ExtraActivationCost::TapPermanent { .. } => true,
         // When the granted ability already taps the equipped creature (`{T}` via `ab.cost.tap`),
         // an additional `TapSource` extra cost unambiguously taps the granting Equipment
@@ -271,7 +276,7 @@ fn lower_granted_face_inner(
         || !scratch.activation_tables.modes.is_empty()
         || (!allow_activation_restrictions && !scratch.activation_tables.hybrid_symbols.is_empty())
         || unsafe_extra_costs
-        || !scratch.activation_tables.cost_reductions.is_empty()
+        || (!allow_activation_restrictions && !scratch.activation_tables.cost_reductions.is_empty())
         || !scratch.activation_tables.target_cost_reductions.is_empty()
         || !scratch.entry_counter_abilities.is_empty()
         || !scratch.cast_reductions.is_empty()
@@ -339,7 +344,12 @@ fn lower_granted_face_inner(
             .hybrid_symbols
             .remove(&ab_id)
             .unwrap_or_default();
-        if restriction.is_some() || !extra_costs.is_empty() || !hybrid_symbols.is_empty() {
+        let cost_reduction = scratch.activation_tables.cost_reductions.remove(&ab_id);
+        if restriction.is_some()
+            || !extra_costs.is_empty()
+            || !hybrid_symbols.is_empty()
+            || cost_reduction.is_some()
+        {
             // In Equipment-granted abilities that unattach or tap the granting Equipment
             // (e.g. Razor Boomerang, Fishing Pole), self-object references in zone moves /
             // counter mutations target the granting Equipment (`GrantingSource`), while
@@ -389,6 +399,7 @@ fn lower_granted_face_inner(
                 restriction,
                 extra_costs,
                 hybrid_symbols,
+                cost_reduction,
             });
         } else {
             activated.push(ab);
@@ -3381,6 +3392,7 @@ fn lower_face_v2_inner(
                         restriction: entry.restriction.map(Box::new),
                         extra_costs: entry.extra_costs,
                         hybrid_symbols: entry.hybrid_symbols,
+                        cost_reduction: entry.cost_reduction.map(Box::new),
                     });
                 }
                 for ma in granted.mana {
@@ -3842,6 +3854,7 @@ fn lower_face_v2_inner(
                                         restriction: entry.restriction.map(Box::new),
                                         extra_costs: entry.extra_costs,
                                         hybrid_symbols: entry.hybrid_symbols,
+                                        cost_reduction: entry.cost_reduction.map(Box::new),
                                     }
                                 })
                                 .collect();
@@ -5994,6 +6007,7 @@ fn lower_leveler_table_rows(
                 restriction: entry.restriction.map(Box::new),
                 extra_costs: entry.extra_costs,
                 hybrid_symbols: entry.hybrid_symbols,
+                cost_reduction: entry.cost_reduction.map(Box::new),
             });
         }
         for ma in granted.mana {
@@ -6159,6 +6173,7 @@ fn lower_station_table_rows(
                 restriction: entry.restriction.map(Box::new),
                 extra_costs: entry.extra_costs,
                 hybrid_symbols: entry.hybrid_symbols,
+                cost_reduction: entry.cost_reduction.map(Box::new),
             });
         }
         for ma in granted.mana {

@@ -269,8 +269,13 @@ impl EffectWindow {
             ExtraActivationCost::ExileSource {
                 from_graveyard,
                 from_hand,
+                granting_source,
             } => {
-                let id = source.ok_or(EffectError::InvalidCastResource)?;
+                let id = if *granting_source {
+                    granting_object.ok_or(EffectError::InvalidCastResource)?
+                } else {
+                    source.ok_or(EffectError::InvalidCastResource)?
+                };
                 let expected = if *from_graveyard {
                     ObjectZone::Graveyard(actor)
                 } else if *from_hand {

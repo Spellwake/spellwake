@@ -1677,6 +1677,7 @@ fn apply_copy_exceptions_to_token_copy(
                             restriction: Some(Box::new(restriction)),
                             extra_costs: Vec::new(),
                             hybrid_symbols: Vec::new(),
+                            cost_reduction: None,
                         });
                     } else {
                         spec.extra_activated.push(ab);
@@ -1689,6 +1690,7 @@ fn apply_copy_exceptions_to_token_copy(
                         restriction: entry.restriction.map(Box::new),
                         extra_costs: entry.extra_costs,
                         hybrid_symbols: entry.hybrid_symbols,
+                        cost_reduction: entry.cost_reduction.map(Box::new),
                     });
                 }
                 if !self_static_parts.is_empty() {

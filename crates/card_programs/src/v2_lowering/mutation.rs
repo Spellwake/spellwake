@@ -757,6 +757,7 @@ pub(crate) fn lower_object_mutation(
                     restriction: entry.restriction.map(Box::new),
                     extra_costs: entry.extra_costs,
                     hybrid_symbols: entry.hybrid_symbols,
+                    cost_reduction: entry.cost_reduction.map(Box::new),
                 });
             }
             for trig in granted.triggered {
@@ -2808,6 +2809,7 @@ pub(crate) fn lower_object_mutation(
                     restriction: entry.restriction.map(Box::new),
                     extra_costs: entry.extra_costs,
                     hybrid_symbols: entry.hybrid_symbols,
+                    cost_reduction: entry.cost_reduction.map(Box::new),
                 });
             }
             for trig in granted.triggered {
@@ -5645,6 +5647,7 @@ fn append_granted_keyword_parts(
                 restriction: Some(Box::new(restriction)),
                 extra_costs: Vec::new(),
                 hybrid_symbols: Vec::new(),
+                cost_reduction: None,
             }),
             None => parts.push(ResolvedPartSpec::GrantActivated(Box::new(act))),
         }
@@ -5655,6 +5658,7 @@ fn append_granted_keyword_parts(
             restriction: entry.restriction.map(Box::new),
             extra_costs: entry.extra_costs,
             hybrid_symbols: entry.hybrid_symbols,
+            cost_reduction: entry.cost_reduction.map(Box::new),
         });
     }
     for dyn_prot in granted.dynamic_protections {
@@ -10410,6 +10414,7 @@ fn lower_granted_static_into_parts(
                         restriction,
                         extra_costs,
                         hybrid_symbols,
+                        cost_reduction,
                     } => {
                         ability.id = ActivatedAbilityId(0);
                         parts.push(ResolvedPartSpec::GrantActivatedRestricted {
@@ -10417,6 +10422,7 @@ fn lower_granted_static_into_parts(
                             restriction,
                             extra_costs,
                             hybrid_symbols,
+                            cost_reduction,
                         });
                     }
                     StaticPart::GrantLoyalty {

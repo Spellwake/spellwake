@@ -700,10 +700,12 @@ impl EffectWindow {
                                     .get(&ab_id)
                                     .cloned()
                                     .unwrap_or_default();
+                                let cost_reduction = tables.cost_reductions.get(&ab_id).cloned();
                                 ab.id = crate::activated::ActivatedAbilityId(0);
                                 if restriction.is_some()
                                     || !extra_costs.is_empty()
                                     || !hybrid_symbols.is_empty()
+                                    || cost_reduction.is_some()
                                 {
                                     out.push(
                                         crate::characteristics::ResolvedPartSpec::GrantActivatedRestricted {
@@ -711,6 +713,7 @@ impl EffectWindow {
                                             restriction: restriction.map(Box::new),
                                             extra_costs,
                                             hybrid_symbols,
+                                            cost_reduction: cost_reduction.map(Box::new),
                                         },
                                     );
                                 } else {
