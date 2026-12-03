@@ -358,17 +358,13 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                     ) || matches!(
                         rule.as_ref(),
                         crate::program::TemporaryRuleKind::TemporaryStatic {
-                            ability,
                             condition: None,
                             one_shot: false,
+                            players,
                             ..
-                        } if matches!(
-                            ability.as_ref(),
-                            StaticContinuousAbility::DrawRule {
-                                rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
-                                ..
-                            }
-                        )
+                        } if players.is_none_or(|p| is_supported_inline_player_selector(
+                            &crate::toolbox::PlayerSelector::Group(p)
+                        ))
                     )
                 }
                 crate::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
@@ -1647,7 +1643,8 @@ impl EffectWindow {
             | StaticReplacementAction::ForceCoinFlipWin { .. }
             | StaticReplacementAction::CapPerTurn { .. }
             | StaticReplacementAction::ExileTopInstead
-            | StaticReplacementAction::SearchTopN(_) => Ok(false),
+            | StaticReplacementAction::SearchTopN(_)
+            | StaticReplacementAction::InvertToLifeLoss { .. } => Ok(false),
         }
     }
 
@@ -1843,7 +1840,8 @@ impl EffectWindow {
                 | StaticReplacementAction::ForceCoinFlipWin { .. }
                 | StaticReplacementAction::CapPerTurn { .. }
                 | StaticReplacementAction::ExileTopInstead
-                | StaticReplacementAction::SearchTopN(_) => {}
+                | StaticReplacementAction::SearchTopN(_)
+                | StaticReplacementAction::InvertToLifeLoss { .. } => {}
             }
             Ok(None)
         };
@@ -2051,7 +2049,8 @@ impl EffectWindow {
                 | StaticReplacementAction::FlipTwoCoinsIgnoreOne
                 | StaticReplacementAction::ForceCoinFlipWin { .. }
                 | StaticReplacementAction::ExileTopInstead
-                | StaticReplacementAction::SearchTopN(_) => {}
+                | StaticReplacementAction::SearchTopN(_)
+                | StaticReplacementAction::InvertToLifeLoss { .. } => {}
                 StaticReplacementAction::CapPerTurn { max } => {
                     cap_per_turn = Some(match cap_per_turn {
                         Some((prev_src, prev_max)) if prev_max <= *max => (prev_src, prev_max),
@@ -2926,7 +2925,8 @@ impl EffectWindow {
                 | StaticReplacementAction::ForceCoinFlipWin { .. }
                 | StaticReplacementAction::CapPerTurn { .. }
                 | StaticReplacementAction::ExileTopInstead
-                | StaticReplacementAction::SearchTopN(_) => {}
+                | StaticReplacementAction::SearchTopN(_)
+                | StaticReplacementAction::InvertToLifeLoss { .. } => {}
             }
         };
 
@@ -4952,6 +4952,73 @@ impl EffectWindow {
                                         duration,
                                         resolved_players: seats.into_iter().collect(),
                                         resolved_objects: objects,
+                                        target: inline_env.target,
+                                        second_target: None,
+                                        consumed: false,
+                                        spell_cast_baselines: BTreeMap::new(),
+                                        chosen_card_name: None,
+                                    });
+                                }
+                                crate::program::TemporaryRuleKind::TemporaryStatic {
+                                    players,
+                                    ..
+                                } => {
+                                    let resolved_players: BTreeSet<SeatId> = match players {
+                                        Some(p) => self
+                                            .resolve_inline_players_env(
+                                                &crate::toolbox::PlayerSelector::Group(*p),
+                                                rep,
+                                                inline_env,
+                                            )?
+                                            .into_iter()
+                                            .collect(),
+                                        None => BTreeSet::new(),
+                                    };
+                                    let duration = match &spec.duration {
+                                        crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                                            crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                                                player: rep.controller,
+                                                created_in_turn: self.current_turn_number,
+                                            }
+                                        }
+                                        crate::characteristics::ResolvedDuration::ThroughControllerNextTurn => {
+                                            crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                                                player: rep.controller,
+                                                created_in_turn: self.current_turn_number,
+                                            }
+                                        }
+                                        crate::characteristics::ResolvedDuration::UntilControllerNextEndStep => {
+                                            crate::characteristics::ResolvedDuration::UntilPlayerNextEndStep {
+                                                player: rep.controller,
+                                            }
+                                        }
+                                        crate::characteristics::ResolvedDuration::UntilPlayerSelectorNextTurn(
+                                            sel,
+                                        ) => {
+                                            let player = self
+                                                .resolve_inline_players_env(sel, rep, inline_env)?
+                                                .into_iter()
+                                                .next()
+                                                .unwrap_or(rep.affected_player);
+                                            crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                                                player,
+                                                created_in_turn: self.current_turn_number,
+                                            }
+                                        }
+                                        other => other.clone(),
+                                    };
+                                    let rule_id = self.next_temp_rule_id;
+                                    self.next_temp_rule_id = self.next_temp_rule_id.wrapping_add(1);
+                                    self.temporary_rules.push(super::ActiveTemporaryRule {
+                                        id: rule_id,
+                                        controller: rep.controller,
+                                        source_object: rep.source,
+                                        source_damage: None,
+                                        source_entry: None,
+                                        rule: (**rule).clone(),
+                                        duration,
+                                        resolved_players,
+                                        resolved_objects: BTreeSet::new(),
                                         target: inline_env.target,
                                         second_target: None,
                                         consumed: false,

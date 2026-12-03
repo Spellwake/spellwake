@@ -995,7 +995,8 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::ForceCoinFlipWin { .. }
                         | crate::characteristics::StaticReplacementAction::CapPerTurn { .. }
                         | crate::characteristics::StaticReplacementAction::ExileTopInstead
-                        | crate::characteristics::StaticReplacementAction::SearchTopN(_) => {}
+                        | crate::characteristics::StaticReplacementAction::SearchTopN(_)
+                        | crate::characteristics::StaticReplacementAction::InvertToLifeLoss { .. } => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             ..
                         } => {

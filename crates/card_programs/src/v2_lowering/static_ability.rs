@@ -19110,6 +19110,31 @@ fn lower_temp_rule_restriction(
             )));
             Ok(())
         }
+        v2::RuleRestrictionKind::CantBeAttackedExceptBy(flt) => {
+            let players = match subject {
+                Some(v2::SubjectRef::Player(p)) => lower_affected_players(*p, acc, ctx)?,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:rule-cant-be-attacked-except-by",
+                    ));
+                }
+            };
+            let allowed_attackers = lower_object_filter(flt, ctx)?;
+            let ability = StaticContinuousAbility::CombatTargetRule {
+                id: ctx.alloc_static_id(),
+                selector: PermanentSelector::default(),
+                rule: spellwake_engine::characteristics::CombatTargetRule::ControllerCantBeAttackedExceptBy {
+                    filter: Box::new(allowed_attackers),
+                },
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static_for_players(ability, players),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
         v2::RuleRestrictionKind::CantBeTargetedBy(flt)
             if matches!(
                 subject,

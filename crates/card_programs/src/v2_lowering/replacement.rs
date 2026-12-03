@@ -5757,9 +5757,18 @@ fn lower_replacement_to_static_ability_inner(
                 },
             })
         }
-        v2::Replacement::SpellOrAbilityLifeGainBecomesLoss => Err(LoweringError::Unsupported(
-            "v2:replacement-spell-or-ability-life-gain-loss",
-        )),
+        v2::Replacement::SpellOrAbilityLifeGainBecomesLoss => {
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::LifeGain {
+                    player: AffectedPlayers::EachPlayer,
+                },
+                condition: None,
+                action: StaticReplacementAction::InvertToLifeLoss {
+                    spell_or_ability_controller_only: true,
+                },
+            })
+        }
         v2::Replacement::PermanentTappedManaMultiply { factor } => {
             if *factor <= 1 {
                 return Err(LoweringError::Unsupported(
@@ -7034,9 +7043,39 @@ fn lower_player_replacement_static(
                 action: StaticReplacementAction::SearchTopN(*count),
             })
         }
-        v2::PlayerReplacementKind::SkipDrawStepWithRider(_) => Err(LoweringError::Unsupported(
-            "v2:replacement-skip-draw-step-with-rider",
-        )),
+        v2::PlayerReplacementKind::SkipDrawStepWithRider(rider) => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            let mut exec_body = lower_effect_body(rider, ctx)?;
+            normalize_inline_replacement_body(&mut exec_body);
+            if exec_body.target != BodyTarget::None {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-skip-draw-step-with-rider",
+                ));
+            }
+            let step_owner = match player {
+                v2::PlayerRef::You => Some(ResolvingPlayer::Controller),
+                _ => Some(ResolvingPlayer::UniqueRelatedPlayer),
+            };
+            let cond = spellwake_engine::toolbox::ConditionExpr::Compare {
+                left: Box::new(spellwake_engine::program::ValueExpr::PlayerStat(
+                    spellwake_engine::program::PlayerStatExpr::IsInStep {
+                        step: spellwake_engine::turn::Step::Draw,
+                        player: step_owner,
+                    },
+                )),
+                op: spellwake_engine::program::Comparison::GreaterOrEqual,
+                right: Box::new(spellwake_engine::program::ValueExpr::literal(1)),
+            };
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::Draw { player: affected },
+                condition: Some(Box::new(cond)),
+                action: StaticReplacementAction::ReplaceWithBody {
+                    optional: true,
+                    body: Box::new(exec_body),
+                },
+            })
+        }
         v2::PlayerReplacementKind::MaySkipTurnIf { condition, rider } => {
             let affected = lower_world_affected_players(player, ctx)?;
             let cond = lower_static_source_condition(condition, ctx)?;

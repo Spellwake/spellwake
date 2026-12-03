@@ -2504,9 +2504,12 @@ impl GameState {
             return true;
         }
         match (frame, work) {
-            (RuleFrame::DrawReplacement(_) | RuleFrame::ZoneReplacement(_), TurnWork::Draw) => {
-                self.execution.draw_decision() == frame.effect_decision()
-            }
+            (
+                RuleFrame::DrawReplacement(_)
+                | RuleFrame::ZoneReplacement(_)
+                | RuleFrame::OptionalEffect(_),
+                TurnWork::Draw,
+            ) => self.execution.draw_decision() == frame.effect_decision(),
             (RuleFrame::TransformOrder(_) | RuleFrame::UntapKeepTapped(_), TurnWork::Untap) => true,
             (
                 RuleFrame::EntryChoice(_)

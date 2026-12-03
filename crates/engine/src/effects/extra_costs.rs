@@ -454,6 +454,7 @@ impl EffectWindow {
                         &before.view().evaluated,
                         &mut adjustments,
                         &BTreeSet::new(),
+                        Some(actor),
                     )?;
                     if let Some((opt_player, opt_adj, _)) = outcome.optional {
                         adjustments.insert(opt_player, opt_adj);
