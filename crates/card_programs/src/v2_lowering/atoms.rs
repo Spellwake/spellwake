@@ -6985,3 +6985,21 @@ pub(crate) const fn any_target_slot_kind(
         spellwake_engine::program::AnyTargetKind::Any
     })
 }
+
+pub(crate) fn is_multi_player_optional_actor(actor: v2::PlayerRef) -> bool {
+    matches!(
+        actor,
+        v2::PlayerRef::EachPlayer
+            | v2::PlayerRef::EachOpponent
+            | v2::PlayerRef::EachOtherPlayer
+            | v2::PlayerRef::EachOtherOpponent
+            | v2::PlayerRef::ThatPlayersOpponents
+            | v2::PlayerRef::ItsControllersOpponents
+            | v2::PlayerRef::Targeted {
+                count: v2::PlayerTargetCount::AnyNumber,
+                ..
+            }
+            | v2::PlayerRef::ThosePlayers
+            | v2::PlayerRef::ThoseOpponents
+    )
+}

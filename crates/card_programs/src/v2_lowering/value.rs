@@ -2649,7 +2649,20 @@ fn lower_prior_action_count(
             }
         }
         v2::PriorActionKind::LifeLostThisWay => {
-            if ctx.in_trigger
+            if ctx.in_loop_player
+                && let Some(ref track_name) = ctx.per_player_life_paid_track
+            {
+                Ok(EngineValueExpr::StateTrackInt(Box::new(
+                    spellwake_engine::toolbox::StateTrackKeySpec {
+                        scope: spellwake_engine::toolbox::StateTrackScope::Player(Box::new(
+                            spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                ResolvingPlayer::LoopPlayer,
+                            ),
+                        )),
+                        name: track_name.clone(),
+                    },
+                )))
+            } else if ctx.in_trigger
                 && !ctx.trigger_is_spell_cast
                 && ctx.trigger_damage_event.is_none()
                 && ctx.last_moved_binding.is_none()
@@ -4672,6 +4685,14 @@ fn lower_player_stat_expr(
     stat: ast::PlayerStatKind,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
+    if stat == ast::PlayerStatKind::CardsInHand
+        && player == v2::PlayerRef::OpponentWithMostCardsInHand
+    {
+        return Ok(EngineValueExpr::OpponentMaxCount {
+            zone: ValueZone::Hand(ResolvingPlayer::Controller),
+            filter: Box::new(spellwake_engine::program::ObjectFilter::any()),
+        });
+    }
     if stat == ast::PlayerStatKind::LifeTotal {
         match player {
             v2::PlayerRef::OpponentWithMostLife => {
