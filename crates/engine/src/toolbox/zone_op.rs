@@ -1278,6 +1278,7 @@ pub fn reveal_until_match_instructions(
                 filter: Box::new(filter),
                 count: Box::new(count.clone()),
                 include_non_matches: true,
+                max_cards: None,
             },
         },
         if exile_instead_of_reveal {

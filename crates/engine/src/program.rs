@@ -4557,10 +4557,22 @@ fn validate_toolbox_object_query(
                 | QuerySlice::Bottom(expr)
                 | QuerySlice::AllButBottom(expr)
                 | QuerySlice::UntilTotalManaValue(expr) => expr.required_operand_family(target)?,
-                QuerySlice::UntilMatch { filter, count, .. } => toolbox_merge_family(
-                    validate_toolbox_filter(filter, target)?,
-                    count.required_operand_family(target)?,
-                )?,
+                QuerySlice::UntilMatch {
+                    filter,
+                    count,
+                    max_cards,
+                    ..
+                } => {
+                    let f1 = toolbox_merge_family(
+                        validate_toolbox_filter(filter, target)?,
+                        count.required_operand_family(target)?,
+                    )?;
+                    if let Some(max_expr) = max_cards {
+                        toolbox_merge_family(f1, max_expr.required_operand_family(target)?)?
+                    } else {
+                        f1
+                    }
+                }
             };
             toolbox_merge_family(family, slice_fam)
         }
@@ -5672,6 +5684,22 @@ impl ExecutableBody {
                         } = &spec.source
                         {
                             expr.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                        }
+                        if let crate::toolbox::ObjectQuery::ZoneScan {
+                            slice:
+                                crate::toolbox::QuerySlice::UntilMatch {
+                                    max_cards: Some(max_expr),
+                                    ..
+                                },
+                            ..
+                        } = &spec.source
+                        {
+                            max_expr.validate_amount(
+                                &defined_slots,
+                                context,
+                                &facts,
+                                vocabulary,
+                            )?;
                         }
                         match &spec.selection {
                             crate::toolbox::ZoneSelection::Prompt { min, max, .. } => {

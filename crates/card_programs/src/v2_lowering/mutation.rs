@@ -2717,9 +2717,46 @@ pub(crate) fn lower_object_mutation(
         v2::ObjectMutation::EnterWithNotedCounters => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-enter-with-noted-counters",
         )),
-        v2::ObjectMutation::ToggleTapUntapAll(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-toggle-tap-untap-all",
-        )),
+        v2::ObjectMutation::ToggleTapUntapAll(flt) => {
+            require_instant_duration(duration, "v2:toggle-tap-untap-unexpected-duration")?;
+            effect::register_filter_player_targets(flt, acc, ctx)?;
+            let mut tapped_v2 = flt.clone();
+            tapped_v2.tapped = Some(true);
+            let mut untapped_v2 = flt.clone();
+            untapped_v2.tapped = Some(false);
+            let tapped_ef = filter::lower_object_filter(&tapped_v2, ctx)?;
+            let untapped_ef = filter::lower_object_filter(&untapped_v2, ctx)?;
+            let tapped_slot = ctx.alloc_binding()?;
+            let untapped_slot = ctx.alloc_binding()?;
+
+            // Snapshot both sets before mutating either so the toggle is simultaneous.
+            let mut snap_tapped = ZoneOpSpec::move_all(
+                ObjectQuery::zone(QueryZone::Battlefield, tapped_ef),
+                EngineZoneDest::None,
+            );
+            snap_tapped.bind_moved = Some(tapped_slot);
+            acc.push(Instruction::ZoneOp(Box::new(snap_tapped)));
+
+            let mut snap_untapped = ZoneOpSpec::move_all(
+                ObjectQuery::zone(QueryZone::Battlefield, untapped_ef),
+                EngineZoneDest::None,
+            );
+            snap_untapped.bind_moved = Some(untapped_slot);
+            acc.push(Instruction::ZoneOp(Box::new(snap_untapped)));
+
+            emit_object_mutation(
+                ObjectQuery::Bound(tapped_slot),
+                EngineObjectMutation::TapState(TapStateOp::Set(false)),
+                acc,
+                ctx,
+            )?;
+            emit_object_mutation(
+                ObjectQuery::Bound(untapped_slot),
+                EngineObjectMutation::TapState(TapStateOp::Set(true)),
+                acc,
+                ctx,
+            )
+        }
         v2::ObjectMutation::GainIndicatedAbilityFromDieTable => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-gain-indicated-ability-from-die-table",
         )),

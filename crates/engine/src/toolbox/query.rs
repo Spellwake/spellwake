@@ -202,13 +202,15 @@ pub enum QuerySlice {
     Bottom(Box<ValueExpr>),
     /// All objects from the top of the ordered zone except the bottom `N` objects.
     AllButBottom(Box<ValueExpr>),
-    /// Scan from the top until `count` objects match `filter`.
+    /// Scan from the top until `count` objects match `filter` (or `max_cards` total objects
+    /// have been scanned, whichever comes first, when `max_cards` is `Some`).
     /// When `include_non_matches` is true, returns all scanned objects up through the final match;
     /// otherwise returns only the matched objects.
     UntilMatch {
         filter: Box<ObjectFilter>,
         count: Box<ValueExpr>,
         include_non_matches: bool,
+        max_cards: Option<Box<ValueExpr>>,
     },
     /// Scan from the top until the cumulative mana value of scanned objects is at least `total`.
     UntilTotalManaValue(Box<ValueExpr>),
@@ -223,8 +225,15 @@ impl QuerySlice {
             | Self::Bottom(expr)
             | Self::AllButBottom(expr)
             | Self::UntilTotalManaValue(expr) => expr.uses_target(),
-            Self::UntilMatch { filter, count, .. } => {
-                filter_uses_target(filter) || count.uses_target()
+            Self::UntilMatch {
+                filter,
+                count,
+                max_cards,
+                ..
+            } => {
+                filter_uses_target(filter)
+                    || count.uses_target()
+                    || max_cards.as_ref().is_some_and(|m| m.uses_target())
             }
         }
     }
@@ -241,13 +250,24 @@ impl QuerySlice {
             | Self::UntilTotalManaValue(expr) => expr
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
-            Self::UntilMatch { filter, count, .. } => {
+            Self::UntilMatch {
+                filter,
+                count,
+                max_cards,
+                ..
+            } => {
                 filter
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
                 count
                     .validate_vocabulary(vocabulary)
-                    .map_err(|_| DefinitionError::InvalidInstruction)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let Some(max_expr) = max_cards {
+                    max_expr
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                }
+                Ok(())
             }
         }
     }

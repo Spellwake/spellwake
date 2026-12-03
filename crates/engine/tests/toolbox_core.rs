@@ -238,6 +238,7 @@ fn zone_op_until_match_enters_battlefield_tapped_with_counters() {
                     filter: Box::new(ObjectFilter::creature()),
                     count: Box::new(ValueExpr::literal(1)),
                     include_non_matches: false,
+                    max_cards: None,
                 },
             },
             selection: ZoneSelection::All,

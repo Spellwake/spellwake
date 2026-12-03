@@ -1276,20 +1276,32 @@ impl EffectWindow {
                             filter: match_filter,
                             count,
                             include_non_matches,
+                            max_cards,
                         },
                     ) => {
                         let need = self
                             .resolve_value_expr_with_source(controller, count, cursor, source_id)?
                             .to_usize()
                             .unwrap_or(0);
+                        let limit = match max_cards {
+                            Some(max_expr) => Some(
+                                self.resolve_value_expr_with_source(
+                                    controller, max_expr, cursor, source_id,
+                                )?
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(0),
+                            ),
+                            None => None,
+                        };
                         let seats =
                             self.eval_player_selector_at(controller, entry, players, cursor)?;
                         let cards = self.window.cards();
                         let mut collected = Vec::new();
                         for seat in seats {
                             let mut matched = 0usize;
-                            for &id in cards.library(seat) {
-                                if matched >= need {
+                            for (scanned, &id) in cards.library(seat).iter().enumerate() {
+                                if matched >= need || limit.is_some_and(|cap| scanned >= cap) {
                                     break;
                                 }
                                 let is_hit = self.object_passes_filter(
@@ -1408,6 +1420,7 @@ impl EffectWindow {
                                 filter: match_filter,
                                 count,
                                 include_non_matches,
+                                max_cards,
                             } => {
                                 let need = self
                                     .resolve_value_expr_with_source(
@@ -1415,10 +1428,21 @@ impl EffectWindow {
                                     )?
                                     .to_usize()
                                     .unwrap_or(0);
+                                let limit = match max_cards {
+                                    Some(max_expr) => Some(
+                                        self.resolve_value_expr_with_source(
+                                            controller, max_expr, cursor, source_id,
+                                        )?
+                                        .max(0.into())
+                                        .to_usize()
+                                        .unwrap_or(0),
+                                    ),
+                                    None => None,
+                                };
                                 let mut matched = 0usize;
                                 let mut collected = Vec::new();
-                                for id in raw {
-                                    if matched >= need {
+                                for (scanned, id) in raw.into_iter().enumerate() {
+                                    if matched >= need || limit.is_some_and(|cap| scanned >= cap) {
                                         break;
                                     }
                                     let is_hit = self.object_passes_filter(

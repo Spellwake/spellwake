@@ -3123,6 +3123,7 @@ fn lower_exile_until_reveal(
             filter: Box::new(ef),
             count: Box::new(match_count),
             include_non_matches: true,
+            max_cards: None,
         },
     };
     let scanned_slot = ctx.alloc_binding()?;
@@ -6791,16 +6792,12 @@ pub(crate) fn lower_exile_or_reveal_until(
         target_player
     };
     let players = atoms::lower_player_ref(lib_owner, acc, ctx)?;
+    let mut matched_filter_for_split: Option<EngineObjectFilter> = None;
     let slice = if let Some(mv_expr) = until_total_mv {
         effect::register_value_expr_player_targets(mv_expr, acc, ctx)?;
         let mv = value::lower_value_expr(mv_expr, ctx)?;
         QuerySlice::UntilTotalManaValue(Box::new(mv))
     } else if let Some(flt) = until_filter {
-        if or_total_cards.is_some() {
-            return Err(LoweringError::Unsupported(
-                "v2:stage4c:effect-exile-or-reveal-until",
-            ));
-        }
         effect::register_filter_player_targets(flt, acc, ctx)?;
         let ef = filter::lower_object_filter(flt, ctx)?;
         let cnt = match until_count {
@@ -6810,10 +6807,19 @@ pub(crate) fn lower_exile_or_reveal_until(
             }
             None => EngineValueExpr::literal(1),
         };
+        let max_cards = match or_total_cards {
+            Some(m) => {
+                effect::register_value_expr_player_targets(m, acc, ctx)?;
+                matched_filter_for_split = Some(ef);
+                Some(Box::new(value::lower_value_expr(m, ctx)?))
+            }
+            None => None,
+        };
         QuerySlice::UntilMatch {
             filter: Box::new(ef),
             count: Box::new(cnt),
             include_non_matches: true,
+            max_cards,
         }
     } else {
         return Err(LoweringError::Unsupported(
@@ -6822,7 +6828,7 @@ pub(crate) fn lower_exile_or_reveal_until(
     };
 
     let dest = if reveal_only {
-        EngineZoneDest::None
+        EngineZoneDest::RevealOnly
     } else {
         EngineZoneDest::Exile {
             face_down: false,
@@ -6843,7 +6849,32 @@ pub(crate) fn lower_exile_or_reveal_until(
     );
     spec.bind_moved = Some(moved_slot);
     acc.push(Instruction::ZoneOp(Box::new(spec)));
-    ctx.last_moved_binding = Some(moved_slot);
+
+    if reveal_only && let Some(match_ef) = matched_filter_for_split {
+        let matched_slot = ctx.alloc_binding()?;
+        let rest_slot = ctx.alloc_binding()?;
+        let mut bind_matched = ZoneOpSpec::move_all(
+            ObjectQuery::filtered(ObjectQuery::Bound(moved_slot), match_ef),
+            EngineZoneDest::None,
+        );
+        bind_matched.bind_moved = Some(matched_slot);
+        acc.push(Instruction::ZoneOp(Box::new(bind_matched)));
+
+        let mut bind_rest = ZoneOpSpec::move_all(
+            ObjectQuery::difference(
+                ObjectQuery::Bound(moved_slot),
+                ObjectQuery::Bound(matched_slot),
+            ),
+            EngineZoneDest::None,
+        );
+        bind_rest.bind_moved = Some(rest_slot);
+        acc.push(Instruction::ZoneOp(Box::new(bind_rest)));
+
+        ctx.last_moved_binding = Some(matched_slot);
+        ctx.last_unchosen_binding = Some(rest_slot);
+    } else {
+        ctx.last_moved_binding = Some(moved_slot);
+    }
     Ok(())
 }
 

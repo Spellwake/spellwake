@@ -102,6 +102,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Snake".to_string(),
         "Soldier".to_string(),
         "Spirit".to_string(),
+        "Spider".to_string(),
+        "Elephant".to_string(),
         "Turtle".to_string(),
         "Warlock".to_string(),
         "Warrior".to_string(),
@@ -64729,4 +64731,599 @@ fn wave_b30_copy_spells_cast_this_resolution_finale_of_promise() {
     // Both original spells cast via Finale of Promise must be exiled instead of going to graveyard!
     assert_eq!(object(&g, 2).zone(), ObjectZone::Exile);
     assert_eq!(object(&g, 3).zone(), ObjectZone::Exile);
+}
+
+#[test]
+fn lane_c_w34_crooked_scales_repeat_process_prechosen_targets() {
+    let vocab = test_vocab();
+    let scales = compile_card(
+        &vocab,
+        "Crooked Scales",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{4}, {T}: Flip a coin. If you win the flip, destroy target creature an opponent controls. If you lose the flip, destroy target creature you control unless you pay {3} and repeat this process.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let centaur = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature — Centaur Warrior",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    // Scenario A: Lose first flip (0), pay {3} to repeat, then win second flip (1) ->
+    // Bob's Centaur Courser is destroyed, Alice's Grizzly Bears survives.
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: scales.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: centaur.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 7)],
+        vec![0, 1],
+    );
+
+    let scales_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let centaur_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateSlotTargets {
+            source: scales_id,
+            ability: first_activated_id(&g, 1),
+            slot_targets: vec![
+                vec![TargetRef::Object(centaur_id)],
+                vec![TargetRef::Object(bear_id)],
+            ],
+            payment: pay_mana(&[(ManaType::Colourless, 4)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    for _ in 0..8 {
+        let Some(dec) = g.pending_decision() else {
+            break;
+        };
+        match dec.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::ResolutionPayment(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::ResolutionPayment(ResolutionPaymentReply::Pay(
+                        pay_mana(&[(ManaType::Colourless, 3)]).expect("3 mana"),
+                    )),
+                );
+            }
+            other => panic!("unexpected pending decision in Crooked Scales (A): {other:?}"),
+        }
+    }
+
+    assert!(
+        g.pending_decision().is_none(),
+        "Crooked Scales (A) must finish resolving"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "winning the repeated flip must destroy Bob's pre-chosen Centaur Courser"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "paying {{3}} and winning the repeated flip must save Alice's Grizzly Bears"
+    );
+
+    // Scenario B: Lose flip (0) and decline to pay {3} ->
+    // Alice's Grizzly Bears is destroyed, Bob's Centaur Courser survives, loop terminates.
+    let mut g2 = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: scales,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: centaur,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 7)],
+        vec![0, 0, 0],
+    );
+    let scales_id2 = object(&g2, 1).id();
+    let bear_id2 = object(&g2, 2).id();
+    let centaur_id2 = object(&g2, 3).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::ActivateSlotTargets {
+            source: scales_id2,
+            ability: first_activated_id(&g2, 1),
+            slot_targets: vec![
+                vec![TargetRef::Object(centaur_id2)],
+                vec![TargetRef::Object(bear_id2)],
+            ],
+            payment: pay_mana(&[(ManaType::Colourless, 4)]),
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+
+    for _ in 0..8 {
+        let Some(dec) = g2.pending_decision() else {
+            break;
+        };
+        match dec.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                g2 = reply(
+                    &g2,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+                );
+            }
+            RuleFrame::ResolutionPayment(_) => {
+                g2 = reply(
+                    &g2,
+                    DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline),
+                );
+            }
+            other => panic!("unexpected pending decision in Crooked Scales (B): {other:?}"),
+        }
+    }
+
+    assert!(
+        g2.pending_decision().is_none(),
+        "Crooked Scales (B) must finish resolving"
+    );
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "declining to pay {{3}} after losing the flip must destroy Alice's Grizzly Bears"
+    );
+    assert_eq!(
+        object(&g2, 3).zone(),
+        ObjectZone::Battlefield,
+        "declining to pay {{3}} must leave Bob's Centaur Courser untouched"
+    );
+}
+
+#[test]
+fn lane_c_w34_thought_dissector_reveal_until_artifact_or_x_cards() {
+    let vocab = test_vocab();
+    let dissector = compile_card(
+        &vocab,
+        "Thought Dissector",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{X}, {T}: Target opponent reveals cards from the top of their library until an artifact card or X cards are revealed, whichever comes first. If an artifact card is revealed this way, put it onto the battlefield under your control and sacrifice this artifact. Put the rest of the revealed cards into that player's graveyard.",
+    );
+    let sol_ring = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let mountain = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+    let plains = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+
+    // Scenario A: Artifact found within X=3 cards.
+    // Library top-to-bottom (seeded bottom-to-top via LibraryTop): [Forest (3), Sol Ring (2), Mountain (4), Plains (5)].
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: dissector.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: sol_ring.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3)],
+        0,
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateLoyaltyX {
+            source: object(&g, 1).id(),
+            ability: first_activated_id(&g, 1),
+            target: TargetRef::Player(BOB),
+            chosen_x: 3.into(),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "revealed Sol Ring must enter the battlefield"
+    );
+    assert_eq!(
+        object(&g, 2).controller(),
+        Some(ALICE),
+        "revealed Sol Ring must enter under Alice's control"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Thought Dissector must be sacrificed when an artifact card is revealed"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "non-artifact revealed card (Forest) must be put into Bob's graveyard"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Library(BOB),
+        "unrevealed Mountain after the artifact must remain in Bob's library"
+    );
+
+    // Scenario B: X=2 cards revealed before any artifact.
+    // Library top-to-bottom: [Forest (3), Mountain (4), Sol Ring (2)].
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: dissector,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        0,
+    );
+
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::ActivateLoyaltyX {
+            source: object(&g2, 1).id(),
+            ability: first_activated_id(&g2, 1),
+            target: TargetRef::Player(BOB),
+            chosen_x: 2.into(),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+
+    assert_eq!(
+        object(&g2, 1).zone(),
+        ObjectZone::Battlefield,
+        "Thought Dissector must NOT be sacrificed when no artifact card is revealed within X cards"
+    );
+    assert_eq!(
+        object(&g2, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "revealed Forest must go to Bob's graveyard"
+    );
+    assert_eq!(
+        object(&g2, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "revealed Mountain must go to Bob's graveyard"
+    );
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Library(BOB),
+        "Sol Ring beyond the X=2 reveal cap must remain in Bob's library"
+    );
+}
+
+#[test]
+fn lane_c_w34_wild_shape_modal_characteristic_transform() {
+    let vocab = test_vocab();
+    let wild_shape = compile_card(
+        &vocab,
+        "Wild Shape",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Choose one. Until end of turn, target creature you control has that base power and toughness, becomes that creature type, and gains that ability.\n• 1/3 Turtle with hexproof.\n• 1/5 Spider with reach.\n• 3/3 Elephant with trample.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wild_shape,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+    );
+
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                modes: vec![spellwake_engine::mana::CastMode {
+                    mode: 0,
+                    target: Some(TargetRef::Object(bear_id)),
+                    targets: Vec::new(),
+                }],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics");
+    let chars = eval.get(bear_id).expect("bear chars after Wild Shape");
+    let pt = chars.power_toughness.as_ref().expect("bear P/T");
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (1.into(), 3.into()),
+        "Wild Shape mode 0 must set base power and toughness to 1/3"
+    );
+    assert!(
+        chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Hexproof),
+        "Wild Shape mode 0 must grant hexproof"
+    );
+    let turtle_id = vocab.resolve_label("Turtle").expect("Turtle creature type");
+    let bear_type_id = vocab.resolve_label("Bear").expect("Bear creature type");
+    assert!(
+        chars.current_creature_subtypes.contains(&turtle_id),
+        "Wild Shape mode 0 must make target creature a Turtle"
+    );
+    assert!(
+        !chars.current_creature_subtypes.contains(&bear_type_id),
+        "Wild Shape mode 0 must replace existing creature subtype Bear"
+    );
+}
+
+#[test]
+fn lane_c_w34_sands_of_time_skip_untap_and_simultaneous_toggle() {
+    let vocab = test_vocab();
+    let sands = compile_card(
+        &vocab,
+        "Sands of Time",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "Each player skips their untap step.\nAt the beginning of each player's upkeep, that player simultaneously untaps each tapped artifact, creature, and land they control and taps each untapped artifact, creature, and land they control.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let sol_ring = compile_card(
+        &vocab,
+        "Sol Ring",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: Add {C}{C}.",
+    );
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sands,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sol_ring,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[],
+    );
+
+    // Tap Forest (CardId 4) via its basic land mana ability so we have a mix of tapped & untapped permanents:
+    // Tapped: Forest (4). Untapped: Sands of Time (1), Grizzly Bears (2), Sol Ring (3).
+    let forest_id = object(&g, 4).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: forest_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::BasicLand(
+                spellwake_engine::land::BasicLandType::Forest,
+            ),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 4).tapped(),
+        Some(true),
+        "Forest must start tapped"
+    );
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(false),
+        "Sands of Time must start untapped"
+    );
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(false),
+        "Grizzly Bears must start untapped"
+    );
+    assert_eq!(
+        object(&g, 3).tapped(),
+        Some(false),
+        "Sol Ring must start untapped"
+    );
+
+    // Advance through Bob's turn to Alice's next upkeep.
+    let mut reached_alice_upkeep = false;
+    for _ in 0..80 {
+        let pos = g.turn().expect("turn state").position();
+        if g.execution().window().active_player() == ALICE
+            && pos.step == Step::Upkeep
+            && pos.number > 1
+        {
+            reached_alice_upkeep = true;
+            break;
+        }
+        if g.pending_decision().is_some() {
+            g = reply(&g, DecisionReply::DeclareAttackers(Vec::new()));
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert!(reached_alice_upkeep, "must reach Alice's next upkeep");
+
+    // Resolve Sands of Time's upkeep trigger (and any other stack items).
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 4).tapped(),
+        Some(false),
+        "Sands of Time must untap previously tapped Forest (and not re-tap it)"
+    );
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(true),
+        "Sands of Time must tap previously untapped Sands of Time"
+    );
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(true),
+        "Sands of Time must tap previously untapped Grizzly Bears"
+    );
+    assert_eq!(
+        object(&g, 3).tapped(),
+        Some(true),
+        "Sands of Time must tap previously untapped Sol Ring"
+    );
 }
