@@ -77654,3 +77654,305 @@ fn wave_a36_counter_spell_exile_play_replacement_guile() {
     );
     assert_eq!(object(&g, 3).controller(), Some(ALICE));
 }
+#[test]
+fn qa_manual_w6_kavu_chameleon_color_choice_prompts_and_sets_color() {
+    use spellwake_engine::characteristics::Color;
+    let vocab = test_vocab();
+    let kavu = compile_card(
+        &vocab,
+        "Kavu Chameleon",
+        "Creature \u{2014} Bear",
+        Some("{3}{G}{G}"),
+        Some(("4", "4")),
+        "This spell can't be countered.\n{G}: This creature becomes the color of your choice until end of turn.",
+    );
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: kavu,
+        }],
+        &[(ALICE, ManaType::Green, 1)],
+        3,
+    );
+    let kavu_id = object(&g, 1).id();
+    let ab_id = first_activated_id(&g, 1);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: kavu_id,
+            ability: ab_id,
+            payment: pay_mana(&[(ManaType::Green, 1)]),
+        },
+    )
+    .into_state();
+    // Resolve -> MUST prompt for a color choice instead of failing with NoEligibleComponent.
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_some(),
+        "Kavu Chameleon must prompt for color choice on resolution"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Color(ManaType::Blue)),
+    );
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let chars = eval.get(kavu_id).unwrap();
+    assert!(
+        chars.current_colors.contains(&Color::Blue),
+        "Kavu Chameleon must become Blue after choosing Blue"
+    );
+    assert!(
+        !chars.current_colors.contains(&Color::Green),
+        "Kavu Chameleon must no longer be Green after becoming Blue"
+    );
+}
+
+#[test]
+fn qa_manual_w6_goldmaw_champion_boast_requires_attacking_this_turn() {
+    let vocab = test_vocab();
+    let champion = compile_card(
+        &vocab,
+        "Goldmaw Champion",
+        "Creature \u{2014} Dwarf Warrior",
+        Some("{2}{W}"),
+        Some(("2", "2")),
+        "Boast \u{2014} {1}{W}: Tap target creature.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: champion,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::White, 2)],
+        3,
+    );
+    let champ_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let boast_id = first_activated_id(&g, 1);
+
+    // Before attacking, Boast MUST be rejected (CR 702.142a).
+    let res = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateAbility {
+            source: champ_id,
+            ability: boast_id,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::White, 2)]),
+        },
+    });
+    assert!(
+        res.is_err(),
+        "Goldmaw Champion Boast MUST be rejected before it has attacked this turn"
+    );
+}
+
+#[test]
+fn qa_manual_w6_sparas_adjudicators_exile_from_hand_rejected_on_battlefield() {
+    let vocab = test_vocab();
+    let adjudicators = compile_card(
+        &vocab,
+        "Spara's Adjudicators",
+        "Creature \u{2014} Cat",
+        Some("{2}{G}{W}{U}"),
+        Some(("4", "4")),
+        "When this creature enters, target creature an opponent controls can't attack or block until your next turn.\n{2}, Exile this card from your hand: Target land gains \"{T}: Add {G}, {W}, or {U}\" until this card is cast from exile. You may cast this card for as long as it remains exiled.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+
+    // Case A: On the battlefield, `{2}, Exile this card from your hand` MUST be rejected (CR 113.6j/m).
+    let g_bf = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: adjudicators.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        3,
+    );
+    let adj_bf_id = object(&g_bf, 1).id();
+    let forest_bf_id = object(&g_bf, 2).id();
+    let ab_id = first_activated_id(&g_bf, 1);
+    assert!(
+        g_bf.advance(GameInput {
+            basis: g_bf.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateAbility {
+                source: adj_bf_id,
+                ability: ab_id,
+                target: TargetRef::Object(forest_bf_id),
+                payment: pay_mana(&[(ManaType::Colourless, 2)]),
+            },
+        })
+        .is_err(),
+        "Spara's Adjudicators hand-exile ability MUST be rejected when on the battlefield"
+    );
+
+    // Case B: In hand, `{2}, Exile this card from your hand` MUST succeed and exile it.
+    let mut g_hand = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: adjudicators,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        3,
+    );
+    let adj_hand_id = object(&g_hand, 1).id();
+    let forest_hand_id = object(&g_hand, 2).id();
+    g_hand = advance(
+        &g_hand,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: adj_hand_id,
+            ability: ab_id,
+            target: TargetRef::Object(forest_hand_id),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g_hand, 1).zone(),
+        ObjectZone::Exile,
+        "Spara's Adjudicators must move from hand to exile when paying its hand-exile cost"
+    );
+}
+
+#[test]
+fn qa_manual_w6_invasive_species_returns_only_one_other_permanent() {
+    let vocab = test_vocab();
+    let species = compile_card(
+        &vocab,
+        "Invasive Species",
+        "Creature \u{2014} Insect",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "When this creature enters, return another permanent you control to its owner's hand.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: species,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 3)],
+        3,
+    );
+    let species_id = object(&g, 1).id();
+    let forest1_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: species_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Invasive Species -> ETB trigger goes on stack.
+    g = pass(&g);
+    g = pass(&g);
+    // Resolve ETB trigger -> MUST prompt to choose 1 other permanent (not return both Forests).
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_some(),
+        "Invasive Species ETB MUST prompt controller to choose 1 other permanent to return"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![forest1_id])),
+    );
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Chosen Forest must be returned to hand"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Unchosen second Forest must stay on the battlefield"
+    );
+}

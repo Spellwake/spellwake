@@ -572,6 +572,9 @@ fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
             if from_zone.is_some_and(|z| z.zone == crate::v2::ir::ZoneKind::Graveyard) {
                 return Ok(Cost::ExileSelfFromGraveyard);
             }
+            if from_zone.is_some_and(|z| z.zone == crate::v2::ir::ZoneKind::Hand) {
+                return Ok(Cost::ExileSelfFromHand);
+            }
             return Ok(Cost::ExileSelf);
         }
         if ts.eat_phrase(&["the", "top"]) {

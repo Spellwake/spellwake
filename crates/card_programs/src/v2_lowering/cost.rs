@@ -1216,6 +1216,10 @@ pub(crate) fn lower_extra_cost_atom(
             from_graveyard: true,
             from_hand: false,
         }),
+        v2::Cost::ExileSelfFromHand => Ok(ExtraActivationCost::ExileSource {
+            from_graveyard: false,
+            from_hand: true,
+        }),
         v2::Cost::ExertSelf => Ok(ExtraActivationCost::ExertSource),
         v2::Cost::UnattachSelf => Ok(ExtraActivationCost::Unattach { self_source: true }),
         v2::Cost::Forage => Ok(ExtraActivationCost::Forage),
@@ -2403,6 +2407,7 @@ pub(crate) fn lower_activation_restrictions(
             v2::ActivationRestriction::OnceEachTurn => {
                 EngineActivationRestriction::once_each_turn()
             }
+            v2::ActivationRestriction::Boast => EngineActivationRestriction::Boast,
             v2::ActivationRestriction::MaxTimesPerTurn(n) => {
                 if *n == 0 {
                     return Err(LoweringError::Unsupported("v2:restriction:max-times-zero"));

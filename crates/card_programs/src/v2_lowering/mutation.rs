@@ -1472,8 +1472,48 @@ pub(crate) fn lower_object_mutation(
             let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let part = match kind {
-                v2::CharacteristicKind::Color => ResolvedPartSpec::ChosenColor { add: false },
+                v2::CharacteristicKind::Color => {
+                    let has_color_choice = acc.instructions.iter().any(|ins| {
+                        matches!(
+                            ins,
+                            Instruction::PromptChoice(spec)
+                                if matches!(spec.domain, PromptDomain::Color { .. })
+                        )
+                    });
+                    if !has_color_choice {
+                        acc.push(Instruction::PromptChoice(Box::new(
+                            PromptChoiceSpec::choose_value(
+                                ResolvingPlayer::Controller,
+                                PromptDomain::Color {
+                                    allowed: spellwake_engine::program::ColorMask::EMPTY,
+                                },
+                            ),
+                        )));
+                    }
+                    ResolvedPartSpec::ChosenColor { add: false }
+                }
                 v2::CharacteristicKind::BasicLandType => {
+                    let has_land_choice = acc.instructions.iter().any(|ins| {
+                        matches!(
+                            ins,
+                            Instruction::PromptChoice(spec)
+                                if matches!(
+                                    spec.domain,
+                                    PromptDomain::Subtype {
+                                        kind: SubtypeChoiceKind::BasicLand,
+                                        ..
+                                    }
+                                )
+                        )
+                    });
+                    if !has_land_choice {
+                        acc.push(Instruction::PromptChoice(Box::new(
+                            PromptChoiceSpec::choose_value(
+                                ResolvingPlayer::Controller,
+                                PromptDomain::basic_land_type(),
+                            ),
+                        )));
+                    }
                     ResolvedPartSpec::ChosenBasicLandType { add: false }
                 }
                 v2::CharacteristicKind::CreatureType => {

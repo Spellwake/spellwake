@@ -88,7 +88,8 @@ fn lower_inline_restriction_cond(
         | v2::ActivationRestriction::MaxTimesPerTurn(_)
         | v2::ActivationRestriction::Once
         | v2::ActivationRestriction::AllowedPlayer(_)
-        | v2::ActivationRestriction::ControlledContinuously => {
+        | v2::ActivationRestriction::ControlledContinuously
+        | v2::ActivationRestriction::Boast => {
             Err(LoweringError::Unsupported("v2:trigger-inline-restriction"))
         }
     }
