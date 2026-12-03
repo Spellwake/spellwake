@@ -5797,16 +5797,16 @@ fn lower_search_count(
         };
     }
     if exact && !cs.up_to {
-        let Some(val) = value::lower_value_const(&cs.count) else {
-            return Err(LoweringError::Unsupported(
-                "v2:search-library-exact-dynamic",
-            ));
-        };
-        let n = u8::try_from(val)
-            .ok()
-            .and_then(NonZeroU8::new)
-            .ok_or(LoweringError::Unsupported("v2:search-library-exact-range"))?;
-        return Ok(SearchCount::Exact(n));
+        if let Some(val) = value::lower_value_const(&cs.count) {
+            let n = u8::try_from(val)
+                .ok()
+                .and_then(NonZeroU8::new)
+                .ok_or(LoweringError::Unsupported("v2:search-library-exact-range"))?;
+            return Ok(SearchCount::Exact(n));
+        }
+        effect::register_value_expr_player_targets(&cs.count, acc, ctx)?;
+        let expr = value::lower_value_expr(&cs.count, ctx)?;
+        return Ok(SearchCount::ExactExpr(Box::new(expr)));
     }
     if let Some(val) = value::lower_value_const(&cs.count)
         && let Ok(n) = u8::try_from(val)

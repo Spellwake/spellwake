@@ -815,7 +815,9 @@ fn collect_instruction_bindings(inst: &Instruction, out: &mut BTreeSet<BindingId
             }
         }
         Instruction::SearchLibrary { filter } => {
-            if let super::SearchCount::UpToExpr(v) = &filter.count {
+            if let super::SearchCount::UpToExpr(v) | super::SearchCount::ExactExpr(v) =
+                &filter.count
+            {
                 collect_value_expr_bindings(v, out);
             }
             let mut visit_matcher = |matcher: &super::SearchCardMatcher| match matcher {

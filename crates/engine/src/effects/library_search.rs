@@ -783,13 +783,14 @@ impl EffectWindow {
                             .players_with_more_lands(player),
                     ),
                     Some(search) => match &search.count {
-                        SearchCount::UpToExpr(expr)
+                        SearchCount::UpToExpr(expr) | SearchCount::ExactExpr(expr)
                             if matches!(
                                 search.destination,
                                 SearchDestination::Hand
                                     | SearchDestination::Graveyard
                                     | SearchDestination::Exile { .. }
                                     | SearchDestination::BindOnly
+                                    | SearchDestination::LibraryTop
                             ) =>
                         {
                             let raw = self
@@ -1814,6 +1815,49 @@ impl EffectWindow {
                     entropy,
                 );
             }
+            if filter.destination == SearchDestination::LibraryTop {
+                let mut next = self.clone();
+                next.revision = revision;
+                let mut journal = RulesJournal::default();
+                let owner = bound.search_exile_owner().unwrap_or(actor);
+                let shuffled = if filter.shuffle {
+                    let shuffle_before = next.rules_snapshot(None)?;
+                    let (window, next_entropy, shuffle) =
+                        next.window.search_shuffle_to_top(owner, None, entropy)?;
+                    next.window = window;
+                    next.emit_from(
+                        EventCause::Instruction {
+                            entry: bound.entry(),
+                            instruction: bound.instruction(),
+                        },
+                        &shuffle_before,
+                        None,
+                        &mut journal,
+                        |_, _, _| Ok(vec![RulesOccurrence::Shuffled(shuffle.clone())]),
+                    )?;
+                    Some((next_entropy, shuffle))
+                } else {
+                    None
+                };
+                for &id in selected.iter().rev() {
+                    next.window = next.window.move_library_card_to_top(owner, id)?;
+                }
+                if let Some(cursor) = next.resolution_cursor_mut() {
+                    cursor.results.last_moved_objects = selected.clone();
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(selected.len()));
+                    cursor.results.last_action_succeeded = !selected.is_empty();
+                }
+                next.advance_instruction()?;
+                let progress = next.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    journal,
+                )?;
+                return Ok((progress, shuffled));
+            }
         }
         let destination = if bound.is_exile_batch_search() {
             ObjectDestination::Exile
@@ -1858,7 +1902,7 @@ impl EffectWindow {
             let slot_cap = filter.conjunctive_slots.len();
             match &filter.count {
                 SearchCount::UpTo(n) if *n > 1 => usize::from(*n).min(slot_cap),
-                SearchCount::UpToExpr(expr) => {
+                SearchCount::UpToExpr(expr) | SearchCount::ExactExpr(expr) => {
                     let entry = self
                         .window
                         .resolving()
@@ -1875,7 +1919,7 @@ impl EffectWindow {
         } else {
             match &filter.count {
                 SearchCount::UpTo(n) => usize::from(*n),
-                SearchCount::UpToExpr(expr) => {
+                SearchCount::UpToExpr(expr) | SearchCount::ExactExpr(expr) => {
                     let entry = self
                         .window
                         .resolving()
@@ -1890,7 +1934,9 @@ impl EffectWindow {
             }
         };
         let unique: BTreeSet<_> = selected.iter().copied().collect();
-        if selected.len() > max_selected
+        if (bound.requires_search_result()
+            && selected.len() != max_selected.min(bound.eligible_results().len()))
+            || selected.len() > max_selected
             || unique.len() != selected.len()
             || selected
                 .iter()

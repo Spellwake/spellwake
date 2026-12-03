@@ -211,6 +211,7 @@ pub enum StackOpKind {
     Retarget {
         single_target_only: bool,
         new_target: Option<Box<crate::toolbox::ObjectQuery>>,
+        new_target_player_only: bool,
     },
     /// Reselect targets at random for the selected stack object(s) (and optionally any copies
     /// created earlier in the same resolution, e.g. Chef's Kiss, CR 115.7d).
@@ -519,6 +520,20 @@ impl StackOpSpec {
             op: StackOpKind::Retarget {
                 single_target_only,
                 new_target: None,
+                new_target_player_only: false,
+            },
+        }
+    }
+
+    /// Change target(s) of a bound spell or ability on the stack.
+    #[must_use]
+    pub fn retarget_bound(slot: crate::toolbox::BindingId) -> Self {
+        Self {
+            target: StackTargetSelector::Bound(slot),
+            op: StackOpKind::Retarget {
+                single_target_only: false,
+                new_target: None,
+                new_target_player_only: false,
             },
         }
     }
@@ -531,8 +546,21 @@ impl StackOpSpec {
             op: StackOpKind::Retarget {
                 single_target_only,
                 new_target: Some(Box::new(new_target)),
+                new_target_player_only: false,
             },
         }
+    }
+
+    /// True if interactive retargeting restricts the new target to a player (e.g. Rebound).
+    #[must_use]
+    pub fn interactive_retarget_player_only(&self) -> bool {
+        matches!(
+            &self.op,
+            StackOpKind::Retarget {
+                new_target_player_only: true,
+                ..
+            }
+        )
     }
 
     /// True if this `StackOp` is a deterministic fixed-object retarget (no interactive prompt).

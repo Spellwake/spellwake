@@ -4330,12 +4330,22 @@ impl EffectWindow {
                                     | ObjectZone::Library(_)
                             )
                     }
-                    crate::program::SourceZoneFilter::TargetPlayerHand => self
-                        .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
-                        .is_ok_and(|seat| card.zone() == ObjectZone::Hand(seat)),
-                    crate::program::SourceZoneFilter::TargetPlayerGraveyard => self
-                        .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
-                        .is_ok_and(|seat| card.zone() == ObjectZone::Graveyard(seat)),
+                    crate::program::SourceZoneFilter::TargetPlayerHand => {
+                        matches!(
+                            active.target,
+                            Some(TargetRef::Player(seat)) if card.zone() == ObjectZone::Hand(seat)
+                        ) || self
+                            .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
+                            .is_ok_and(|seat| card.zone() == ObjectZone::Hand(seat))
+                    }
+                    crate::program::SourceZoneFilter::TargetPlayerGraveyard => {
+                        matches!(
+                            active.target,
+                            Some(TargetRef::Player(seat)) if card.zone() == ObjectZone::Graveyard(seat)
+                        ) || self
+                            .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
+                            .is_ok_and(|seat| card.zone() == ObjectZone::Graveyard(seat))
+                    }
                     crate::program::SourceZoneFilter::OpponentHand => {
                         matches!(card.zone(), ObjectZone::Hand(owner) if owner != player)
                     }
@@ -16336,6 +16346,14 @@ impl EffectWindow {
                                     .targets()
                                     .iter()
                                     .any(|t| matches!(t.choice().target, TargetRef::Player(_))),
+                                crate::program::SpellTargetShape::TargetingOnlyPlayer => {
+                                    let targets = entry.targets().targets();
+                                    targets.len() == 1
+                                        && matches!(
+                                            targets[0].choice().target,
+                                            TargetRef::Player(_)
+                                        )
+                                }
                                 crate::program::SpellTargetShape::TargetingOnlySource => false,
                                 crate::program::SpellTargetShape::TargetingOnlyObject(
                                     obj_filter,
@@ -16513,6 +16531,11 @@ impl EffectWindow {
                                 entry.targets().targets().iter().any(|target| {
                                     matches!(target.choice().target, TargetRef::Player(_))
                                 })
+                            }
+                            crate::program::SpellTargetShape::TargetingOnlyPlayer => {
+                                let targets = entry.targets().targets();
+                                targets.len() == 1
+                                    && matches!(targets[0].choice().target, TargetRef::Player(_))
                             }
                             crate::program::SpellTargetShape::TargetingOnlySource => false,
                             crate::program::SpellTargetShape::TargetingOnlyObject(obj_filter) => {

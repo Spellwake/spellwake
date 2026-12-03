@@ -1700,7 +1700,10 @@ impl StackWindow {
         if before.zone() != ObjectZone::Hand(actor)
             && !(permitted_outside_hand
                 && (before.zone() == ObjectZone::Exile
-                    || matches!(before.zone(), ObjectZone::Graveyard(_))
+                    || matches!(
+                        before.zone(),
+                        ObjectZone::Hand(_) | ObjectZone::Graveyard(_)
+                    )
                     || before.zone() == ObjectZone::Library(actor)
                         && self.cards.library(actor).first() == Some(&land)))
         {

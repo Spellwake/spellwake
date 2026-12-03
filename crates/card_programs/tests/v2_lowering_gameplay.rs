@@ -104034,3 +104034,578 @@ fn wave_a49_hollow_marauder_filtered_who_didnt_discard_loop() {
         "ALICE must draw 0 cards when BOB discards a card with mana value 5 (>= 4)"
     );
 }
+
+#[test]
+fn wave_b57_dynamic_exact_library_search_head_games_and_insidious_dreams() {
+    let vocab = test_vocab();
+    let head_games = compile_card(
+        &vocab,
+        "Head Games",
+        "Sorcery",
+        Some("{3}{B}{B}"),
+        None,
+        "Target opponent puts the cards from their hand on top of their library. Search that player's library for that many cards. The player puts those cards into their hand, then shuffles.",
+    );
+    let insidious_dreams = compile_card(
+        &vocab,
+        "Insidious Dreams",
+        "Instant",
+        Some("{3}{B}"),
+        None,
+        "As an additional cost to cast this spell, discard X cards.\nSearch your library for X cards, then shuffle and put those cards on top in any order.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let swamp = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land — Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land — Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    // Part A: Head Games puts ALL cards from target opponent's hand on top of their library,
+    // then forces an exact dynamic search for that many cards (CR 701.19b).
+    let mut g = start_game_with_entropy(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: head_games,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::LibraryBottom,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryBottom,
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::LibraryBottom,
+                program: plains.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Black, 5)],
+        vec![1u64; 64],
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    // Bob's 2-card hand was moved to Bob's library (now 5 cards), so exact count is 2.
+    assert_eq!(hand_count(&g, BOB), 0);
+    let lib_island = object(&g, 4).id();
+    let lib_swamp = object(&g, 5).id();
+    let pending_id = g.pending_decision().expect("search decision").id();
+    // Negative assertion: selecting only 1 card when exact count is 2 must be rejected (CR 701.19b).
+    let under_select = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending_id,
+            choice: DecisionReply::LibraryTop(LibraryTopReply::SearchWithEntryColors {
+                selected: vec![lib_island],
+                colors: vec![],
+            }),
+        },
+    });
+    assert!(
+        under_select.is_err(),
+        "Head Games exact dynamic search (2) must reject selecting only 1 card"
+    );
+    // Positive assertion: selecting exactly 2 cards puts them into Bob's hand and shuffles.
+    g = reply(
+        &g,
+        DecisionReply::LibraryTop(LibraryTopReply::SearchWithEntryColors {
+            selected: vec![lib_island, lib_swamp],
+            colors: vec![],
+        }),
+    );
+    assert_eq!(hand_count(&g, BOB), 2);
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Hand(BOB));
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Hand(BOB));
+
+    // Part B: Insidious Dreams discards X=2 cards, searches library for exact X=2 cards,
+    // shuffles, and puts those 2 cards on top in chosen order.
+    let mut g2 = start_game_with_entropy(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: insidious_dreams,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: island,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: swamp,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: plains,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4)],
+        vec![1u64; 64],
+    );
+    let d1 = object(&g2, 2).id();
+    let d2 = object(&g2, 3).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                objects: vec![CastResource::ExtraCost(d1), CastResource::ExtraCost(d2)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while g2.pending_decision().is_none() {
+        g2 = pass(&g2);
+    }
+    let pick_top = object(&g2, 5).id();
+    let pick_second = object(&g2, 6).id();
+    let pending_id2 = g2.pending_decision().expect("search decision").id();
+    // Negative assertion: selecting 1 card when X=2 must be rejected.
+    let under_select2 = g2.advance(GameInput {
+        basis: g2.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending_id2,
+            choice: DecisionReply::LibraryTop(LibraryTopReply::SearchWithEntryColors {
+                selected: vec![pick_top],
+                colors: vec![],
+            }),
+        },
+    });
+    assert!(
+        under_select2.is_err(),
+        "Insidious Dreams with X=2 must reject selecting only 1 card"
+    );
+    // Positive assertion: selecting 2 cards places them on top of Alice's library in chosen order.
+    g2 = reply(
+        &g2,
+        DecisionReply::LibraryTop(LibraryTopReply::SearchWithEntryColors {
+            selected: vec![pick_top, pick_second],
+            colors: vec![],
+        }),
+    );
+    let lib = g2.execution().window().cards().library(ALICE);
+    assert_eq!(
+        lib[0], pick_top,
+        "First chosen card must be on top of library"
+    );
+    assert_eq!(
+        lib[1], pick_second,
+        "Second chosen card must be second from top"
+    );
+}
+
+#[test]
+fn wave_b57_rebound_targeting_only_player_and_player_only_retarget() {
+    let vocab = test_vocab();
+    let rebound = compile_card(
+        &vocab,
+        "Rebound",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Change the target of target spell that targets only a player. The new target must be a player.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rebound,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bears,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2), (BOB, ManaType::Red, 2)],
+    );
+
+    // 1. Negative target assertion: Bob casts Bolt targeting Grizzly Bears; Rebound cannot target it.
+    g = pass(&g);
+    let bears_id = object(&g, 4).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Object(bears_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bolt_on_creature = g.execution().window().entries().last().unwrap().id();
+    g = pass(&g);
+    let illegal_rebound = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Stack(bolt_on_creature)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        illegal_rebound.is_err(),
+        "Rebound must reject targeting a spell that targets a creature"
+    );
+
+    // 2. Positive target + negative/positive retarget assertions:
+    // Resolve Bolt on Bears (Alice passes -> Bolt resolves -> Alice gets priority -> Alice passes -> Bob gets priority).
+    g = pass(&g);
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bolt_on_player = g.execution().window().entries().last().unwrap().id();
+    g = pass(&g);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Stack(bolt_on_player)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    let pending_id = g.pending_decision().expect("retarget decision").id();
+    // Negative retarget assertion: changing Bolt's target to Grizzly Bears must be rejected.
+    let illegal_new_target = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Reply {
+            decision: pending_id,
+            choice: DecisionReply::CopyTargets(CopyTargetChoice::Change(TargetRef::Object(
+                bears_id,
+            ))),
+        },
+    });
+    assert!(
+        illegal_new_target.is_err(),
+        "Rebound must reject changing the target to a creature (new target must be a player)"
+    );
+    // Positive retarget assertion: changing Bolt's target to Bob succeeds and deals 3 to Bob.
+    g = reply(
+        &g,
+        DecisionReply::CopyTargets(CopyTargetChoice::Change(TargetRef::Player(BOB))),
+    );
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 20.into());
+    assert_eq!(life(&g, BOB), 17.into());
+}
+
+#[test]
+fn wave_b57_sen_triplets_target_opponent_hand_cast_and_land_play() {
+    let vocab = test_vocab();
+    let sen_triplets = compile_card(
+        &vocab,
+        "Sen Triplets",
+        "Legendary Artifact Creature — Human Wizard",
+        Some("{2}{W}{U}{B}"),
+        Some(("3", "3")),
+        "At the beginning of your upkeep, choose target opponent. This turn, that player can't cast spells or activate abilities and plays with their hand revealed. You may play lands and cast spells from that player's hand this turn.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let mut g = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sen_triplets,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (BOB, ManaType::Red, 1)],
+        8,
+        Step::Untap,
+    );
+
+    // Advance into Alice's upkeep -> Sen Triplets triggers, Alice targets Bob.
+    while g.pending_decision().is_none() && g.turn().unwrap().position().step != Step::PrecombatMain
+    {
+        g = pass(&g);
+    }
+    if let Some(d) = g.pending_decision()
+        && matches!(d.frame(), RuleFrame::TriggerTarget(_))
+    {
+        g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Player(BOB)));
+    }
+    while g.turn().unwrap().position().step != Step::PrecombatMain {
+        if let Some(d) = g.pending_decision()
+            && matches!(d.frame(), RuleFrame::OptionalEffect(_))
+        {
+            g = reply(
+                &g,
+                DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+            );
+            continue;
+        }
+        g = pass(&g);
+    }
+
+    // 1. Alice plays Bob's Mountain from Bob's hand onto the battlefield under Alice's control.
+    let bobs_mountain = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::PlayLand {
+            land: bobs_mountain,
+        },
+    )
+    .into_state();
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(
+        g.execution()
+            .evaluated_characteristics()
+            .unwrap()
+            .get(object(&g, 2).id())
+            .unwrap()
+            .controller,
+        Some(ALICE),
+        "Land played from Bob's hand via Sen Triplets must enter under Alice's control"
+    );
+
+    // 2. Negative assertion: Bob cannot cast Lightning Bolt this turn (CantCastSpells).
+    let g_bob_prio = pass(&g);
+    let bob_cast = g_bob_prio.advance(GameInput {
+        basis: g_bob_prio.basis().clone(),
+        actor: BOB,
+        command: GameCommand::CastWithResources {
+            spell: object(&g_bob_prio, 3).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bob_cast.is_err(),
+        "Target opponent chosen by Sen Triplets must not be able to cast spells this turn"
+    );
+
+    // 3. Positive assertion: Alice taps Bob's Mountain for {R} and casts Bob's Lightning Bolt from Bob's hand targeting Bob.
+    let mountain_id = object(&g, 2).id();
+    let mountain_mana = g
+        .execution()
+        .current_characteristics(mountain_id)
+        .expect("eval")
+        .expect("view")
+        .mana_abilities()
+        .into_iter()
+        .next()
+        .expect("Mountain exposes mana ability");
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: mountain_id,
+            ability: mountain_mana,
+        },
+    )
+    .into_state();
+    let bobs_bolt = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bobs_bolt,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, BOB), 17.into());
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's spell cast by Alice must go to its owner's (Bob's) graveyard"
+    );
+}

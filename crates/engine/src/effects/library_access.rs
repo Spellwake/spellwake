@@ -779,7 +779,44 @@ impl EffectWindow {
             }
         };
         for active in &self.temporary_rules {
-            if active.consumed || active.controller != actor {
+            if active.consumed {
+                continue;
+            }
+            if let crate::program::TemporaryRuleKind::ZoneCastPermission {
+                zone,
+                filter,
+                cast_only: false,
+                once: false,
+                ..
+            } = &active.rule
+                && active.resolved_players.contains(&actor)
+            {
+                let zone_ok = match zone {
+                    crate::program::SourceZoneFilter::TargetPlayerHand => matches!(
+                        active.target,
+                        Some(TargetRef::Player(seat)) if card.zone() == ObjectZone::Hand(seat)
+                    ),
+                    crate::program::SourceZoneFilter::OpponentHand => {
+                        matches!(card.zone(), ObjectZone::Hand(owner) if owner != actor)
+                    }
+                    _ => false,
+                };
+                if zone_ok
+                    && filter.is_none_or(|f| {
+                        self.matches_zone_play_filter(
+                            true,
+                            f,
+                            view,
+                            active.controller,
+                            active.source_object,
+                            &evaluated,
+                        )
+                    })
+                {
+                    return Ok((true, None));
+                }
+            }
+            if active.controller != actor {
                 continue;
             }
             if let Some(ability) = self.active_temporary_static(active, &evaluated) {

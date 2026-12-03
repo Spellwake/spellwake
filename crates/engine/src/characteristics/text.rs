@@ -877,7 +877,9 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                 }
             }
             Instruction::SearchLibrary { filter } => {
-                if let crate::program::SearchCount::UpToExpr(expr) = &mut filter.count {
+                if let crate::program::SearchCount::UpToExpr(expr)
+                | crate::program::SearchCount::ExactExpr(expr) = &mut filter.count
+                {
                     rewrite_amount(expr);
                 }
                 let rewrite_matcher =

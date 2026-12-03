@@ -11475,7 +11475,13 @@ pub(crate) fn lower_spell_filter(
                         | v2::PlayerRef::TargetOpponent
                         | v2::PlayerRef::AnyOpponent
                         | v2::PlayerRef::ThatPlayer,
-                    ) => SpellTargetShape::TargetingPlayer,
+                    ) => {
+                        if single_only {
+                            SpellTargetShape::TargetingOnlyPlayer
+                        } else {
+                            SpellTargetShape::TargetingPlayer
+                        }
+                    }
                     v2::SubjectRef::Group(_) | v2::SubjectRef::Each(_) | v2::SubjectRef::All(_) => {
                         let compact = lower_spell_target_obj(subj.as_ref(), ctx)?;
                         if single_only {
@@ -11518,6 +11524,7 @@ pub(crate) fn lower_spell_filter(
                         && matches!(
                             shape,
                             SpellTargetShape::TargetingOnlySource
+                                | SpellTargetShape::TargetingOnlyPlayer
                                 | SpellTargetShape::TargetingOnlyObject(_)
                                 | SpellTargetShape::TargetingPlayerOrObject {
                                     single_target_only: true,

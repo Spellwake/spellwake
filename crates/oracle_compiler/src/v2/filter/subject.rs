@@ -1975,6 +1975,20 @@ fn parse_target_player_tail(
 /// Strictly-typed [`SubjectRef`] parser (handles `~`, `any target`, `target ...`, `up to N target ...`,
 /// `another target ...`, `all ...`, `each ...`, anaphoric references, and players).
 pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
+    // Definite plural `the cards from <zone>` (e.g. Head Games, Jester's Mask) denotes all cards in that zone.
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "cards", "from"])
+            && let Ok(zone) = try_parse(ts, parse_zone_ref)
+        {
+            return Ok(SubjectRef::All(Box::new(ObjectFilter {
+                zones: vec![zone],
+                any_card: true,
+                ..ObjectFilter::default()
+            })));
+        }
+        ts.restore(cp);
+    }
     if ts.eat_tilde() {
         let cp = ts.checkpoint();
         if ts.eat_word("and") {

@@ -180,6 +180,8 @@ pub enum SpellTargetShape {
     SingleTarget,
     /// Targets at least one player.
     TargetingPlayer,
+    /// Targets only a single player (CR 115.7, e.g. Rebound).
+    TargetingOnlyPlayer,
     /// Targets only the ability source permanent (and at least one target).
     TargetingOnlySource,
     /// Targets at least one object matching [`SpellTargetObjectFilter`].

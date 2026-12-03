@@ -7274,6 +7274,19 @@ fn matches_cast_spell_filter(
                     matches!(target.choice().target, crate::targets::TargetRef::Player(_))
                 })
             }),
+        SpellTargetShape::TargetingOnlyPlayer => after
+            .window
+            .entries()
+            .iter()
+            .find(|entry| entry.id() == cast.entry())
+            .is_some_and(|entry| {
+                let targets = entry.targets().targets();
+                targets.len() == 1
+                    && matches!(
+                        targets[0].choice().target,
+                        crate::targets::TargetRef::Player(_)
+                    )
+            }),
         SpellTargetShape::TargetingOnlySource => after
             .window
             .entries()
