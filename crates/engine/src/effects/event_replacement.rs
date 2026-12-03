@@ -1405,7 +1405,9 @@ impl EffectWindow {
             | StaticReplacementAction::ModifyDieRollResult { .. }
             | StaticReplacementAction::EnterUnderRuleController
             | StaticReplacementAction::RemoveAllMarkedDamage
-            | StaticReplacementAction::ExileAndPlayWithoutPaying => Ok(false),
+            | StaticReplacementAction::ExileAndPlayWithoutPaying
+            | StaticReplacementAction::FlipTwoCoinsIgnoreOne
+            | StaticReplacementAction::ForceCoinFlipWin { .. } => Ok(false),
         }
     }
 
@@ -1596,7 +1598,9 @@ impl EffectWindow {
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::RemoveAllMarkedDamage
-                | StaticReplacementAction::ExileAndPlayWithoutPaying => {}
+                | StaticReplacementAction::ExileAndPlayWithoutPaying
+                | StaticReplacementAction::FlipTwoCoinsIgnoreOne
+                | StaticReplacementAction::ForceCoinFlipWin { .. } => {}
             }
             Ok(None)
         };
@@ -1769,7 +1773,9 @@ impl EffectWindow {
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::RemoveAllMarkedDamage
-                | StaticReplacementAction::ExileAndPlayWithoutPaying => {}
+                | StaticReplacementAction::ExileAndPlayWithoutPaying
+                | StaticReplacementAction::FlipTwoCoinsIgnoreOne
+                | StaticReplacementAction::ForceCoinFlipWin { .. } => {}
             }
         };
 
@@ -1914,6 +1920,108 @@ impl EffectWindow {
             self.temporary_rules.remove(idx);
         }
         (ignore_lowest, ignore_highest)
+    }
+
+    /// Inspect active battlefield and temporary `FlipCoin` replacement effects applying to
+    /// `flipper` (CR 705.1 / 614.1a): returns `(thumb_count, force_win)` where `thumb_count`
+    /// is the number of active `FlipTwoCoinsIgnoreOne` effects and `force_win` is true when
+    /// an active `ForceCoinFlipWin` applies to this flip event.
+    pub(super) fn count_coin_flip_replacements(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        flipper: SeatId,
+    ) -> (usize, bool) {
+        let already_flipped_this_turn = self
+            .characteristics
+            .coin_flips_this_turn
+            .get(&flipper)
+            .copied()
+            .unwrap_or(0)
+            > 0;
+        let mut thumb_count = 0usize;
+        let mut force_win = false;
+        let check_rule = |src: Option<ObjectId>,
+                          ctrl: SeatId,
+                          target_player: Option<SeatId>,
+                          ab: &StaticContinuousAbility,
+                          thumb_count: &mut usize,
+                          force_win: &mut bool| {
+            let StaticContinuousAbility::EventReplacement {
+                event: ReplaceableEvent::FlipCoin { player },
+                condition,
+                action,
+                ..
+            } = ab
+            else {
+                return;
+            };
+            let player_ok = match player {
+                AffectedPlayers::One(ResolvingPlayer::Controller) => flipper == ctrl,
+                AffectedPlayers::One(ResolvingPlayer::TargetPlayer) => {
+                    target_player.is_none_or(|tp| flipper == tp)
+                }
+                AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => flipper != ctrl,
+                AffectedPlayers::EachPlayer
+                | AffectedPlayers::One(_)
+                | AffectedPlayers::OpponentsOf(_)
+                | AffectedPlayers::EachPlayerExcept(_) => true,
+                AffectedPlayers::BoundSlot(_) => false,
+            };
+            if !player_ok {
+                return;
+            }
+            if let Some(cond) = condition
+                && !self.eval_static_source_condition_at(evaluated, cond, src, ctrl, Some(flipper))
+            {
+                return;
+            }
+            match action {
+                StaticReplacementAction::FlipTwoCoinsIgnoreOne => {
+                    *thumb_count = thumb_count.saturating_add(1);
+                }
+                StaticReplacementAction::ForceCoinFlipWin { first_each_turn }
+                    if !*first_each_turn || !already_flipped_this_turn =>
+                {
+                    *force_win = true;
+                }
+                _ => {}
+            }
+        };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            if let Some(ctrl) = perm.controller {
+                for ab in perm.active_battlefield_rules() {
+                    check_rule(
+                        Some(perm.object),
+                        ctrl,
+                        None,
+                        ab,
+                        &mut thumb_count,
+                        &mut force_win,
+                    );
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            let target_player = match active.target {
+                Some(TargetRef::Player(p)) => Some(p),
+                _ => None,
+            };
+            if let Some(ab) = self.active_temporary_static(active, evaluated) {
+                check_rule(
+                    active.source_object,
+                    active.controller,
+                    target_player,
+                    ab,
+                    &mut thumb_count,
+                    &mut force_win,
+                );
+            }
+        }
+        (thumb_count, force_win)
     }
 
     /// Collect all active battlefield `ModifyDieRollResult` static abilities applying to `roller`
@@ -2239,7 +2347,9 @@ impl EffectWindow {
                 | StaticReplacementAction::ModifyDieRollResult { .. }
                 | StaticReplacementAction::EnterUnderRuleController
                 | StaticReplacementAction::RemoveAllMarkedDamage
-                | StaticReplacementAction::ExileAndPlayWithoutPaying => {}
+                | StaticReplacementAction::ExileAndPlayWithoutPaying
+                | StaticReplacementAction::FlipTwoCoinsIgnoreOne
+                | StaticReplacementAction::ForceCoinFlipWin { .. } => {}
             }
         };
 

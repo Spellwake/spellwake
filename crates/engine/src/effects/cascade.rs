@@ -580,29 +580,47 @@ impl EffectWindow {
                 .ok_or(EffectError::WrongResolutionFrame)?
                 .controller();
             self.pending_work = Some(PendingWork::Resolution(cursor.clone()));
+            let evaluated = self.evaluated_characteristics()?;
+            let (thumb_count, mut force_win) =
+                self.count_coin_flip_replacements(&evaluated, player);
             let mut entropy = tape.clone();
             let mut wins: usize = 0;
             let mut last_won_override: Option<bool> = None;
             let mut occs = Vec::new();
+            let flip_one = |entropy: &mut EntropyTape,
+                            forced: bool|
+             -> Result<bool, crate::shuffle::EntropyError> {
+                if forced {
+                    return Ok(true);
+                }
+                let coins = 1usize << thumb_count.min(4);
+                let mut any_won = false;
+                for _ in 0..coins {
+                    let (won, next) = entropy.flip_coin()?;
+                    *entropy = next;
+                    if won {
+                        any_won = true;
+                    }
+                }
+                Ok(any_won)
+            };
             match mode {
                 crate::program::CoinFlipMode::Single => {
-                    let (won, next) = entropy.flip_coin()?;
-                    entropy = next;
+                    let won = flip_one(&mut entropy, force_win)?;
                     if won {
                         wins = 1;
                     }
                     occs.push(RulesOccurrence::CoinFlipped { player, won });
                 }
-                crate::program::CoinFlipMode::Count(expr) => {
-                    let raw_n = self.resolve_value_expr(controller, &expr)?;
+                crate::program::CoinFlipMode::Count(ref expr) => {
+                    let raw_n = self.resolve_value_expr(controller, expr)?;
                     let n = if raw_n.is_positive() {
                         raw_n.to_usize().unwrap_or(1).min(256)
                     } else {
                         0
                     };
                     for _ in 0..n {
-                        let (won, next) = entropy.flip_coin()?;
-                        entropy = next;
+                        let won = flip_one(&mut entropy, force_win)?;
                         if won {
                             wins += 1;
                         }
@@ -610,9 +628,16 @@ impl EffectWindow {
                     }
                 }
                 crate::program::CoinFlipMode::UntilLose => {
-                    for _ in 0..256 {
-                        let (won, next) = entropy.flip_coin()?;
-                        entropy = next;
+                    for idx in 0..256 {
+                        if idx > 0 {
+                            force_win = self.count_coin_flip_replacements(&evaluated, player).1;
+                        }
+                        let won = flip_one(&mut entropy, force_win)?;
+                        *self
+                            .characteristics
+                            .coin_flips_this_turn
+                            .entry(player)
+                            .or_insert(0) += 1;
                         occs.push(RulesOccurrence::CoinFlipped { player, won });
                         if won {
                             wins += 1;
@@ -622,8 +647,7 @@ impl EffectWindow {
                     }
                 }
                 crate::program::CoinFlipMode::AccumulateSingle => {
-                    let (won, next) = entropy.flip_coin()?;
-                    entropy = next;
+                    let won = flip_one(&mut entropy, force_win)?;
                     let prev_wins = self
                         .resolution_cursor()
                         .and_then(|c| c.results.last_coin_flips_won.as_ref())
@@ -633,6 +657,13 @@ impl EffectWindow {
                     last_won_override = Some(won);
                     occs.push(RulesOccurrence::CoinFlipped { player, won });
                 }
+            }
+            if !occs.is_empty() && !matches!(mode, crate::program::CoinFlipMode::UntilLose) {
+                *self
+                    .characteristics
+                    .coin_flips_this_turn
+                    .entry(player)
+                    .or_insert(0) += 1;
             }
             let cause = EventCause::Instruction {
                 entry: cursor.entry,

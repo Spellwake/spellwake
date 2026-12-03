@@ -234,6 +234,10 @@ pub(crate) struct CharacteristicState {
     pub(crate) lands_entered_this_turn: BTreeMap<SeatId, u16>,
     /// Number of dice rolled by each player this turn.
     pub(crate) dice_rolled_this_turn: BTreeMap<SeatId, u16>,
+    /// Number of coin-flip events performed by each player this turn.
+    pub(crate) coin_flips_this_turn: BTreeMap<SeatId, u16>,
+    /// Player who exiled a specific linked-exile object (for per-player linked exile permissions such as Uba Mask and Shared Fate).
+    pub(crate) linked_exile_actors: BTreeMap<ObjectId, SeatId>,
     /// Total mana value of spells cast by each player this turn.
     pub(crate) other_spells_mv_this_turn: BTreeMap<SeatId, u32>,
     /// Battlefield permanents that entered directly from a graveyard.
@@ -662,6 +666,8 @@ impl Default for CharacteristicState {
             counters_placed_on_creatures_this_turn: BTreeMap::new(),
             lands_entered_this_turn: BTreeMap::new(),
             dice_rolled_this_turn: BTreeMap::new(),
+            coin_flips_this_turn: BTreeMap::new(),
+            linked_exile_actors: BTreeMap::new(),
             other_spells_mv_this_turn: BTreeMap::new(),
             entered_from_graveyard: BTreeSet::new(),
             paid_alternative_objects: BTreeSet::new(),
@@ -1681,6 +1687,7 @@ impl CharacteristicState {
         self.counters_placed_on_creatures_this_turn.clear();
         self.lands_entered_this_turn.clear();
         self.dice_rolled_this_turn.clear();
+        self.coin_flips_this_turn.clear();
         self.other_spells_mv_this_turn.clear();
         self.attacked_battle_this_turn.clear();
         self.attacked_records_this_turn.clear();

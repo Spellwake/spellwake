@@ -4113,7 +4113,13 @@ impl EffectWindow {
                             }
                         )
                     }))
-                    .then_some(source.controller)
+                    .then(|| {
+                        self.characteristics
+                            .linked_exile_actors
+                            .get(&object)
+                            .copied()
+                            .or(source.controller)
+                    })
                     .flatten()
             })
         })

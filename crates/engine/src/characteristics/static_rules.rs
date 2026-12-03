@@ -808,6 +808,10 @@ pub enum ReplaceableEvent {
     RollDice {
         player: crate::program::AffectedPlayers,
     },
+    /// Coin-flip replacement for matching players (CR 705.1 / 614.1a, e.g. Krark's Thumb, Edgar, King of Figaro).
+    FlipCoin {
+        player: crate::program::AffectedPlayers,
+    },
     /// Battlefield-entry replacement for permanents matching `filter` (CR 614.1c, e.g. Gather Specimens, Mystic Reflection).
     EnterBattlefield {
         filter: crate::program::ObjectFilter,
@@ -919,6 +923,10 @@ pub enum StaticReplacementAction {
     },
     /// Instead of countering the spell, exile it and let the replacement controller play that card without paying its mana cost (Guile).
     ExileAndPlayWithoutPaying,
+    /// Flip two coins instead of one and ignore one of the results (CR 705.1, Krark's Thumb).
+    FlipTwoCoinsIgnoreOne,
+    /// Coins flipped come up heads and the flipper wins those flips (CR 705.1 / 614.1a, Edgar, King of Figaro).
+    ForceCoinFlipWin { first_each_turn: bool },
 }
 
 /// Optional cost paid to modify a die roll result under [`StaticReplacementAction::ModifyDieRollResult`].
@@ -972,6 +980,26 @@ pub enum StaticDrawRule {
     RevealFirstCardDrawn {
         filter: Box<crate::program::ObjectFilter>,
         body: Box<crate::program::ExecutableBody>,
+    },
+    /// Instead of drawing a card, the affected player exiles the top card of their own library
+    /// (or an opponent's library when `from_opponent_library` is true), face down when `face_down`
+    /// is true, linked to the source permanent (CR 614.1a / 614.11: Uba Mask, Shared Fate).
+    ExileDrawn {
+        player: crate::program::AffectedPlayers,
+        from_opponent_library: bool,
+        face_down: bool,
+    },
+    /// Instead of drawing a card, the affected player may put the top card of the face-down pile
+    /// exiled with the source permanent into their hand (CR 614.1a: Parallel Thoughts).
+    DrawFromExiledPile {
+        player: crate::program::AffectedPlayers,
+    },
+    /// Instead of drawing a card, the affected player reveals the top card of their library;
+    /// any other player may pay `life_cost` life to put that card into its owner's graveyard
+    /// instead of the player drawing it (CR 614.1a: Zur's Weirding).
+    RevealOptionalOpponentPayLife {
+        player: crate::program::AffectedPlayers,
+        life_cost: u8,
     },
 }
 
@@ -2095,7 +2123,9 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
                     | StaticReplacementAction::RemoveAllMarkedDamage
-                    | StaticReplacementAction::ExileAndPlayWithoutPaying => {}
+                    | StaticReplacementAction::ExileAndPlayWithoutPaying
+                    | StaticReplacementAction::FlipTwoCoinsIgnoreOne
+                    | StaticReplacementAction::ForceCoinFlipWin { .. } => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         for definition in definitions {
                             definition.rewrite_creature_types(change);
@@ -2589,7 +2619,9 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::ModifyDieRollResult { .. }
                     | StaticReplacementAction::EnterUnderRuleController
                     | StaticReplacementAction::RemoveAllMarkedDamage
-                    | StaticReplacementAction::ExileAndPlayWithoutPaying => {}
+                    | StaticReplacementAction::ExileAndPlayWithoutPaying
+                    | StaticReplacementAction::FlipTwoCoinsIgnoreOne
+                    | StaticReplacementAction::ForceCoinFlipWin { .. } => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         if definitions.is_empty() {
                             return Err(CharacteristicDefinitionError::EmptyParts);

@@ -2425,25 +2425,31 @@ impl NativeScope<'_> {
             {
                 DecisionReply::OrderResolutionGraveyard(self.objects(ordered)?)
             }
-            (RuleFrame::DrawReplacement(_), PlayerChoice::Option { option }) => {
-                use spellwake_engine::effects::DrawReplacementChoice;
+            (RuleFrame::DrawReplacement(frame), PlayerChoice::Option { option }) => {
+                use spellwake_engine::effects::{DrawReplacementChoice, DrawReplacementDomain};
                 DecisionReply::DrawReplacement(match self.reference(option)? {
-                    NativeReference::MiracleReveal(reveal) => {
-                        DrawReplacementChoice::Miracle(reveal)
-                    }
+                    NativeReference::MiracleReveal(flag) => match frame.domain {
+                        DrawReplacementDomain::RevealOpponentPayLife { .. } => {
+                            DrawReplacementChoice::PayLifeToMill(flag)
+                        }
+                        _ => DrawReplacementChoice::Miracle(flag),
+                    },
                     NativeReference::DrawLandKind(None) => DrawReplacementChoice::Draw,
                     NativeReference::DrawLandKind(Some(true)) => DrawReplacementChoice::Land,
                     NativeReference::DrawLandKind(Some(false)) => DrawReplacementChoice::Nonland,
                     _ => return Err(NativeBridgeError::WrongReferenceKind),
                 })
             }
-            (RuleFrame::DrawReplacement(_), PlayerChoice::Target { target }) => {
+            (RuleFrame::DrawReplacement(frame), PlayerChoice::Target { target }) => {
                 let TargetRef::Player(seat) = self.target(target)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
                 };
-                DecisionReply::DrawReplacement(
-                    spellwake_engine::effects::DrawReplacementChoice::Collector(seat),
-                )
+                DecisionReply::DrawReplacement(match frame.domain {
+                    spellwake_engine::effects::DrawReplacementDomain::OpponentLibrary(_) => {
+                        spellwake_engine::effects::DrawReplacementChoice::OpponentLibrary(seat)
+                    }
+                    _ => spellwake_engine::effects::DrawReplacementChoice::Collector(seat),
+                })
             }
             (RuleFrame::DrawReplacement(_), PlayerChoice::Ordering { ordered }) => {
                 DecisionReply::DrawReplacement(

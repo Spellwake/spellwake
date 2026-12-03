@@ -9910,6 +9910,19 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticDrawRule::RevealFirstCardDrawn { filter, body } => {
                     json!({"tag":"RevealFirstCardDrawn","id":id.0,"filter":format!("{filter:?}"),"body":format!("{body:?}")})
                 }
+                StaticDrawRule::ExileDrawn {
+                    player,
+                    from_opponent_library,
+                    face_down,
+                } => {
+                    json!({"tag":"ExileDrawn","id":id.0,"player":format!("{player:?}"),"from_opponent_library":from_opponent_library,"face_down":face_down})
+                }
+                StaticDrawRule::DrawFromExiledPile { player } => {
+                    json!({"tag":"DrawFromExiledPile","id":id.0,"player":format!("{player:?}")})
+                }
+                StaticDrawRule::RevealOptionalOpponentPayLife { player, life_cost } => {
+                    json!({"tag":"RevealOptionalOpponentPayLife","id":id.0,"player":format!("{player:?}"),"life_cost":life_cost})
+                }
             };
         }
         StaticContinuousAbility::UntapRule { id, rule } => {

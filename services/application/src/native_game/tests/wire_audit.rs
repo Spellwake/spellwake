@@ -304,6 +304,9 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
             EntryCounterAbility::SuspectForGreatestCreatureCount => {
                 counter_kinds.push(CounterKind::Suspect);
             }
+            EntryCounterAbility::TurnFaceUpFixed { kind, .. } => {
+                counter_kinds.push(*kind);
+            }
         }
     }
     if let ProgramKind::Spell(sp) = &program.kind {
