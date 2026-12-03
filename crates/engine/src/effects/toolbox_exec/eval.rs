@@ -1153,6 +1153,85 @@ impl EffectWindow {
         true
     }
 
+    /// Filter a finite candidate object batch by `filter`, evaluating any unscoped
+    /// extremum flag (`GREATEST_*` / `LEAST_*` without battlefield `GLOBAL` or
+    /// `PER_CONTROLLER` scope) over the surviving candidates themselves (preserving ties).
+    fn filter_query_candidates_with_extremum(
+        &self,
+        ids: Vec<ObjectId>,
+        filter: ObjectFilter,
+        controller: SeatId,
+        source_id: Option<ObjectId>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Vec<ObjectId> {
+        use crate::program::ObjectFilterFlags;
+        const EXTREMUM_FLAGS: &[(ObjectFilterFlags, u8, bool)] = &[
+            (ObjectFilterFlags::GREATEST_MANA_VALUE, 0, true),
+            (ObjectFilterFlags::LEAST_MANA_VALUE, 0, false),
+            (ObjectFilterFlags::GREATEST_POWER, 1, true),
+            (ObjectFilterFlags::LEAST_POWER, 1, false),
+            (ObjectFilterFlags::GREATEST_TOUGHNESS, 2, true),
+            (ObjectFilterFlags::LEAST_TOUGHNESS, 2, false),
+        ];
+        if let ObjectFilter::Clause(mut clause) = filter
+            && !clause
+                .flags
+                .contains(ObjectFilterFlags::GREATEST_STAT_GLOBAL)
+            && !clause
+                .flags
+                .contains(ObjectFilterFlags::GREATEST_STAT_PER_CONTROLLER)
+            && let Some(&(flag, stat_kind, greatest)) = EXTREMUM_FLAGS
+                .iter()
+                .find(|&&(f, _, _)| clause.flags.contains(f))
+        {
+            clause.flags = clause.flags.difference(flag);
+            let base_filter = ObjectFilter::Clause(clause);
+            let matching: Vec<(ObjectId, RulesInteger)> = ids
+                .into_iter()
+                .filter(|&id| {
+                    self.object_passes_filter(id, base_filter, controller, source_id, evaluated)
+                })
+                .filter_map(|id| {
+                    let stat = match stat_kind {
+                        0 => evaluated
+                            .get(id)
+                            .map(|o| o.defined.mana_value.clone())
+                            .or_else(|| {
+                                self.copiable_program(id)
+                                    .map(crate::program::Program::mana_value)
+                            }),
+                        1 => evaluated.get(id).and_then(|o| {
+                            o.power_toughness
+                                .as_ref()
+                                .map(|pt| pt.derived.power.clone())
+                        }),
+                        _ => evaluated.get(id).and_then(|o| {
+                            o.power_toughness
+                                .as_ref()
+                                .map(|pt| pt.derived.toughness.clone())
+                        }),
+                    }?;
+                    Some((id, stat))
+                })
+                .collect();
+            let extremum = if greatest {
+                matching.iter().map(|(_, v)| v).max().cloned()
+            } else {
+                matching.iter().map(|(_, v)| v).min().cloned()
+            };
+            let Some(best) = extremum else {
+                return Vec::new();
+            };
+            return matching
+                .into_iter()
+                .filter_map(|(id, v)| (v == best).then_some(id))
+                .collect();
+        }
+        ids.into_iter()
+            .filter(|&id| self.object_passes_filter(id, filter, controller, source_id, evaluated))
+            .collect()
+    }
+
     /// Evaluate a composable [`ObjectQuery`] into an ordered, deduplicated list of `ObjectId`s.
     pub(in crate::effects) fn eval_object_query_at(
         &self,
@@ -1496,13 +1575,12 @@ impl EffectWindow {
                     .take(n)
                     .collect()
             }
-            ObjectQuery::Filtered { source, filter } => self
-                .eval_object_query_at(controller, entry, source, cursor)?
-                .into_iter()
-                .filter(|&id| {
-                    self.object_passes_filter(id, **filter, controller, source_id, &evaluated)
-                })
-                .collect(),
+            ObjectQuery::Filtered { source, filter } => {
+                let ids = self.eval_object_query_at(controller, entry, source, cursor)?;
+                self.filter_query_candidates_with_extremum(
+                    ids, **filter, controller, source_id, &evaluated,
+                )
+            }
             ObjectQuery::LastMoved => {
                 let mut ids = cursor
                     .map(|c| {
@@ -1600,16 +1678,10 @@ impl EffectWindow {
                 .unwrap_or_default(),
             ObjectQuery::BoundFiltered { binding, filter } => cursor
                 .map(|c| {
-                    c.env
-                        .objects(*binding)
-                        .iter()
-                        .copied()
-                        .filter(|&id| {
-                            self.object_passes_filter(
-                                id, **filter, controller, source_id, &evaluated,
-                            )
-                        })
-                        .collect()
+                    let ids = c.env.objects(*binding).to_vec();
+                    self.filter_query_candidates_with_extremum(
+                        ids, **filter, controller, source_id, &evaluated,
+                    )
                 })
                 .unwrap_or_default(),
             ObjectQuery::Targets => {

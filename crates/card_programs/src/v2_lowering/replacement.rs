@@ -10012,6 +10012,7 @@ pub(crate) fn try_fuse_cycled_enough_times_enter_battlefield(
         shuffle_library: None,
         attacking_defender: None,
         blocking_attacker: None,
+        append_bindings: false,
     })));
     let jump_pc = acc.instructions.len();
     acc.push(Instruction::Jump { destination: 0 });
@@ -10034,6 +10035,7 @@ pub(crate) fn try_fuse_cycled_enough_times_enter_battlefield(
         shuffle_library: None,
         attacking_defender: None,
         blocking_attacker: None,
+        append_bindings: false,
     })));
     let end_pc = acc.instructions.len();
     if let Instruction::Jump { destination } = &mut acc.instructions[jump_pc] {

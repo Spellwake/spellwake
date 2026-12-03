@@ -2404,7 +2404,7 @@ fn apply_greatest_or_least_stat(
     scope: &v2::ObjectFilter,
     filter_zones: &[v2::ZoneRef],
     has_other_predicates: bool,
-    ctx: &LowerCtx<'_>,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let err_tag = if greatest {
         "v2:filter:pred:greatest-stat"
@@ -2502,6 +2502,31 @@ fn apply_greatest_or_least_stat(
             ObjectFilterFlags::EMPTY
         }
     } else {
+        let scope_has_prior_action = ctx.last_moved_binding.is_some()
+            && scope.zones.is_empty()
+            && !scope.predicates.is_empty()
+            && scope.predicates.iter().all(|p| {
+                matches!(p, v2::FilterPredicate::AmongPriorCards)
+                    || matches!(
+                        p,
+                        v2::FilterPredicate::AffectedByPriorAction(k)
+                            if super::zone_op::is_bindable_prior_action(*k)
+                                || matches!(*k, v2::PriorActionKind::DestroyedThisWay)
+                    )
+            });
+        if scope_has_prior_action {
+            let mut cleaned_scope = scope.clone();
+            cleaned_scope.predicates.clear();
+            let scope_ef = lower_object_filter(&cleaned_scope, ctx)?;
+            let EngineObjectFilter::Clause(scope_clause) = scope_ef else {
+                return Err(LoweringError::Unsupported(err_tag));
+            };
+            if scope_clause == *clause {
+                clause.flags = clause.flags.union(flag);
+                return Ok(());
+            }
+            return Err(LoweringError::Unsupported(err_tag));
+        }
         let scope_plain_common = scope.required_supertypes.is_empty()
             && scope.forbidden_supertypes.is_empty()
             && scope.subtypes.is_empty()

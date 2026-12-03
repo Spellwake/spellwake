@@ -357,6 +357,9 @@ pub struct ZoneOpSpec {
     pub attacking_defender: Option<PlayerSelector>,
     /// Optional attacking creature that an entering creature enters blocking (CR 509.5g, e.g. Aetherplasm).
     pub blocking_attacker: Option<ObjectQuery>,
+    /// When `true`, append moved/snapshot/unchosen bindings onto existing `ExecEnv` lists
+    /// rather than overwriting (used inside multi-player `ForEachPlayerQuery` loops).
+    pub append_bindings: bool,
 }
 
 impl ZoneOpSpec {
@@ -375,6 +378,7 @@ impl ZoneOpSpec {
             shuffle_library: None,
             attacking_defender: None,
             blocking_attacker: None,
+            append_bindings: false,
         }
     }
 
@@ -450,6 +454,7 @@ impl ZoneOpSpec {
             shuffle_library: None,
             attacking_defender: None,
             blocking_attacker: None,
+            append_bindings: false,
         }
     }
 
@@ -481,6 +486,7 @@ impl ZoneOpSpec {
             shuffle_library: None,
             attacking_defender: None,
             blocking_attacker: None,
+            append_bindings: false,
         }
     }
 
@@ -617,6 +623,7 @@ impl ZoneOpSpec {
             shuffle_library: None,
             attacking_defender: None,
             blocking_attacker: None,
+            append_bindings: false,
         }
     }
 
@@ -635,6 +642,7 @@ impl ZoneOpSpec {
             shuffle_library: Some(player),
             attacking_defender: None,
             blocking_attacker: None,
+            append_bindings: false,
         }
     }
 

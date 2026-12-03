@@ -1942,17 +1942,31 @@ impl EffectWindow {
         let succeeded = !moved_ids.is_empty() || moved_copies > 0;
         if let Some(cur) = self.resolution_cursor_mut() {
             if let Some(slot) = spec.bind_moved {
-                cur.env.bind(slot, ExecValue::Objects(moved_ids.clone()));
-                cur.env.bind_snapshots(slot, snapshots.clone());
+                if spec.append_bindings {
+                    cur.env.append_objects(slot, moved_ids.clone());
+                    cur.env.append_snapshots(slot, snapshots.clone());
+                } else {
+                    cur.env.bind(slot, ExecValue::Objects(moved_ids.clone()));
+                    cur.env.bind_snapshots(slot, snapshots.clone());
+                }
             }
             if let Some(slot) = spec.bind_snapshots {
-                cur.env
-                    .bind(slot, ExecValue::ObjectSnapshots(snapshots.clone()));
-                cur.env.bind_snapshots(slot, snapshots.clone());
+                if spec.append_bindings {
+                    cur.env.append_snapshots(slot, snapshots.clone());
+                } else {
+                    cur.env
+                        .bind(slot, ExecValue::ObjectSnapshots(snapshots.clone()));
+                    cur.env.bind_snapshots(slot, snapshots.clone());
+                }
             }
             if let Some(slot) = spec.bind_unchosen {
-                cur.env.bind(slot, ExecValue::Objects(unchosen));
-                cur.env.bind_snapshots(slot, unchosen_snapshots);
+                if spec.append_bindings {
+                    cur.env.append_objects(slot, unchosen);
+                    cur.env.append_snapshots(slot, unchosen_snapshots);
+                } else {
+                    cur.env.bind(slot, ExecValue::Objects(unchosen));
+                    cur.env.bind_snapshots(slot, unchosen_snapshots);
+                }
             }
             if let Some(slot) = spec.bind_succeeded {
                 cur.env.bind(slot, ExecValue::Bool(succeeded));
