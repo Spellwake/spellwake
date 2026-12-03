@@ -8486,7 +8486,7 @@ pub fn decode_for_owner(
                     ConditionalCostWire::TapPermanents {cost,count,quality}=>ConditionalCastCost::TapPermanents {mana:cost.native()?,count,quality:match quality.as_str() {"Artifact"=>spellwake_engine::program::CastTapQuality::Artifact,"FlyingCreature"=>spellwake_engine::program::CastTapQuality::FlyingCreature,_=>return Err("unknown tap quality".into())}},
                     ConditionalCostWire::WebSlinging{cost}=>ConditionalCastCost::WebSlinging(cost.native()?),
                     ConditionalCostWire::Emerge{cost,from}=>ConditionalCastCost::Emerge{mana:cost.native()?,from:card_type(&from)?},
-                    ConditionalCostWire::Sneak{cost}=>ConditionalCastCost::Sneak(cost.native()?),
+                    ConditionalCostWire::Sneak{cost}=>ConditionalCastCost::Sneak{mana:cost.native()?,hybrid_symbols:Vec::new()},
                     ConditionalCostWire::Evoke{cost}=>ConditionalCastCost::Evoke(cost.native()?),
                     ConditionalCostWire::Mutate {cost}=>ConditionalCastCost::Mutate(cost.native()?),
                     ConditionalCostWire::Bestow { cost } => {
@@ -13938,7 +13938,9 @@ pub fn printed_text(value: &PrintedText) -> Value {
             ConditionalCastCost::Emerge { mana, from } => {
                 json!({"tag":"Emerge","cost":cost(mana),"from":format!("{from:?}")})
             }
-            ConditionalCastCost::Sneak(price) => json!({"tag":"Sneak","cost":cost(price)}),
+            ConditionalCastCost::Sneak { mana: price, .. } => {
+                json!({"tag":"Sneak","cost":cost(price)})
+            }
             ConditionalCastCost::Evoke(price) => json!({"tag":"Evoke","cost":cost(price)}),
             ConditionalCastCost::EvokeExtra { mana, .. } => {
                 json!({"tag":"EvokeExtra","cost":cost(mana)})
@@ -14345,7 +14347,9 @@ pub fn view(value: &Program) -> Value {
             ConditionalCastCost::Emerge { mana, from } => {
                 json!({"tag":"Emerge","cost":cost(mana),"from":format!("{from:?}")})
             }
-            ConditionalCastCost::Sneak(price) => json!({"tag":"Sneak","cost":cost(price)}),
+            ConditionalCastCost::Sneak { mana: price, .. } => {
+                json!({"tag":"Sneak","cost":cost(price)})
+            }
             ConditionalCastCost::Evoke(price) => json!({"tag":"Evoke","cost":cost(price)}),
             ConditionalCastCost::EvokeExtra { mana, .. } => {
                 json!({"tag":"EvokeExtra","cost":cost(mana)})

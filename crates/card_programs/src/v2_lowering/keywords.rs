@@ -2697,8 +2697,24 @@ pub(crate) fn apply_face_keyword(
             )
         }
         v2::KeywordKind::Sneak => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:sneak-cost")?;
-            set_conditional_cost(program, ConditionalCastCost::Sneak(mana))
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:sneak-cost"));
+            };
+            let [v2::Cost::Mana(mc)] = costs.as_slice() else {
+                return Err(LoweringError::Unsupported("v2:kw:sneak-cost"));
+            };
+            let (mana, x, hybrid_symbols, snow) = lower_v2_mana_cost(mc)
+                .map_err(|_| LoweringError::Unsupported("v2:kw:sneak-cost"))?;
+            if x != 0 || snow != 0 {
+                return Err(LoweringError::Unsupported("v2:kw:sneak-cost"));
+            }
+            set_conditional_cost(
+                program,
+                ConditionalCastCost::Sneak {
+                    mana,
+                    hybrid_symbols,
+                },
+            )
         }
         v2::KeywordKind::Mayhem => {
             if spec.param.is_none() && program.has_type(CardType::Land) {
@@ -6254,7 +6270,7 @@ fn lower_protection_clause(
         return Err(fail());
     }
 
-    let mut flags: u32 = 0;
+    let mut flags: u64 = 0;
     if (flt.required_supertypes.0 & SupertypeMask::HISTORIC.0) != 0 {
         flags |= PC::FLAG_HISTORIC;
     }
@@ -6458,6 +6474,9 @@ fn lower_protection_clause(
             v2::FilterPredicate::CastThisTurn => {
                 flags |= PC::FLAG_CAST_THIS_TURN;
             }
+            v2::FilterPredicate::IsRingBearer => {
+                flags |= PC::FLAG_RING_BEARER;
+            }
             v2::FilterPredicate::MinCreatureTypes(2) => {
                 flags |= PC::FLAG_TWO_OR_MORE_CREATURE_TYPES;
             }
@@ -6512,6 +6531,16 @@ fn lower_protection_clause(
         }
         let mut out = Vec::with_capacity(flt.subtypes.len());
         for raw_sub in &flt.subtypes {
+            if raw_sub.eq_ignore_ascii_case("ring-bearer")
+                || raw_sub.eq_ignore_ascii_case("ring-bearers")
+            {
+                let mut clause = base;
+                clause.flags |= PC::FLAG_RING_BEARER;
+                out.push(KeywordAbility::ProtectionFrom(
+                    ProtectionFromQuality::Clause(clause),
+                ));
+                continue;
+            }
             let sub = resolve_protection_single_subtype(raw_sub, type_hint, ctx).ok_or(
                 LoweringError::Unsupported("v2:kw:protection-unknown-subtype"),
             )?;

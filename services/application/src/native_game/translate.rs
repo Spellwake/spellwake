@@ -3184,7 +3184,7 @@ fn translate_protection_clause(
     if clause.mana_value_min == Some(0) {
         return Err(NativeBridgeError::InvalidIntent);
     }
-    let mut flags = 0u32;
+    let mut flags = 0u64;
     if clause.mana_value_max.is_some() {
         flags |= ProtectionClause::FLAG_HAS_MV_MAX;
     }

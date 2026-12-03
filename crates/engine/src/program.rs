@@ -222,7 +222,10 @@ pub enum ConditionalCastCost {
     /// Alternative mutate casting cost with expanded hybrid/Phyrexian options.
     MutateHybrid(Vec<ManaCost>),
     /// CR 702.190. Return an unblocked attacker during your declare blockers step.
-    Sneak(ManaCost),
+    Sneak {
+        mana: ManaCost,
+        hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+    },
     /// CR 702.74 alternative followed by a separately triggered sacrifice.
     Evoke(ManaCost),
     /// Pay the alternative price to replace each occurrence of “target” with “each”.
@@ -305,7 +308,7 @@ impl ConditionalCastCost {
             | Self::Evoke(price)
             | Self::EvokeExtra { mana: price, .. }
             | Self::CastTransformed(price)
-            | Self::Sneak(price)
+            | Self::Sneak { mana: price, .. }
             | Self::Mutate(price)
             | Self::Bestow { mana: price, .. }
             | Self::Prowl(price)

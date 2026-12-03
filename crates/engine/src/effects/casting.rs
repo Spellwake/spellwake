@@ -1591,7 +1591,7 @@ impl EffectWindow {
             && !via_granted_escape
             && (matches!(
                 current_spell.printed_text.conditional_cost,
-                Some(crate::program::ConditionalCastCost::Sneak(_))
+                Some(crate::program::ConditionalCastCost::Sneak { .. })
             ) || granted_graveyard_sneak.is_some())
         {
             if self.window.active_player() != actor
@@ -2713,7 +2713,7 @@ impl EffectWindow {
                 | ConditionalCastCost::Evoke(_)
                 | ConditionalCastCost::EvokeExtra { .. } => true,
                 ConditionalCastCost::CastTransformed(_) => cast_transformed.is_some(),
-                ConditionalCastCost::Sneak(_) => sneak_defender.is_some(),
+                ConditionalCastCost::Sneak { .. } => sneak_defender.is_some(),
                 ConditionalCastCost::Mutate(_) => cast_mutating,
                 ConditionalCastCost::MutateHybrid(costs) => cast_mutating && !costs.is_empty(),
                 ConditionalCastCost::Bestow { .. } => cast_bestowed,
@@ -2848,6 +2848,13 @@ impl EffectWindow {
                     }
                 }
                 evoke_cost
+            } else if let crate::program::ConditionalCastCost::Sneak {
+                mana,
+                hybrid_symbols,
+            } = alternative
+            {
+                evoke_hybrid_symbols.extend(hybrid_symbols.iter().copied());
+                mana.clone()
             } else {
                 alternative.mana().clone()
             }

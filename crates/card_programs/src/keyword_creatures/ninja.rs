@@ -92,7 +92,10 @@ pub(super) fn compile(
         program.activated.push(ability);
     } else if program
         .conditional_cost
-        .replace(ConditionalCastCost::Sneak(price))
+        .replace(ConditionalCastCost::Sneak {
+            mana: price,
+            hybrid_symbols: Vec::new(),
+        })
         .is_some()
     {
         return None;

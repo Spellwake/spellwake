@@ -2220,7 +2220,7 @@ fn project_protection_clause(
         characteristics::ProtectionClause,
         program::{ObjectColorFilter, SingleSubtype},
     };
-    const FLAG_PAIRS: [(u32, PlayerProtectionFlag); 25] = [
+    const FLAG_PAIRS: [(u64, PlayerProtectionFlag); 25] = [
         (
             ProtectionClause::FLAG_ODD_MV,
             PlayerProtectionFlag::OddManaValue,
