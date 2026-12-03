@@ -3492,6 +3492,270 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 4f. CR 603.12 reflexive trigger on repeated optional mana payment
+        //     (e.g. Tranquil Frillback: "you may pay {G} up to three times. When you pay this
+        //     cost one or more times, choose up to that many ...").
+        if let v2::Effect::Optional {
+            actor: outer_actor,
+            body: outer_body,
+        } = &effects[i]
+            && let [
+                v2::Effect::ForEach {
+                    over: v2::ForEachDomain::Count(v2::ValueExpr::Const(max_n)),
+                    body: repeat_body,
+                },
+            ] = outer_body.as_slice()
+            && *max_n >= 1
+            && *max_n <= 10
+            && let [
+                v2::Effect::Optional {
+                    actor: inner_actor,
+                    body: inner_body,
+                },
+            ] = repeat_body.as_slice()
+            && let [
+                v2::Effect::MutatePlayer {
+                    player: pay_player,
+                    mutation:
+                        v2::PlayerMutation::PayCost(
+                            cost @ (v2::Cost::Mana(_) | v2::Cost::ScaledMana { .. }),
+                        ),
+                    duration,
+                },
+            ] = inner_body.as_slice()
+            && matches!(duration, v2::Duration::Instant | v2::Duration::Permanent)
+            && !is_energy_only_mana_cost(cost)
+            && let Some(v2::Effect::DelayedTrigger {
+                trigger: v2::DelayedTriggerKind::Event(trig_spec),
+                body: trig_body,
+            }) = effects.get(i + 1)
+            && trig_spec.intervening_if.is_none()
+            && let [v2::TriggerEvent::PayOptionalCostTimes { min_times, .. }] =
+                trig_spec.events.as_slice()
+        {
+            let payer_ref = if *pay_player != v2::PlayerRef::You {
+                *pay_player
+            } else if *inner_actor != v2::PlayerRef::You {
+                *inner_actor
+            } else {
+                *outer_actor
+            };
+            let track_slot = ctx.alloc_binding()?;
+            let paid_track = StateTrackKeySpec {
+                scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+                    ResolvingPlayer::Controller,
+                ))),
+                name: format!("v2:opt-pay-times:{}", track_slot.0),
+            };
+            acc.push(Instruction::UpdateStateTrack {
+                key: Box::new(paid_track.clone()),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+            });
+            let mut exit_branches = Vec::with_capacity(*max_n as usize);
+            for _ in 0..*max_n {
+                lower_optional_mana_payment(payer_ref, cost, None, None, false, acc, ctx)?;
+                let paid_slot = ctx
+                    .last_succeeded_binding
+                    .ok_or(LoweringError::Unsupported(
+                        "v2:stage4c:trigger-pay-optional-cost-times",
+                    ))?;
+                let br = acc.instructions.len();
+                acc.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::BoundBool(paid_slot)),
+                    destination: 0,
+                });
+                exit_branches.push(br);
+                acc.push(Instruction::UpdateStateTrack {
+                    key: Box::new(paid_track.clone()),
+                    op: StateTrackOp::AddInt(Box::new(EngineValueExpr::literal(1))),
+                });
+            }
+            let after_loop = acc.instructions.len();
+            for br in exit_branches {
+                if let Some(Instruction::BranchCondition { destination, .. }) =
+                    acc.instructions.get_mut(br)
+                {
+                    *destination = after_loop;
+                }
+            }
+            let min_branch_idx = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::StateTrackInt(Box::new(paid_track.clone()))),
+                    op: Comparison::GreaterOrEqual,
+                    right: Box::new(EngineValueExpr::literal(i64::from(*min_times))),
+                }),
+                destination: 0,
+            });
+            let prev_in_trig = ctx.in_trigger;
+            let prev_has_obj_target = ctx.has_object_target;
+            let prev_that_many = ctx.that_many_override.take();
+            ctx.in_trigger = false;
+            ctx.has_object_target = false;
+            ctx.that_many_override =
+                Some(EngineValueExpr::StateTrackInt(Box::new(paid_track.clone())));
+            let sub_res = lower_effect_body(trig_body, ctx);
+            ctx.in_trigger = prev_in_trig;
+            ctx.has_object_target = prev_has_obj_target;
+            ctx.that_many_override = prev_that_many;
+            let mut sub_body = sub_res?;
+            if let Some(mut tm) = sub_body.triggered_modes().cloned()
+                && matches!(
+                    tm.dynamic_max.as_deref(),
+                    Some(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
+                )
+            {
+                tm.dynamic_max = Some(Box::new(EngineValueExpr::StateTrackInt(Box::new(
+                    paid_track,
+                ))));
+                sub_body = ExecutableBody::with_triggered_modes(tm);
+            }
+            acc.push(Instruction::EmitReflexiveTrigger {
+                body: Box::new(sub_body),
+            });
+            let end_idx = acc.instructions.len();
+            if let Some(Instruction::BranchCondition { destination, .. }) =
+                acc.instructions.get_mut(min_branch_idx)
+            {
+                *destination = end_idx;
+            }
+            i += 2;
+            continue;
+        }
+
+        // 4g. CR 603.12 reflexive trigger firing once per card drawn by immediately preceding
+        //     draw effect(s) (e.g. Explosion of Riches: "Draw a card, then each other player
+        //     may draw a card. Whenever a card is drawn this way, ...").
+        if let Some(trig_idx) = find_trailing_card_drawn_this_way(&effects[i..]).map(|off| i + off)
+            && let v2::Effect::DelayedTrigger {
+                body: trig_body, ..
+            } = &effects[trig_idx]
+        {
+            let prev_in_trig = ctx.in_trigger;
+            let prev_has_obj_target = ctx.has_object_target;
+            let prev_self_ant = ctx.self_antecedent;
+            ctx.in_trigger = false;
+            ctx.has_object_target = false;
+            ctx.self_antecedent = true;
+            let sub_res = lower_effect_body(trig_body, ctx);
+            ctx.in_trigger = prev_in_trig;
+            ctx.has_object_target = prev_has_obj_target;
+            ctx.self_antecedent = prev_self_ant;
+            let reflexive_body = sub_res?;
+            for draw_eff in &effects[i..trig_idx] {
+                lower_draw_effect_with_reflexive(draw_eff, &reflexive_body, acc, ctx)?;
+            }
+            i = trig_idx + 1;
+            continue;
+        }
+
+        // 4h. CR 603.12 reflexive trigger on an object put into a zone followed by moving `TheRest`
+        //     (e.g. Vivien's Invocation: "You may put a creature card from among them onto the
+        //     battlefield. Put the rest on the bottom of your library in a random order. When a
+        //     creature is put onto the battlefield this way, ...").
+        //     Capture the moved object into a `BindingId` BEFORE `Move(TheRest)` overwrites
+        //     `LastMoved` / `LastActionCount`.
+        if let Some(v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Move,
+            subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest),
+            ..
+        }) = effects.get(i + 1)
+            && let Some(v2::Effect::DelayedTrigger {
+                trigger: v2::DelayedTriggerKind::Event(trig_spec),
+                body: trig_body,
+            }) = effects.get(i + 2)
+            && trig_spec.intervening_if.is_none()
+            && let [v2::TriggerEvent::ObjectPutIntoZoneThisWay { .. }] = trig_spec.events.as_slice()
+        {
+            let moved_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::BindEnv {
+                binding: moved_slot,
+                value: Box::new(ExecValue::Objects(Vec::new())),
+            });
+            // Lower `effects[i]`; if it is `Optional { body: [Move] }`, capture `LastMoved` inside
+            // the optional branch so declining leaves `moved_slot` empty.
+            if let v2::Effect::Optional {
+                actor: opt_actor,
+                body: opt_body,
+            } = &effects[i]
+                && let PlayerSelector::Resolving(chooser) =
+                    lower_player_selector(*opt_actor, acc, ctx)?
+            {
+                let mut inner_acc = BodyAcc::new();
+                lower_effects_into(opt_body, &mut inner_acc, ctx)?;
+                let moved_query = inner_acc
+                    .instructions
+                    .iter()
+                    .rev()
+                    .find_map(|ins| match ins {
+                        Instruction::ZoneOp(spec)
+                            if !matches!(spec.destination, EngineZoneDest::None) =>
+                        {
+                            spec.bind_moved.map(ObjectQuery::Bound)
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or(ObjectQuery::LastMoved);
+                let mut bind_spec = ZoneOpSpec::move_all(moved_query, EngineZoneDest::None);
+                bind_spec.bind_moved = Some(moved_slot);
+                inner_acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
+                acc.push(Instruction::OptionalSequence {
+                    chooser,
+                    instructions: inner_acc.instructions.len(),
+                });
+                splice_untargeted_instructions(acc, inner_acc.instructions);
+            } else {
+                lower_one_effect(&effects[i], acc, ctx)?;
+                let moved_query = ctx
+                    .last_moved_binding
+                    .map(ObjectQuery::Bound)
+                    .unwrap_or(ObjectQuery::LastMoved);
+                let mut bind_spec = ZoneOpSpec::move_all(moved_query, EngineZoneDest::None);
+                bind_spec.bind_moved = Some(moved_slot);
+                acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
+            }
+            // Move `TheRest` (without disturbing `moved_slot`).
+            lower_one_effect(&effects[i + 1], acc, ctx)?;
+            // Fire reflexive trigger iff `moved_slot` captured at least 1 object.
+            let branch_idx = acc.instructions.len();
+            acc.push(Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::BoundCount {
+                        binding: moved_slot,
+                        filter: None,
+                    }),
+                    op: Comparison::GreaterOrEqual,
+                    right: Box::new(EngineValueExpr::literal(1)),
+                }),
+                destination: 0,
+            });
+            let prev_in_trig = ctx.in_trigger;
+            let prev_has_obj_target = ctx.has_object_target;
+            let prev_self_ant = ctx.self_antecedent;
+            let prev_moved = ctx.last_moved_binding;
+            ctx.in_trigger = false;
+            ctx.has_object_target = false;
+            ctx.self_antecedent = false;
+            ctx.last_moved_binding = Some(moved_slot);
+            let sub_res = lower_effect_body(trig_body, ctx);
+            ctx.in_trigger = prev_in_trig;
+            ctx.has_object_target = prev_has_obj_target;
+            ctx.self_antecedent = prev_self_ant;
+            ctx.last_moved_binding = prev_moved;
+            let sub_body = sub_res?;
+            acc.push(Instruction::EmitReflexiveTrigger {
+                body: Box::new(sub_body),
+            });
+            let end_idx = acc.instructions.len();
+            if let Some(Instruction::BranchCondition { destination, .. }) =
+                acc.instructions.get_mut(branch_idx)
+            {
+                *destination = end_idx;
+            }
+            i += 3;
+            continue;
+        }
+
         // 5. Fuse `Optional` with inline mana payment or follow-up `IfPrevious` / `ReflexiveTrigger`.
         {
             let prev_len = acc.instructions.len();
@@ -14809,16 +15073,20 @@ fn lower_prompt_choice(
                         )),
                     )
                 }
-                v2::ChoiceCount::UpToThatMany => (
-                    0,
-                    mode_count,
-                    false,
-                    Some(Box::new(
-                        spellwake_engine::program::DynamicModalCount::UpToExpr(
-                            EngineValueExpr::EventValue(EventValueKind::LastActionCount),
-                        ),
-                    )),
-                ),
+                v2::ChoiceCount::UpToThatMany => {
+                    (
+                        0,
+                        mode_count,
+                        false,
+                        Some(Box::new(
+                            spellwake_engine::program::DynamicModalCount::UpToExpr(
+                                ctx.that_many_override.clone().unwrap_or(
+                                    EngineValueExpr::EventValue(EventValueKind::LastActionCount),
+                                ),
+                            ),
+                        )),
+                    )
+                }
                 v2::ChoiceCount::UniqueOneNotChosen => {
                     return Err(LoweringError::Unsupported("v2:modal-unique-one-not-chosen"));
                 }
@@ -23965,6 +24233,151 @@ fn hoist_delayed_trigger_target(
     Ok(Some(cloned))
 }
 
+fn is_draw_or_optional_draw(eff: &v2::Effect) -> bool {
+    match eff {
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Draw,
+            ..
+        } => true,
+        v2::Effect::Optional { body, .. } => matches!(
+            body.as_slice(),
+            [v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Draw,
+                ..
+            }]
+        ),
+        _ => false,
+    }
+}
+
+fn find_trailing_card_drawn_this_way(slice: &[v2::Effect]) -> Option<usize> {
+    let mut k = 0;
+    while k < slice.len() && is_draw_or_optional_draw(&slice[k]) {
+        k += 1;
+    }
+    if k == 0 {
+        return None;
+    }
+    match slice.get(k) {
+        Some(v2::Effect::DelayedTrigger {
+            trigger: v2::DelayedTriggerKind::Event(trig_spec),
+            ..
+        }) if trig_spec.intervening_if.is_none()
+            && matches!(
+                trig_spec.events.as_slice(),
+                [v2::TriggerEvent::CardDrawnThisWay]
+            ) =>
+        {
+            Some(k)
+        }
+        _ => None,
+    }
+}
+
+fn emit_reflexive_for_last_action_count(
+    reflexive_body: &ExecutableBody,
+    acc: &mut BodyAcc,
+    _ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+        EngineValueExpr::EventValue(EventValueKind::LastActionCount),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::EmitReflexiveTrigger {
+                body: Box::new(reflexive_body.clone()),
+            }],
+        ),
+    ))));
+    Ok(())
+}
+
+fn lower_draw_effect_with_reflexive(
+    draw_eff: &v2::Effect,
+    reflexive_body: &ExecutableBody,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    match draw_eff {
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Draw,
+            ..
+        } => {
+            lower_one_effect(draw_eff, acc, ctx)?;
+            emit_reflexive_for_last_action_count(reflexive_body, acc, ctx)
+        }
+        v2::Effect::Optional { actor, body }
+            if let [
+                v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::Draw,
+                    from,
+                    to,
+                    modifiers,
+                    except,
+                    count,
+                    ..
+                },
+            ] = body.as_slice() =>
+        {
+            if zone_op::is_multi_player_ref(*actor) {
+                let group_sel = lower_player_selector(*actor, acc, ctx)?;
+                let mut sub_acc = BodyAcc::new();
+                let prev_loop = ctx.in_loop_player;
+                ctx.in_loop_player = true;
+                let inner_draw = v2::Effect::ZoneOp {
+                    actor: v2::PlayerRef::ThatPlayer,
+                    op: v2::ZoneOpKind::Draw,
+                    subject: v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer),
+                    from: from.clone(),
+                    to: to.clone(),
+                    modifiers: modifiers.clone(),
+                    except: except.clone(),
+                    count: count.clone(),
+                };
+                let mut opt_inner = BodyAcc::new();
+                let res = (|| {
+                    lower_one_effect(&inner_draw, &mut opt_inner, ctx)?;
+                    emit_reflexive_for_last_action_count(reflexive_body, &mut opt_inner, ctx)
+                })();
+                ctx.in_loop_player = prev_loop;
+                res?;
+                sub_acc.push(Instruction::OptionalSequence {
+                    chooser: ResolvingPlayer::LoopPlayer,
+                    instructions: opt_inner.instructions.len(),
+                });
+                splice_untargeted_instructions(&mut sub_acc, opt_inner.instructions);
+                let sub_body = sub_acc.into_body()?;
+                acc.push(Instruction::ForEachPlayerQuery {
+                    selector: Box::new(group_sel),
+                    bind_player: BindingId::LOOP_PLAYER,
+                    body: Box::new(sub_body),
+                });
+                Ok(())
+            } else {
+                let chooser = match lower_player_selector(*actor, acc, ctx)? {
+                    PlayerSelector::Resolving(rp) => rp,
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:stage4c:trigger-card-drawn-this-way",
+                        ));
+                    }
+                };
+                let mut opt_inner = BodyAcc::new();
+                lower_one_effect(&body[0], &mut opt_inner, ctx)?;
+                emit_reflexive_for_last_action_count(reflexive_body, &mut opt_inner, ctx)?;
+                acc.push(Instruction::OptionalSequence {
+                    chooser,
+                    instructions: opt_inner.instructions.len(),
+                });
+                splice_untargeted_instructions(acc, opt_inner.instructions);
+                Ok(())
+            }
+        }
+        _ => Err(LoweringError::Unsupported(
+            "v2:stage4c:trigger-card-drawn-this-way",
+        )),
+    }
+}
+
 fn lower_delayed_event_trigger(
     trig_spec: &v2::TriggerSpec,
     force_once: bool,
@@ -23974,6 +24387,88 @@ fn lower_delayed_event_trigger(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    // CR 603.12 reflexive triggers on immediately preceding resolution actions:
+    // - `ObjectPutIntoZoneThisWay` (e.g. Vivien's Invocation: "When a creature is put onto the
+    //   battlefield this way, it deals damage equal to its power to target creature an opponent controls.")
+    // - `EquipmentAttachedThisWay` (e.g. Thorin, Mountain-king: "When one or more Equipment become
+    //   attached to that creature this way, that creature deals damage equal to its power to up to one
+    //   target creature.")
+    if trig_spec.intervening_if.is_none()
+        && let [v2::TriggerEvent::ObjectPutIntoZoneThisWay { .. }] = trig_spec.events.as_slice()
+    {
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::EventValue(EventValueKind::LastActionCount)),
+                op: Comparison::GreaterOrEqual,
+                right: Box::new(EngineValueExpr::literal(1)),
+            }),
+            destination: 0,
+        });
+        let moved_slot = ctx.alloc_binding()?;
+        let mut bind_spec = ZoneOpSpec::move_all(ObjectQuery::LastMoved, EngineZoneDest::None);
+        bind_spec.bind_moved = Some(moved_slot);
+        acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
+        let prev_in_trig = ctx.in_trigger;
+        let prev_has_obj_target = ctx.has_object_target;
+        let prev_self_ant = ctx.self_antecedent;
+        let prev_moved = ctx.last_moved_binding;
+        ctx.in_trigger = false;
+        ctx.has_object_target = false;
+        ctx.self_antecedent = false;
+        ctx.last_moved_binding = Some(moved_slot);
+        let sub_res = lower_effect_body(body, ctx);
+        ctx.in_trigger = prev_in_trig;
+        ctx.has_object_target = prev_has_obj_target;
+        ctx.self_antecedent = prev_self_ant;
+        ctx.last_moved_binding = prev_moved;
+        let sub_body = sub_res?;
+        acc.push(Instruction::EmitReflexiveTrigger {
+            body: Box::new(sub_body),
+        });
+        let end_idx = acc.instructions.len();
+        if let Some(Instruction::BranchCondition { destination, .. }) =
+            acc.instructions.get_mut(branch_idx)
+        {
+            *destination = end_idx;
+        }
+        return Ok(());
+    }
+    if trig_spec.intervening_if.is_none()
+        && let [v2::TriggerEvent::EquipmentAttachedThisWay { .. }] = trig_spec.events.as_slice()
+        && ctx.last_moved_binding.is_some()
+    {
+        let branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::EventValue(EventValueKind::LastActionCount)),
+                op: Comparison::GreaterOrEqual,
+                right: Box::new(EngineValueExpr::literal(1)),
+            }),
+            destination: 0,
+        });
+        let prev_in_trig = ctx.in_trigger;
+        let prev_has_obj_target = ctx.has_object_target;
+        let prev_self_ant = ctx.self_antecedent;
+        ctx.in_trigger = false;
+        ctx.has_object_target = false;
+        ctx.self_antecedent = false;
+        let sub_res = lower_effect_body(body, ctx);
+        ctx.in_trigger = prev_in_trig;
+        ctx.has_object_target = prev_has_obj_target;
+        ctx.self_antecedent = prev_self_ant;
+        let sub_body = sub_res?;
+        acc.push(Instruction::EmitReflexiveTrigger {
+            body: Box::new(sub_body),
+        });
+        let end_idx = acc.instructions.len();
+        if let Some(Instruction::BranchCondition { destination, .. }) =
+            acc.instructions.get_mut(branch_idx)
+        {
+            *destination = end_idx;
+        }
+        return Ok(());
+    }
     let hoisted_spec = hoist_delayed_trigger_target(trig_spec, acc, ctx)?;
     let trig_spec = hoisted_spec.as_ref().unwrap_or(trig_spec);
     let is_target_anaphora = |subj: &v2::SubjectRef| {
@@ -24020,6 +24515,9 @@ fn lower_delayed_event_trigger(
             v2::TriggerEvent::DealsDamage { source, target, .. } => {
                 source.as_ref().is_some_and(is_target_anaphora)
                     || target.as_ref().is_some_and(is_target_anaphora)
+            }
+            v2::TriggerEvent::CreatureDealtDamageByDiesThisTurn { source } => {
+                is_target_anaphora(source)
             }
             _ => false,
         });
@@ -24126,10 +24624,13 @@ fn lower_delayed_event_trigger(
         ctx.has_object_target = false;
     }
     ctx.trigger_is_spell_cast = !trig_spec.events.is_empty()
-        && trig_spec
-            .events
-            .iter()
-            .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
+        && trig_spec.events.iter().all(|ev| {
+            matches!(
+                ev,
+                v2::TriggerEvent::SpellCast { .. }
+                    | v2::TriggerEvent::PlayerCastsFirstSpellOfGame(_)
+            )
+        });
     ctx.trigger_is_stack_entry = !trig_spec.events.is_empty()
         && trig_spec
             .events
@@ -24212,6 +24713,10 @@ fn lower_delayed_event_trigger(
                     target: Some(t),
                     ..
                 } if is_target_anaphora(t)
+            ) || matches!(
+                ev,
+                v2::TriggerEvent::CreatureDealtDamageByDiesThisTurn { source }
+                    if is_target_anaphora(source)
             )
         })
     {
@@ -24231,6 +24736,13 @@ fn lower_delayed_event_trigger(
                         source: source.clone(),
                         target: Some(v2::SubjectRef::SelfObject),
                     },
+                    v2::TriggerEvent::CreatureDealtDamageByDiesThisTurn { source }
+                        if is_target_anaphora(source) =>
+                    {
+                        v2::TriggerEvent::CreatureDealtDamageByDiesThisTurn {
+                            source: v2::SubjectRef::SelfObject,
+                        }
+                    }
                     other => other.clone(),
                 })
                 .collect(),

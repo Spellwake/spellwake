@@ -8934,7 +8934,14 @@ impl EffectWindow {
                 results.target_lki.insert(id, lki);
             }
         }
-        let mut env = crate::toolbox::ExecEnv::new();
+        let mut env = next
+            .payloads
+            .get(&entry.id())
+            .and_then(|p| match p {
+                StackPayload::Instructions(payload) => payload.reflexive_context.as_ref(),
+                _ => None,
+            })
+            .map_or_else(crate::toolbox::ExecEnv::new, |ctx| ctx.env.clone());
         if let Some(StackPayload::Instructions(payload)) = next.payloads.get(&entry.id())
             && payload.body.target.is_multi_target()
         {

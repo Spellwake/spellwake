@@ -4115,11 +4115,34 @@ pub(crate) fn lower_subject_to_player_selector(
                 ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
                 return Ok(PlayerSelector::Bound(slot));
             }
+            let is_at_random = matches!(
+                condition.as_ref(),
+                v2::ConditionExpr::SubjectMatches {
+                    subject: cond_subj,
+                    filter: cond_flt,
+                } if matches!(
+                    cond_subj.as_ref(),
+                    v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+                ) && cond_flt.flags == v2::FilterFlags::AT_RANDOM
+                    && cond_flt.predicates.is_empty()
+                    && cond_flt.any_types.is_empty()
+                    && cond_flt.all_types.is_empty()
+                    && cond_flt.forbidden_types.is_empty()
+                    && cond_flt.subtypes.is_empty()
+                    && cond_flt.controller.is_none()
+                    && cond_flt.zones.is_empty()
+            );
             let base = match player {
                 v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
                     PlayerSelector::Group(AffectedPlayers::EachOpponent)
                 }
+                v2::PlayerRef::TargetOpponent if is_at_random => {
+                    PlayerSelector::Group(AffectedPlayers::EachOpponent)
+                }
                 v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                    PlayerSelector::Group(AffectedPlayers::EachPlayer)
+                }
+                v2::PlayerRef::TargetPlayer if is_at_random => {
                     PlayerSelector::Group(AffectedPlayers::EachPlayer)
                 }
                 v2::PlayerRef::EachOtherPlayer => {
