@@ -95,6 +95,7 @@ pub(crate) struct GrantedKeywordParts {
     pub extra_triggers: Vec<TriggeredAbility>,
     pub extra_activated: Vec<(ActivatedAbility, Option<ActivationRestriction>)>,
     pub extra_activated_restricted: Vec<GrantedRestrictedActivated>,
+    pub dynamic_protections: Vec<spellwake_engine::characteristics::DynamicProtectionKind>,
 }
 
 impl GrantedKeywordParts {
@@ -977,8 +978,14 @@ pub(crate) fn lower_granted_keywords(
                 out.ability_change.granted_attachment = Some(AttachmentKind::Aura(restriction));
             }
             (v2::KeywordKind::Protection, Some(param)) => {
-                let quals = lower_protection_param(param, ctx)?;
-                out.ability_change.granted_keywords.extend(quals);
+                if let v2::KeywordParam::Filter(flt) = param
+                    && let Some(dyn_prot) = try_lower_dynamic_protection_filter(flt, ctx)
+                {
+                    out.dynamic_protections.push(dyn_prot);
+                } else {
+                    let quals = lower_protection_param(param, ctx)?;
+                    out.ability_change.granted_keywords.extend(quals);
+                }
             }
             (v2::KeywordKind::Hexproof, Some(param)) => {
                 let quals = lower_hexproof_from_param(param, ctx)?;
@@ -2854,9 +2861,11 @@ pub(crate) fn apply_face_keyword(
                 && hybrids.is_empty()
                 && snow_count == 0
             {
-                program
-                    .face_up_abilities
-                    .push(FaceUpAbility::MorphVariableX { mana, x_count });
+                program.face_up_abilities.push(FaceUpAbility::VariableX {
+                    kind: spellwake_engine::face_down::FaceDownKind::Morph,
+                    mana,
+                    x_count,
+                });
                 return Ok(());
             }
             let (mana, hybrids, extra_costs) =
@@ -2884,6 +2893,20 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Disguise => {
+            if let Some(v2::KeywordParam::Cost(costs)) = &spec.param
+                && let [v2::Cost::Mana(mc)] = costs.as_slice()
+                && let Ok((mana, x_count, hybrids, snow_count)) = lower_v2_mana_cost(mc)
+                && x_count > 0
+                && hybrids.is_empty()
+                && snow_count == 0
+            {
+                program.face_up_abilities.push(FaceUpAbility::VariableX {
+                    kind: spellwake_engine::face_down::FaceDownKind::Disguise,
+                    mana,
+                    x_count,
+                });
+                return Ok(());
+            }
             for mana in extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:disguise-cost")? {
                 program
                     .face_up_abilities
@@ -6097,6 +6120,66 @@ fn is_commander_color_reference(subj: &v2::SubjectRef) -> bool {
         && !inner.any_card
         && !inner.any_spell
         && !inner.is_ability
+}
+
+fn try_lower_dynamic_protection_filter(
+    flt: &v2::ObjectFilter,
+    ctx: &LowerCtx<'_>,
+) -> Option<spellwake_engine::characteristics::DynamicProtectionKind> {
+    if !flt.all_types.is_empty()
+        || !flt.any_types.is_empty()
+        || !flt.forbidden_types.is_empty()
+        || !flt.required_supertypes.is_empty()
+        || !flt.forbidden_supertypes.is_empty()
+        || !flt.subtypes.is_empty()
+        || !flt.forbidden_subtypes.is_empty()
+        || !flt.any_colors.is_empty()
+        || !flt.forbidden_colors.is_empty()
+        || flt.color_arity.is_some()
+        || flt.controller.is_some()
+        || flt.owner.is_some()
+        || !flt.zones.is_empty()
+        || flt.combat.is_some()
+        || flt.tapped.is_some()
+        || flt.token.is_some()
+        || !flt.required_keywords.is_empty()
+        || !flt.forbidden_keywords.is_empty()
+        || !flt.stat_bounds.is_empty()
+        || !flt.flags.is_empty()
+        || flt.any_permanent
+        || flt.any_card
+        || flt.any_spell
+        || flt.is_ability
+    {
+        return None;
+    }
+    let [
+        v2::FilterPredicate::SharesPropertyWith {
+            property: v2::SharedProperty::Color,
+            reference,
+            negated: false,
+        },
+    ] = flt.predicates.as_slice()
+    else {
+        return None;
+    };
+    let query = match reference.as_ref() {
+        v2::SubjectRef::SelfObject => spellwake_engine::toolbox::ObjectQuery::Source,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ThatSpell
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatCard
+            | v2::AnaphoraRef::ThatObject,
+        ) if ctx.in_trigger && ctx.trigger_has_object_subject => {
+            spellwake_engine::toolbox::ObjectQuery::TriggerSubject
+        }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) if ctx.has_object_target => {
+            spellwake_engine::toolbox::ObjectQuery::Targets
+        }
+        _ => return None,
+    };
+    Some(spellwake_engine::characteristics::DynamicProtectionKind::ColorsOf(Box::new(query)))
 }
 
 fn lower_protection_clause(

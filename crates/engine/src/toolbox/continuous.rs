@@ -138,6 +138,9 @@ impl ContinuousPayload {
                 crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom {
                     donor, ..
                 } => donor.uses_target(),
+                crate::characteristics::ResolvedPartSpec::DynamicProtection(
+                    crate::characteristics::DynamicProtectionKind::ColorsOf(query),
+                ) => query.uses_target(),
                 _ => false,
             }),
             Self::TemporaryRule(rule) => rule.uses_target(),

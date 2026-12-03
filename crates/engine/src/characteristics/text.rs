@@ -326,7 +326,7 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
             | ResolvedPartSpec::CannotAttackResolvingPlayer(_)
             | ResolvedPartSpec::ChosenBasicLandType { .. }
             | ResolvedPartSpec::WordTextChange(_)
-            | ResolvedPartSpec::ProtectionFromEachOpponent
+            | ResolvedPartSpec::DynamicProtection(_)
             | ResolvedPartSpec::CannotBeTargetedByColors(_)
             | ResolvedPartSpec::CannotBeTargetedBySpellsOfColors(_)
             | ResolvedPartSpec::MustBlockSubject(_)

@@ -507,6 +507,9 @@ impl EffectWindow {
                 p,
                 crate::characteristics::ResolvedPartSpec::InheritAbilitiesFrom { .. }
                     | crate::characteristics::ResolvedPartSpec::CannotAttackResolvingPlayer(_)
+                    | crate::characteristics::ResolvedPartSpec::DynamicProtection(
+                        crate::characteristics::DynamicProtectionKind::ColorsOf(_)
+                    )
             ) || matches!(
                 p,
                 crate::characteristics::ResolvedPartSpec::Abilities(change)
@@ -538,6 +541,62 @@ impl EffectWindow {
                     out.push(crate::characteristics::ResolvedPartSpec::Abilities(
                         resolved,
                     ));
+                    continue;
+                }
+                if let crate::characteristics::ResolvedPartSpec::DynamicProtection(
+                    crate::characteristics::DynamicProtectionKind::ColorsOf(query),
+                ) = part
+                {
+                    let mut ab = crate::characteristics::AbilityChange::default();
+                    let mut colors = std::collections::BTreeSet::new();
+                    let ids =
+                        self.eval_object_query_at(entry.controller(), Some(entry), query, cursor)?;
+                    for id in ids {
+                        if let Some(view) = evaluated.get(id) {
+                            colors.extend(view.current_colors.iter().copied());
+                        }
+                    }
+                    if colors.is_empty()
+                        && matches!(query.as_ref(), crate::toolbox::ObjectQuery::TriggerSubject)
+                        && let Some(trigger) = self
+                            .execution_bindings(entry.id())
+                            .and_then(|b| b.trigger.as_ref())
+                    {
+                        for cause in trigger.causes.members() {
+                            match &cause.related {
+                                crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                                    colors.extend(cast.spell().colors.iter().copied());
+                                }
+                                crate::occurrence::TriggerRelated::ZoneChange {
+                                    before, ..
+                                } => {
+                                    colors.extend(before.colors.iter().copied());
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    for color in colors {
+                        let kw = match color {
+                            crate::characteristics::Color::White => {
+                                crate::characteristics::KeywordAbility::ProtectionFromWhite
+                            }
+                            crate::characteristics::Color::Blue => {
+                                crate::characteristics::KeywordAbility::ProtectionFromBlue
+                            }
+                            crate::characteristics::Color::Black => {
+                                crate::characteristics::KeywordAbility::ProtectionFromBlack
+                            }
+                            crate::characteristics::Color::Red => {
+                                crate::characteristics::KeywordAbility::ProtectionFromRed
+                            }
+                            crate::characteristics::Color::Green => {
+                                crate::characteristics::KeywordAbility::ProtectionFromGreen
+                            }
+                        };
+                        ab.granted_keywords.insert(kw);
+                    }
+                    out.push(crate::characteristics::ResolvedPartSpec::Abilities(ab));
                     continue;
                 }
                 if let crate::characteristics::ResolvedPartSpec::CannotAttackResolvingPlayer(rp) =

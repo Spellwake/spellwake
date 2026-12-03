@@ -127,7 +127,7 @@ impl EffectWindow {
                 0.into()
             };
         }
-        let chosen_x = if let Some(FaceUpAbility::MorphVariableX { x_count, .. }) = rule {
+        let chosen_x = if let Some(FaceUpAbility::VariableX { x_count, .. }) = rule {
             let x_mult = usize::from((*x_count).max(1));
             if let Some(pay) = payment {
                 let offered = pay

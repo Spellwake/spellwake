@@ -79800,3 +79800,498 @@ fn wave_a37_oath_of_druids_trigger_relative_player_targeting() {
         "noncreature revealed card goes to Bob's graveyard"
     );
 }
+
+// =========================================================================
+// Lane B Wave B39: Variable-X Cleave, Variable-X Disguise, Dynamic Protection
+// =========================================================================
+
+#[test]
+fn wave_b39_variable_x_cleave_lantern_flare_normal_and_cleaved() {
+    let vocab = test_vocab();
+    let lantern_flare = compile_card(
+        &vocab,
+        "Lantern Flare",
+        "Instant",
+        Some("{1}{W}"),
+        None,
+        "Cleave {X}{R}{W} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\n\
+         Lantern Flare deals X damage to target creature or planeswalker and you gain X life. [X is the number of creatures you control.]",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let craw_wurm = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature — Wurm",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+
+    // 1. Normal cast ({1}{W}): Alice controls 2 creatures -> deals 2 damage to Hill Giant (3/3 survives) and gains 2 life.
+    let mut g = start_game_with_padding(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lantern_flare.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hill_giant,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        5,
+    );
+    let giant_id = object(&g, 4).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Object(giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Hill Giant (3/3) survives 2 damage"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        22.into(),
+        "Normal cast gains life equal to creatures controlled (2)"
+    );
+
+    // 2. Cleaved cast ({X}{R}{W} with X = 4 while Alice controls 1 creature):
+    // Removes [X is the number of creatures you control.], so deals 4 damage (kills 6/4 Craw Wurm) and gains 4 life.
+    let mut g2 = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lantern_flare,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: craw_wurm,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        5,
+    );
+    let wurm_id = object(&g2, 3).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: Some(TargetRef::Object(wurm_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 4),
+                    (ManaType::Red, 1),
+                    (ManaType::White, 1),
+                ]),
+                use_alternative: true,
+                chosen_x: Some(4.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        object(&g2, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Cleaved Lantern Flare with X = 4 must deal 4 damage and kill Craw Wurm (6/4)"
+    );
+    assert_eq!(
+        life(&g2, ALICE),
+        24.into(),
+        "Cleaved Lantern Flare with X = 4 must gain 4 life (not 1 for creatures controlled)"
+    );
+}
+
+#[test]
+fn wave_b39_variable_x_disguise_aurelias_vindicator_exiles_up_to_x_and_returns_on_ltb() {
+    let vocab = test_vocab();
+    let vindicator = compile_card(
+        &vocab,
+        "Aurelia's Vindicator",
+        "Creature — Angel",
+        Some("{2}{W}{W}"),
+        Some(("4", "2")),
+        "Flying, lifelink, ward {2}\n\
+         Disguise {X}{3}{W}\n\
+         When this creature is turned face up, exile up to X other target creatures from the battlefield and/or creature cards from graveyards.\n\
+         When this creature leaves the battlefield, return the exiled cards to their owners' hands.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut g = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: vindicator,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 9),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Black, 2),
+        ],
+        5,
+    );
+
+    // 1. Cast Aurelia's Vindicator face down with Disguise for {3}.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastFaceDown {
+            spell: object(&g, 1).id(),
+            kind: spellwake_engine::face_down::FaceDownKind::Disguise,
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let vindicator_id = object(&g, 1).id();
+    let bf_bear_id = object(&g, 2).id();
+    let gy_bear_id = object(&g, 3).id();
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+
+    // 2. Turn face up paying Disguise {X}{3}{W} with X = 2 (total {5}{W}).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::TurnFaceUp {
+            permanent: vindicator_id,
+            ability: 0,
+            payment: pay_mana(&[(ManaType::Colourless, 5), (ManaType::White, 1)]),
+            selected_objects: Vec::new(),
+        },
+    )
+    .into_state();
+
+    // 3. TurnedFaceUp trigger prompts for up to X (= 2) targets (battlefield creature + graveyard creature card).
+    while let Some(pending) = g.pending_decision() {
+        match pending.frame() {
+            RuleFrame::TriggerTarget(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::TriggerPermanentTargets(vec![
+                        TargetRef::Object(bf_bear_id),
+                        TargetRef::Object(gy_bear_id),
+                    ]),
+                );
+            }
+            RuleFrame::PromptChoice(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                        bf_bear_id, gy_bear_id,
+                    ])),
+                );
+            }
+            other => panic!("Unexpected decision for TurnedFaceUp: {other:?}"),
+        }
+    }
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Exile,
+        "Battlefield creature must be exiled by Aurelia's Vindicator"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Exile,
+        "Graveyard creature card must be exiled by Aurelia's Vindicator"
+    );
+
+    // 4. Destroy Aurelia's Vindicator -> LTB trigger returns both exiled cards to Bob's hand.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(vindicator_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g); // Murder resolves -> LTB triggers
+    g = resolve_top(&g); // LTB resolves -> returns exiled cards to owners' hands
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Hand(BOB),
+        "Previously battlefield creature must return to owner's hand on LTB"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Hand(BOB),
+        "Previously graveyard creature card must return to owner's hand on LTB"
+    );
+}
+
+#[test]
+fn wave_b39_dynamic_protection_opal_titan_gains_triggering_spell_colors() {
+    use spellwake_engine::characteristics::KeywordAbility;
+
+    let vocab = test_vocab();
+    let opal_titan = compile_card(
+        &vocab,
+        "Opal Titan",
+        "Enchantment",
+        Some("{2}{W}{W}"),
+        None,
+        "When an opponent casts a creature spell, if this permanent is an enchantment, it becomes a 4/4 Giant creature with protection from each of that spell's colors.",
+    );
+    let gruul_creature = compile_card(
+        &vocab,
+        "Burning-Tree Emissary",
+        "Creature — Human Shaman",
+        Some("{R}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let swords = compile_card(
+        &vocab,
+        "Swords to Plowshares",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Exile target creature. Its controller gains life equal to its power.",
+    );
+
+    let mut g = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: opal_titan,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gruul_creature,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: swords,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::White, 1),
+        ],
+        5,
+    );
+
+    let titan_id = object(&g, 1).id();
+
+    // Alice (opponent of Bob) casts Red+Green creature spell -> Bob's Opal Titan triggers!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Opal Titan's trigger (on top of the stack above the creature spell)
+    g = resolve_top(&g);
+    // Resolve Alice's creature spell
+    g = resolve_top(&g);
+
+    let view = g
+        .execution()
+        .current_characteristics(titan_id)
+        .unwrap()
+        .expect("Opal Titan must be on the battlefield");
+    assert!(view.is_creature(), "Opal Titan must become a creature");
+    assert!(
+        !view
+            .current_types
+            .contains(&spellwake_engine::program::CardType::Enchantment),
+        "Opal Titan must no longer be an enchantment"
+    );
+    let pt = view
+        .power_toughness
+        .clone()
+        .expect("Opal Titan must have P/T");
+    assert_eq!(pt.derived.power, 4.into());
+    assert_eq!(pt.derived.toughness, 4.into());
+    assert!(
+        view.keywords.contains(&KeywordAbility::ProtectionFromRed),
+        "Opal Titan must gain protection from red, got {:?}",
+        view.keywords
+    );
+    assert!(
+        view.keywords.contains(&KeywordAbility::ProtectionFromGreen),
+        "Opal Titan must gain protection from green, got {:?}",
+        view.keywords
+    );
+    assert!(
+        !view.keywords.contains(&KeywordAbility::ProtectionFromWhite),
+        "Opal Titan must NOT gain protection from white"
+    );
+
+    // Negative test: Alice cannot target Opal Titan with red Shock!
+    let shock_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(titan_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        shock_err.is_err(),
+        "Red Shock must be rejected by Opal Titan's protection from red"
+    );
+
+    // Positive test: Alice CAN target Opal Titan with white Swords to Plowshares!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Object(titan_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Exile,
+        "White Swords to Plowshares must exile Opal Titan"
+    );
+}

@@ -8959,8 +8959,8 @@ pub fn parts_spec(value: &ResolvedPartsSpec) -> Value {
                 ResolvedPartSpec::ChosenBasicLandType { add } => {
                     json!({"tag":"ChosenBasicLandType","add":add})
                 }
-                ResolvedPartSpec::ProtectionFromEachOpponent => {
-                    json!({"tag":"ProtectionFromEachOpponent"})
+                ResolvedPartSpec::DynamicProtection(kind) => {
+                    json!({"tag":"DynamicProtection","kind":format!("{kind:?}")})
                 }
                 ResolvedPartSpec::CannotBeTargetedByColors(colors) => {
                     json!({"tag":"CannotBeTargetedByColors","colors":format!("{colors:?}")})
@@ -13872,8 +13872,11 @@ fn face_up_abilities(values: &[spellwake_engine::face_down::FaceUpAbility]) -> V
             .map(|ability| match ability {
                 FaceUpAbility::Morph(p) => json!({"Morph":cost(p)}),
                 FaceUpAbility::MorphWithExtra { mana, .. } => json!({"MorphWithExtra":cost(mana)}),
-                FaceUpAbility::MorphVariableX { mana, x_count } =>
-                    json!({"MorphVariableX":cost(mana),"x_count":x_count}),
+                FaceUpAbility::VariableX {
+                    kind,
+                    mana,
+                    x_count,
+                } => json!({"VariableX":cost(mana),"kind":format!("{kind:?}"),"x_count":x_count}),
                 FaceUpAbility::Megamorph(p) => json!({"Megamorph":cost(p)}),
                 FaceUpAbility::Disguise(p) => json!({"Disguise":cost(p)}),
             })

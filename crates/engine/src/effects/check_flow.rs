@@ -1350,6 +1350,27 @@ impl EffectWindow {
         })
     }
 
+    fn trigger_chosen_x(&self, instance: TriggerInstanceId) -> Option<RulesInteger> {
+        let waiting = self.triggers.waiting().get(&instance)?;
+        waiting
+            .causes
+            .members()
+            .iter()
+            .find_map(|m| match &m.related {
+                crate::occurrence::TriggerRelated::ReflexiveTrigger { chosen_x: Some(x) } => {
+                    Some(x.clone())
+                }
+                _ => None,
+            })
+            .or_else(|| self.triggers.turned_face_up_chosen_x(instance).cloned())
+            .or_else(|| {
+                self.characteristics
+                    .cast_summaries
+                    .get(&waiting.source.object.id())
+                    .and_then(|s| s.chosen_x.clone())
+            })
+    }
+
     fn trigger_effective_target_bounds(
         &self,
         body: &ExecutableBody,
@@ -1371,6 +1392,7 @@ impl EffectWindow {
                             } => Some(x.clone()),
                             _ => None,
                         })
+                        .or_else(|| self.triggers.turned_face_up_chosen_x(instance).cloned())
                         .or_else(|| {
                             if let Some(Instruction::MutatePlayer(spec)) = body.instructions.first()
                                 && let crate::toolbox::PlayerMutation::BindResolutionX(
@@ -1493,12 +1515,13 @@ impl EffectWindow {
                     .get(&placement.instance)
                     .and_then(|w| multi_target::extract_related_player_from_causes(&w.causes)),
             };
+            let trigger_x = self.trigger_chosen_x(placement.instance);
             let Some(domains) = self.multi_target_slot_domains(
                 multi_spec,
                 placement.controller,
                 source_ctx,
                 &protection,
-                None,
+                trigger_x.as_ref(),
                 0,
                 &evaluated,
                 Some(placement.entry),
@@ -1656,6 +1679,7 @@ impl EffectWindow {
                 names: source.map(|s| &s.current_names),
                 related_player: None,
             };
+            let trigger_x = self.trigger_chosen_x(frame.instance());
             let captured = self.validate_and_capture_multi_targets(
                 multi_spec,
                 &slot_targets,
@@ -1663,7 +1687,7 @@ impl EffectWindow {
                 frame.chooser(),
                 source_ctx,
                 &protection,
-                None,
+                trigger_x.as_ref(),
                 0,
                 &evaluated,
                 Some(frame.entry()),
@@ -2392,12 +2416,13 @@ impl EffectWindow {
                 names: Some(&waiting.source.current_names),
                 related_player: multi_target::extract_related_player_from_causes(&waiting.causes),
             };
+            let trigger_x = self.trigger_chosen_x(placement.instance);
             self.multi_target_slot_domains(
                 multi_spec,
                 placement.controller,
                 source_ctx,
                 &protection,
-                None,
+                trigger_x.as_ref(),
                 0,
                 &evaluated,
                 Some(placement.entry),

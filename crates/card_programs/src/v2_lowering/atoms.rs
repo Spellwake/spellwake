@@ -4761,8 +4761,33 @@ fn lower_target_object_filter(
         return match zone.zone {
             v2::ZoneKind::Battlefield => {
                 apply_zone_owner_to_bf_filter(&mut cleaned, zone.owner)?;
+                let has_any_gy_branch = cleaned.predicates.iter().any(|pred| {
+                    matches!(
+                        pred,
+                        v2::FilterPredicate::AnyOf(branches)
+                            if branches.iter().any(|b| {
+                                b.zones.iter().any(|z| {
+                                    z.zone == v2::ZoneKind::Graveyard
+                                        && matches!(
+                                            z.owner,
+                                            v2::ZoneOwner::Default
+                                                | v2::ZoneOwner::Any
+                                                | v2::ZoneOwner::All
+                                                | v2::ZoneOwner::EachPlayer
+                                        )
+                                })
+                            })
+                    )
+                });
                 let obj = lower_object_filter(&cleaned, ctx)?;
-                Ok(BodyTarget::filtered_permanent(obj))
+                if has_any_gy_branch {
+                    Ok(BodyTarget::Object {
+                        zone: TargetZone::BattlefieldOrAnyGraveyard,
+                        filter: obj,
+                    })
+                } else {
+                    Ok(BodyTarget::filtered_permanent(obj))
+                }
             }
             v2::ZoneKind::Graveyard => {
                 let obj = lower_object_filter(filter, ctx)?;

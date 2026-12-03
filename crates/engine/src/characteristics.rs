@@ -514,6 +514,9 @@ pub(crate) struct CharacteristicState {
     pub(crate) linked_exiles: BTreeMap<ObjectId, Vec<ObjectId>>,
     /// CR 610.3: exiled cards linked via `UntilSourceLeaves` that came from a hand return to hand.
     pub(crate) linked_exile_return_to_hand: BTreeSet<ObjectId>,
+    /// Linked-exile objects tied to a source without an automatic Banishing-Light LTB return
+    /// (e.g. cards with explicit LTB triggers or static/activated linked-exile queries, CR 607.2a).
+    pub(crate) linked_exile_no_auto_return: BTreeSet<ObjectId>,
     pub(crate) linked_put_onto_battlefield: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) granted_suspend: BTreeSet<ObjectId>,
     pub(crate) chosen_entry_players: BTreeMap<ObjectId, [crate::priority::SeatId; 2]>,
@@ -805,6 +808,7 @@ impl Default for CharacteristicState {
             ability_donors_in_exile: BTreeMap::new(),
             linked_exiles: BTreeMap::new(),
             linked_exile_return_to_hand: BTreeSet::new(),
+            linked_exile_no_auto_return: BTreeSet::new(),
             linked_put_onto_battlefield: BTreeMap::new(),
             granted_suspend: BTreeSet::new(),
             chosen_entry_players: BTreeMap::new(),
