@@ -380,6 +380,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) empty_hand_at_turn_start: BTreeSet<SeatId>,
     /// Monotone total number of spells cast across the entire game (for `IsFirstSpellCastThisGame`).
     pub(crate) spells_cast_this_game: u32,
+    pub(crate) spells_cast_by_player_this_game: BTreeMap<SeatId, u32>,
     /// Seats that searched a library during the current turn.
     pub(crate) searched_library_this_turn: BTreeSet<SeatId>,
     /// Seats that scried or surveilled during the current turn.
@@ -732,6 +733,7 @@ impl Default for CharacteristicState {
             dealt_noncombat_damage_last_turn: BTreeSet::new(),
             empty_hand_at_turn_start: BTreeSet::new(),
             spells_cast_this_game: 0,
+            spells_cast_by_player_this_game: BTreeMap::new(),
             searched_library_this_turn: BTreeSet::new(),
             scried_or_surveilled_this_turn: BTreeSet::new(),
             surveilled_players_this_turn: BTreeSet::new(),

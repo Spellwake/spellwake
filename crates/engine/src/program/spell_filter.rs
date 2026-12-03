@@ -209,6 +209,8 @@ pub enum SpellSpecialFilter {
     AuraOrEquipment,
     /// Shares a color with the spell most recently cast this turn (Mana Maze).
     SharesColorWithMostRecentSpell,
+    /// Caster's first spell cast in the current game (Chancellor of the Annex).
+    FirstSpellOfGame,
 }
 
 /// Composable predicate over spells on the stack and completed casts,

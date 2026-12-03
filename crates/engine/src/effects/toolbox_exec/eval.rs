@@ -930,6 +930,8 @@ impl EffectWindow {
             PlayerSelector::Resolving(role) | PlayerSelector::Group(AffectedPlayers::One(role)) => {
                 if let Ok(seat) = self.resolving_player_at(*role, cursor) {
                     out.push(seat);
+                } else if matches!(role, crate::program::ResolvingPlayer::Controller) {
+                    out.push(controller);
                 }
             }
             PlayerSelector::Group(AffectedPlayers::EachPlayer) => {

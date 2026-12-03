@@ -4194,9 +4194,24 @@ fn lower_single_trigger_event(
                 TriggerGrouping::EachOccurrence,
             ))
         }
-        v2::TriggerEvent::PlayerCastsFirstSpellOfGame(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:trigger-player-casts-first-spell-of-game",
-        )),
+        v2::TriggerEvent::PlayerCastsFirstSpellOfGame(player_ref) => {
+            let caster = lower_trigger_player_scope(
+                *player_ref,
+                ctx.source_is_aura || ctx.source_is_equipment,
+            )?;
+            let mut filter = SpellFilter::any();
+            filter.special = spellwake_engine::program::SpellSpecialFilter::FirstSpellOfGame;
+            Ok((
+                vec![EngineTriggerSpec::new(EngineTriggerEvent::SpellCast {
+                    caster,
+                    filter,
+                    self_cast: false,
+                    include_copy: false,
+                    min_mana_value: None,
+                })],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
         v2::TriggerEvent::NextSpellCastTargetingSingleOpponent { .. } => {
             Err(LoweringError::Unsupported(
                 "v2:stage4c:trigger-next-spell-cast-targeting-single-opponent",
@@ -7135,6 +7150,7 @@ fn is_simple_type_only_filter(f: &v2::ObjectFilter) -> bool {
 pub(crate) fn trigger_event_is_stack_entry(ev: &v2::TriggerEvent) -> bool {
     match ev {
         v2::TriggerEvent::SpellCast { .. }
+        | v2::TriggerEvent::PlayerCastsFirstSpellOfGame(_)
         | v2::TriggerEvent::SpellCopied { .. }
         | v2::TriggerEvent::AbilityActivated { .. }
         | v2::TriggerEvent::AbilityActivatedMatching { .. }

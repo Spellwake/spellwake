@@ -62,6 +62,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Cleric".to_string(),
         "Construct".to_string(),
         "Demon".to_string(),
+        "Dinosaur".to_string(),
         "Dragon".to_string(),
         "Drone".to_string(),
         "Druid".to_string(),
@@ -78669,4 +78670,670 @@ fn qa_manual_w7_coal_golem_paid_sacrifice_mana_ability_spends_and_produces() {
     );
     assert_eq!(g.execution().mana(ALICE, ManaType::Colourless), 0.into());
     assert_eq!(g.execution().mana(ALICE, ManaType::Red), 3.into());
+}
+
+#[test]
+fn wave_c41_touch_of_moonglove_bound_damage_dies_delayed_trigger() {
+    // CR 603.7 / CR 704.5g: Touch of Moonglove gives target creature you control +1/+0 and
+    // deathtouch until end of turn, and schedules a delayed trigger for whenever a creature
+    // dealt damage by that creature dies this turn, its controller loses 2 life.
+    let vocab = test_vocab();
+    let touch = compile_card(
+        &vocab,
+        "Touch of Moonglove",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Target creature you control gets +1/+0 and gains deathtouch until end of turn. Whenever a creature dealt damage by that creature dies this turn, its controller loses 2 life.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Hasty Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let giant = Program::creature(None, 3.into(), 3.into(), Default::default());
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: touch,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 1)],
+    );
+
+    // Cast Touch of Moonglove targeting Alice's bear.
+    let bear_id = object(&g, 2).id();
+    let giant_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Advance from PrecombatMain -> BeginCombat -> DeclareAttackers.
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Advance to DeclareBlockers.
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: giant_id,
+            attacker: bear_id,
+        }]),
+    );
+    // Advance through CombatDamage: both die simultaneously; delayed trigger fires for Bob's giant!
+    while g
+        .turn()
+        .is_some_and(|t| t.position().step == Step::DeclareBlockers)
+    {
+        g = pass(&g);
+    }
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 3/3 must die to Alice's 3/2 deathtouch bear"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        18.into(),
+        "Bob must lose 2 life from Touch of Moonglove's delayed trigger"
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "Alice must not lose life when her own creature dies"
+    );
+}
+
+#[test]
+fn wave_c41_vivien_invocation_and_thorin_reflexive_triggers() {
+    // Part A (CR 603.12): Vivien's Invocation puts a creature from top 7 onto the battlefield,
+    // firing a reflexive trigger that has it deal damage equal to its power to target creature
+    // an opponent controls.
+    let vocab = test_vocab();
+    let invocation = compile_card(
+        &vocab,
+        "Vivien's Invocation",
+        "Sorcery",
+        Some("{5}{G}{G}"),
+        None,
+        "Look at the top seven cards of your library. You may put a creature card from among them onto the battlefield. Put the rest on the bottom of your library in a random order. When a creature is put onto the battlefield this way, it deals damage equal to its power to target creature an opponent controls.",
+    );
+    let baloth = Program::creature(None, 4.into(), 4.into(), Default::default());
+    let giant = Program::creature(None, 3.into(), 3.into(), Default::default());
+
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: invocation,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: baloth,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 5),
+        ],
+    );
+    let baloth_id = object(&g, 2).id();
+    let giant_id = object(&g, 3).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Green, 2), (ManaType::Colourless, 5)]),
+        },
+    )
+    .into_state();
+    // Resolve Vivien's Invocation -> OptionalEffect (Take), then select Baloth from top 7.
+    g = resolve_top(&g);
+    while let Some(d) = g.pending_decision() {
+        match d.frame() {
+            RuleFrame::OptionalEffect(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+                );
+            }
+            RuleFrame::LibraryTop(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::LibraryTop(LibraryTopReply::Search {
+                        selected: Some(baloth_id),
+                    }),
+                );
+            }
+            RuleFrame::ResolutionSelect(_) => {
+                g = reply(&g, DecisionReply::SelectResolution(vec![baloth_id]));
+            }
+            RuleFrame::TriggerTarget(_) => {
+                g = reply(
+                    &g,
+                    DecisionReply::TriggerTarget(TargetRef::Object(giant_id)),
+                );
+            }
+            other => panic!("unexpected Vivien's Invocation decision: {other:?}"),
+        }
+    }
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Baloth chosen from top 7 must be on the battlefield"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Reflexive trigger must deal 4 damage to Bob's 3/3 Hill Giant, killing it"
+    );
+
+    // Part B (CR 603.12): Thorin, Mountain-king attaches Equipment to target creature you control,
+    // firing a reflexive trigger that has that creature deal damage equal to its power to up to
+    // one target creature.
+    let thorin = compile_card(
+        &vocab,
+        "Thorin, Mountain-king",
+        "Legendary Creature — Dwarf Noble",
+        Some("{2}{R}{W}"),
+        Some(("4", "4")),
+        "Trample\nWhen Thorin enters, attach any number of target Equipment you control to target creature you control. When one or more Equipment become attached to that creature this way, that creature deals damage equal to its power to up to one target creature.",
+    );
+    let sword = compile_card(
+        &vocab,
+        "Short Sword",
+        "Artifact — Equipment",
+        Some("{1}"),
+        None,
+        "Equipped creature gets +1/+1.\nEquip {1}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Hasty Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: thorin,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sword,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+    let sword_id = object(&g2, 2).id();
+    let bear_id = object(&g2, 3).id();
+    let bob_giant_id = object(&g2, 4).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g2, 1).id(),
+            payment: pay_mana(&[
+                (ManaType::Red, 1),
+                (ManaType::White, 1),
+                (ManaType::Colourless, 2),
+            ]),
+        },
+    )
+    .into_state();
+    // Resolve Thorin; ETB trigger asks for multi-targets (slot 0: sword, slot 1: bear).
+    g2 = resolve_top(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::TriggerSlotTargets {
+            slot_targets: vec![
+                vec![TargetRef::Object(sword_id)],
+                vec![TargetRef::Object(bear_id)],
+            ],
+            target_division: vec![],
+        },
+    );
+    // Resolve ETB trigger -> attaches Short Sword to bear (now 3/3) -> reflexive trigger asks target!
+    g2 = resolve_top(&g2);
+    if let Some(d) = g2.pending_decision() {
+        match d.frame() {
+            RuleFrame::TriggerTarget(_) => {
+                g2 = reply(
+                    &g2,
+                    DecisionReply::TriggerPermanentTargets(vec![TargetRef::Object(bob_giant_id)]),
+                );
+            }
+            other => panic!("unexpected Thorin reflexive decision: {other:?}"),
+        }
+    }
+    while !g2.execution().window().entries().is_empty() {
+        g2 = resolve_top(&g2);
+    }
+    assert_eq!(
+        object(&g2, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Thorin's reflexive trigger must deal 3 damage (2+1 from Short Sword) to Bob's 3/3, killing it"
+    );
+}
+
+#[test]
+fn wave_c41_explosion_of_riches_and_tranquil_frillback_reflexive_triggers() {
+    let vocab = test_vocab();
+
+    // Part A (CR 603.12): Explosion of Riches draws a card, then each other player may draw a card;
+    // whenever a card is drawn this way, it deals 5 damage to a random opponent.
+    let explosion = compile_card(
+        &vocab,
+        "Explosion of Riches",
+        "Sorcery",
+        Some("{5}{R}"),
+        None,
+        "Draw a card, then each other player may draw a card. Whenever a card is drawn this way, Explosion of Riches deals 5 damage to target opponent chosen at random from among your opponents.",
+    );
+    let mut g = start_game(
+        vocab.clone(),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: explosion,
+        }],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 5)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 5)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    // Bob is offered the optional draw -> accept!
+    g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    // Two reflexive triggers go on the stack simultaneously -> order them, then resolve both.
+    if let Some(d) = g.pending_decision()
+        && let RuleFrame::Triggers(order) = d.frame()
+    {
+        let ids = order.instances().to_vec();
+        assert_eq!(
+            ids.len(),
+            2,
+            "must fire exactly 2 reflexive triggers (Alice + Bob)"
+        );
+        g = reply(&g, DecisionReply::OrderTriggers(ids));
+    }
+    while !g.execution().window().entries().is_empty() {
+        g = resolve_top(&g);
+    }
+    assert_eq!(
+        life(&g, BOB),
+        10.into(),
+        "Two cards drawn (Alice + Bob) must fire two 5-damage reflexive triggers at Bob (20 -> 10)"
+    );
+
+    // Part B (CR 603.12): Tranquil Frillback lets you pay {G} up to 3 times on ETB; when you pay
+    // one or more times, choose up to that many modes.
+    let frillback = compile_card(
+        &vocab,
+        "Tranquil Frillback",
+        "Creature — Dinosaur",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "When this creature enters, you may pay {G} up to three times. When you pay this cost one or more times, choose up to that many —\n• Destroy target artifact or enchantment.\n• Exile target player's graveyard.\n• You gain 4 life.",
+    );
+    let artifact = Program::artifact(None, vec![]);
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: frillback,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: artifact,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 3),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+    let art_id = object(&g2, 2).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g2, 1).id(),
+            payment: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    // Resolve Tranquil Frillback -> ETB trigger resolves -> asks 1st & 2nd optional {G} payment.
+    g2 = resolve_top(&g2);
+    g2 = resolve_top(&g2);
+    // Pay 1st {G}
+    g2 = reply(
+        &g2,
+        DecisionReply::ResolutionPayment(ResolutionPaymentReply::Pay(
+            pay_mana(&[(ManaType::Green, 1)]).unwrap(),
+        )),
+    );
+    // Pay 2nd {G}
+    g2 = reply(
+        &g2,
+        DecisionReply::ResolutionPayment(ResolutionPaymentReply::Pay(
+            pay_mana(&[(ManaType::Green, 1)]).unwrap(),
+        )),
+    );
+    // If offered 3rd payment, decline.
+    if let Some(d) = g2.pending_decision()
+        && matches!(d.frame(), RuleFrame::ResolutionPayment(_))
+    {
+        g2 = reply(
+            &g2,
+            DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline),
+        );
+    }
+    // Reflexive trigger goes on stack -> offers TriggerModes with up to 2 modes:
+    // choose Mode 0 (destroy Bob's artifact) + Mode 2 (gain 4 life).
+    if let Some(d) = g2.pending_decision() {
+        match d.frame() {
+            RuleFrame::TriggerTarget(choice) => {
+                let modal = choice.modal().expect("expected modal trigger choice");
+                assert_eq!(
+                    modal.maximum, 2,
+                    "paying {{G}} twice must allow up to 2 modes"
+                );
+                g2 = reply(
+                    &g2,
+                    DecisionReply::TriggerModes(vec![
+                        spellwake_engine::mana::CastMode {
+                            mode: 0,
+                            target: Some(TargetRef::Object(art_id)),
+                            targets: Vec::new(),
+                        },
+                        spellwake_engine::mana::CastMode {
+                            mode: 2,
+                            target: None,
+                            targets: Vec::new(),
+                        },
+                    ]),
+                );
+            }
+            other => panic!("unexpected Tranquil Frillback reflexive decision: {other:?}"),
+        }
+    }
+    while !g2.execution().window().entries().is_empty() {
+        g2 = resolve_top(&g2);
+    }
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Tranquil Frillback mode 1 must destroy Bob's artifact"
+    );
+    assert_eq!(
+        life(&g2, ALICE),
+        24.into(),
+        "Tranquil Frillback mode 3 must gain Alice 4 life (20 -> 24)"
+    );
+}
+
+#[test]
+fn wave_c41_chancellor_of_the_annex_opening_hand_first_spell_of_game() {
+    // CR 103.6 / CR 603.7: Revealing Chancellor of the Annex from your opening hand schedules a
+    // game-long delayed trigger that counters each opponent's first spell of the game unless they
+    // pay {1}, and does NOT trigger on their second spell of the game.
+    let vocab = test_vocab();
+    let chancellor = compile_card(
+        &vocab,
+        "Chancellor of the Annex",
+        "Creature — Phyrexian Angel",
+        Some("{4}{W}{W}{W}"),
+        Some(("5", "6")),
+        "You may reveal this card from your opening hand. If you do, when each opponent casts their first spell of the game, counter that spell unless that player pays {1}.\nFlying\nWhenever an opponent casts a spell, counter it unless that player pays {1}.",
+    );
+    assert!(matches!(
+        chancellor.opening_hand_action,
+        spellwake_engine::program::OpeningHandAction::RevealAndExecute(_)
+    ));
+    let zero_creature = Program::creature(
+        Some(spellwake_engine::mana::ManaCost::free()),
+        1.into(),
+        1.into(),
+        Default::default(),
+    );
+
+    let mut cards = Vec::new();
+    let mut cid = 1u64;
+    for _ in 0..10 {
+        cards.push(SeedCard {
+            card: CardId(cid),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: chancellor.clone(),
+        });
+        cid += 1;
+    }
+    for _ in 0..10 {
+        cards.push(SeedCard {
+            card: CardId(cid),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: zero_creature.clone(),
+        });
+        cid += 1;
+    }
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        BOB,
+        cards,
+        Vec::new(),
+        Vec::new(),
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        vocab,
+        names,
+    );
+    let setup = spellwake_engine::game::OpeningSetup {
+        seed,
+        entropy: spellwake_engine::shuffle::EntropyTape::new(vec![0; 10_000]),
+    };
+    let mut g = GameState::initialize_opening(GameId(1), context, setup)
+        .expect("initialize_opening")
+        .into_state();
+    // Both players keep opening hands.
+    g = reply(
+        &g,
+        DecisionReply::Mulligan(spellwake_engine::opening::MulliganChoice::Keep),
+    );
+    g = reply(
+        &g,
+        DecisionReply::Mulligan(spellwake_engine::opening::MulliganChoice::Keep),
+    );
+    // Alice reveals one Chancellor of the Annex from her opening hand.
+    let chan_id = match g.pending_decision().map(|d| d.frame()) {
+        Some(spellwake_engine::game::RuleFrame::Opening(
+            spellwake_engine::opening::OpeningDecision::PregameBattlefield { eligible, .. },
+        )) => eligible[0],
+        other => panic!("expected PregameBattlefield decision, got {other:?}"),
+    };
+    g = reply(&g, DecisionReply::OpeningBattlefield(vec![chan_id]));
+
+    // Advance to Bob's PrecombatMain.
+    while !g
+        .turn()
+        .is_some_and(|t| t.position().step == Step::PrecombatMain)
+    {
+        g = pass(&g);
+    }
+    let bob_hand: Vec<_> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Hand(BOB))
+        .map(|o| (o.card_id(), o.id()))
+        .collect();
+    let (first_card, first_spell) = bob_hand[0];
+    let (second_card, second_spell) = bob_hand[1];
+
+    // Bob casts his 1st spell of the game with 0 mana -> delayed trigger counters it!
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastUntargeted {
+            spell: first_spell,
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Chancellor's opening-hand delayed trigger must go onto the stack on Bob's 1st spell"
+    );
+    g = resolve_top(&g);
+    if let Some(d) = g.pending_decision()
+        && matches!(d.frame(), RuleFrame::ResolutionPayment(_))
+    {
+        g = reply(
+            &g,
+            DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline),
+        );
+    }
+    assert_eq!(
+        object(&g, first_card.unwrap().0).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 1st spell of the game must be countered when he cannot pay {{1}}"
+    );
+
+    // Bob casts his 2nd spell of the game with 0 mana -> delayed trigger must NOT fire!
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastUntargeted {
+            spell: second_spell,
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Chancellor's opening-hand delayed trigger must NOT fire on Bob's 2nd spell of the game"
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, second_card.unwrap().0).zone(),
+        ObjectZone::Battlefield,
+        "Bob's 2nd spell of the game must resolve onto the battlefield"
+    );
 }

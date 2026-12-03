@@ -3791,7 +3791,7 @@ pub(super) fn match_trigger_event(
                             .creature_damage_pairs
                             .as_ref()
                             .is_some_and(|pairs| {
-                                pairs.contains(&(source.object.id(), change.before.object.id()))
+                                pairs.contains(&(object, change.before.object.id()))
                             });
                     (ok, None)
                 }
@@ -6960,6 +6960,15 @@ fn matches_cast_spell_filter(
             .map_or(cast.mana_value().is_positive(), |count| {
                 cast.mana_value() > count
             }),
+        SpellSpecialFilter::FirstSpellOfGame => {
+            after
+                .characteristics
+                .spells_cast_by_player_this_game
+                .get(&cast.controller())
+                .copied()
+                .unwrap_or(0)
+                == 1
+        }
         SpellSpecialFilter::CopyableInstruction
         | SpellSpecialFilter::AuraOrEquipment
         | SpellSpecialFilter::SharesColorWithMostRecentSpell => false,

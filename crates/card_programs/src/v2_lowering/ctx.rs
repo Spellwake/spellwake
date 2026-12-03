@@ -86,6 +86,8 @@ pub(crate) struct LowerCtx<'a> {
     pub last_guess_binding: Option<BindingId>,
     pub one_of_them_pool: Option<(BindingId, BindingId)>,
     pub last_succeeded_binding: Option<BindingId>,
+    /// Override expression for `ChoiceCount::UpToThatMany` inside a reflexive modal body (e.g. Tranquil Frillback).
+    pub that_many_override: Option<spellwake_engine::program::ValueExpr>,
     pub exact_remove_counters: bool,
     pub self_antecedent: bool,
     pub last_antecedent_is_source: bool,
@@ -287,6 +289,7 @@ impl<'a> LowerCtx<'a> {
             last_guess_binding: None,
             one_of_them_pool: None,
             last_succeeded_binding: None,
+            that_many_override: None,
             exact_remove_counters: false,
             self_antecedent: false,
             last_antecedent_is_source: false,
@@ -446,6 +449,7 @@ impl<'a> LowerCtx<'a> {
         self.last_moved_binding = None;
         self.last_unchosen_binding = None;
         self.last_succeeded_binding = None;
+        self.that_many_override = None;
         let id = ActivatedAbilityId(self.next_activated_id);
         self.next_activated_id += 1;
         id
@@ -456,6 +460,7 @@ impl<'a> LowerCtx<'a> {
         self.last_moved_binding = None;
         self.last_unchosen_binding = None;
         self.last_succeeded_binding = None;
+        self.that_many_override = None;
         let id = TriggeredAbilityId(self.next_triggered_id);
         self.next_triggered_id += 1;
         id

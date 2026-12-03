@@ -3467,6 +3467,19 @@ impl TriggerState {
                     grouping: TriggerGrouping::EachOccurrence,
                     body: delay.body.clone(),
                 };
+                let bound_is_damage_source = delay.bound_target.is_some()
+                    && matches!(
+                        delay.trigger.event,
+                        crate::program::TriggerEvent::Dies {
+                            mode: crate::program::DiesTriggerMode::DamagedBySource,
+                            ..
+                        }
+                    );
+                let match_source_id = if bound_is_damage_source {
+                    delay.bound_target.unwrap_or(delay.source.object.id())
+                } else {
+                    delay.source.object.id()
+                };
                 let mut members = Vec::new();
                 for occurrence in &event.occurrences {
                     match_trigger_event(
@@ -3477,7 +3490,7 @@ impl TriggerState {
                         delay.controller,
                         occurrence,
                         &event.cause,
-                        delay.source.object.id(),
+                        match_source_id,
                         synth_ability.id,
                         None,
                         before,
@@ -3485,7 +3498,7 @@ impl TriggerState {
                         &mut members,
                     )?;
                 }
-                if let Some(bound_id) = delay.bound_target {
+                if !bound_is_damage_source && let Some(bound_id) = delay.bound_target {
                     members.retain(|m| m.subject_object_id() == Some(bound_id));
                 }
                 let fired = !members.is_empty();

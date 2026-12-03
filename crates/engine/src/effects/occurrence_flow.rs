@@ -3499,6 +3499,12 @@ impl EffectWindow {
                         .entry(ctrl)
                         .or_insert(0);
                     *count = count.saturating_add(1);
+                    let game_count = self
+                        .characteristics
+                        .spells_cast_by_player_this_game
+                        .entry(ctrl)
+                        .or_insert(0);
+                    *game_count = game_count.saturating_add(1);
                     for name in cast.spell().current_names.iter() {
                         let name_count = self
                             .characteristics
