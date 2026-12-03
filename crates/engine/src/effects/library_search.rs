@@ -749,15 +749,19 @@ impl EffectWindow {
                 }
             }
         }
+        let chooser = self
+            .search_library_controller_override(&evaluated, player)?
+            .unwrap_or(player);
+        let frame_owner = other_library.or((chooser != player).then_some(player));
         Ok(LibraryTopFrame::search(
             self.revision,
             entry.id(),
             cursor.instruction,
-            player,
+            chooser,
             library.to_vec(),
             eligible,
             super::library_top::SearchFrameMode {
-                exile_owner: other_library,
+                exile_owner: frame_owner,
                 split: if choose_destination {
                     Some(super::library_top::SearchSplitMode::OneWithChoiceOfDestination)
                 } else if filter.is_some_and(|search| {
@@ -887,6 +891,338 @@ impl EffectWindow {
         Ok(limit)
     }
 
+    fn search_library_player_matches(
+        opponents: &[SeatId],
+        searcher: SeatId,
+        ctrl: SeatId,
+        rel: &crate::program::AffectedPlayers,
+    ) -> bool {
+        use crate::program::{AffectedPlayers, ResolvingPlayer};
+        match rel {
+            AffectedPlayers::One(ResolvingPlayer::Controller) => searcher == ctrl,
+            AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
+                opponents.contains(&ctrl)
+            }
+            AffectedPlayers::EachPlayer
+            | AffectedPlayers::One(_)
+            | AffectedPlayers::OpponentsOf(_)
+            | AffectedPlayers::EachPlayerExcept(_) => true,
+            AffectedPlayers::BoundSlot(_) => false,
+        }
+    }
+
+    /// Returns the controller of the active CR 718.5 control-while-searching effect
+    /// (such as Opposition Agent) applying to `searcher`, with latest timestamp winning.
+    fn search_library_controller_override(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        searcher: SeatId,
+    ) -> Result<Option<SeatId>, EffectError> {
+        use crate::characteristics::{
+            ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
+        };
+        let opponents = self
+            .combat_rules
+            .opponents(self.window.participants(), searcher)?;
+        let mut best: Option<(u64, SeatId)> = None;
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            let ts = self
+                .characteristics
+                .object_timestamp(perm.object)
+                .map_or(0, |t| t.0);
+            for ab in perm.active_battlefield_rules() {
+                let StaticContinuousAbility::EventReplacement {
+                    event: ReplaceableEvent::SearchLibrary { player: rel },
+                    condition,
+                    action: StaticReplacementAction::ControlSearch,
+                    ..
+                } = ab
+                else {
+                    continue;
+                };
+                if !Self::search_library_player_matches(&opponents, searcher, ctrl, rel) {
+                    continue;
+                }
+                let cond_ok = condition.as_deref().is_none_or(|cond| {
+                    self.eval_static_source_condition_at(
+                        evaluated,
+                        cond,
+                        Some(perm.object),
+                        ctrl,
+                        Some(searcher),
+                    )
+                });
+                if cond_ok && best.is_none_or(|(prev_ts, _)| ts >= prev_ts) {
+                    best = Some((ts, ctrl));
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            let Some(ab) = self.active_temporary_static(active, evaluated) else {
+                continue;
+            };
+            let StaticContinuousAbility::EventReplacement {
+                event: ReplaceableEvent::SearchLibrary { player: rel },
+                condition,
+                action: StaticReplacementAction::ControlSearch,
+                ..
+            } = ab
+            else {
+                continue;
+            };
+            if !Self::search_library_player_matches(&opponents, searcher, active.controller, rel) {
+                continue;
+            }
+            let cond_ok = condition.as_deref().is_none_or(|cond| {
+                self.eval_static_source_condition_at(
+                    evaluated,
+                    cond,
+                    active.source_object,
+                    active.controller,
+                    Some(searcher),
+                )
+            });
+            if cond_ok {
+                best = Some((u64::MAX, active.controller));
+            }
+        }
+        Ok(best.map(|(_, ctrl)| ctrl))
+    }
+
+    /// Returns `(controller, play_while_exiled, spend_as_any_color)` if an active CR 701.19 / 614.1a
+    /// search-library exile-instead replacement (such as Opposition Agent) applies to `searcher`.
+    fn search_library_exile_replacement(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        searcher: SeatId,
+    ) -> Result<Option<(SeatId, bool, bool)>, EffectError> {
+        use crate::characteristics::{
+            ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
+        };
+        let opponents = self
+            .combat_rules
+            .opponents(self.window.participants(), searcher)?;
+        let mut best: Option<(u64, SeatId, bool, bool)> = None;
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            let ts = self
+                .characteristics
+                .object_timestamp(perm.object)
+                .map_or(0, |t| t.0);
+            for ab in perm.active_battlefield_rules() {
+                let StaticContinuousAbility::EventReplacement {
+                    event: ReplaceableEvent::SearchLibrary { player: rel },
+                    condition,
+                    action:
+                        StaticReplacementAction::ExileSearchedCards {
+                            play_while_exiled,
+                            spend_as_any_color,
+                        },
+                    ..
+                } = ab
+                else {
+                    continue;
+                };
+                if !Self::search_library_player_matches(&opponents, searcher, ctrl, rel) {
+                    continue;
+                }
+                let cond_ok = condition.as_deref().is_none_or(|cond| {
+                    self.eval_static_source_condition_at(
+                        evaluated,
+                        cond,
+                        Some(perm.object),
+                        ctrl,
+                        Some(searcher),
+                    )
+                });
+                if cond_ok && best.is_none_or(|(prev_ts, _, _, _)| ts >= prev_ts) {
+                    best = Some((ts, ctrl, *play_while_exiled, *spend_as_any_color));
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            let Some(ab) = self.active_temporary_static(active, evaluated) else {
+                continue;
+            };
+            let StaticContinuousAbility::EventReplacement {
+                event: ReplaceableEvent::SearchLibrary { player: rel },
+                condition,
+                action:
+                    StaticReplacementAction::ExileSearchedCards {
+                        play_while_exiled,
+                        spend_as_any_color,
+                    },
+                ..
+            } = ab
+            else {
+                continue;
+            };
+            if !Self::search_library_player_matches(&opponents, searcher, active.controller, rel) {
+                continue;
+            }
+            let cond_ok = condition.as_deref().is_none_or(|cond| {
+                self.eval_static_source_condition_at(
+                    evaluated,
+                    cond,
+                    active.source_object,
+                    active.controller,
+                    Some(searcher),
+                )
+            });
+            if cond_ok {
+                best = Some((
+                    u64::MAX,
+                    active.controller,
+                    *play_while_exiled,
+                    *spend_as_any_color,
+                ));
+            }
+        }
+        Ok(best.map(|(_, ctrl, play, any_color)| (ctrl, play, any_color)))
+    }
+
+    fn current_searcher(&self) -> Result<SeatId, EffectError> {
+        let entry = self
+            .window
+            .resolving()
+            .ok_or(EffectError::WrongLibraryTopFrame)?;
+        match self.current_instruction()? {
+            Instruction::SearchLibrary { filter } => match filter.searcher {
+                crate::program::ResolvingPlayer::Controller => Ok(entry.controller()),
+                other => self.resolving_player(other),
+            },
+            _ => Ok(entry.controller()),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn commit_exiled_search_replacement(
+        &self,
+        revision: u64,
+        bound: &LibraryTopFrame,
+        selected: Vec<ObjectId>,
+        owner: SeatId,
+        shuffle: bool,
+        exile_controller: SeatId,
+        play_while_exiled: bool,
+        spend_as_any_color: bool,
+        entropy: &EntropyTape,
+    ) -> Result<(RuleProgress, Option<(EntropyTape, ShuffleRecord)>), EffectError> {
+        let mut next = self.clone();
+        next.revision = revision;
+        let mut journal = RulesJournal::default();
+        let mut exiled_ids = Vec::with_capacity(selected.len());
+        for id in selected {
+            let before = next.rules_snapshot(None)?;
+            let original = next
+                .window
+                .cards()
+                .get(id)
+                .ok_or(EffectError::UnknownObject)?
+                .clone();
+            next.window = next.window.record_resolution_move(
+                next.window.revision(),
+                id,
+                ObjectDestination::Exile,
+            )?;
+            let card = original.card_id().ok_or(EffectError::InconsistentProgram)?;
+            let current = next
+                .window
+                .cards()
+                .current_identity(card)
+                .and_then(|new_id| next.window.cards().get(new_id))
+                .ok_or(EffectError::InconsistentProgram)?
+                .clone();
+            exiled_ids.push(current.id());
+            if play_while_exiled {
+                next.grant_card_play_permission(CardPlayPermission {
+                    zone: CardPlayZone::Exile,
+                    object: current.id(),
+                    player: exile_controller,
+                    duration: CardPlayDuration::WhileInZone,
+                    any_color: spend_as_any_color,
+                    free: false,
+                    cast_only: false,
+                    one_shot_group: None,
+                });
+            }
+            next.emit_from(
+                EventCause::Instruction {
+                    entry: bound.entry(),
+                    instruction: bound.instruction(),
+                },
+                &before,
+                None,
+                &mut journal,
+                |previous, current_view, controllers| {
+                    Ok(vec![zone_occurrence_at(
+                        previous,
+                        current_view,
+                        &crate::object_identity::ObjectMovement {
+                            before: original,
+                            after: current,
+                        },
+                        ZoneReason::SearchToExile,
+                        controllers,
+                    )?])
+                },
+            )?;
+        }
+        let shuffled = if shuffle {
+            let shuffle_before = next.rules_snapshot(None)?;
+            let (window, next_entropy, shuffle_rec) = next.window.search_shuffle(owner, entropy)?;
+            next.window = window;
+            next.emit_from(
+                EventCause::Instruction {
+                    entry: bound.entry(),
+                    instruction: bound.instruction(),
+                },
+                &shuffle_before,
+                None,
+                &mut journal,
+                |_, _, _| Ok(vec![RulesOccurrence::Shuffled(shuffle_rec.clone())]),
+            )?;
+            Some((next_entropy, shuffle_rec))
+        } else {
+            None
+        };
+        let search_eval = next.evaluated_characteristics()?;
+        let search_snaps: Vec<crate::toolbox::ObjectSnapshot> = exiled_ids
+            .iter()
+            .filter_map(|&id| next.capture_object_snapshot(id, &search_eval))
+            .collect();
+        if let Some(cursor) = next.resolution_cursor_mut() {
+            let count = exiled_ids.len();
+            cursor.results.last_moved_objects = exiled_ids;
+            cursor.results.last_action_lki.clear();
+            cursor.results.last_action_snapshots = search_snaps;
+            cursor.results.last_action_count = Some(RulesInteger::from_usize(count));
+            cursor.results.last_action_succeeded = count > 0;
+        }
+        next.advance_instruction()?;
+        let progress = next.progress_rules(
+            DamageJournal::default(),
+            vec![],
+            vec![],
+            DrawJournal::default(),
+            journal,
+        )?;
+        Ok((progress, shuffled))
+    }
+
     /// Commit a selection and a host-driven shuffle in one candidate.
     // Public-boundary search resume signature kept flat for direct caller ergonomics.
     #[allow(clippy::too_many_arguments)]
@@ -927,6 +1263,24 @@ impl EffectWindow {
             if let Some(id) = selected {
                 self.validate_conjunctive_slots(entry, filter, &[id])?;
             }
+            let searcher = self.current_searcher()?;
+            let eval_search = self.evaluated_characteristics()?;
+            if let Some((exile_ctrl, play_while_exiled, spend_as_any_color)) =
+                self.search_library_exile_replacement(&eval_search, searcher)?
+            {
+                let owner = bound.search_exile_owner().unwrap_or(searcher);
+                return self.commit_exiled_search_replacement(
+                    revision,
+                    bound,
+                    selected.into_iter().collect(),
+                    owner,
+                    filter.shuffle,
+                    exile_ctrl,
+                    play_while_exiled,
+                    spend_as_any_color,
+                    entropy,
+                );
+            }
             if filter.destination == SearchDestination::BindOnly {
                 if !colors.is_empty() || !reveals.is_empty() {
                     return Err(EffectError::WrongDecisionKind);
@@ -950,9 +1304,11 @@ impl EffectWindow {
                 let mut journal = RulesJournal::default();
                 let shuffled = if filter.shuffle {
                     let shuffle_before = next.rules_snapshot(None)?;
-                    let (window, next_entropy, shuffle) = next
-                        .window
-                        .search_shuffle_to_top(actor, selected, entropy)?;
+                    let (window, next_entropy, shuffle) = next.window.search_shuffle_to_top(
+                        bound.search_exile_owner().unwrap_or(actor),
+                        selected,
+                        entropy,
+                    )?;
                     next.window = window;
                     next.emit_from(
                         EventCause::Instruction {
@@ -1232,9 +1588,37 @@ impl EffectWindow {
             let chosen: Vec<ObjectId> = battlefield.into_iter().chain(hand).collect();
             self.validate_conjunctive_slots(entry, filter, &chosen)?;
         }
+        let searcher = self.current_searcher()?;
+        let eval_search = self.evaluated_characteristics()?;
+        if let Some((exile_ctrl, play_while_exiled, spend_as_any_color)) =
+            self.search_library_exile_replacement(&eval_search, searcher)?
+        {
+            let shuffle = matches!(
+                self.current_instruction()?,
+                Instruction::SearchLibrary { filter } if filter.shuffle
+            );
+            let owner = bound.search_exile_owner().unwrap_or(searcher);
+            let chosen: Vec<ObjectId> = battlefield.into_iter().chain(hand).collect();
+            return self.commit_exiled_search_replacement(
+                revision,
+                bound,
+                chosen,
+                owner,
+                shuffle,
+                exile_ctrl,
+                play_while_exiled,
+                spend_as_any_color,
+                entropy,
+            );
+        }
         let mut moves = Vec::new();
         if let Some(id) = battlefield {
-            moves.push((id, ObjectDestination::Battlefield { controller: actor }));
+            moves.push((
+                id,
+                ObjectDestination::Battlefield {
+                    controller: searcher,
+                },
+            ));
         }
         if let Some(id) = hand {
             moves.push((id, ObjectDestination::Hand));
@@ -1288,6 +1672,29 @@ impl EffectWindow {
                 .ok_or(EffectError::WrongLibraryTopFrame)?;
             let chosen: Vec<ObjectId> = hand.into_iter().chain(graveyard).collect();
             self.validate_conjunctive_slots(entry, filter, &chosen)?;
+        }
+        let searcher = self.current_searcher()?;
+        let eval_search = self.evaluated_characteristics()?;
+        if let Some((exile_ctrl, play_while_exiled, spend_as_any_color)) =
+            self.search_library_exile_replacement(&eval_search, searcher)?
+        {
+            let shuffle = matches!(
+                self.current_instruction()?,
+                Instruction::SearchLibrary { filter } if filter.shuffle
+            );
+            let owner = bound.search_exile_owner().unwrap_or(searcher);
+            let chosen: Vec<ObjectId> = hand.into_iter().chain(graveyard).collect();
+            return self.commit_exiled_search_replacement(
+                revision,
+                bound,
+                chosen,
+                owner,
+                shuffle,
+                exile_ctrl,
+                play_while_exiled,
+                spend_as_any_color,
+                entropy,
+            );
         }
         let mut moves = Vec::new();
         if let Some(id) = hand {
@@ -1377,6 +1784,24 @@ impl EffectWindow {
                     }
                     seen_powers.push(pt.derived.power.clone());
                 }
+            }
+            let searcher = self.current_searcher()?;
+            let eval_search = self.evaluated_characteristics()?;
+            if let Some((exile_ctrl, play_while_exiled, spend_as_any_color)) =
+                self.search_library_exile_replacement(&eval_search, searcher)?
+            {
+                let owner = bound.search_exile_owner().unwrap_or(searcher);
+                return self.commit_exiled_search_replacement(
+                    revision,
+                    bound,
+                    selected,
+                    owner,
+                    filter.shuffle,
+                    exile_ctrl,
+                    play_while_exiled,
+                    spend_as_any_color,
+                    entropy,
+                );
             }
             if filter.destination == SearchDestination::BindOnly {
                 return self.commit_bind_only_search(
@@ -1549,10 +1974,35 @@ impl EffectWindow {
                 return Err(EffectError::InvalidLibraryPartition);
             }
         }
+        let searcher = self.current_searcher()?;
+        let eval_search = self.evaluated_characteristics()?;
+        if let Some((exile_ctrl, play_while_exiled, spend_as_any_color)) =
+            self.search_library_exile_replacement(&eval_search, searcher)?
+        {
+            let owner = bound.search_exile_owner().unwrap_or(searcher);
+            return self.commit_exiled_search_replacement(
+                revision,
+                bound,
+                selected,
+                owner,
+                filter.shuffle,
+                exile_ctrl,
+                play_while_exiled,
+                spend_as_any_color,
+                entropy,
+            );
+        }
         let tapped = filter.enters_tapped();
         let moves = selected
             .into_iter()
-            .map(|id| (id, ObjectDestination::Battlefield { controller: actor }))
+            .map(|id| {
+                (
+                    id,
+                    ObjectDestination::Battlefield {
+                        controller: searcher,
+                    },
+                )
+            })
             .collect();
         self.commit_search_batch(
             revision,

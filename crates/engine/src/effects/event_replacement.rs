@@ -1650,6 +1650,8 @@ impl EffectWindow {
             | StaticReplacementAction::CapPerTurn { .. }
             | StaticReplacementAction::ExileTopInstead
             | StaticReplacementAction::SearchTopN(_)
+            | StaticReplacementAction::ControlSearch
+            | StaticReplacementAction::ExileSearchedCards { .. }
             | StaticReplacementAction::InvertToLifeLoss { .. }
             | StaticReplacementAction::RemoveAllCountersInstead(_) => Ok(false),
         }
@@ -1848,6 +1850,8 @@ impl EffectWindow {
                 | StaticReplacementAction::CapPerTurn { .. }
                 | StaticReplacementAction::ExileTopInstead
                 | StaticReplacementAction::SearchTopN(_)
+                | StaticReplacementAction::ControlSearch
+                | StaticReplacementAction::ExileSearchedCards { .. }
                 | StaticReplacementAction::InvertToLifeLoss { .. }
                 | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
             }
@@ -2058,6 +2062,8 @@ impl EffectWindow {
                 | StaticReplacementAction::ForceCoinFlipWin { .. }
                 | StaticReplacementAction::ExileTopInstead
                 | StaticReplacementAction::SearchTopN(_)
+                | StaticReplacementAction::ControlSearch
+                | StaticReplacementAction::ExileSearchedCards { .. }
                 | StaticReplacementAction::InvertToLifeLoss { .. }
                 | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
                 StaticReplacementAction::CapPerTurn { max } => {
@@ -2943,6 +2949,8 @@ impl EffectWindow {
                 | StaticReplacementAction::CapPerTurn { .. }
                 | StaticReplacementAction::ExileTopInstead
                 | StaticReplacementAction::SearchTopN(_)
+                | StaticReplacementAction::ControlSearch
+                | StaticReplacementAction::ExileSearchedCards { .. }
                 | StaticReplacementAction::InvertToLifeLoss { .. } => {}
                 StaticReplacementAction::RemoveAllCountersInstead(kind) => {
                     if remove_counter_kind.is_none()

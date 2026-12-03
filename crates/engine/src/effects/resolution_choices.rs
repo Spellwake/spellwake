@@ -374,9 +374,14 @@ impl EffectWindow {
                 | PendingWork::LandPlay(_)
                 | PendingWork::Checks(_)
                 | PendingWork::Combat(_)
-                | PendingWork::Damage(_)
                 | PendingWork::ManaColor(_),
             ) => None,
+            Some(PendingWork::Damage(work)) => work.pending_optional_redirect.as_ref().map(|p| {
+                EffectDecision::OptionalEffect(OptionalEffectFrame::event_replacement(
+                    self.revision,
+                    p.chooser,
+                ))
+            }),
         }
     }
 

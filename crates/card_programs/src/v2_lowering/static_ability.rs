@@ -17926,9 +17926,18 @@ fn lower_global_flag_into_program(
         v2::StaticFlagKind::NotLegendaryIfToken => Err(LoweringError::Unsupported(
             "v2:static-flag-not-legendary-if-token",
         )),
-        v2::StaticFlagKind::ControlOpponentsWhileSearching => Err(LoweringError::Unsupported(
-            "v2:static-flag-control-opponents-while-searching",
-        )),
+        v2::StaticFlagKind::ControlOpponentsWhileSearching => push_static_ability(
+            program,
+            StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: spellwake_engine::characteristics::ReplaceableEvent::SearchLibrary {
+                    player: AffectedPlayers::EachOpponent,
+                },
+                condition: None,
+                action: spellwake_engine::characteristics::StaticReplacementAction::ControlSearch,
+            },
+            None,
+        ),
         v2::StaticFlagKind::VoteAdditionalTime => push_static_ability(
             program,
             StaticContinuousAbility::AdditionalVotes {

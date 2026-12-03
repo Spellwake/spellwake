@@ -798,6 +798,7 @@ impl EffectWindow {
                                 from,
                                 to,
                                 combat_only,
+                                ..
                             },
                     } => {
                         if *combat_only && batch.kind() != DamageKind::Combat {
@@ -1197,6 +1198,93 @@ impl EffectWindow {
                     let Some(ability) = self.active_temporary_static(active, evaluated) else {
                         continue;
                     };
+                    if let crate::characteristics::StaticContinuousAbility::DamageRule {
+                        rule:
+                            crate::characteristics::StaticDamageRule::RedirectDamage {
+                                source: source_filter,
+                                from,
+                                to,
+                                combat_only,
+                                ..
+                            },
+                        ..
+                    } = ability
+                    {
+                        if *combat_only && batch.kind() != DamageKind::Combat {
+                            continue;
+                        }
+                        let opponents = self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?;
+                        let excluded = BTreeSet::new();
+                        for component in batch
+                            .components()
+                            .filter(|component| component.remaining().is_positive())
+                        {
+                            let attempt = component.attempt();
+                            if let Some(filter) = source_filter {
+                                let source_ok = match &attempt.source {
+                                    crate::damage::DamageSource::Object { object, .. } => {
+                                        evaluated.get(object.id()).is_some_and(|view| {
+                                            self.matches_object_filter(
+                                                *filter,
+                                                view,
+                                                controller,
+                                                active.source_object,
+                                                &excluded,
+                                                evaluated,
+                                            )
+                                        })
+                                    }
+                                    _ => false,
+                                };
+                                if !source_ok {
+                                    continue;
+                                }
+                            }
+                            let affected =
+                                self.damage_recipient_controller_at(evaluated, attempt.target)?;
+                            let from_ok = self.damage_recipient_matches_static(
+                                *from,
+                                attempt.target,
+                                affected,
+                                controller,
+                                active.source_object,
+                                active.target,
+                                Some(attempt.source.controller()),
+                                &opponents,
+                                evaluated,
+                            );
+                            if !from_ok {
+                                continue;
+                            }
+                            let Some(dest) = Self::resolve_redirect_target(
+                                *to,
+                                controller,
+                                active.source_object,
+                                active.target,
+                                active.second_target,
+                                attempt.source.controller(),
+                                evaluated,
+                            ) else {
+                                continue;
+                            };
+                            if dest == attempt.target {
+                                continue;
+                            }
+                            let application = DamageApplication {
+                                effect: DamageEffectId::TemporaryStaticModify(active.id),
+                                scope: DamageScope::Component(attempt.id),
+                            };
+                            if !batch.consumed_shields().contains(&application) {
+                                applications
+                                    .entry(application)
+                                    .or_default()
+                                    .push(attempt.id);
+                            }
+                        }
+                        continue;
+                    }
                     let (condition, source_filter, source_controller, recipient, kind, op) =
                         match ability {
                             crate::characteristics::StaticContinuousAbility::DamageRule {
@@ -1994,6 +2082,70 @@ impl EffectWindow {
         }
     }
 
+    pub(super) fn optional_redirect_prompt_for(
+        &self,
+        application: DamageApplication,
+    ) -> Result<Option<super::PendingOptionalRedirect>, EffectError> {
+        match application.effect {
+            DamageEffectId::StaticModify(source, rule_id) => {
+                let evaluated = self.evaluated_characteristics()?;
+                let Some(perm) = evaluated
+                    .get(source)
+                    .filter(|p| p.zone == ObjectZone::Battlefield)
+                else {
+                    return Ok(None);
+                };
+                let Some(ctrl) = perm.controller else {
+                    return Ok(None);
+                };
+                let is_optional = perm.active_battlefield_rules().any(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::DamageRule {
+                            id,
+                            rule: crate::characteristics::StaticDamageRule::RedirectDamage {
+                                optional: true,
+                                ..
+                            },
+                        } if *id == rule_id
+                    )
+                });
+                Ok(is_optional.then_some(super::PendingOptionalRedirect {
+                    application,
+                    chooser: ctrl,
+                }))
+            }
+            DamageEffectId::TemporaryStaticModify(rule_id) => {
+                let Some(active) = self
+                    .temporary_rules
+                    .iter()
+                    .find(|a| a.id == rule_id && !a.consumed)
+                else {
+                    return Ok(None);
+                };
+                let is_optional = matches!(
+                    &active.rule,
+                    crate::program::TemporaryRuleKind::TemporaryStatic { ability, .. }
+                        if matches!(
+                            ability.as_ref(),
+                            crate::characteristics::StaticContinuousAbility::DamageRule {
+                                rule: crate::characteristics::StaticDamageRule::RedirectDamage {
+                                    optional: true,
+                                    ..
+                                },
+                                ..
+                            }
+                        )
+                );
+                Ok(is_optional.then_some(super::PendingOptionalRedirect {
+                    application,
+                    chooser: active.controller,
+                }))
+            }
+            _ => Ok(None),
+        }
+    }
+
     pub(super) fn apply_static_damage_modification(
         &mut self,
         application: DamageApplication,
@@ -2726,20 +2878,19 @@ impl EffectWindow {
                                 one_shot,
                                 ..
                             } => {
-                                if let crate::characteristics::StaticContinuousAbility::DamageRule {
-                                    id: ab_id,
-                                    rule:
-                                        crate::characteristics::StaticDamageRule::ModifyDamage {
-                                            op,
-                                            ..
-                                        }
-                                        | crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
-                                            op,
-                                            ..
-                                        },
-                                } = ability.as_ref()
-                                {
-                                    Some(TempDamageAction::Modify(
+                                match ability.as_ref() {
+                                    crate::characteristics::StaticContinuousAbility::DamageRule {
+                                        id: ab_id,
+                                        rule:
+                                            crate::characteristics::StaticDamageRule::ModifyDamage {
+                                                op,
+                                                ..
+                                            }
+                                            | crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
+                                                op,
+                                                ..
+                                            },
+                                    } => Some(TempDamageAction::Modify(
                                         active.source_object,
                                         active.source_damage.clone(),
                                         active.source_entry,
@@ -2747,9 +2898,24 @@ impl EffectWindow {
                                         *ab_id,
                                         op.clone(),
                                         *one_shot,
-                                    ))
-                                } else {
-                                    None
+                                    )),
+                                    crate::characteristics::StaticContinuousAbility::DamageRule {
+                                        rule:
+                                            crate::characteristics::StaticDamageRule::RedirectDamage {
+                                                to,
+                                                ..
+                                            },
+                                        ..
+                                    } => Some(TempDamageAction::Redirect {
+                                        controller: active.controller,
+                                        source_object: active.source_object,
+                                        target: active.target,
+                                        second_target: active.second_target,
+                                        to: *to,
+                                        amount: None,
+                                        one_shot: *one_shot,
+                                    }),
+                                    _ => None,
                                 }
                             }
                             crate::program::TemporaryRuleKind::RedirectNextDamage {
