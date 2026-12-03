@@ -3313,6 +3313,13 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 4d-3. Fuse `[ZoneOp(All|Group(flt)), ForEach(Object(excl_flt with NotControlledContinuously), [MutatePlayer(IgnoreThisEffect)])]`
+        //       (e.g. Siren's Call: "Ignore this effect for each creature the player didn't control continuously since the beginning of the turn.")
+        if let Some(next_i) = try_fuse_ignore_effect_exclusion(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 4e-2. Fuse `[Unless { body, payer, cost: Some(Mana(base)), condition: None }, CostReducedBy { delta, scale }]`
         //       (e.g. Draco upkeep: "sacrifice this creature unless you pay {10}. This cost is reduced by {2} for each basic land type among lands you control.")
         if let v2::Effect::Unless {
@@ -20701,8 +20708,10 @@ fn lower_unless(
             if cost_acc.instructions.is_empty() {
                 return Err(LoweringError::Unsupported("v2:unless-pay-non-mana-cost"));
             }
-            if matches!(cost_ir, v2::Cost::PayObjectManaCost { .. })
-                && ctx.last_succeeded_binding != prev_succeeded
+            if matches!(
+                cost_ir,
+                v2::Cost::PayObjectManaCost { .. } | v2::Cost::Waterbend(_)
+            ) && ctx.last_succeeded_binding != prev_succeeded
                 && let Some(paid_slot) = ctx.last_succeeded_binding
             {
                 if !acc.target_set && cost_acc.target_set {
@@ -37852,4 +37861,54 @@ fn try_fuse_do_the_same_with_sequence(
     }
 
     Ok(Some(i + 4))
+}
+
+/// Fuse `[ZoneOp(All|Group(flt)), ForEach(Object(excl_flt), [MutatePlayer(IgnoreThisEffect)])]`
+/// when `excl_flt` excludes objects not controlled continuously since the beginning of the turn
+/// (e.g. Siren's Call, CR 302.6).
+fn try_fuse_ignore_effect_exclusion(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(v2::Effect::ForEach {
+        over: v2::ForEachDomain::Object(excl_flt),
+        body,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::IgnoreThisEffect),
+            ..
+        },
+    ] = body.as_slice()
+    else {
+        return Ok(None);
+    };
+    if excl_flt.predicates.as_slice() != [v2::FilterPredicate::NotControlledContinuously] {
+        return Ok(None);
+    }
+    let mut fused = effects[i].clone();
+    let v2::Effect::ZoneOp { subject, .. } = &mut fused else {
+        return Ok(None);
+    };
+    let target_flt = match subject {
+        v2::SubjectRef::All(flt) | v2::SubjectRef::Group(flt) => flt.as_mut(),
+        _ => return Ok(None),
+    };
+    if target_flt.controller != excl_flt.controller
+        || (target_flt.any_types.0 & excl_flt.any_types.0) != excl_flt.any_types.0
+    {
+        return Ok(None);
+    }
+    target_flt
+        .predicates
+        .push(v2::FilterPredicate::ControlledContinuouslySinceTurnStart(
+            v2::PlayerRef::ItsController,
+        ));
+    lower_one_effect(&fused, acc, ctx)?;
+    Ok(Some(i + 2))
 }

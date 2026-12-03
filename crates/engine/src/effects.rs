@@ -1420,6 +1420,8 @@ pub struct EffectWindow {
     turn_attacking_chooser: Option<SeatId>,
     /// Turn-scoped player override for choosing which creatures block and how (e.g. Master Warcraft, CR 509.1).
     turn_blocking_chooser: Option<SeatId>,
+    /// Turn-scoped player override for choosing how each player votes (e.g. Illusion of Choice, CR 705.1).
+    turn_vote_chooser: Option<SeatId>,
     flash_through_cleanup: BTreeSet<SeatId>,
     /// `(player, source_object, static_id)` entries for `IgnorableStatic` abilities paid to ignore until cleanup (CR 116.2e).
     ignored_statics_this_turn:
@@ -2686,6 +2688,7 @@ impl EffectWindow {
             creatures_required_to_attack: BTreeMap::new(),
             turn_attacking_chooser: None,
             turn_blocking_chooser: None,
+            turn_vote_chooser: None,
             flash_through_cleanup: BTreeSet::new(),
             ignored_statics_this_turn: BTreeSet::new(),
             ability_resolutions_this_turn: BTreeMap::new(),
@@ -10563,7 +10566,15 @@ impl EffectWindow {
             ControllerFilter::ActivePlayer => p.controller == Some(self.window.active_player()),
             ControllerFilter::DefendingPlayer => self
                 .resolving_player(crate::program::ResolvingPlayer::DefendingPlayer)
-                .is_ok_and(|seat| p.controller == Some(seat)),
+                .ok()
+                .map_or_else(
+                    || {
+                        self.combat.as_ref().is_some_and(|c| {
+                            c.attackers().any(|a| p.controller == Some(a.defender()))
+                        })
+                    },
+                    |seat| p.controller == Some(seat),
+                ),
             ControllerFilter::EnchantedPlayer => self
                 .enchanted_player_of(ability_source)
                 .is_some_and(|seat| p.controller == Some(seat)),
@@ -10628,7 +10639,15 @@ impl EffectWindow {
             ControllerFilter::ActivePlayer => p.owner == self.window.active_player(),
             ControllerFilter::DefendingPlayer => self
                 .resolving_player(crate::program::ResolvingPlayer::DefendingPlayer)
-                .is_ok_and(|seat| p.owner == seat),
+                .ok()
+                .map_or_else(
+                    || {
+                        self.combat
+                            .as_ref()
+                            .is_some_and(|c| c.attackers().any(|a| p.owner == a.defender()))
+                    },
+                    |seat| p.owner == seat,
+                ),
             ControllerFilter::EnchantedPlayer => self
                 .enchanted_player_of(ability_source)
                 .is_some_and(|seat| p.owner == seat),

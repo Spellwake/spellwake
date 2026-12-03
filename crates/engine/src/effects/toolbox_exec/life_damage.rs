@@ -1953,6 +1953,17 @@ impl EffectWindow {
             PlayerMutation::TurnFlow(TurnFlowOp::ReverseTurnOrder) => {
                 self.window.reverse_turn_order();
             }
+            PlayerMutation::TurnFlow(TurnFlowOp::ChooseHowPlayersVote) => {
+                let seats = self.eval_player_selector_at(
+                    controller,
+                    Some(entry),
+                    &spec.players,
+                    self.resolution_cursor(),
+                )?;
+                for seat in seats {
+                    self.turn_vote_chooser = Some(seat);
+                }
+            }
             PlayerMutation::TurnFlow(TurnFlowOp::RestartGame {
                 keep_exiled,
                 bind_preserved,

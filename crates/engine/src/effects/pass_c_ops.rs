@@ -691,10 +691,11 @@ impl EffectWindow {
                                 .resolution_cursor_mut()
                                 .and_then(|c| c.chosen_option_index.take());
                             let Some(idx) = chosen else {
+                                let prompt_player = self.turn_vote_chooser.unwrap_or(voter);
                                 return Ok(StepOutcome::Pending(self.option_frame(
                                     entry.id(),
                                     index,
-                                    voter,
+                                    prompt_player,
                                     prompt_labels,
                                 )?));
                             };
@@ -1716,6 +1717,347 @@ impl EffectWindow {
                         } else {
                             self.splice_replacing_current(entry.id(), index, &ops)?;
                         }
+                        Ok(StepOutcome::Continue)
+                    }
+                    crate::toolbox::PlayerMutation::KeywordAction(
+                        crate::toolbox::PlayerKeywordAction::PayWaterbend {
+                            mana,
+                            x_symbols,
+                            optional,
+                            helpers,
+                            bind_paid,
+                        },
+                    ) => {
+                        let payer = self
+                            .eval_player_selector_at(
+                                entry.controller(),
+                                Some(entry),
+                                &spec.players,
+                                self.resolution_cursor(),
+                            )?
+                            .into_iter()
+                            .next()
+                            .unwrap_or_else(|| entry.controller());
+                        let mut total_cost = mana.clone();
+                        if *x_symbols > 0 {
+                            let x = self
+                                .resolve_value_expr(entry.controller(), &ValueExpr::chosen_x())
+                                .unwrap_or_else(|_| 0.into())
+                                .max(0.into());
+                            total_cost.generic = total_cost
+                                .generic
+                                .plus(&x.times(&RulesInteger::from(i64::from(*x_symbols))));
+                        }
+                        if *optional {
+                            let mut can_pay_required = true;
+                            let mut used_by_type: BTreeMap<crate::mana::ManaType, RulesInteger> =
+                                BTreeMap::new();
+                            for (&mana_type, req_amt) in &total_cost.required {
+                                if req_amt.is_positive() {
+                                    let avail = self.unrestricted_mana(payer, mana_type);
+                                    if avail < *req_amt {
+                                        can_pay_required = false;
+                                        break;
+                                    }
+                                    used_by_type.insert(mana_type, req_amt.clone());
+                                }
+                            }
+                            let mut available_generic: usize = 0;
+                            if can_pay_required {
+                                for mana_type in [
+                                    crate::mana::ManaType::Colourless,
+                                    crate::mana::ManaType::White,
+                                    crate::mana::ManaType::Blue,
+                                    crate::mana::ManaType::Black,
+                                    crate::mana::ManaType::Red,
+                                    crate::mana::ManaType::Green,
+                                ] {
+                                    let already = used_by_type
+                                        .get(&mana_type)
+                                        .cloned()
+                                        .unwrap_or_else(|| 0.into());
+                                    let rem = self
+                                        .unrestricted_mana(payer, mana_type)
+                                        .minus(&already)
+                                        .max(0.into());
+                                    available_generic = available_generic
+                                        .saturating_add(rem.to_usize().unwrap_or(0));
+                                }
+                            }
+                            let evaluated = self.evaluated_characteristics()?;
+                            let helper_count = evaluated
+                                .objects
+                                .values()
+                                .filter(|view| {
+                                    view.zone == ObjectZone::Battlefield
+                                        && view.controller == Some(payer)
+                                        && (view
+                                            .has_type(crate::characteristics::CardType::Artifact)
+                                            || view.is_creature())
+                                        && self
+                                            .window
+                                            .cards()
+                                            .get(view.object)
+                                            .and_then(GameObject::tapped)
+                                            == Some(false)
+                                })
+                                .count();
+                            let generic_needed = total_cost
+                                .generic
+                                .clone()
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(0);
+                            let min_taps = generic_needed.saturating_sub(available_generic);
+                            let max_taps = generic_needed.min(helper_count);
+                            if !can_pay_required || min_taps > max_taps {
+                                if let Some(slot) = bind_paid
+                                    && let Some(cur) = self.resolution_cursor_mut()
+                                {
+                                    cur.env.bind(*slot, crate::toolbox::ExecValue::Bool(false));
+                                }
+                                self.advance_instruction()?;
+                                return Ok(StepOutcome::Continue);
+                            }
+                            let mut pay_ops = Vec::new();
+                            let commit_helpers = if max_taps > 0 {
+                                let helper_slot = crate::toolbox::BindingId(u16::MAX - 5);
+                                let mut art_clause =
+                                    crate::program::ObjectClause::artifact().untapped();
+                                art_clause.controller =
+                                    crate::program::ControllerFilter::Player(payer);
+                                let mut crea_clause =
+                                    crate::program::ObjectClause::creature().untapped();
+                                crea_clause.controller =
+                                    crate::program::ControllerFilter::Player(payer);
+                                let helper_filter = ObjectFilter::Either(art_clause, crea_clause);
+                                pay_ops.push(Instruction::PromptChoice(Box::new(
+                                    crate::toolbox::PromptChoiceSpec {
+                                        chooser: crate::toolbox::PlayerSelector::Fixed(payer),
+                                        domain: crate::toolbox::PromptDomain::Objects {
+                                            query: crate::toolbox::ObjectQuery::zone(
+                                                crate::toolbox::QueryZone::Battlefield,
+                                                helper_filter,
+                                            ),
+                                            min: Box::new(ValueExpr::literal(
+                                                i64::try_from(min_taps).unwrap_or(0),
+                                            )),
+                                            max: Box::new(ValueExpr::literal(
+                                                i64::try_from(max_taps).unwrap_or(0),
+                                            )),
+                                            constraint: None,
+                                            max_total_power: None,
+                                            min_total_power: None,
+                                            hidden: false,
+                                            append_bindings: false,
+                                        },
+                                        category: crate::toolbox::ChoiceCategory::Generic,
+                                        bind_to: helper_slot,
+                                        bind_unchosen: None,
+                                        tag_partition: None,
+                                        auto_resolve_trivial: false,
+                                        option_branches: Vec::new(),
+                                    },
+                                )));
+                                Some(helper_slot)
+                            } else {
+                                None
+                            };
+                            pay_ops.push(Instruction::MutatePlayer(Box::new(
+                                crate::toolbox::MutatePlayerSpec::new(
+                                    crate::toolbox::PlayerSelector::Fixed(payer),
+                                    crate::toolbox::PlayerMutation::KeywordAction(
+                                        crate::toolbox::PlayerKeywordAction::PayWaterbend {
+                                            mana: mana.clone(),
+                                            x_symbols: *x_symbols,
+                                            optional: false,
+                                            helpers: commit_helpers,
+                                            bind_paid: *bind_paid,
+                                        },
+                                    ),
+                                ),
+                            )));
+                            let mut decline_ops = Vec::new();
+                            if let Some(slot) = bind_paid {
+                                decline_ops.push(Instruction::BindEnv {
+                                    binding: *slot,
+                                    value: Box::new(crate::toolbox::ExecValue::Bool(false)),
+                                });
+                            }
+                            let prompt_inst = Instruction::PromptChoice(Box::new(
+                                crate::toolbox::PromptChoiceSpec {
+                                    chooser: crate::toolbox::PlayerSelector::Fixed(payer),
+                                    domain: crate::toolbox::PromptDomain::Options {
+                                        labels: vec!["Waterbend".to_owned(), "Decline".to_owned()],
+                                        min: 1,
+                                        max: 1,
+                                        allow_repeat: false,
+                                        secret: false,
+                                        exclude_used_on_source: false,
+                                        dynamic_count: None,
+                                    },
+                                    category: crate::toolbox::ChoiceCategory::Generic,
+                                    bind_to: crate::toolbox::BindingId(u16::MAX - 6),
+                                    bind_unchosen: None,
+                                    tag_partition: None,
+                                    auto_resolve_trivial: false,
+                                    option_branches: vec![
+                                        ExecutableBody::new(BodyTarget::None, pay_ops),
+                                        ExecutableBody::new(BodyTarget::None, decline_ops),
+                                    ],
+                                },
+                            ));
+                            self.splice_replacing_current(entry.id(), index, &[prompt_inst])?;
+                            return Ok(StepOutcome::Continue);
+                        }
+
+                        // Commit phase: tap selected helpers, pay remaining mana, emit Waterbended.
+                        let mut remaining_cost = total_cost;
+                        if let Some(helper_slot) = helpers {
+                            let selected: Vec<ObjectId> = match self
+                                .resolution_cursor()
+                                .and_then(|c| c.env.get(*helper_slot))
+                            {
+                                Some(crate::toolbox::ExecValue::Objects(ids)) => ids.clone(),
+                                _ => Vec::new(),
+                            };
+                            let evaluated = self.evaluated_characteristics()?;
+                            let tapped_helpers: Vec<ObjectId> = selected
+                                .into_iter()
+                                .filter(|&id| {
+                                    self.window.cards().get(id).and_then(GameObject::tapped)
+                                        == Some(false)
+                                        && evaluated.get(id).is_some_and(|v| {
+                                            v.zone == ObjectZone::Battlefield
+                                                && v.controller == Some(payer)
+                                                && (v.has_type(
+                                                    crate::characteristics::CardType::Artifact,
+                                                ) || v.is_creature())
+                                        })
+                                })
+                                .collect();
+                            if !tapped_helpers.is_empty() {
+                                let before = self.rules_snapshot(None)?;
+                                let (window, changes) =
+                                    self.window.tap_for_effect(entry.id(), &tapped_helpers)?;
+                                self.window = window;
+                                self.emit_from(
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    &before,
+                                    None,
+                                    ctx.append,
+                                    |_, _, _| {
+                                        Ok(occurrence_flow::status_occurrences(
+                                            changes,
+                                            crate::occurrence::StatusReason::ActivatedAbilityCost,
+                                        ))
+                                    },
+                                )?;
+                                remaining_cost.generic = remaining_cost
+                                    .generic
+                                    .minus(&RulesInteger::from_usize(tapped_helpers.len()))
+                                    .max(0.into());
+                            }
+                        }
+                        if remaining_cost != crate::mana::ManaCost::free() {
+                            let mut auto_spend = Vec::new();
+                            let mut used_by_type: BTreeMap<crate::mana::ManaType, RulesInteger> =
+                                BTreeMap::new();
+                            for (&mana_type, req_amt) in &remaining_cost.required {
+                                if req_amt.is_positive() {
+                                    let avail = self.unrestricted_mana(payer, mana_type);
+                                    if avail < *req_amt {
+                                        return Err(EffectError::InsufficientMana);
+                                    }
+                                    used_by_type.insert(mana_type, req_amt.clone());
+                                    auto_spend.push(crate::mana::ManaSpend {
+                                        mana_type,
+                                        amount: req_amt.clone(),
+                                    });
+                                }
+                            }
+                            let mut gen_needed = remaining_cost.generic.clone();
+                            for mana_type in [
+                                crate::mana::ManaType::Colourless,
+                                crate::mana::ManaType::White,
+                                crate::mana::ManaType::Blue,
+                                crate::mana::ManaType::Black,
+                                crate::mana::ManaType::Red,
+                                crate::mana::ManaType::Green,
+                            ] {
+                                if !gen_needed.is_positive() {
+                                    break;
+                                }
+                                let already = used_by_type
+                                    .get(&mana_type)
+                                    .cloned()
+                                    .unwrap_or_else(|| 0.into());
+                                let avail = self
+                                    .unrestricted_mana(payer, mana_type)
+                                    .minus(&already)
+                                    .max(0.into());
+                                if avail.is_positive() {
+                                    let take = avail.min(gen_needed.clone());
+                                    gen_needed = gen_needed.minus(&take);
+                                    if let Some(existing) =
+                                        auto_spend.iter_mut().find(|s| s.mana_type == mana_type)
+                                    {
+                                        existing.amount = existing.amount.plus(&take);
+                                    } else {
+                                        auto_spend.push(crate::mana::ManaSpend {
+                                            mana_type,
+                                            amount: take,
+                                        });
+                                    }
+                                }
+                            }
+                            if gen_needed.is_positive() {
+                                return Err(EffectError::InsufficientMana);
+                            }
+                            let auto_payment = crate::mana::ManaPayment {
+                                from_lots: Default::default(),
+                                spend: auto_spend,
+                            };
+                            let spend = self.prepare_mana_payment(
+                                &remaining_cost,
+                                Some(&auto_payment),
+                                payer,
+                            )?;
+                            let receipt = crate::mana::ManaPaymentRecord {
+                                from_lots: Default::default(),
+                                source: entry.id(),
+                                payer,
+                                cost: remaining_cost,
+                                spend,
+                                restricted_mana: Vec::new(),
+                            };
+                            self.debit_mana_at_cut(&receipt, false, None, ctx.append)?;
+                        }
+                        let before = self.rules_snapshot(None)?;
+                        self.emit_from(
+                            EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            },
+                            &before,
+                            None,
+                            ctx.append,
+                            |_, _, _| {
+                                Ok(vec![RulesOccurrence::KeywordActionPerformed {
+                                    player: payer,
+                                    action: crate::program::PlayerTriggerAction::Waterbended,
+                                }])
+                            },
+                        )?;
+                        if let Some(slot) = bind_paid
+                            && let Some(cur) = self.resolution_cursor_mut()
+                        {
+                            cur.env.bind(*slot, crate::toolbox::ExecValue::Bool(true));
+                        }
+                        self.advance_instruction()?;
                         Ok(StepOutcome::Continue)
                     }
                     crate::toolbox::PlayerMutation::KeywordAction(

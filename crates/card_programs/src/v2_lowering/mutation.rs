@@ -2324,6 +2324,32 @@ pub(crate) fn lower_object_mutation(
                     v2::SubjectRef::SelfObject => {
                         ResolvedPartSpec::BlockingRestriction(BlockingRestriction::MustBlockSource)
                     }
+                    v2::SubjectRef::Each(f)
+                        if f.combat
+                            == Some(spellwake_oracle_compiler::ast::CombatState::Attacking)
+                            && (f.any_types
+                                == spellwake_oracle_compiler::ast::CardTypeMask::CREATURE
+                                && f.all_types.is_empty()
+                                || f.all_types
+                                    == spellwake_oracle_compiler::ast::CardTypeMask::CREATURE
+                                    && f.any_types.is_empty())
+                            && f.forbidden_types.is_empty()
+                            && f.subtypes.is_empty()
+                            && f.forbidden_subtypes.is_empty()
+                            && f.controller.is_none()
+                            && f.owner.is_none()
+                            && f.tapped.is_none()
+                            && f.token.is_none()
+                            && f.required_keywords.is_empty()
+                            && f.forbidden_keywords.is_empty()
+                            && f.stat_bounds.is_empty()
+                            && f.flags.is_empty()
+                            && f.predicates.is_empty() =>
+                    {
+                        ResolvedPartSpec::BlockingRestriction(
+                            BlockingRestriction::MustBlockAllAttackers,
+                        )
+                    }
                     other => {
                         let target_q = lower_mutation_subject_query(other, acc, ctx)?;
                         let Some(move_ref) = target_q.to_move_subject() else {
@@ -7585,9 +7611,24 @@ fn lower_player_action(
             ))));
             Ok(())
         }
-        v2::PlayerActionKind::ChooseHowPlayersVote => Err(LoweringError::Unsupported(
-            "v2:player-action-choose-how-players-vote",
-        )),
+        v2::PlayerActionKind::ChooseHowPlayersVote => {
+            if !matches!(
+                duration,
+                v2::Duration::UntilEndOfTurn | v2::Duration::Instant
+            ) {
+                return Err(LoweringError::Unsupported(
+                    "v2:player-action-choose-how-players-vote",
+                ));
+            }
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::TurnFlow(
+                    spellwake_engine::toolbox::TurnFlowOp::ChooseHowPlayersVote,
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::Planeswalk => {
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
             acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
@@ -9112,6 +9153,32 @@ fn lower_inline_pay_cost(
                 acc,
                 ctx,
             )
+        }
+        v2::Cost::Waterbend(mc) => {
+            let (mana, x_symbols, hybrids) = atoms::lower_mana_cost(mc)?;
+            if !hybrids.is_empty() {
+                return Err(LoweringError::Unsupported("v2:player-pay-cost-unsupported"));
+            }
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let ok = ctx.alloc_binding()?;
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(false)),
+            });
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::KeywordAction(
+                    spellwake_engine::toolbox::PlayerKeywordAction::PayWaterbend {
+                        mana,
+                        x_symbols,
+                        optional: true,
+                        helpers: None,
+                        bind_paid: Some(ok),
+                    },
+                ),
+            ))));
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
         }
         _ => Err(LoweringError::Unsupported("v2:player-pay-cost-unsupported")),
     }
