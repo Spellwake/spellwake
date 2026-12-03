@@ -43,6 +43,7 @@ fn rule(id: u64, action: ZoneActionKind, from: D, to: D, optional: bool) -> Zone
             ZoneReplacementChoice::Mandatory
         },
         from_zone: None,
+        exclude_from_zone: None,
         cast_from_exile: false,
     }
 }

@@ -93,6 +93,7 @@ fn actual_cleanup_discard_does_not_enter_effect_only_replacement_work() {
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::OptionalAffectedPlayer,
         from_zone: None,
+        exclude_from_zone: None,
         cast_from_exile: false,
     });
     cards.push(SeedCard {

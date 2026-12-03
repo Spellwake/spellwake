@@ -65875,3 +65875,543 @@ fn wave_a30_flaming_gambit_optional_redirect_damage_to_own_creature() {
         "Bob's Beast must stay unharmed when redirect is declined"
     );
 }
+
+#[test]
+fn wave_b31_anafenza_non_battlefield_zone_replacement() {
+    let vocab = test_vocab();
+    let anafenza = compile_card(
+        &vocab,
+        "Anafenza, the Foremost",
+        "Legendary Creature — Human Soldier",
+        Some("{W}{B}{G}"),
+        Some(("4", "4")),
+        "Whenever Anafenza attacks, put a +1/+1 counter on another target tapped creature you control.\nIf a nontoken creature an opponent owns would die or a creature card not on the battlefield would be put into an opponent's graveyard, exile that card instead.",
+    );
+    assert_eq!(
+        anafenza.zone_replacements.len(),
+        2,
+        "Anafenza must lower both dies and non-battlefield graveyard replacements"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to target opponent.",
+    );
+    let mind_rot = compile_card(
+        &vocab,
+        "Mind Rot",
+        "Sorcery",
+        Some("{2}{B}"),
+        None,
+        "Target player discards two cards.",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: anafenza,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mind_rot,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 4),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+    );
+
+    // 1. Bob discards a creature card (id 4) and a noncreature card (id 5) from hand.
+    //    Creature card not on battlefield -> EXILED; Instant card -> GRAVEYARD.
+    let mind_rot_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: mind_rot_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Exile,
+        "Opponent's creature card discarded from hand must be exiled by Anafenza"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Opponent's noncreature card discarded from hand must go to graveyard normally"
+    );
+
+    // 2. Bob's nontoken creature on battlefield (id 6) is destroyed -> EXILED.
+    let murder_id = object(&g, 3).id();
+    let bob_bear_id = object(&g, 6).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: murder_id,
+            target: Some(TargetRef::Object(bob_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Exile,
+        "Opponent's nontoken creature dying on battlefield must be exiled by Anafenza"
+    );
+}
+
+#[test]
+fn wave_b31_remove_enchantments_attached_host_filter() {
+    let vocab = test_vocab();
+    let remove_ench = compile_card(
+        &vocab,
+        "Remove Enchantments",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Return to your hand all enchantments you both own and control, all Auras you own attached to permanents you control, and all Auras you own attached to attacking creatures your opponents control. Then destroy all other enchantments you control, all other Auras attached to permanents you control, and all other Auras attached to attacking creatures your opponents control.",
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let ench = compile_card(
+        &vocab,
+        "Test Enchantment",
+        "Enchantment",
+        Some("{W}"),
+        None,
+        "",
+    );
+    let aura = compile_card(
+        &vocab,
+        "Test Aura",
+        "Enchantment — Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +1/+1.",
+    );
+    let plains = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: remove_ench,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: plains.clone(),
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: plains,
+            },
+            // Alice's own enchantment (own + control) -> returned to Alice's hand
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ench,
+            },
+            // Bob's attacking creature
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            // Bob's non-attacking creature
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            // Aura owned by Alice, cast onto Bob's attacking creature -> returned to Alice's hand
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: aura.clone(),
+            },
+            // Aura owned by Bob, cast onto Bob's attacking creature -> destroyed
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: aura.clone(),
+            },
+            // Aura owned by Bob, cast onto Bob's non-attacking creature -> stays
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: aura,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4), (BOB, ManaType::White, 4)],
+    );
+
+    // Alice attaches Aura (id 5) onto Bob's creature (id 3).
+    let bob_attacker_id = object(&g, 3).id();
+    let bob_idle_id = object(&g, 4).id();
+    let aura_alice_id = object(&g, 5).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: aura_alice_id,
+            target: Some(TargetRef::Object(bob_attacker_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Advance to Bob's PrecombatMain so Bob can cast his Auras and attack with id 3.
+    while g.execution().window().active_player() != BOB
+        || g.turn().expect("turn").position().step != Step::PrecombatMain
+    {
+        if g.pending_decision().is_some() {
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g = pass(&g);
+        }
+    }
+    // Tap Bob's two Plains for {W}{W}.
+    for land_card in [9, 10] {
+        let land_id = object(&g, land_card).id();
+        let ab = spellwake_engine::mana::ManaAbilityRef::BasicLand(
+            spellwake_engine::land::BasicLandType::Plains,
+        );
+        g = advance(
+            &g,
+            BOB,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: ab,
+            },
+        )
+        .into_state();
+    }
+    let aura_bob_atk_id = object(&g, 6).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: aura_bob_atk_id,
+            target: Some(TargetRef::Object(bob_attacker_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let aura_bob_idle_id = object(&g, 7).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: aura_bob_idle_id,
+            target: Some(TargetRef::Object(bob_idle_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Move to Bob's DeclareAttackers and attack with id 3 only.
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = pass(&g);
+    }
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bob_attacker_id,
+            defender: ALICE,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Bob passes priority to Alice during Declare Attackers.
+    g = pass(&g);
+
+    // Alice taps her Plains for {W} and casts Remove Enchantments!
+    let alice_plains_id = object(&g, 8).id();
+    let alice_plains_ab = spellwake_engine::mana::ManaAbilityRef::BasicLand(
+        spellwake_engine::land::BasicLandType::Plains,
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: alice_plains_id,
+            ability: alice_plains_ab,
+        },
+    )
+    .into_state();
+    let rem_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: rem_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Enchantment Alice owns and controls must return to Alice's hand"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Hand(ALICE),
+        "Aura Alice owns attached to Bob's attacking creature must return to Alice's hand"
+    );
+    assert_eq!(
+        object(&g, 6).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Opponent's Aura attached to Bob's attacking creature must be destroyed"
+    );
+    assert_eq!(
+        object(&g, 7).zone(),
+        ObjectZone::Battlefield,
+        "Opponent's Aura attached to Bob's non-attacking creature must remain on the battlefield"
+    );
+}
+
+#[test]
+fn wave_b31_flaming_gambit_optional_damage_redirect() {
+    let vocab = test_vocab();
+    let gambit = compile_card(
+        &vocab,
+        "Flaming Gambit",
+        "Instant",
+        Some("{X}{R}"),
+        None,
+        "Flaming Gambit deals X damage to target player or planeswalker. That player or that planeswalker's controller may choose a creature they control and have Flaming Gambit deal that damage to it instead.\nFlashback {X}{R}{R}",
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Case 1: Bob accepts redirect onto his Bear -> Bear dies, Bob stays at 20 life.
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gambit.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 3)],
+    );
+    let gambit_id = object(&g, 1).id();
+    let bob_bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: gambit_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 3), (ManaType::Red, 1)]),
+                chosen_x: Some(3.into()),
+                slot_targets: vec![vec![TargetRef::Player(BOB)]],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_some(),
+        "Flaming Gambit must prompt targeted player to optionally redirect damage to a creature"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bob_bear_id])),
+    );
+    assert_eq!(
+        life(&g, BOB),
+        20.into(),
+        "Bob must take 0 damage when redirecting to his Bear"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's 2/2 Bear must die from redirected 3 damage"
+    );
+
+    // Case 2: Bob declines redirect -> Bear lives, Bob takes 3 damage (20 -> 17).
+    let mut g2 = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gambit,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (ALICE, ManaType::Colourless, 3)],
+    );
+    let gambit_id2 = object(&g2, 1).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: gambit_id2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 3), (ManaType::Red, 1)]),
+                chosen_x: Some(3.into()),
+                slot_targets: vec![vec![TargetRef::Player(BOB)]],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    assert!(g2.pending_decision().is_some());
+    g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![])),
+    );
+    assert_eq!(
+        life(&g2, BOB),
+        17.into(),
+        "Bob must take 3 damage when declining redirect"
+    );
+    assert_eq!(
+        object(&g2, 2).zone(),
+        ObjectZone::Battlefield,
+        "Bob's Bear must remain undamaged on the battlefield"
+    );
+}

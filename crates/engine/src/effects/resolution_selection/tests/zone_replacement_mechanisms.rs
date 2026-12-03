@@ -103,6 +103,7 @@ fn rule(number: u64, from: Destination, to: Destination, optional: bool) -> Zone
             ZoneReplacementChoice::Mandatory
         },
         from_zone: None,
+        exclude_from_zone: None,
         cast_from_exile: false,
     }
 }

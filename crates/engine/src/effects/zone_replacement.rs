@@ -867,30 +867,29 @@ impl ZoneReplacementBatch {
             }
         }
         let definition = &source.definition;
-        let from_zone_ok = match definition.from_zone {
-            None => true,
-            Some(crate::program::SourceZoneKind::Battlefield) => {
+        let matches_zone_kind = |kind: crate::program::SourceZoneKind| match kind {
+            crate::program::SourceZoneKind::Battlefield => {
                 candidate.before.zone() == ObjectZone::Battlefield
             }
-            Some(crate::program::SourceZoneKind::Graveyard) => {
+            crate::program::SourceZoneKind::Graveyard => {
                 matches!(candidate.before.zone(), ObjectZone::Graveyard(_))
             }
-            Some(crate::program::SourceZoneKind::Hand) => {
+            crate::program::SourceZoneKind::Hand => {
                 matches!(candidate.before.zone(), ObjectZone::Hand(_))
             }
-            Some(crate::program::SourceZoneKind::Exile) => {
-                candidate.before.zone() == ObjectZone::Exile
-            }
-            Some(crate::program::SourceZoneKind::Command) => {
+            crate::program::SourceZoneKind::Exile => candidate.before.zone() == ObjectZone::Exile,
+            crate::program::SourceZoneKind::Command => {
                 candidate.before.zone() == ObjectZone::Command
             }
-            Some(crate::program::SourceZoneKind::Stack) => {
-                candidate.before.zone() == ObjectZone::Stack
-            }
-            Some(crate::program::SourceZoneKind::Library) => {
+            crate::program::SourceZoneKind::Stack => candidate.before.zone() == ObjectZone::Stack,
+            crate::program::SourceZoneKind::Library => {
                 matches!(candidate.before.zone(), ObjectZone::Library(_))
             }
         };
+        let from_zone_ok = definition.from_zone.is_none_or(matches_zone_kind)
+            && definition
+                .exclude_from_zone
+                .is_none_or(|excluded| !matches_zone_kind(excluded));
         let cast_from_exile = self
             .cast_from_exile_objects
             .contains(&candidate.before.id());
@@ -1372,6 +1371,7 @@ impl EffectWindow {
                     replace_with: PublicZoneDestination::Exile,
                     choice: ZoneReplacementChoice::Mandatory,
                     from_zone: None,
+                    exclude_from_zone: None,
                     cast_from_exile: false,
                 };
                 sources.insert(
@@ -1451,6 +1451,7 @@ impl EffectWindow {
                         replace_with: PublicZoneDestination::Exile,
                         choice: ZoneReplacementChoice::Mandatory,
                         from_zone: None,
+                        exclude_from_zone: None,
                         cast_from_exile: false,
                     };
                     if sources
@@ -1489,6 +1490,7 @@ impl EffectWindow {
                         subject: ZoneReplacementSubject::SourceSelf,
                         choice: ZoneReplacementChoice::Mandatory,
                         from_zone: None,
+                        exclude_from_zone: None,
                         cast_from_exile: false,
                     };
                     sources.insert(
@@ -1524,6 +1526,7 @@ impl EffectWindow {
                     subject: ZoneReplacementSubject::SourceSelf,
                     choice: ZoneReplacementChoice::Mandatory,
                     from_zone: None,
+                    exclude_from_zone: None,
                     cast_from_exile: false,
                 };
                 sources.insert(
@@ -1559,6 +1562,7 @@ impl EffectWindow {
                     subject: ZoneReplacementSubject::SourceSelf,
                     choice: ZoneReplacementChoice::Mandatory,
                     from_zone: None,
+                    exclude_from_zone: None,
                     cast_from_exile: false,
                 };
                 sources.insert(
@@ -1658,6 +1662,7 @@ impl EffectWindow {
                             subject: ZoneReplacementSubject::SourceSelf,
                             choice: ZoneReplacementChoice::Mandatory,
                             from_zone: None,
+                            exclude_from_zone: None,
                             cast_from_exile: false,
                         };
                         sources.insert(
@@ -1746,6 +1751,7 @@ impl EffectWindow {
                         subject: ZoneReplacementSubject::SourceSelf,
                         choice: ZoneReplacementChoice::Mandatory,
                         from_zone: None,
+                        exclude_from_zone: None,
                         cast_from_exile: false,
                     };
                     sources.insert(
@@ -1778,6 +1784,7 @@ impl EffectWindow {
                     replace_with: PublicZoneDestination::Exile,
                     choice: ZoneReplacementChoice::Mandatory,
                     from_zone: None,
+                    exclude_from_zone: None,
                     cast_from_exile: false,
                 };
                 sources.insert(
@@ -1824,6 +1831,7 @@ impl EffectWindow {
                             replace_with: PublicZoneDestination::Exile,
                             choice: ZoneReplacementChoice::Mandatory,
                             from_zone: None,
+                            exclude_from_zone: None,
                             cast_from_exile: false,
                         };
                         sources.insert(
@@ -1863,6 +1871,7 @@ impl EffectWindow {
                     replace_with: PublicZoneDestination::Exile,
                     choice: ZoneReplacementChoice::Mandatory,
                     from_zone: None,
+                    exclude_from_zone: None,
                     cast_from_exile: false,
                 };
                 sources.insert(
@@ -2371,6 +2380,7 @@ impl EffectWindow {
                         replace_with: PublicZoneDestination::Command,
                         choice: ZoneReplacementChoice::OptionalAffectedPlayer,
                         from_zone: None,
+                        exclude_from_zone: None,
                         cast_from_exile: false,
                     };
                     sources.insert(

@@ -13713,6 +13713,27 @@ impl EffectWindow {
                 return false;
             }
         }
+        if let Some(host_filter) = clause.attached_host {
+            let host_clause = host_filter.to_clause();
+            let attached_ok = matches!(
+                p.attached_to,
+                Some(TargetRef::Object(host))
+                    if evaluated.get(host).is_some_and(|h| {
+                        h.zone == ObjectZone::Battlefield
+                            && self.matches_object_clause_with_source(
+                                host_clause,
+                                h,
+                                controller,
+                                source,
+                                excluded_subtypes,
+                                evaluated,
+                            )
+                    })
+            );
+            if !attached_ok {
+                return false;
+            }
+        }
         if clause
             .flags
             .contains(ObjectFilterFlags::HAS_AT_LEAST_ONE_TARGET)

@@ -500,13 +500,13 @@ mod value_expr;
 use control::FlowFacts;
 pub use control::{Comparison, ResolutionCondition};
 pub use object_filter::{
-    BoundObjectRelation, CardTypeMask, ColorMask, CombatFilter, ControllerFilter,
-    DynamicBoundValue, DynamicStatAnchor, DynamicStatBound, EffectSubject, ExactNameKey,
-    FilterStatKind, GraveyardPositionFilter, KeywordTag, ManaValueFilter, ObjectClause,
-    ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation, ObjectRelationPredicate,
-    ObjectTurnHistory, PowerFilter, RelationReference, SharedObjectProperty, SingleSubtype,
-    SourceRelation, SpellTargetRequirement, StickerKindFilter, SubtypeFilter, SubtypeList,
-    SupertypeMask, ToughnessFilter,
+    AttachedHostFilter, BoundObjectRelation, CardTypeMask, ColorMask, CombatFilter,
+    ControllerFilter, DynamicBoundValue, DynamicStatAnchor, DynamicStatBound, EffectSubject,
+    ExactNameKey, FilterStatKind, GraveyardPositionFilter, KeywordTag, ManaValueFilter,
+    ObjectClause, ObjectColorFilter, ObjectFilter, ObjectFilterFlags, ObjectRelation,
+    ObjectRelationPredicate, ObjectTurnHistory, PowerFilter, RelationReference,
+    SharedObjectProperty, SingleSubtype, SourceRelation, SpellTargetRequirement, StickerKindFilter,
+    SubtypeFilter, SubtypeList, SupertypeMask, ToughnessFilter,
 };
 pub use spell_filter::{
     SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetObjectFilter, SpellTargetShape,

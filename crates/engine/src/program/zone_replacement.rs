@@ -181,6 +181,8 @@ pub struct ZoneReplacementAbility {
     pub choice: ZoneReplacementChoice,
     /// Optional origin zone restriction (e.g. "from anywhere" = `None`, "from exile" = `Some(Exile)`).
     pub from_zone: Option<crate::program::SourceZoneKind>,
+    /// Optional excluded origin zone (e.g. "not on the battlefield" = `Some(Battlefield)`).
+    pub exclude_from_zone: Option<crate::program::SourceZoneKind>,
     /// When true, applies specifically to spells cast from exile.
     pub cast_from_exile: bool,
 }

@@ -804,6 +804,7 @@ pub(crate) fn lower_temporary_replacement(
                     replace_with: PublicZoneDestination::Library,
                     choice: ZoneReplacementChoice::Mandatory,
                     from_zone: None,
+                    exclude_from_zone: None,
                     cast_from_exile: false,
                 };
                 acc.push(Instruction::ApplyContinuous(Box::new(
@@ -1132,6 +1133,7 @@ pub(crate) fn lower_temporary_replacement(
                 replace_with: PublicZoneDestination::Library,
                 choice: ZoneReplacementChoice::Mandatory,
                 from_zone: Some(spellwake_engine::program::SourceZoneKind::Exile),
+                exclude_from_zone: None,
                 cast_from_exile: true,
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
@@ -1163,6 +1165,7 @@ pub(crate) fn lower_temporary_replacement(
                 replace_with: PublicZoneDestination::Hand,
                 choice: ZoneReplacementChoice::Mandatory,
                 from_zone: Some(spellwake_engine::program::SourceZoneKind::Stack),
+                exclude_from_zone: None,
                 cast_from_exile: false,
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
@@ -3315,6 +3318,7 @@ fn build_damaged_by_source_dies_exile(ctx: &mut LowerCtx<'_>) -> ZoneReplacement
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::Mandatory,
         from_zone: None,
+        exclude_from_zone: None,
         cast_from_exile: false,
     }
 }
@@ -6519,6 +6523,7 @@ fn lower_replacement_rule_kind(
                 replace_with: PublicZoneDestination::Exile,
                 choice: ZoneReplacementChoice::Mandatory,
                 from_zone: None,
+                exclude_from_zone: None,
                 cast_from_exile: false,
             });
             program.zone_replacements.push(ZoneReplacementAbility {
@@ -6532,6 +6537,7 @@ fn lower_replacement_rule_kind(
                 replace_with: PublicZoneDestination::Exile,
                 choice: ZoneReplacementChoice::Mandatory,
                 from_zone: None,
+                exclude_from_zone: None,
                 cast_from_exile: false,
             });
             program.zone_replacements.push(ZoneReplacementAbility {
@@ -6545,6 +6551,7 @@ fn lower_replacement_rule_kind(
                 replace_with: PublicZoneDestination::Exile,
                 choice: ZoneReplacementChoice::Mandatory,
                 from_zone: None,
+                exclude_from_zone: None,
                 cast_from_exile: false,
             });
             Ok(())
@@ -6932,6 +6939,7 @@ fn try_lower_not_cast_enters_zone_replacement(
             replace_with,
             choice,
             from_zone: None,
+            exclude_from_zone: None,
             cast_from_exile: false,
         },
         extra,
@@ -8484,7 +8492,8 @@ fn try_lower_zone_replacement(
     if instead.is_empty() {
         return Ok(None);
     }
-    let (subject_ir, orig_dest, actions, objects) = match event {
+    let mut exclude_from_zone: Option<spellwake_engine::program::SourceZoneKind> = None;
+    let (subject_ir, orig_dest, actions, mut objects) = match event {
         v2::TriggerEvent::Dies { subject } => (
             subject,
             PublicZoneDestination::Graveyard,
@@ -8498,15 +8507,31 @@ fn try_lower_zone_replacement(
         ),
         v2::TriggerEvent::ZoneChange {
             from: None,
-            exclude_from: None,
+            exclude_from,
             to: Some(v2::ZoneKind::Graveyard),
             subject,
-        } => (
-            subject,
-            PublicZoneDestination::Graveyard,
-            ZoneActionPredicate::Any,
-            ZoneObjectKind::Either,
-        ),
+        } => {
+            if let Some(excl) = exclude_from {
+                exclude_from_zone = Some(match excl {
+                    v2::ZoneKind::Battlefield => {
+                        spellwake_engine::program::SourceZoneKind::Battlefield
+                    }
+                    v2::ZoneKind::Graveyard => spellwake_engine::program::SourceZoneKind::Graveyard,
+                    v2::ZoneKind::Hand => spellwake_engine::program::SourceZoneKind::Hand,
+                    v2::ZoneKind::Exile => spellwake_engine::program::SourceZoneKind::Exile,
+                    v2::ZoneKind::CommandZone => spellwake_engine::program::SourceZoneKind::Command,
+                    v2::ZoneKind::Stack => spellwake_engine::program::SourceZoneKind::Stack,
+                    v2::ZoneKind::Library => spellwake_engine::program::SourceZoneKind::Library,
+                    _ => return Ok(None),
+                });
+            }
+            (
+                subject,
+                PublicZoneDestination::Graveyard,
+                ZoneActionPredicate::Any,
+                ZoneObjectKind::Either,
+            )
+        }
         v2::TriggerEvent::ZoneChange {
             from: Some(v2::ZoneKind::Battlefield),
             exclude_from: None,
@@ -8681,7 +8706,7 @@ fn try_lower_zone_replacement(
             {
                 ZoneReplacementSubject::DamagedBySourceThisTurn
             } else {
-                let cleaned_f = if orig_dest == PublicZoneDestination::Graveyard
+                let mut cleaned_f = if orig_dest == PublicZoneDestination::Graveyard
                     && actions == ZoneActionPredicate::Any
                     && objects == ZoneObjectKind::Either
                 {
@@ -8689,6 +8714,19 @@ fn try_lower_zone_replacement(
                 } else {
                     None
                 };
+                let base_f = cleaned_f.as_ref().unwrap_or(f);
+                if base_f.flags.contains(v2::FilterFlags::NOT_ON_BATTLEFIELD)
+                    && exclude_from_zone.is_none()
+                {
+                    let mut stripped = base_f.clone();
+                    stripped.flags.0 &= !v2::FilterFlags::NOT_ON_BATTLEFIELD.0;
+                    exclude_from_zone =
+                        Some(spellwake_engine::program::SourceZoneKind::Battlefield);
+                    if stripped.any_card && !stripped.any_permanent && !stripped.any_spell {
+                        objects = ZoneObjectKind::Card;
+                    }
+                    cleaned_f = Some(stripped);
+                }
                 let ef = lower_object_filter(cleaned_f.as_ref().unwrap_or(f), ctx)?;
                 ZoneReplacementSubject::Matching {
                     filter: Box::new(ef),
@@ -8828,6 +8866,7 @@ fn try_lower_zone_replacement(
             replace_with,
             choice,
             from_zone: None,
+            exclude_from_zone,
             cast_from_exile: false,
         },
         extra,
@@ -10128,6 +10167,7 @@ fn build_damaged_by_matching_dies_exile(
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::Mandatory,
         from_zone: None,
+        exclude_from_zone: None,
         cast_from_exile: false,
     })
 }

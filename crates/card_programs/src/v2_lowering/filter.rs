@@ -2838,6 +2838,13 @@ fn apply_predicates_to_clause(
                         clause.flags = clause
                             .flags
                             .union(ObjectFilterFlags::ATTACHED_TO_ANY_PERMANENT);
+                    } else if clause.attached_host.is_none()
+                        && let Ok(EngineObjectFilter::Clause(host_clause)) =
+                            lower_object_filter(flt, ctx)
+                        && let Some(host_filter) =
+                            spellwake_engine::program::AttachedHostFilter::from_clause(host_clause)
+                    {
+                        clause.attached_host = Some(host_filter);
                     } else {
                         return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
                     }

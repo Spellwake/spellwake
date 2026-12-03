@@ -7634,6 +7634,7 @@ impl ZoneReplacementWire {
                 _ => return Err("unknown zone choice".into()),
             },
             from_zone: None,
+            exclude_from_zone: None,
             cast_from_exile: false,
         })
     }
