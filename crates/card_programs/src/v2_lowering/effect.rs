@@ -3195,13 +3195,9 @@ pub(crate) fn lower_effects_into(
             )
             && let Some(spell_slot) = try_lower_spell_permanent_exchange_control(subject, acc, ctx)?
         {
-            acc.push(Instruction::StackOp(Box::new(StackOpSpec {
-                target: StackTargetSelector::Bound(spell_slot),
-                op: StackOpKind::Retarget {
-                    single_target_only: false,
-                    new_target: None,
-                },
-            })));
+            acc.push(Instruction::StackOp(Box::new(StackOpSpec::retarget_bound(
+                spell_slot,
+            ))));
             i += 2;
             continue;
         }

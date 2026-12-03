@@ -19573,7 +19573,23 @@ fn lower_temp_zone_cast_permission(
             let Some(zr) = zone else {
                 return Err(LoweringError::Unsupported("v2:temp-zone-cast-missing-zone"));
             };
-            let src_zone = lower_source_zone_filter(*zr)?;
+            let resolved_zr = if zr.owner == v2::ZoneOwner::ThatPlayer
+                && !ctx.in_loop_player
+                && (matches!(
+                    ctx.bindings.that_player_selector,
+                    Some(spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::TargetPlayer
+                    ))
+                ) || (acc.target_set && matches!(acc.target, BodyTarget::Player { .. })))
+            {
+                v2::ZoneRef {
+                    zone: zr.zone,
+                    owner: v2::ZoneOwner::TargetPlayer,
+                }
+            } else {
+                *zr
+            };
+            let src_zone = lower_source_zone_filter(resolved_zr)?;
             let ef = if *lands && !*spells {
                 match filter {
                     Some(f) => {

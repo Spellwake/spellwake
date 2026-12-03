@@ -307,6 +307,7 @@ impl EffectWindow {
                     StackOpKind::Retarget {
                         single_target_only,
                         new_target,
+                        ..
                     } => {
                         let original = match spec.target {
                             crate::toolbox::StackTargetSelector::Bound(binding) => self

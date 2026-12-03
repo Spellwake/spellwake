@@ -11832,6 +11832,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                     SearchCount::UpTo(n) => json!({"tag":"UpTo","count":n}),
                     SearchCount::UpToExpr(expr) => json!({"tag":"UpToExpr","expr":instruction_amount(expr)}),
                     SearchCount::Exact(n) => json!({"tag":"Exact","count":n.get()}),
+                    SearchCount::ExactExpr(expr) => json!({"tag":"ExactExpr","expr":instruction_amount(expr)}),
                     SearchCount::UpToPlayersWithMoreLands => {
                         json!({"tag":"UpToPlayersWithMoreLands"})
                     }

@@ -37,6 +37,7 @@ impl EffectWindow {
                 StackOpKind::Retarget {
                     single_target_only,
                     new_target: Some(query),
+                    ..
                 },
             ) if !matches!(query.as_ref(), crate::toolbox::ObjectQuery::ZoneScan { .. }) => {
                 let target_id = self
@@ -221,6 +222,7 @@ impl EffectWindow {
                 StackOpKind::Retarget {
                     single_target_only,
                     new_target,
+                    ..
                 },
             ) => {
                 let source_obj = match entry.kind() {

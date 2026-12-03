@@ -1400,6 +1400,10 @@ impl EffectWindow {
                     Instruction::StackOp(spec) => spec.interactive_retarget_filter(),
                     _ => None,
                 };
+                let player_only = match &instruction {
+                    Instruction::StackOp(spec) => spec.interactive_retarget_player_only(),
+                    _ => false,
+                };
                 let selected = if is_copy_ability {
                     let source =
                         next.capture_ability(bound.original, &next.evaluated_characteristics()?)?;
@@ -1411,6 +1415,7 @@ impl EffectWindow {
                         choice,
                         is_change_only,
                         required_filter,
+                        player_only,
                     )?
                 } else {
                     let source = next.capture_copy_source(bound.original, 0.into())?;

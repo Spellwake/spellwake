@@ -1140,6 +1140,9 @@ pub enum SearchCount {
     UpToExpr(Box<ValueExpr>),
     /// Unrestricted required search: find exactly `n` cards (or the whole library if smaller).
     Exact(std::num::NonZeroU8),
+    /// Unrestricted required search: find exactly a dynamically evaluated number of cards
+    /// (or the whole library if smaller; CR 701.19b).
+    ExactExpr(Box<ValueExpr>),
     /// Find up to the number of players controlling more lands than the searcher.
     UpToPlayersWithMoreLands,
 }
@@ -1496,7 +1499,10 @@ impl LibrarySearch {
     /// Whether finding a card is mandatory when the library is nonempty.
     #[must_use]
     pub fn is_required(&self) -> bool {
-        matches!(self.count, SearchCount::Exact(_))
+        matches!(
+            self.count,
+            SearchCount::Exact(_) | SearchCount::ExactExpr(_)
+        )
     }
 
     /// Whether this search uses the multi-card battlefield batch reply.
@@ -1505,7 +1511,10 @@ impl LibrarySearch {
         matches!(self.destination, SearchDestination::Battlefield { .. })
             && (matches!(self.count, SearchCount::UpTo(n) if n > 1)
                 || matches!(self.count, SearchCount::Exact(n) if n.get() > 1)
-                || matches!(self.count, SearchCount::UpToExpr(_))
+                || matches!(
+                    self.count,
+                    SearchCount::UpToExpr(_) | SearchCount::ExactExpr(_)
+                )
                 || self.conjunctive_slots.len() > 1)
     }
 
@@ -1515,7 +1524,10 @@ impl LibrarySearch {
         matches!(self.destination, SearchDestination::Exile { .. })
             && (matches!(self.count, SearchCount::UpTo(n) if n > 1)
                 || matches!(self.count, SearchCount::Exact(n) if n.get() > 1)
-                || matches!(self.count, SearchCount::UpToExpr(_))
+                || matches!(
+                    self.count,
+                    SearchCount::UpToExpr(_) | SearchCount::ExactExpr(_)
+                )
                 || self.conjunctive_slots.len() > 1)
     }
 
@@ -3540,7 +3552,10 @@ impl Instruction {
                     SearchSource::MultiZone { owner, .. } if is_target_player(owner)
                 ) || filter.curse_host() == Some(AuraSearchHost::TargetPlayer)
                     || is_target_player(filter.searcher)
-                    || matches!(&filter.count, SearchCount::UpToExpr(e) if e.uses_target())
+                    || matches!(
+                        &filter.count,
+                        SearchCount::UpToExpr(e) | SearchCount::ExactExpr(e) if e.uses_target()
+                    )
                     || matcher_uses_target(&filter.matcher)
                     || filter.conjunctive_slots.iter().any(matcher_uses_target)
             }

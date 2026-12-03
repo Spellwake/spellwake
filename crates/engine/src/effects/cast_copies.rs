@@ -606,6 +606,7 @@ impl EffectWindow {
         choice: CopyTargetChoice,
         mandatory: bool,
         required_filter: Option<crate::program::ObjectFilter>,
+        player_only: bool,
     ) -> Result<Option<Vec<TargetChoice>>, EffectError> {
         let resolving_controller = self
             .window
@@ -646,6 +647,9 @@ impl EffectWindow {
                     if !matches_filter {
                         return Err(EffectError::IllegalTarget);
                     }
+                }
+                if player_only && !matches!(target, TargetRef::Player(_)) {
+                    return Err(EffectError::IllegalTarget);
                 }
                 let source = self.spell_or_ability_source(entry, &evaluated);
                 let primary = if current.clause == TargetClauseId(1)
