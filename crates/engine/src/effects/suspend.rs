@@ -813,6 +813,7 @@ impl EffectWindow {
                 names: Some(&current_spell.current_names),
                 related_player: None,
             };
+            let empty_kicker_counts = BTreeMap::new();
             let domains = self.multi_target_slot_domains(
                 multi_spec,
                 caster,
@@ -820,6 +821,7 @@ impl EffectWindow {
                 &protection,
                 None,
                 0,
+                &empty_kicker_counts,
                 &evaluated,
                 None,
             )?;

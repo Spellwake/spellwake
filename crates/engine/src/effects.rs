@@ -11114,6 +11114,11 @@ impl EffectWindow {
         {
             return false;
         }
+        if clause.flags.contains(ObjectFilterFlags::WARPED)
+            && !(p.zone == ObjectZone::Exile && self.warped.contains_key(&p.object))
+        {
+            return false;
+        }
         if clause.flags.contains(ObjectFilterFlags::WITHOUT_COUNTERS)
             && self
                 .characteristics

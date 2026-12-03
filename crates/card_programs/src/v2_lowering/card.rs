@@ -918,6 +918,7 @@ fn populate_entry_choice_labels(replacements: &[v2::Replacement], ctx: &mut Lowe
 
 fn populate_kicker_costs(
     keywords: &[v2::KeywordSpec],
+    statics: &[v2::StaticAbility],
     is_spell: bool,
     program: &Program,
     ctx: &mut LowerCtx<'_>,
@@ -953,6 +954,40 @@ fn populate_kicker_costs(
                 ctx.kicker_costs.push(v2::Cost::TapSelf);
             }
             _ => {}
+        }
+    }
+    for st in statics {
+        if let v2::StaticAbility::AdditionalCost {
+            costs,
+            optional: true,
+            spell_filter: None,
+        } = st
+            && !costs.is_empty()
+            && matches!(
+                costs.last(),
+                Some(v2::Cost::PayCostAnyNumberOfTimes(inner))
+                    if matches!(inner.as_ref(), v2::Cost::Mana(_))
+            )
+            && costs.iter().all(|c| {
+                matches!(c, v2::Cost::Mana(_))
+                    || matches!(
+                        c,
+                        v2::Cost::PayCostAnyNumberOfTimes(inner)
+                            if matches!(inner.as_ref(), v2::Cost::Mana(_))
+                    )
+            })
+        {
+            for c in costs {
+                match c {
+                    v2::Cost::Mana(mc) => ctx.kicker_costs.push(v2::Cost::Mana(mc.clone())),
+                    v2::Cost::PayCostAnyNumberOfTimes(inner) => {
+                        if let v2::Cost::Mana(mc) = inner.as_ref() {
+                            ctx.kicker_costs.push(v2::Cost::Mana(mc.clone()));
+                        }
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 }
@@ -2486,7 +2521,13 @@ fn lower_face_v2_inner(
         && compiled.replacements.is_empty();
     ctx.link_exiles_to_source = face_reads_exiled_with_self(compiled);
     let is_spell = matches!(program.kind, ProgramKind::Spell(_));
-    populate_kicker_costs(&compiled.keywords, is_spell, &program, &mut ctx);
+    populate_kicker_costs(
+        &compiled.keywords,
+        &compiled.statics,
+        is_spell,
+        &program,
+        &mut ctx,
+    );
     populate_entry_choice_labels(&compiled.replacements, &mut ctx);
 
     // Wire Siege defeated trigger (exile defeated Siege, then cast transformed).

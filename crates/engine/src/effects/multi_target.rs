@@ -196,6 +196,7 @@ impl EffectWindow {
         actor: SeatId,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
         is_min: bool,
     ) -> Result<usize, EffectError> {
         Ok(match bound {
@@ -203,7 +204,13 @@ impl EffectWindow {
             TargetBound::ChosenX => chosen_x.and_then(RulesInteger::to_usize).unwrap_or(0),
             TargetBound::KickerCount { base } => usize::from(*base).saturating_add(kicker_count),
             TargetBound::Dynamic(expr) => {
-                let val = self.eval_announcement_value_expr(expr, actor, chosen_x, kicker_count)?;
+                let val = self.eval_announcement_value_expr(
+                    expr,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?;
                 val.max(0.into()).to_usize().unwrap_or(0)
             }
             TargetBound::AnyNumber => {
@@ -222,6 +229,7 @@ impl EffectWindow {
         actor: SeatId,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
     ) -> Result<RulesInteger, EffectError> {
         use crate::program::{EventValueKind, ValueExpr};
         match expr {
@@ -229,15 +237,33 @@ impl EffectWindow {
             ValueExpr::EventValue(EventValueKind::ChosenX) => {
                 Ok(chosen_x.cloned().unwrap_or_else(|| 0.into()))
             }
-            ValueExpr::EventValue(EventValueKind::KickerCount(_)) => Ok(RulesInteger::from(
-                i64::try_from(kicker_count).unwrap_or(i64::MAX),
-            )),
+            ValueExpr::EventValue(EventValueKind::KickerCount(idx)) => {
+                let fallback = if *idx == 0 && kicker_counts.is_empty() {
+                    kicker_count
+                } else {
+                    0
+                };
+                let count = kicker_counts.get(idx).copied().unwrap_or(fallback);
+                Ok(RulesInteger::from(i64::try_from(count).unwrap_or(i64::MAX)))
+            }
             ValueExpr::Add(a, b) => Ok(self
-                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count)?
-                .plus(&self.eval_announcement_value_expr(b, actor, chosen_x, kicker_count)?)),
+                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count, kicker_counts)?
+                .plus(&self.eval_announcement_value_expr(
+                    b,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?)),
             ValueExpr::Sub(a, b) => Ok(self
-                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count)?
-                .minus(&self.eval_announcement_value_expr(b, actor, chosen_x, kicker_count)?)),
+                .eval_announcement_value_expr(a, actor, chosen_x, kicker_count, kicker_counts)?
+                .minus(&self.eval_announcement_value_expr(
+                    b,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?)),
             ValueExpr::Conditional {
                 left,
                 comparison,
@@ -245,14 +271,37 @@ impl EffectWindow {
                 then_value,
                 else_value,
             } => {
-                let lhs = self.eval_announcement_value_expr(left, actor, chosen_x, kicker_count)?;
-                let rhs =
-                    self.eval_announcement_value_expr(right, actor, chosen_x, kicker_count)?;
+                let lhs = self.eval_announcement_value_expr(
+                    left,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?;
+                let rhs = self.eval_announcement_value_expr(
+                    right,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?;
                 let cond = comparison.evaluate(&lhs, &rhs);
                 if cond {
-                    self.eval_announcement_value_expr(then_value, actor, chosen_x, kicker_count)
+                    self.eval_announcement_value_expr(
+                        then_value,
+                        actor,
+                        chosen_x,
+                        kicker_count,
+                        kicker_counts,
+                    )
                 } else {
-                    self.eval_announcement_value_expr(else_value, actor, chosen_x, kicker_count)
+                    self.eval_announcement_value_expr(
+                        else_value,
+                        actor,
+                        chosen_x,
+                        kicker_count,
+                        kicker_counts,
+                    )
                 }
             }
             _ => self.resolve_value_expr(actor, expr),
@@ -267,20 +316,34 @@ impl EffectWindow {
         actor: SeatId,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
     ) -> Result<Vec<ExpandedSlotClause>, EffectError> {
         let mut clauses = Vec::new();
         let mut next_clause_id: u32 = 0;
         for (slot_idx, slot) in spec.slots.iter().enumerate() {
             let spec_slot_index =
                 u8::try_from(slot_idx).map_err(|_| EffectError::InconsistentProgram)?;
-            let min = self.eval_target_bound(&slot.min, actor, chosen_x, kicker_count, true)?;
+            let min = self.eval_target_bound(
+                &slot.min,
+                actor,
+                chosen_x,
+                kicker_count,
+                kicker_counts,
+                true,
+            )?;
             let effective_max_bound = if kicker_count > 0 {
                 slot.kicker_widened_max.as_ref().unwrap_or(&slot.max)
             } else {
                 &slot.max
             };
-            let max =
-                self.eval_target_bound(effective_max_bound, actor, chosen_x, kicker_count, false)?;
+            let max = self.eval_target_bound(
+                effective_max_bound,
+                actor,
+                chosen_x,
+                kicker_count,
+                kicker_counts,
+                false,
+            )?;
             let mut effective_kind = if kicker_count > 0 {
                 slot.kicker_widened_kind
                     .as_deref()
@@ -1030,7 +1093,13 @@ impl EffectWindow {
         for constraint in constraints {
             match constraint {
                 TargetRelationConstraint::MaxTotalPower(expr) => {
-                    let limit = self.eval_announcement_value_expr(expr, actor, chosen_x, 0)?;
+                    let limit = self.eval_announcement_value_expr(
+                        expr,
+                        actor,
+                        chosen_x,
+                        0,
+                        &BTreeMap::new(),
+                    )?;
                     let mut total: RulesInteger = 0.into();
                     for &t in targets {
                         if let Some(power) = Self::target_power_live(t, evaluated) {
@@ -1042,7 +1111,13 @@ impl EffectWindow {
                     }
                 }
                 TargetRelationConstraint::MinTotalPower(expr) => {
-                    let limit = self.eval_announcement_value_expr(expr, actor, chosen_x, 0)?;
+                    let limit = self.eval_announcement_value_expr(
+                        expr,
+                        actor,
+                        chosen_x,
+                        0,
+                        &BTreeMap::new(),
+                    )?;
                     let mut total: RulesInteger = 0.into();
                     for &t in targets {
                         if let Some(power) = Self::target_power_live(t, evaluated) {
@@ -1428,13 +1503,15 @@ impl EffectWindow {
         protection: &protection::ProtectionSource,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
         evaluated: &EvaluatedCharacteristics,
         excluding_stack_entry: Option<StackEntryId>,
     ) -> Result<Option<Vec<TargetSlotDomain>>, EffectError> {
-        let clauses = self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count)?;
+        let clauses =
+            self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count, kicker_counts)?;
         let division_total = if let Some((div_slot, expr)) = &spec.division_slot {
             let total = self
-                .eval_announcement_value_expr(expr, actor, chosen_x, kicker_count)?
+                .eval_announcement_value_expr(expr, actor, chosen_x, kicker_count, kicker_counts)?
                 .max(0.into())
                 .to_usize()
                 .and_then(|n| u16::try_from(n).ok())
@@ -1532,10 +1609,12 @@ impl EffectWindow {
         protection: &protection::ProtectionSource,
         chosen_x: Option<&RulesInteger>,
         kicker_count: usize,
+        kicker_counts: &BTreeMap<usize, usize>,
         evaluated: &EvaluatedCharacteristics,
         excluding_stack_entry: Option<StackEntryId>,
     ) -> Result<CapturedMultiTargets, EffectError> {
-        let expanded = self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count)?;
+        let expanded =
+            self.expand_multi_target_clauses(spec, actor, chosen_x, kicker_count, kicker_counts)?;
 
         // Normalize `slot_targets` to 1 Vec<TargetRef> per expanded clause.
         let per_clause_targets: Vec<Vec<TargetRef>> = if slot_targets.len() == expanded.len() {
@@ -1755,7 +1834,13 @@ impl EffectWindow {
         let mut division_map = BTreeMap::new();
         if let Some((div_slot_idx, total_expr)) = &spec.division_slot {
             let total_int = self
-                .eval_announcement_value_expr(total_expr, actor, chosen_x, kicker_count)?
+                .eval_announcement_value_expr(
+                    total_expr,
+                    actor,
+                    chosen_x,
+                    kicker_count,
+                    kicker_counts,
+                )?
                 .max(0.into());
             let total = total_int
                 .to_usize()

@@ -1378,6 +1378,8 @@ impl ObjectFilterFlags {
     pub const PROTECTED_BY_OPPONENT: Self = Self::hi_bit(121);
     /// Spell or card with a Phyrexian mana symbol in its mana cost (CR 107.4f).
     pub const HAS_PHYREXIAN_IN_COST: Self = Self::hi_bit(122);
+    /// Card in exile that was exiled via warp (CR 702.185).
+    pub const WARPED: Self = Self::hi_bit(123);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
