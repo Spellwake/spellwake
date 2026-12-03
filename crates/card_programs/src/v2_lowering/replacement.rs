@@ -1831,9 +1831,26 @@ fn lower_replacement_with_condition(
             };
             push_static_ability(program, ability, cond)
         }
-        v2::Replacement::UntapRemoveCountersInstead { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-untap-remove-counters-instead",
-        )),
+        v2::Replacement::UntapRemoveCountersInstead { counter } => {
+            let cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            let engine_counter = lower_counter_kind(counter)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::Untap {
+                        filter: ObjectFilter::permanent(),
+                        during_controllers_untap_step: true,
+                    },
+                    condition: None,
+                    action: StaticReplacementAction::RemoveAllCountersInstead(engine_counter),
+                },
+                cond,
+            )
+        }
         v2::Replacement::TriggerOnPlayerDrawAdditional { filter } => {
             let selector =
                 lower_permanent_selector(&v2::SubjectRef::All(Box::new(filter.clone())), ctx)?;
@@ -7229,9 +7246,18 @@ fn lower_player_replacement_static(
                 },
             })
         }
-        v2::PlayerReplacementKind::VillainousChoiceAdditionalTime => Err(
-            LoweringError::Unsupported("v2:replacement-villainous-choice-additional-time"),
-        ),
+        v2::PlayerReplacementKind::VillainousChoiceAdditionalTime => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::VillainousChoice { player: affected },
+                condition: None,
+                action: StaticReplacementAction::ModifyAmount {
+                    add: Box::new(EngineValueExpr::literal(1)),
+                    multiply: 1,
+                },
+            })
+        }
     }
 }
 
@@ -9780,6 +9806,7 @@ fn try_lower_event_replacement_static(
             event: v2::SubjectTriggerKind::BecomesUntapped,
         } => ReplaceableEvent::Untap {
             filter: ObjectFilter::self_object(),
+            during_controllers_untap_step: false,
         },
         v2::TriggerEvent::PlayerAction {
             player,

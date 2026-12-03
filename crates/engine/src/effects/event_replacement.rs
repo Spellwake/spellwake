@@ -1158,7 +1158,13 @@ impl EffectWindow {
                         Some(*rel)
                     }
                 }
-                (ReplacementEventKind::Untap(obj), ReplaceableEvent::Untap { filter }) => {
+                (
+                    ReplacementEventKind::Untap(obj),
+                    ReplaceableEvent::Untap {
+                        filter,
+                        during_controllers_untap_step: false,
+                    },
+                ) => {
                     let obj_ok = evaluated.get(obj).is_some_and(|perm| {
                         self.matches_object_filter(
                             *filter,
@@ -1644,7 +1650,8 @@ impl EffectWindow {
             | StaticReplacementAction::CapPerTurn { .. }
             | StaticReplacementAction::ExileTopInstead
             | StaticReplacementAction::SearchTopN(_)
-            | StaticReplacementAction::InvertToLifeLoss { .. } => Ok(false),
+            | StaticReplacementAction::InvertToLifeLoss { .. }
+            | StaticReplacementAction::RemoveAllCountersInstead(_) => Ok(false),
         }
     }
 
@@ -1841,7 +1848,8 @@ impl EffectWindow {
                 | StaticReplacementAction::CapPerTurn { .. }
                 | StaticReplacementAction::ExileTopInstead
                 | StaticReplacementAction::SearchTopN(_)
-                | StaticReplacementAction::InvertToLifeLoss { .. } => {}
+                | StaticReplacementAction::InvertToLifeLoss { .. }
+                | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
             }
             Ok(None)
         };
@@ -2050,7 +2058,8 @@ impl EffectWindow {
                 | StaticReplacementAction::ForceCoinFlipWin { .. }
                 | StaticReplacementAction::ExileTopInstead
                 | StaticReplacementAction::SearchTopN(_)
-                | StaticReplacementAction::InvertToLifeLoss { .. } => {}
+                | StaticReplacementAction::InvertToLifeLoss { .. }
+                | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
                 StaticReplacementAction::CapPerTurn { max } => {
                     cap_per_turn = Some(match cap_per_turn {
                         Some((prev_src, prev_max)) if prev_max <= *max => (prev_src, prev_max),
@@ -2865,18 +2874,26 @@ impl EffectWindow {
     ) -> Result<bool, EffectError> {
         let excluded_subtypes = BTreeSet::new();
         let mut skip = false;
+        let mut remove_counter_kind: Option<CounterKind> = None;
         let mut body_rep: Option<EventBodyReplacement> = None;
 
         let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
             let StaticContinuousAbility::EventReplacement {
                 id,
-                event: ReplaceableEvent::Untap { filter },
+                event:
+                    ReplaceableEvent::Untap {
+                        filter,
+                        during_controllers_untap_step,
+                    },
                 condition,
                 action,
             } = ab
             else {
                 return;
             };
+            if *during_controllers_untap_step {
+                return;
+            }
             let key = (src, *id);
             if self.active_event_replacements.contains(&key) {
                 return;
@@ -2927,6 +2944,13 @@ impl EffectWindow {
                 | StaticReplacementAction::ExileTopInstead
                 | StaticReplacementAction::SearchTopN(_)
                 | StaticReplacementAction::InvertToLifeLoss { .. } => {}
+                StaticReplacementAction::RemoveAllCountersInstead(kind) => {
+                    if remove_counter_kind.is_none()
+                        && self.counters_of_kind(object, *kind).is_positive()
+                    {
+                        remove_counter_kind = Some(*kind);
+                    }
+                }
             }
         };
 
@@ -2962,7 +2986,106 @@ impl EffectWindow {
             self.execute_inline_replacement_body(&rep, cause, append)?;
             return Ok(true);
         }
+        if let Some(kind) = remove_counter_kind {
+            if !self.permanent_counter_removal_prevented(evaluated, object, kind)
+                && let Some(occ) = self.remove_all_counters_of_kind(object, kind)
+            {
+                let before = self.rules_snapshot(None)?;
+                self.emit_from(cause, &before, None, append, |_, _, _| Ok(vec![occ]))?;
+            }
+            return Ok(true);
+        }
         Ok(skip)
+    }
+
+    /// Evaluate active `ReplaceableEvent::VillainousChoice` + `ModifyAmount` replacements
+    /// for `chooser` (CR 701.55 / 614.1a, e.g. The Valeyard).
+    pub(super) fn apply_villainous_choice_replacements(
+        &self,
+        chooser: SeatId,
+        base_count: u8,
+    ) -> Result<u8, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let mut total_add: u16 = 0;
+        let mut total_mul: u16 = 1;
+
+        let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
+            let StaticContinuousAbility::EventReplacement {
+                event: ReplaceableEvent::VillainousChoice { player },
+                condition,
+                action: StaticReplacementAction::ModifyAmount { add, multiply },
+                ..
+            } = ab
+            else {
+                return;
+            };
+            let player_ok = match player {
+                AffectedPlayers::One(ResolvingPlayer::Controller) => chooser == ctrl,
+                AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => chooser != ctrl,
+                AffectedPlayers::EachPlayer
+                | AffectedPlayers::One(_)
+                | AffectedPlayers::OpponentsOf(_)
+                | AffectedPlayers::EachPlayerExcept(_) => true,
+                AffectedPlayers::BoundSlot(_) => false,
+            };
+            if !player_ok {
+                return;
+            }
+            let cond_ok = condition.as_deref().is_none_or(|cond| {
+                self.eval_static_source_condition_at(&evaluated, cond, src, ctrl, Some(chooser))
+            });
+            if !cond_ok {
+                return;
+            }
+            total_mul = total_mul.saturating_mul(u16::from((*multiply).max(1)));
+            let add_val = if let crate::program::ValueExpr::Literal(v) = add.as_ref() {
+                v.clone()
+            } else {
+                let ctx = WorldEvalCtx {
+                    active_player: self.window.active_player(),
+                    step: self.current_step,
+                    participants: self.window.participants(),
+                    life: Some(&self.life),
+                    combat: self.combat.as_ref(),
+                    cards: self.window.cards(),
+                    programs: &self.programs,
+                    state: &self.characteristics,
+                    objects: &evaluated.objects,
+                    source: src.unwrap_or(ObjectId::SENTINEL),
+                    controller: ctrl,
+                    name_rules: &self.name_rules,
+                    trigger_subject: None,
+                    related_player: Some(chooser),
+                    defending_player: None,
+                    mana: Some(&self.mana),
+                };
+                crate::characteristics::eval_world_value_expr(&ctx, add)
+            };
+            let inc = add_val.max(0.into()).to_usize().unwrap_or(0);
+            total_add = total_add.saturating_add(u16::try_from(inc).unwrap_or(u16::MAX));
+        };
+
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            if let Some(ctrl) = perm.controller {
+                for ab in perm.active_battlefield_rules() {
+                    inspect(Some(perm.object), ctrl, ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(ab) = self.active_temporary_static(active, &evaluated) {
+                inspect(active.source_object, active.controller, ab);
+            }
+        }
+
+        let modified = u16::from(base_count)
+            .saturating_mul(total_mul)
+            .saturating_add(total_add);
+        Ok(u8::try_from(modified).unwrap_or(u8::MAX))
     }
 
     fn resolve_inline_value_expr(

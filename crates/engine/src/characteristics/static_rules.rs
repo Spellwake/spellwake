@@ -791,8 +791,11 @@ pub enum ReplaceableEvent {
         player: crate::program::AffectedPlayers,
     },
     /// Permanent untap replacement for permanents matching `filter`.
+    /// When `during_controllers_untap_step` is true, applies only during the permanent's
+    /// controller's untap step (CR 502.3 / 614.1a, e.g. Freyalise's Winds).
     Untap {
         filter: crate::program::ObjectFilter,
+        during_controllers_untap_step: bool,
     },
     /// Permanent destruction replacement for permanents matching `filter` (CR 701.7 / 614.1).
     Destroy {
@@ -855,6 +858,10 @@ pub enum ReplaceableEvent {
     },
     /// Library search replacement for matching players (CR 701.19 / 614.1a, e.g. Aven Mindcensor).
     SearchLibrary {
+        player: crate::program::AffectedPlayers,
+    },
+    /// Villainous choice replacement for matching players (CR 701.55 / 614.1a, e.g. The Valeyard).
+    VillainousChoice {
         player: crate::program::AffectedPlayers,
     },
 }
@@ -968,6 +975,9 @@ pub enum StaticReplacementAction {
     InvertToLifeLoss {
         spell_or_ability_controller_only: bool,
     },
+    /// Instead of untapping, remove all counters of `kind` from the permanent
+    /// (CR 614.1a / 502.3, e.g. Freyalise's Winds).
+    RemoveAllCountersInstead(crate::effects::CounterKind),
 }
 
 /// Optional cost paid to modify a die roll result under [`StaticReplacementAction::ModifyDieRollResult`].
@@ -2156,7 +2166,7 @@ impl StaticContinuousAbility {
                 }
                 if let ReplaceableEvent::Explore { filter }
                 | ReplaceableEvent::Connive { filter }
-                | ReplaceableEvent::Untap { filter }
+                | ReplaceableEvent::Untap { filter, .. }
                 | ReplaceableEvent::Destroy { filter } = event
                 {
                     filter.rewrite_creature_type(change.from, change.to);
@@ -2180,7 +2190,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::CapPerTurn { .. }
                     | StaticReplacementAction::ExileTopInstead
                     | StaticReplacementAction::SearchTopN(_)
-                    | StaticReplacementAction::InvertToLifeLoss { .. } => {}
+                    | StaticReplacementAction::InvertToLifeLoss { .. }
+                    | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         for definition in definitions {
                             definition.rewrite_creature_types(change);
@@ -2650,7 +2661,7 @@ impl StaticContinuousAbility {
             } => {
                 if let ReplaceableEvent::Explore { filter }
                 | ReplaceableEvent::Connive { filter }
-                | ReplaceableEvent::Untap { filter }
+                | ReplaceableEvent::Untap { filter, .. }
                 | ReplaceableEvent::Destroy { filter } = event
                 {
                     filter
@@ -2680,7 +2691,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::CapPerTurn { .. }
                     | StaticReplacementAction::ExileTopInstead
                     | StaticReplacementAction::SearchTopN(_)
-                    | StaticReplacementAction::InvertToLifeLoss { .. } => {}
+                    | StaticReplacementAction::InvertToLifeLoss { .. }
+                    | StaticReplacementAction::RemoveAllCountersInstead(_) => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         if definitions.is_empty() {
                             return Err(CharacteristicDefinitionError::EmptyParts);

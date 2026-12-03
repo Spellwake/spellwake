@@ -154,6 +154,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Performer".to_string(),
         "Lizard".to_string(),
         "Hydra".to_string(),
+        "Time Lord".to_string(),
+        "Utrom".to_string(),
     ];
     members.sort();
     members.dedup();
@@ -100305,5 +100307,403 @@ fn wave_a47_krang_player_draw_trigger_multiplier() {
         life(&g, BOB),
         bob_life_before.plus(&1.into()),
         "ALICE's Krang must NOT double BOB's Horizon Chimera draw trigger"
+    );
+}
+
+#[test]
+fn wave_b54_untap_step_remove_all_counters_instead_freyalises_winds() {
+    let vocab = test_vocab();
+    let winds = compile_card(
+        &vocab,
+        "Freyalise's Winds",
+        "Enchantment",
+        Some("{2}{G}{G}"),
+        None,
+        "Whenever a permanent becomes tapped, put a wind counter on it.\n\
+         If a permanent with a wind counter on it would untap during its controller's untap step, remove all wind counters from it instead.",
+    );
+
+    let forest = compile_card(
+        &vocab,
+        "Tap Relic",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: You gain 1 life.",
+    );
+    let simple_untap = compile_card(
+        &vocab,
+        "Untap Artifact",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Untap target artifact.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: winds,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: simple_untap,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+    );
+
+    let wind_counter = spellwake_engine::effects::CounterKind::from_oracle_label("wind")
+        .expect("wind counter kind");
+
+    // 1. Tap Forest for mana -> Freyalise's Winds triggers and puts 1 wind counter on it.
+    let forest_id = object(&g, 2).id();
+    let forest_ab = first_activated_id(&g, 2);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: forest_id,
+            ability: forest_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    // Resolve Freyalise's Winds trigger on stack.
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 2).tapped(), Some(true));
+    assert_eq!(
+        g.execution().counters_of_kind(forest_id, wind_counter),
+        1.into(),
+        "Freyalise's Winds must put 1 wind counter on Forest when it becomes tapped"
+    );
+
+    // 2. Untap Forest via an effect OUTSIDE Alice's untap step -> CR 502.3: must untap normally
+    //    and keep its wind counter!
+    let untap_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: untap_id,
+            target: Some(TargetRef::Object(forest_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(false),
+        "Untapping outside the controller's untap step must NOT be replaced by Freyalise's Winds"
+    );
+    assert_eq!(
+        g.execution().counters_of_kind(forest_id, wind_counter),
+        1.into(),
+        "Wind counter must remain after non-untap-step untap"
+    );
+
+    // 3. Tap Forest a 2nd time -> now tapped with 2 wind counters!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: forest_id,
+            ability: forest_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().counters_of_kind(forest_id, wind_counter),
+        2.into(),
+        "Forest should now have 2 wind counters"
+    );
+
+    // 4. Advance to Alice's next turn (PrecombatMain) -> during Alice's untap step,
+    //    Forest must stay TAPPED and have ALL wind counters (2 -> 0) removed!
+    let start_turn = g.turn().expect("turn").position().number;
+    while !(g.execution().window().active_player() == ALICE
+        && g.turn().expect("turn").position().number > start_turn
+        && g.turn().expect("turn").position().step == Step::PrecombatMain)
+    {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing to Alice's next turn: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(true),
+        "Forest with wind counters must stay tapped during Alice's untap step"
+    );
+    assert_eq!(
+        g.execution().counters_of_kind(forest_id, wind_counter),
+        0.into(),
+        "All wind counters (2 -> 0) must be removed instead of untapping"
+    );
+
+    // 5. Advance to Alice's following turn -> with 0 wind counters, Forest untaps normally!
+    let second_turn = g.turn().expect("turn").position().number;
+    while !(g.execution().window().active_player() == ALICE
+        && g.turn().expect("turn").position().number > second_turn
+        && g.turn().expect("turn").position().step == Step::PrecombatMain)
+    {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing to Alice's 3rd turn: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(false),
+        "Forest with 0 wind counters must untap normally on the next untap step"
+    );
+}
+
+#[test]
+fn wave_b54_villainous_choice_additional_time_the_valeyard() {
+    let vocab = test_vocab();
+    let valeyard = compile_card(
+        &vocab,
+        "The Valeyard",
+        "Legendary Creature — Time Lord Noble",
+        Some("{2}{U}{B}{R}"),
+        Some(("3", "5")),
+        "If an opponent would face a villainous choice, they face that choice an additional time. (They can make the same or different choices.)\n\
+         While voting, you may vote an additional time.",
+    );
+
+    let vc_spell = compile_card(
+        &vocab,
+        "Villainous Test",
+        "Sorcery",
+        Some("{0}"),
+        None,
+        "Target opponent faces a villainous choice — They lose 3 life, or you draw a card.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: valeyard,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: vc_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: vc_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: vc_spell,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4), (BOB, ManaType::Black, 2)],
+    );
+
+    // 1. Alice casts Villainous Test targeting Bob -> The Valeyard forces Bob to choose TWICE
+    //    with repeats allowed!
+    let s1 = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: s1,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    let dec = g.pending_decision().expect("expected PromptChoice for Bob");
+    match dec.frame() {
+        RuleFrame::PromptChoice(frame) => {
+            assert_eq!(frame.chooser, BOB);
+            assert_eq!(
+                frame.category,
+                spellwake_engine::toolbox::ChoiceCategory::VillainousChoice
+            );
+            match &frame.domain {
+                spellwake_engine::toolbox::ResolvedPromptDomain::Options {
+                    min,
+                    max,
+                    allow_repeat,
+                    ..
+                } => {
+                    assert_eq!(*min, 2, "The Valeyard must require 2 villainous choices");
+                    assert_eq!(*max, 2, "The Valeyard must allow 2 villainous choices");
+                    assert!(
+                        *allow_repeat,
+                        "The Valeyard must allow picking the same villainous choice twice"
+                    );
+                }
+                other => panic!("expected Options domain, got {other:?}"),
+            }
+        }
+        other => panic!("expected PromptChoice, got {other:?}"),
+    }
+
+    // Picking only 1 option must be rejected.
+    let single_err = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: BOB,
+        command: GameCommand::Reply {
+            decision: dec.id(),
+            choice: DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+        },
+    });
+    assert!(
+        single_err.is_err(),
+        "Picking only 1 option under The Valeyard must be rejected"
+    );
+
+    // Bob picks the SAME option twice ([0, 0] = lose 3 life twice -> 6 life lost!).
+    let alice_hand_before = hand_count(&g, ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0, 0])),
+    );
+    assert_eq!(
+        life(&g, BOB),
+        14.into(),
+        "Choosing option 0 twice must cause Bob to lose 6 life (20 -> 14)"
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        alice_hand_before,
+        "Alice must not draw when Bob chose option 0 twice"
+    );
+
+    // 2. Alice casts a 2nd Villainous Test targeting Bob -> Bob picks DIFFERENT options ([0, 1])!
+    let s2 = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: s2,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    let alice_hand_before2 = hand_count(&g, ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0, 1])),
+    );
+    assert_eq!(
+        life(&g, BOB),
+        11.into(),
+        "Choosing [0, 1] must cause Bob to lose 3 life (14 -> 11)"
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        alice_hand_before2 + 1,
+        "Choosing [0, 1] must also cause Alice to draw 1 card"
+    );
+
+    // 3. Negative check: advance to Bob's turn and Bob casts Villainous Test targeting Alice
+    //    (controller of The Valeyard, NOT an opponent) -> Alice only faces the choice ONCE!
+    while !(g.execution().window().active_player() == BOB
+        && g.turn().expect("turn").position().step == Step::PrecombatMain)
+    {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => g = reply(&g, DecisionReply::DeclareAttackers(vec![])),
+                other => panic!("unexpected decision advancing to Bob's main: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    let s3 = object(&g, 4).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: s3,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    while g.pending_decision().is_none() {
+        g = pass(&g);
+    }
+    let dec_alice = g
+        .pending_decision()
+        .expect("expected PromptChoice for Alice");
+    match dec_alice.frame() {
+        RuleFrame::PromptChoice(frame) => {
+            assert_eq!(frame.chooser, ALICE);
+            match &frame.domain {
+                spellwake_engine::toolbox::ResolvedPromptDomain::Options {
+                    min,
+                    max,
+                    allow_repeat,
+                    ..
+                } => {
+                    assert_eq!(
+                        *min, 1,
+                        "The Valeyard must NOT double its own controller's villainous choice"
+                    );
+                    assert_eq!(*max, 1);
+                    assert!(!*allow_repeat);
+                }
+                other => panic!("expected Options domain, got {other:?}"),
+            }
+        }
+        other => panic!("expected PromptChoice for Alice, got {other:?}"),
+    }
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        17.into(),
+        "Alice choosing option 0 once loses 3 life (20 -> 17)"
     );
 }
