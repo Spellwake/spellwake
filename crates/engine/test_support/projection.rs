@@ -2689,6 +2689,13 @@ fn frame_with_cards(value: &RuleFrame, cards: &GameObjects) -> Result<Value, Str
             OpeningDecision::PregameBattlefield { player, eligible } => {
                 json!({"tag":"PregameBattlefield","chooser":player.0,"eligible":eligible.iter().map(opaque).collect::<Vec<_>>()})
             }
+            OpeningDecision::PregameExile {
+                player,
+                count,
+                hand,
+            } => {
+                json!({"tag":"PregameExile","chooser":player.0,"count":count,"hand":hand.iter().map(opaque).collect::<Vec<_>>()})
+            }
         },
         RuleFrame::CounterReplacement(frame) => json!({
             "tag":"CounterReplacement","chooser":frame.chooser().0,"object":opaque(frame.object()),

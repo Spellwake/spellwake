@@ -394,6 +394,11 @@ impl EffectWindow {
                 DynamicManaYield::ConditionalBundle {
                     normal, fulfilled, ..
                 } => normal.keys().chain(fulfilled.keys()).copied().collect(),
+                DynamicManaYield::ConditionalAnyColor { normal, .. } => {
+                    let mut types: BTreeSet<ManaType> = normal.keys().copied().collect();
+                    types.extend(colored_mana());
+                    types
+                }
                 DynamicManaYield::DoubleUnspentMana => self
                     .mana
                     .iter()

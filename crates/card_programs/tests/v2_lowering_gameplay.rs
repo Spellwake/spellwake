@@ -138,6 +138,10 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Ooze".to_string(),
         "Wall".to_string(),
         "Orgg".to_string(),
+        "Camarid".to_string(),
+        "Thrull".to_string(),
+        "Saproling".to_string(),
+        "God".to_string(),
         "Wraith".to_string(),
         "God".to_string(),
         "Inquisitor".to_string(),
@@ -16046,11 +16050,6 @@ fn stage4b_mega_wave_b6_pillar5_lockstep_live_gameplay() {
             "Cruel Entertainment Guard",
             "Sorcery",
             "Choose two target players. The first player controls the second player during the second player's next turn, and the second player controls the first player during the first player's next turn.",
-        ),
-        (
-            "Library of Leng Guard",
-            "Artifact",
-            "You have no maximum hand size.\nIf an effect causes you to discard a card, discard it, but you may put it on top of your library instead of into your graveyard.",
         ),
     ] {
         assert!(
@@ -92846,5 +92845,704 @@ fn wave_c47_gogo_master_of_mimicry_x_nonzero_and_cant_be_copied() {
         life(&g, BOB),
         17.into(),
         "Pyromancer + 2 copies from Gogo (X=2) must deal 3 total damage to Bob (20 -> 17)"
+    );
+}
+
+#[test]
+fn wave_a43_library_of_leng_optional_effect_discard_to_library_top() {
+    use spellwake_engine::program::{
+        LibraryPlacement, PublicZoneDestination, ZoneActionKind, ZoneReplacementChoice,
+    };
+
+    let vocab = test_vocab();
+    let leng_prog = compile_card(
+        &vocab,
+        "Library of Leng",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "You have no maximum hand size.\nIf an effect causes you to discard a card, discard it, but you may put it on top of your library instead of into your graveyard.",
+    );
+    // Program sanity audit against Oracle text and MTG CR.
+    assert!(leng_prog.activated.is_empty());
+    assert!(leng_prog.triggered.is_empty());
+    assert!(leng_prog.mana.is_empty());
+    assert_eq!(leng_prog.zone_replacements.len(), 1);
+    let zr = &leng_prog.zone_replacements[0];
+    assert_eq!(zr.destination, PublicZoneDestination::Graveyard);
+    assert_eq!(zr.replace_with, PublicZoneDestination::Library);
+    assert_eq!(zr.choice, ZoneReplacementChoice::OptionalAffectedPlayer);
+    assert_eq!(
+        zr.actions,
+        spellwake_engine::program::ZoneActionPredicate::OneOf(
+            [ZoneActionKind::EffectDiscard].into_iter().collect()
+        )
+    );
+    assert_eq!(
+        leng_prog
+            .zone_replacement_extras
+            .get(&zr.id)
+            .and_then(|e| e.library_placement),
+        Some(LibraryPlacement::Top)
+    );
+
+    let discard_spell = compile_card(
+        &vocab,
+        "Raven's Crime",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Target player discards a card.",
+    );
+    let cost_discard_creature = compile_card(
+        &vocab,
+        "Wild Mongrel",
+        "Creature — Dog",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Discard a card: Wild Mongrel gets +1/+1 and becomes the color of your choice until end of turn.",
+    );
+    let filler_a = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let filler_b = compile_card(
+        &vocab,
+        "Squire",
+        "Creature — Human Soldier",
+        Some("{1}{W}"),
+        Some(("1", "2")),
+        "",
+    );
+    let filler_c = compile_card(
+        &vocab,
+        "Eager Cadet",
+        "Creature — Human Soldier",
+        Some("{W}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: leng_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: discard_spell.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: discard_spell,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: cost_discard_creature,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler_a,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler_b,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler_c,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 2)],
+    );
+
+    // Case A: Effect discard with Library of Leng ACCEPTED -> card goes on top of library.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: object(&g, 2).id(),
+            target: TargetRef::Player(ALICE),
+            payment: pay_mana(&[(ManaType::Black, 1)]).expect("mana"),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert!(matches!(
+        g.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::PromptChoice(_))
+    ));
+    let bears = object(&g, 5).id();
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bears])),
+    );
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(pf))
+                if matches!(
+                    &pf.domain,
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Options { labels, .. }
+                        if labels.first().is_some_and(|l| l == "Put on top of library")
+                )
+        ),
+        "Library of Leng must prompt for optional library-top replacement on effect discard"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+    let top_of_lib = g
+        .execution()
+        .window()
+        .cards()
+        .library(ALICE)
+        .first()
+        .and_then(|&id| g.execution().window().cards().get(id))
+        .and_then(|o| o.card_id());
+    assert_eq!(
+        top_of_lib,
+        Some(CardId(5)),
+        "Accepted Library of Leng replacement must put the discarded card on top of library"
+    );
+    assert!(
+        !g.execution()
+            .window()
+            .cards()
+            .iter()
+            .any(|o| o.zone() == ObjectZone::Graveyard(ALICE) && o.card_id() == Some(CardId(5))),
+        "Card put on top of library must not be in graveyard"
+    );
+
+    // Case B: Effect discard with Library of Leng DECLINED -> card goes to graveyard.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: object(&g, 3).id(),
+            target: TargetRef::Player(ALICE),
+            payment: pay_mana(&[(ManaType::Black, 1)]).expect("mana"),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let squire = object(&g, 6).id();
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![squire])),
+    );
+    assert!(matches!(
+        g.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::PromptChoice(_))
+    ));
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+    );
+    assert!(
+        g.execution()
+            .window()
+            .cards()
+            .iter()
+            .any(|o| o.zone() == ObjectZone::Graveyard(ALICE) && o.card_id() == Some(CardId(6))),
+        "Declined Library of Leng replacement must send the discarded card to graveyard"
+    );
+
+    // Case C: Discard as a COST (Wild Mongrel) must NOT trigger Library of Leng (CR 614.1a).
+    let mongrel = object(&g, 4).id();
+    let cadet = object(&g, 7).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: mongrel,
+            ability: first_activated_id(&g, 4),
+            granting_effect: None,
+            target: None,
+            objects: vec![cadet],
+            payment: None,
+        },
+    )
+    .into_state();
+    assert!(
+        g.pending_decision().is_none(),
+        "Library of Leng must NOT apply to discard paid as a cost"
+    );
+    assert!(
+        g.execution()
+            .window()
+            .cards()
+            .iter()
+            .any(|o| o.zone() == ObjectZone::Graveyard(ALICE) && o.card_id() == Some(CardId(7))),
+        "Card discarded as a cost must go directly to graveyard"
+    );
+}
+
+#[test]
+fn wave_a43_ojer_axonil_noncombat_damage_floor_to_self_power() {
+    use spellwake_engine::characteristics::{
+        StaticContinuousAbility, StaticDamageKind, StaticDamageOp, StaticDamageRecipient,
+        StaticDamageRule,
+    };
+    use spellwake_engine::combat::AttackDeclaration;
+
+    let vocab = test_vocab();
+    let ojer_prog = compile_card(
+        &vocab,
+        "Ojer Axonil, Deepest Might",
+        "Legendary Creature — God",
+        Some("{2}{R}{R}"),
+        Some(("4", "4")),
+        "Trample\nIf a red source you control would deal an amount of noncombat damage less than Ojer Axonil's power to an opponent, that source deals damage equal to Ojer Axonil's power instead.\nWhen Ojer Axonil dies, return it to the battlefield tapped and transformed under its owner's control.",
+    );
+    // Program sanity audit against Oracle text and MTG CR.
+    assert!(
+        ojer_prog.continuous.iter().any(|ab| matches!(
+            ab,
+            StaticContinuousAbility::DamageRule {
+                rule: StaticDamageRule::ModifyDamage {
+                    recipient: StaticDamageRecipient::Opponents,
+                    kind: StaticDamageKind::NoncombatOnly,
+                    op: StaticDamageOp::FloorToExpr(_),
+                    ..
+                },
+                ..
+            }
+        )),
+        "Ojer Axonil must lower its noncombat damage floor to StaticDamageOp::FloorToExpr"
+    );
+    assert_eq!(ojer_prog.triggered.len(), 1);
+
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let lava_axe = compile_card(
+        &vocab,
+        "Lava Axe",
+        "Sorcery",
+        Some("{4}{R}"),
+        None,
+        "Lava Axe deals 5 damage to target player.",
+    );
+    let red_bear = compile_card(
+        &vocab,
+        "Goblin Piker",
+        "Creature — Goblin Warrior",
+        Some("{1}{R}"),
+        Some(("2", "1")),
+        "Haste",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ojer_prog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lava_axe,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: red_bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 6)],
+    );
+
+    // Case A: Red instant dealing 2 noncombat damage to opponent -> floored to Ojer Axonil's power (4).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: object(&g, 2).id(),
+            target: TargetRef::Player(BOB),
+            payment: pay_mana(&[(ManaType::Red, 1)]).expect("mana"),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        16.into(),
+        "Shock (2 noncombat damage) must be floored to Ojer Axonil's power (4): 20 - 4 = 16"
+    );
+
+    // Case B: Red sorcery dealing 5 noncombat damage (> 4) -> NOT reduced, deals full 5 damage.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: object(&g, 3).id(),
+            target: TargetRef::Player(BOB),
+            payment: pay_mana(&[(ManaType::Red, 5)]).expect("mana"),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        11.into(),
+        "Lava Axe (5 noncombat damage >= 4) must deal full 5 damage: 16 - 5 = 11"
+    );
+
+    // Case C: Combat damage (2 from Goblin Piker) is NOT noncombat damage -> deals 2, not 4.
+    while g.turn().expect("turn").position().step != Step::DeclareAttackers {
+        g = pass(&g);
+    }
+    let piker_id = object(&g, 4).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+            attacker: piker_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while g.turn().expect("turn").position().step != Step::PostcombatMain {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+                }
+                other => panic!("unexpected combat decision: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    assert_eq!(
+        life(&g, BOB),
+        9.into(),
+        "Combat damage (2) must NOT be floored by Ojer Axonil: 11 - 2 = 9"
+    );
+}
+
+#[test]
+fn wave_a43_gemstone_caverns_conditional_opening_hand_and_mana() {
+    use spellwake_engine::effects::CounterKind;
+    use spellwake_engine::opening::{MulliganChoice, OpeningDecision};
+    use spellwake_engine::program::OpeningHandAction;
+
+    let vocab = test_vocab();
+    let caverns_prog = compile_card(
+        &vocab,
+        "Gemstone Caverns",
+        "Legendary Land",
+        None,
+        None,
+        "If this card is in your opening hand and you're not the starting player, you may begin the game with Gemstone Caverns on the battlefield with a luck counter on it. If you do, exile a card from your hand.\n{T}: Add {C}. If Gemstone Caverns has a luck counter on it, instead add one mana of any color.",
+    );
+    // Program sanity audit against Oracle text and MTG CR.
+    assert_eq!(
+        caverns_prog.opening_hand_action,
+        OpeningHandAction::PutOntoBattlefieldConditional {
+            require_not_starting_player: true,
+            counters: vec![(CounterKind::Luck, 1)],
+            exile_from_hand: 1,
+        }
+    );
+    assert!(
+        !caverns_prog.mana.is_empty(),
+        "Gemstone Caverns tap-for-mana must be a CR 605 mana ability"
+    );
+    assert!(caverns_prog.activated.is_empty());
+
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let mut cards = Vec::new();
+    let mut cid = 1u64;
+    for player in [ALICE, BOB] {
+        for i in 0..10 {
+            let prog = if i < 5 {
+                caverns_prog.clone()
+            } else {
+                island.clone()
+            };
+            cards.push(SeedCard {
+                card: CardId(cid),
+                owner: player,
+                destination: ObjectDestination::LibraryBottom,
+                program: prog,
+            });
+            cid += 1;
+        }
+    }
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        ALICE,
+        cards,
+        Vec::new(),
+        Vec::new(),
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        vocab,
+        names,
+    );
+    let setup = spellwake_engine::game::OpeningSetup {
+        seed,
+        entropy: spellwake_engine::shuffle::EntropyTape::new(vec![0; 10_000]),
+    };
+    let mut g = GameState::initialize_opening(GameId(1), context, setup)
+        .expect("initialize_opening")
+        .into_state();
+
+    // Both players keep their opening hands.
+    g = reply(&g, DecisionReply::Mulligan(MulliganChoice::Keep));
+    g = reply(&g, DecisionReply::Mulligan(MulliganChoice::Keep));
+
+    // Starting player (Alice) must NOT be offered Gemstone Caverns; Bob (non-starting) MUST be.
+    let bob_caverns_id = match g.pending_decision().map(|d| d.frame()) {
+        Some(RuleFrame::Opening(OpeningDecision::PregameBattlefield { player, eligible })) => {
+            assert_eq!(
+                *player, BOB,
+                "Only non-starting player Bob should be offered Gemstone Caverns pregame"
+            );
+            assert!(!eligible.is_empty());
+            eligible[0]
+        }
+        other => panic!("expected PregameBattlefield for Bob, got {other:?}"),
+    };
+    g = reply(&g, DecisionReply::OpeningBattlefield(vec![bob_caverns_id]));
+
+    // Bob must now be prompted to exile 1 card from his hand.
+    let exile_pick = match g.pending_decision().map(|d| d.frame()) {
+        Some(RuleFrame::Opening(OpeningDecision::PregameExile {
+            player,
+            count,
+            hand,
+        })) => {
+            assert_eq!(*player, BOB);
+            assert_eq!(*count, 1);
+            assert_eq!(hand.len(), 6);
+            hand[0]
+        }
+        other => panic!("expected PregameExile for Bob, got {other:?}"),
+    };
+    g = reply(&g, DecisionReply::OpeningBattlefield(vec![exile_pick]));
+
+    // Opening should now be complete and Turn 1 begun.
+    let caverns_on_bf = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .find(|o| o.zone() == ObjectZone::Battlefield && o.owner() == BOB)
+        .map(|o| o.id())
+        .expect("Gemstone Caverns must be on the battlefield under Bob's control");
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(caverns_on_bf, CounterKind::Luck),
+        1.into(),
+        "Gemstone Caverns must start with 1 luck counter"
+    );
+    let bob_exiled = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Exile && o.owner() == BOB)
+        .count();
+    assert_eq!(bob_exiled, 1, "Bob must have exiled 1 card from hand");
+    assert_eq!(hand_count(&g, BOB), 5, "Bob must have 5 cards left in hand");
+
+    // Advance to Bob's priority and tap Gemstone Caverns (with luck counter) for Blue mana.
+    while !matches!(
+        g.execution().window().phase(),
+        WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == BOB
+    ) {
+        g = pass(&g);
+    }
+    let mana_id = g
+        .execution()
+        .copiable_program(caverns_on_bf)
+        .expect("caverns prog")
+        .mana[0]
+        .id;
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateMana {
+            source: caverns_on_bf,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id),
+        },
+    )
+    .into_state();
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::ManaColor(_))
+        ),
+        "Gemstone Caverns with a luck counter must prompt for any color of mana"
+    );
+    g = reply(&g, DecisionReply::ManaColor(ManaType::Blue));
+    assert_eq!(
+        g.execution().mana(BOB, ManaType::Blue),
+        1.into(),
+        "Gemstone Caverns with a luck counter must add 1 Blue mana when Blue is chosen"
+    );
+}
+
+#[test]
+fn wave_a43_sarpadian_empires_chosen_color_and_creature_type_token() {
+    use spellwake_engine::characteristics::Color;
+    use spellwake_engine::land::EntryTap;
+
+    let vocab = test_vocab();
+    let book_prog = compile_card(
+        &vocab,
+        "Sarpadian Empires, Vol. VII",
+        "Artifact — Book",
+        Some("{3}"),
+        None,
+        "As this artifact enters, choose white Citizen, blue Camarid, black Thrull, red Goblin, or green Saproling.\n{3}, {T}: Create a 1/1 creature token of the chosen color and type.",
+    );
+    // Program sanity audit against Oracle text and MTG CR.
+    assert_eq!(
+        book_prog.permanent().and_then(|p| p.entry_tap),
+        Some(EntryTap::ChooseProgramOptions { count: 1 })
+    );
+    assert_eq!(book_prog.entry_choice_labels.len(), 5);
+    assert_eq!(book_prog.activated.len(), 1);
+    assert!(book_prog.mana.is_empty());
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: book_prog,
+        }],
+        &[(ALICE, ManaType::Colourless, 6)],
+    );
+
+    // Cast Sarpadian Empires, Vol. VII for {3}.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Choose option index 3 ("Red Goblin") as it enters.
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::EntryChoice(_))
+        ),
+        "Sarpadian Empires must prompt for EntryChoice as it enters"
+    );
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::OptionIndex(3)),
+    );
+
+    let book_bf = object(&g, 1).id();
+
+    // Activate {3}, {T}: Create a 1/1 creature token of the chosen color and type.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: book_bf,
+            ability: first_activated_id(&g, 1),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let token_id = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .find(|o| o.zone() == ObjectZone::Battlefield && o.card_id().is_none())
+        .map(|o| o.id())
+        .expect("Sarpadian Empires must create a token");
+    let chars = g
+        .execution()
+        .current_characteristics(token_id)
+        .expect("chars")
+        .expect("on bf");
+    assert_eq!(
+        chars.current_colors,
+        [Color::Red].into_iter().collect(),
+        "Token must have the chosen color (Red)"
+    );
+    let goblin_ct = vocab.resolve_label("Goblin").expect("Goblin creature type");
+    assert!(
+        chars.current_creature_subtypes.contains(&goblin_ct),
+        "Token must have the chosen creature type (Goblin)"
+    );
+    assert_eq!(
+        chars
+            .power_toughness
+            .as_ref()
+            .map(|pt| (&pt.derived.power, &pt.derived.toughness)),
+        Some((&1.into(), &1.into())),
+        "Token must be 1/1"
     );
 }

@@ -260,7 +260,10 @@ pub(super) fn validate_ability(
             && !((ability.destination == PublicZoneDestination::Graveyard
                 || (ability.destination == PublicZoneDestination::Battlefield
                     && (ability.from_zone.is_some() || ability.cast_from_exile)))
-                && ability.choice == ZoneReplacementChoice::Mandatory))
+                && (ability.choice == ZoneReplacementChoice::Mandatory
+                    || (ability.choice == ZoneReplacementChoice::OptionalAffectedPlayer
+                        && ability.destination == PublicZoneDestination::Graveyard
+                        && actions == &BTreeSet::from([ZoneActionKind::EffectDiscard])))))
         || (ability.destination == PublicZoneDestination::Library
             && !actions.iter().all(|action| {
                 matches!(

@@ -434,9 +434,16 @@ fn parse_token_creation_named(
     }
 
     // Optional `of the chosen color [and type]` / `of the chosen type`
-    let _ = ts.eat_phrase(&["of", "the", "chosen", "color", "and", "type"])
-        || ts.eat_phrase(&["of", "the", "chosen", "color"])
-        || ts.eat_phrase(&["of", "the", "chosen", "type"]);
+    let (chosen_color, chosen_creature_type) =
+        if ts.eat_phrase(&["of", "the", "chosen", "color", "and", "type"]) {
+            (true, true)
+        } else if ts.eat_phrase(&["of", "the", "chosen", "color"]) {
+            (true, false)
+        } else if ts.eat_phrase(&["of", "the", "chosen", "type"]) {
+            (false, true)
+        } else {
+            (false, false)
+        };
 
     let token_face_name = explicit_name.or(inline_name.as_deref()).unwrap_or("~");
     let mut keywords = Vec::new();
@@ -662,6 +669,8 @@ fn parse_token_creation_named(
             subtypes,
             keywords,
             abilities,
+            chosen_color,
+            chosen_creature_type,
         },
         mods,
     ))

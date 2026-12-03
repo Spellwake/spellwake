@@ -1106,26 +1106,17 @@ impl EffectWindow {
                     if !src_ctrl_ok {
                         continue;
                     }
-                    if let Some(filter) = source_filter {
-                        let source_ok = match &attempt.source {
-                            crate::damage::DamageSource::Object { object, .. } => {
-                                evaluated.get(object.id()).is_some_and(|view| {
-                                    self.matches_object_filter(
-                                        *filter,
-                                        view,
-                                        controller,
-                                        Some(permanent.object),
-                                        &excluded,
-                                        evaluated,
-                                    )
-                                })
-                            }
-                            crate::damage::DamageSource::Emblem { .. }
-                            | crate::damage::DamageSource::SpellCopy { .. } => false,
-                        };
-                        if !source_ok {
-                            continue;
-                        }
+                    if let Some(filter) = source_filter
+                        && !self.damage_source_matches_object_filter(
+                            &attempt.source,
+                            *filter,
+                            controller,
+                            Some(permanent.object),
+                            &excluded,
+                            evaluated,
+                        )
+                    {
+                        continue;
                     }
                     let affected =
                         self.damage_recipient_controller_at(evaluated, attempt.target)?;
@@ -1444,25 +1435,17 @@ impl EffectWindow {
                                 continue;
                             }
                         }
-                        if let Some(filter) = source_filter {
-                            let source_ok = match &attempt.source {
-                                crate::damage::DamageSource::Object { object, .. } => {
-                                    evaluated.get(object.id()).is_some_and(|view| {
-                                        self.matches_object_filter(
-                                            *filter,
-                                            view,
-                                            controller,
-                                            active.source_object,
-                                            &excluded,
-                                            evaluated,
-                                        )
-                                    })
-                                }
-                                _ => false,
-                            };
-                            if !source_ok {
-                                continue;
-                            }
+                        if let Some(filter) = source_filter
+                            && !self.damage_source_matches_object_filter(
+                                &attempt.source,
+                                *filter,
+                                controller,
+                                active.source_object,
+                                &excluded,
+                                evaluated,
+                            )
+                        {
+                            continue;
                         }
                         let affected =
                             self.damage_recipient_controller_at(evaluated, attempt.target)?;
@@ -1625,25 +1608,17 @@ impl EffectWindow {
                                 continue;
                             }
                         }
-                        if let Some(filter) = source_filter {
-                            let source_ok = match &attempt.source {
-                                crate::damage::DamageSource::Object { object, .. } => {
-                                    evaluated.get(object.id()).is_some_and(|view| {
-                                        self.matches_object_filter(
-                                            *filter,
-                                            view,
-                                            controller,
-                                            active.source_object,
-                                            &excluded,
-                                            evaluated,
-                                        )
-                                    })
-                                }
-                                _ => false,
-                            };
-                            if !source_ok {
-                                continue;
-                            }
+                        if let Some(filter) = source_filter
+                            && !self.damage_source_matches_object_filter(
+                                &attempt.source,
+                                *filter,
+                                controller,
+                                active.source_object,
+                                &excluded,
+                                evaluated,
+                            )
+                        {
+                            continue;
                         }
                         let affected =
                             self.damage_recipient_controller_at(evaluated, attempt.target)?;
@@ -1710,25 +1685,17 @@ impl EffectWindow {
                                 continue;
                             }
                         }
-                        if let Some(filter) = source_filter {
-                            let source_ok = match &attempt.source {
-                                crate::damage::DamageSource::Object { object, .. } => {
-                                    evaluated.get(object.id()).is_some_and(|view| {
-                                        self.matches_object_filter(
-                                            *filter,
-                                            view,
-                                            controller,
-                                            active.source_object,
-                                            &excluded,
-                                            evaluated,
-                                        )
-                                    })
-                                }
-                                _ => false,
-                            };
-                            if !source_ok {
-                                continue;
-                            }
+                        if let Some(filter) = source_filter
+                            && !self.damage_source_matches_object_filter(
+                                &attempt.source,
+                                *filter,
+                                controller,
+                                active.source_object,
+                                &excluded,
+                                evaluated,
+                            )
+                        {
+                            continue;
                         }
                         let affected =
                             self.damage_recipient_controller_at(evaluated, attempt.target)?;
@@ -2293,22 +2260,22 @@ impl EffectWindow {
                             .ok_or(DamageError::InapplicableEffect)?
                             .remaining()
                             .clone();
-                        if rem.is_positive() && floor > rem {
-                            let diff = floor.minus(&rem).to_usize().unwrap_or(usize::MAX);
-                            let delta = i64::try_from(diff).unwrap_or(i64::MAX);
-                            let (before_amt, after_amt) =
-                                work.batch.modify_static_component(application, delta, 1)?;
-                            Some(RulesOccurrence::StaticDamageMultiplied {
-                                source,
-                                batch,
-                                attempt,
-                                stage: work.batch.stage(),
-                                before: before_amt,
-                                after: after_amt,
-                            })
+                        let delta = if rem.is_positive() && floor > rem {
+                            i64::try_from(floor.minus(&rem).to_usize().unwrap_or(usize::MAX))
+                                .unwrap_or(i64::MAX)
                         } else {
-                            None
-                        }
+                            0
+                        };
+                        let (before_amt, after_amt) =
+                            work.batch.modify_static_component(application, delta, 1)?;
+                        Some(RulesOccurrence::StaticDamageMultiplied {
+                            source,
+                            batch,
+                            attempt,
+                            stage: work.batch.stage(),
+                            before: before_amt,
+                            after: after_amt,
+                        })
                     }
                     crate::characteristics::StaticDamageOp::Multiply(factor) => {
                         let (before_amt, after_amt) = work.batch.modify_static_component(
@@ -2993,48 +2960,52 @@ impl EffectWindow {
                         }
                     }
                     crate::characteristics::StaticDamageOp::FloorToExpr(expr) => {
-                        let view = before.view();
-                        let ctx = crate::characteristics::WorldEvalCtx {
-                            active_player: self.window.active_player(),
-                            step: self.current_step,
-                            participants: self.window.participants(),
-                            life: Some(&self.life),
-                            combat: self.combat.as_ref(),
-                            cards: self.window.cards(),
-                            programs: &self.programs,
-                            state: &self.characteristics,
-                            objects: &view.evaluated.objects,
-                            source: source_obj.unwrap_or(ObjectId::SENTINEL),
-                            controller: rule_ctrl,
-                            name_rules: &self.name_rules,
-                            trigger_subject: None,
-                            related_player: None,
-                            defending_player: None,
-                            mana: Some(&self.mana),
-                        };
-                        let floor = crate::characteristics::eval_world_value_expr(&ctx, &expr);
                         let rem = work
                             .batch
                             .component(attempt)
                             .ok_or(DamageError::InapplicableEffect)?
                             .remaining()
                             .clone();
-                        if rem.is_positive() && floor > rem {
-                            let diff = floor.minus(&rem).to_usize().unwrap_or(usize::MAX);
-                            let delta = i64::try_from(diff).unwrap_or(i64::MAX);
-                            let (before_amt, after_amt) =
-                                work.batch.modify_static_component(application, delta, 1)?;
-                            source_obj.map(|source| RulesOccurrence::StaticDamageMultiplied {
-                                source,
-                                batch,
-                                attempt,
-                                stage: work.batch.stage(),
-                                before: before_amt,
-                                after: after_amt,
-                            })
+                        let floor = if let Some(src) = source_obj {
+                            let view = before.view();
+                            let ctx = crate::characteristics::WorldEvalCtx {
+                                active_player: self.window.active_player(),
+                                step: self.current_step,
+                                participants: self.window.participants(),
+                                life: Some(&self.life),
+                                combat: self.combat.as_ref(),
+                                cards: self.window.cards(),
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &view.evaluated.objects,
+                                source: src,
+                                controller: rule_ctrl,
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: None,
+                                defending_player: None,
+                                mana: Some(&self.mana),
+                            };
+                            crate::characteristics::eval_world_value_expr(&ctx, &expr)
                         } else {
-                            None
-                        }
+                            0.into()
+                        };
+                        let delta = if rem.is_positive() && floor > rem {
+                            i64::try_from(floor.minus(&rem).to_usize().unwrap_or(usize::MAX))
+                                .unwrap_or(i64::MAX)
+                        } else {
+                            0
+                        };
+                        let (before_amt, after_amt) =
+                            work.batch.modify_static_component(application, delta, 1)?;
+                        source_obj.map(|source| RulesOccurrence::StaticDamageMultiplied {
+                            source,
+                            batch,
+                            attempt,
+                            stage: work.batch.stage(),
+                            before: before_amt,
+                            after: after_amt,
+                        })
                     }
                     crate::characteristics::StaticDamageOp::Multiply(factor) => {
                         let (before_amt, after_amt) = work.batch.modify_static_component(
@@ -3562,5 +3533,46 @@ impl EffectWindow {
                     .iter()
                     .any(|c| rec.defined.colors.contains(c))
             })
+    }
+
+    /// Match a [`DamageSource`] against an [`ObjectFilter`], falling back to the source's
+    /// printed/stack `Program` snapshot when the source is not currently a battlefield permanent
+    /// (e.g. a resolving Instant or Sorcery spell on the stack, or a departed permanent).
+    fn damage_source_matches_object_filter(
+        &self,
+        source: &DamageSource,
+        filter: crate::program::ObjectFilter,
+        controller: SeatId,
+        rule_source: Option<ObjectId>,
+        excluded: &BTreeSet<spellwake_contracts::creature_types::CreatureTypeId>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        match source {
+            DamageSource::Object {
+                object,
+                controller: src_ctrl,
+            } => {
+                if let Some(view) = evaluated.get(object.id()) {
+                    return self.matches_object_filter(
+                        filter,
+                        view,
+                        controller,
+                        rule_source,
+                        excluded,
+                        evaluated,
+                    );
+                }
+                if let Some(program) = self
+                    .copiable_program(object.id())
+                    .or_else(|| object.base_program(&self.programs))
+                {
+                    let mut snap = Self::snapshot_from_program(object, program);
+                    snap.controller = *src_ctrl;
+                    return self.snapshot_matches_filter(&snap, filter, controller, rule_source);
+                }
+                false
+            }
+            DamageSource::SpellCopy { .. } | DamageSource::Emblem { .. } => false,
+        }
     }
 }

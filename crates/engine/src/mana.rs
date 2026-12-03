@@ -1452,6 +1452,13 @@ pub enum DynamicManaYield {
         normal: BTreeMap<ManaType, RulesInteger>,
         fulfilled: BTreeMap<ManaType, RulesInteger>,
     },
+    /// Add `amount` mana of any one color if `condition` holds on the current board, else `normal`
+    /// (e.g. Gemstone Caverns, CR 605.1a).
+    ConditionalAnyColor {
+        condition: Box<crate::toolbox::ConditionExpr>,
+        normal: BTreeMap<ManaType, RulesInteger>,
+        amount: RulesInteger,
+    },
     /// Double the amount of each type of unspent mana in the activator's mana pool (Doubling Cube, CR 605.1a).
     DoubleUnspentMana,
 }
@@ -1740,6 +1747,16 @@ impl ManaOutput {
                             .values()
                             .chain(fulfilled.values())
                             .all(RulesInteger::is_positive)
+                }
+                DynamicManaYield::ConditionalAnyColor {
+                    condition,
+                    normal,
+                    amount,
+                } => {
+                    condition.is_world_evaluable()
+                        && !normal.is_empty()
+                        && normal.values().all(RulesInteger::is_positive)
+                        && amount.is_positive()
                 }
             },
             Self::Modified { modifier, output } => {

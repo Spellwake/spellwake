@@ -2989,6 +2989,8 @@ fn parse_characteristic_bullet(mode: &str, vocab: &Vocabulary) -> Option<Vec<Eff
             subtypes: spec.subtypes,
             keywords: spec.keywords,
             abilities: spec.abilities,
+            chosen_color: false,
+            chosen_creature_type: false,
         },
         modifiers: EntryModifiers::default(),
     }])

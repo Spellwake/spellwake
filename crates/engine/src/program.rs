@@ -11734,6 +11734,13 @@ pub enum OpeningHandAction {
     None,
     /// Begin the game with this card on the battlefield (e.g. Leylines).
     PutOntoBattlefield,
+    /// Begin the game with this card on the battlefield conditionally, with optional entry
+    /// counters and optional cards exiled from hand (e.g. Gemstone Caverns, CR 103.6).
+    PutOntoBattlefieldConditional {
+        require_not_starting_player: bool,
+        counters: Vec<(crate::effects::CounterKind, u8)>,
+        exile_from_hand: u8,
+    },
     /// Reveal this card from your opening hand to schedule pregame delayed triggers
     /// (e.g. Chancellors, Providence, Sphinx of Foresight, Devourer of Destiny).
     RevealAndExecute(Vec<Instruction>),
@@ -13499,7 +13506,8 @@ impl Program {
         }
         match &self.opening_hand_action {
             OpeningHandAction::None => {}
-            OpeningHandAction::PutOntoBattlefield => {
+            OpeningHandAction::PutOntoBattlefield
+            | OpeningHandAction::PutOntoBattlefieldConditional { .. } => {
                 if self.permanent().is_none() {
                     return Err(DefinitionError::InvalidInstruction);
                 }

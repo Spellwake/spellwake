@@ -217,6 +217,10 @@ pub enum TokenSpec {
         subtypes: Vec<String>,
         keywords: Vec<KeywordSpec>,
         abilities: Vec<CompiledFaceV2>,
+        #[serde(default)]
+        chosen_color: bool,
+        #[serde(default)]
+        chosen_creature_type: bool,
     },
     CopyOf {
         source: Box<SubjectRef>,
