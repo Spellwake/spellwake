@@ -625,8 +625,10 @@ pub enum TurnFlowOp {
         untap: CombatUntapGroup,
         followed_by_main: bool,
     },
-    /// Grant an additional loyalty ability activation this turn.
+    /// Grant an additional loyalty ability activation this turn for all planeswalkers controlled by the player.
     AdditionalLoyaltyActivation,
+    /// Grant an additional loyalty ability activation this turn specifically for the resolving ability's source planeswalker.
+    AdditionalLoyaltyActivationForSource,
     /// CR 718: `controller` controls the target player(s) during their next turn or combat phase.
     ControlPlayerTurn {
         controller: PlayerSelector,
@@ -777,6 +779,8 @@ pub enum PlayerKeywordAction {
     ForceActivateAllLandManaAbilities,
     /// Add to each selected player's mana pool the mana most recently emptied by `EmptyManaPool` (Drain Power).
     AddManaLostThisWay,
+    /// CR 107.3c: Double the chosen value of X on the triggering spell currently on the stack (Unbound Flourishing).
+    DoubleTriggerSpellX,
 }
 
 /// Player-level state transition executed by [`MutatePlayerSpec`].
@@ -969,7 +973,9 @@ impl PlayerMutation {
                     })
             }
             Self::BindResolutionX(expr) => expr.uses_target(),
-            Self::EmptyManaPool => false,
+            Self::EmptyManaPool | Self::KeywordAction(PlayerKeywordAction::DoubleTriggerSpellX) => {
+                false
+            }
         }
     }
 

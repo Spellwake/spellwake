@@ -432,7 +432,7 @@ native!(ExecutableBody, self, {
                         Ok(())
                     })
                 }
-                spellwake_engine::toolbox::ContinuousPayload::DoublePt { .. }
+                spellwake_engine::toolbox::ContinuousPayload::ScalePt { .. }
                 | spellwake_engine::toolbox::ContinuousPayload::PlayPermission { .. }
                 | spellwake_engine::toolbox::ContinuousPayload::DamageMultiplier { .. }
                 | spellwake_engine::toolbox::ContinuousPayload::ChosenColorProtection { .. } => {

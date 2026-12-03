@@ -357,19 +357,28 @@ impl EffectWindow {
                     }
                 }
             }
-            ContinuousPayload::DoublePt { power, toughness } => {
+            ContinuousPayload::ScalePt {
+                power,
+                toughness,
+                factor,
+            } => {
                 if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())? {
                     let affected = locked_objects.unwrap_or_default();
                     let evaluated = self.evaluated_characteristics()?;
+                    let mult: RulesInteger = i64::from(factor.saturating_sub(1)).into();
                     for object in affected {
                         if let Some(pt) = evaluated
                             .get(object)
                             .filter(|o| o.zone == ObjectZone::Battlefield)
                             .and_then(|o| o.power_toughness.clone())
                         {
-                            let dp = if *power { pt.derived.power } else { 0.into() };
+                            let dp = if *power {
+                                pt.derived.power.times(&mult)
+                            } else {
+                                0.into()
+                            };
                             let dt = if *toughness {
-                                pt.derived.toughness
+                                pt.derived.toughness.times(&mult)
                             } else {
                                 0.into()
                             };

@@ -62,6 +62,10 @@ pub enum ActivationRestriction {
     Condition(Box<crate::toolbox::ConditionExpr>),
     /// Add dynamically evaluated generic mana to this ability's activation cost (e.g. Bludgeon Brawl's equip {X}).
     ExtraGenericMana(Box<crate::program::ValueExpr>),
+    /// Convoke-style activation cost payment: for each mana in this ability's activation cost,
+    /// the activator may tap an untapped matching permanent they control rather than pay that mana
+    /// (e.g. Heirloom Epic).
+    TapToPayMana(Box<crate::program::ObjectFilter>),
     /// Activate only if every sub-restriction is satisfied.
     All(Vec<ActivationRestriction>),
 }
@@ -190,6 +194,16 @@ impl ActivationRestriction {
         }
     }
 
+    /// Return the permanent filter for Convoke-style tap-to-pay-mana activation payment, if any.
+    #[must_use]
+    pub fn tap_to_pay_mana_filter(&self) -> Option<&crate::program::ObjectFilter> {
+        match self {
+            Self::TapToPayMana(filter) => Some(filter),
+            Self::All(items) => items.iter().find_map(Self::tap_to_pay_mana_filter),
+            _ => None,
+        }
+    }
+
     /// Validate vocabulary references and unbound condition operands.
     pub(crate) fn validate(
         &self,
@@ -198,6 +212,9 @@ impl ActivationRestriction {
         match self {
             Self::MaxPerTurn(0) => Err(crate::program::DefinitionError::InvalidInstruction),
             Self::MaxPerTurnValue(expr) => expr
+                .validate_vocabulary(vocabulary)
+                .map_err(|_| crate::program::DefinitionError::InvalidInstruction),
+            Self::TapToPayMana(filter) => filter
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| crate::program::DefinitionError::InvalidInstruction),
             Self::Condition(cond) => cond.validate_in_context(

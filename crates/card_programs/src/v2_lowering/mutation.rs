@@ -2320,9 +2320,17 @@ pub(crate) fn lower_object_mutation(
             )));
             Ok(())
         }
-        v2::ObjectMutation::TripleStat { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-triple-stat",
-        )),
+        v2::ObjectMutation::TripleStat { power, toughness } => {
+            if !*power && !*toughness {
+                return Err(LoweringError::Unsupported("v2:triple-stat-neither"));
+            }
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::triple_pt(query, *power, *toughness, dur),
+            )));
+            Ok(())
+        }
         v2::ObjectMutation::PhaseOutUntil(phase_dur) => {
             if !matches!(
                 duration,
@@ -3589,9 +3597,33 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::ReduceSpeed { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-reduce-speed",
         )),
-        v2::PlayerMutation::AdjustLoyaltyInline(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-adjust-loyalty-inline",
-        )),
+        v2::PlayerMutation::AdjustLoyaltyInline(delta) => {
+            require_instant_duration(duration, "v2:adjust-loyalty-inline-duration")?;
+            let op = match delta {
+                v2::LoyaltyDelta::Fixed(n) if *n > 0 => Some(CounterOp::Add {
+                    kind: EngineCounterKind::Loyalty,
+                    amount: EngineValueExpr::literal(i64::from(*n)),
+                }),
+                v2::LoyaltyDelta::Fixed(n) if *n < 0 => Some(CounterOp::Remove {
+                    kind: Some(EngineCounterKind::Loyalty),
+                    amount: EngineValueExpr::literal(i64::from(-*n)),
+                }),
+                v2::LoyaltyDelta::Fixed(_) => None,
+                v2::LoyaltyDelta::MinusX => Some(CounterOp::Remove {
+                    kind: Some(EngineCounterKind::Loyalty),
+                    amount: EngineValueExpr::EventValue(
+                        spellwake_engine::program::EventValueKind::ChosenX,
+                    ),
+                }),
+            };
+            if let Some(op) = op {
+                acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                    ObjectQuery::Source,
+                    EngineObjectMutation::Counters(op),
+                ))));
+            }
+            Ok(())
+        }
         v2::PlayerMutation::NoteCharacteristic(v2::NoteKind::LifeTotal) => {
             require_instant_duration(duration, "v2:note-characteristic-duration")?;
             let life_expr = value::lower_value_expr(
@@ -7270,9 +7302,16 @@ fn lower_player_action(
         v2::PlayerActionKind::ClaimAttractionPrize => Err(LoweringError::Unsupported(
             "v2:stage4c:player-action-claim-attraction-prize",
         )),
-        v2::PlayerActionKind::DoubleVariableX => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-action-double-variable-x",
-        )),
+        v2::PlayerActionKind::DoubleVariableX => {
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::KeywordAction(
+                    spellwake_engine::toolbox::PlayerKeywordAction::DoubleTriggerSpellX,
+                ),
+            ))));
+            Ok(())
+        }
         v2::PlayerActionKind::DoubleLifeStakesWithEachFlip => Err(LoweringError::Unsupported(
             "v2:stage4c:player-action-double-life-stakes-with-each-flip",
         )),
@@ -12933,7 +12972,7 @@ pub(super) fn lower_activate_loyalty_twice(
 ) -> Result<(), LoweringError> {
     let self_only = match subject {
         None => Some(false),
-        Some(v2::SubjectRef::SelfObject) if !additional => Some(true),
+        Some(v2::SubjectRef::SelfObject) => Some(true),
         Some(v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f))
             if f.all_types.union(f.any_types) == ast::CardTypeMask::PLANESWALKER
                 && matches!(f.controller, None | Some(ast::ControllerRelation::You))
@@ -12955,12 +12994,15 @@ pub(super) fn lower_activate_loyalty_twice(
         ));
     };
     if additional {
+        let op = if self_only {
+            spellwake_engine::toolbox::TurnFlowOp::AdditionalLoyaltyActivationForSource
+        } else {
+            spellwake_engine::toolbox::TurnFlowOp::AdditionalLoyaltyActivation
+        };
         for _ in 0..2 {
             acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
                 PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                EnginePlayerMutation::TurnFlow(
-                    spellwake_engine::toolbox::TurnFlowOp::AdditionalLoyaltyActivation,
-                ),
+                EnginePlayerMutation::TurnFlow(op.clone()),
             ))));
         }
     } else {

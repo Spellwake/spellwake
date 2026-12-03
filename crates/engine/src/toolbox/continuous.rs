@@ -39,8 +39,12 @@ pub enum ContinuousPayload {
         keywords: BTreeSet<KeywordAbility>,
         suppress_keywords: BTreeSet<KeywordAbility>,
     },
-    /// Double power and/or toughness of each selected creature for `duration`.
-    DoublePt { power: bool, toughness: bool },
+    /// Scale power and/or toughness of each selected creature by `factor` (e.g. 2 = double, 3 = triple) for `duration`.
+    ScalePt {
+        power: bool,
+        toughness: bool,
+        factor: u8,
+    },
     /// Combat declaration requirement applied to selected objects.
     CombatAction(CombatActionKind),
     /// Grant play/cast permission on selected objects to `player`.
@@ -99,7 +103,7 @@ impl ContinuousPayload {
     #[must_use]
     pub fn uses_target(&self) -> bool {
         match self {
-            Self::Static(_) | Self::DoublePt { .. } | Self::CombatAction(_) | Self::Emblem(_) => {
+            Self::Static(_) | Self::ScalePt { .. } | Self::CombatAction(_) | Self::Emblem(_) => {
                 false
             }
             Self::ResolvedParts(parts) => parts.0.iter().any(|part| match part {
@@ -182,7 +186,7 @@ impl ContinuousPayload {
             Self::Static(_)
             | Self::TemporaryRule(_)
             | Self::ResolvedParts(_)
-            | Self::DoublePt { .. }
+            | Self::ScalePt { .. }
             | Self::CombatAction(_)
             | Self::PreventDamage(_)
             | Self::TargetPreventionShield { .. }
@@ -330,9 +334,36 @@ impl ApplyContinuousSpec {
         toughness: bool,
         duration: ResolvedDuration,
     ) -> Self {
+        Self::scale_pt(selector, power, toughness, 2, duration)
+    }
+
+    /// Construct a triple power and/or toughness spec.
+    #[must_use]
+    pub fn triple_pt(
+        selector: ObjectQuery,
+        power: bool,
+        toughness: bool,
+        duration: ResolvedDuration,
+    ) -> Self {
+        Self::scale_pt(selector, power, toughness, 3, duration)
+    }
+
+    /// Construct a power and/or toughness scaling spec with multiplicative `factor` (CR 701.10).
+    #[must_use]
+    pub fn scale_pt(
+        selector: ObjectQuery,
+        power: bool,
+        toughness: bool,
+        factor: u8,
+        duration: ResolvedDuration,
+    ) -> Self {
         Self {
             selector: Some(selector),
-            payload: ContinuousPayload::DoublePt { power, toughness },
+            payload: ContinuousPayload::ScalePt {
+                power,
+                toughness,
+                factor,
+            },
             duration,
             condition: None,
             one_shot: false,

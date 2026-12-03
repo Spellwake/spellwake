@@ -68709,3 +68709,696 @@ fn wave_b33_indulge_excess_counts_creatures_dealt_combat_damage_to_player() {
         "Aftermath spell Excess must be exiled after resolving from graveyard"
     );
 }
+
+#[test]
+fn wave_c36_triple_power_toughness_stat_scaling_tifas_limit_break() {
+    let vocab = test_vocab();
+    let limit_break = compile_card(
+        &vocab,
+        "Tifa's Limit Break",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Tiered (Choose one additional cost.)\n• Somersault — {0} — Target creature gets +2/+2 until end of turn.\n• Meteor Strikes — {2} — Double target creature's power and toughness until end of turn.\n• Final Heaven — {6}{G} — Triple target creature's power and toughness until end of turn.",
+    );
+    let spellwake_engine::program::ProgramKind::Spell(spell) = &limit_break.kind else {
+        panic!("Tifa's Limit Break must lower as a spell");
+    };
+    let modes = spell
+        .modes
+        .as_ref()
+        .expect("Tifa's Limit Break must lower as a tiered modal spell");
+    assert_eq!(modes.additional.len() + 1, 3, "must have 3 tiered modes");
+
+    let bear = compile_card(
+        &vocab,
+        "Stalwart Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "3")),
+        "",
+    );
+
+    // Case A: Mode 2 (Final Heaven, +{6}{G}, total {6}{G}{G}) triples 2/3 -> 6/9.
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: limit_break.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 6),
+        ],
+    );
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2), (ManaType::Colourless, 6)]),
+                modes: vec![spellwake_engine::mana::CastMode {
+                    mode: 2,
+                    target: Some(TargetRef::Object(bear_id)),
+                    targets: Vec::new(),
+                }],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let ch = g
+        .execution()
+        .current_characteristics(bear_id)
+        .expect("chars")
+        .expect("bear present");
+    let pt = ch.power_toughness.as_ref().expect("bear P/T");
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (6.into(), 9.into()),
+        "Final Heaven must triple 2/3 to 6/9 (CR 701.10)"
+    );
+
+    // Case B: Mode 1 (Meteor Strikes, +{2}, total {2}{G}) doubles 2/3 -> 4/6.
+    let mut g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: limit_break,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+    );
+    let bear2_id = object(&g2, 2).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 2)]),
+                modes: vec![spellwake_engine::mana::CastMode {
+                    mode: 1,
+                    target: Some(TargetRef::Object(bear2_id)),
+                    targets: Vec::new(),
+                }],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    let ch2 = g2
+        .execution()
+        .current_characteristics(bear2_id)
+        .expect("chars")
+        .expect("bear present");
+    let pt2 = ch2.power_toughness.as_ref().expect("bear P/T");
+    assert_eq!(
+        (pt2.derived.power.clone(), pt2.derived.toughness.clone()),
+        (4.into(), 6.into()),
+        "Meteor Strikes must double 2/3 to 4/6"
+    );
+}
+
+#[test]
+fn wave_c36_inline_loyalty_and_source_scoped_extra_loyalty_comet_stellar_pup() {
+    use spellwake_engine::characteristics::KeywordAbility;
+    let vocab = test_vocab();
+    let compile_pw = |name: &str,
+                      type_line: &str,
+                      mana_cost: &str,
+                      loyalty: &str,
+                      colors: Vec<&str>,
+                      oracle_text: &str| {
+        let card = InventoryCard {
+            scryfall_id: format!("00000000-0000-0000-0000-{name}"),
+            oracle_id: Some(name.to_lowercase().replace(' ', "-")),
+            name: name.to_string(),
+            layout: "normal".to_string(),
+            faces: vec![CatalogFace {
+                name: name.to_string(),
+                mana_cost: Some(mana_cost.to_string()),
+                type_line: Some(type_line.to_string()),
+                oracle_text: Some(oracle_text.to_string()),
+                power: None,
+                toughness: None,
+            }],
+            legalities: BTreeMap::new(),
+            eligible_formats: Vec::new(),
+            required_by_base_formats: true,
+            program_evidence: "v2-gameplay-test",
+        };
+        let inv = spellwake_content::Inventory::single_custom(
+            card,
+            vec![Some(loyalty.to_string())],
+            vec![None],
+            None,
+            colors.into_iter().map(String::from).collect(),
+        );
+        let prog = spellwake_card_programs::v2_lowering::compile_v2_with_inventory(
+            &inv.cards[0],
+            Some(&inv),
+            &vocab,
+            true,
+        )
+        .expect("compile planeswalker");
+        prog.validate(&vocab).expect("validate planeswalker");
+        prog
+    };
+    let comet = compile_pw(
+        "Comet, Stellar Pup",
+        "Legendary Planeswalker — Comet",
+        "{2}{R}{W}",
+        "5",
+        vec!["R", "W"],
+        "0: Roll a six-sided die.\n1 or 2 — [+2], then create two 1/1 green Squirrel creature tokens. They gain haste until end of turn.\n3 — [−1], then return a card with mana value 2 or less from your graveyard to your hand.\n4 or 5 — Comet deals damage equal to the number of loyalty counters on him to a creature or player, then [−2].\n6 — [+1], and you may activate Comet's loyalty ability two more times this turn.",
+    );
+    let other_walker = compile_pw(
+        "Sidekick Walker",
+        "Legendary Planeswalker — Jace",
+        "{2}{U}",
+        "3",
+        vec!["U"],
+        "+1: Draw a card.",
+    );
+    let filler = compile_card(&vocab, "Plains", "Basic Land — Plains", None, None, "");
+
+    // Entropy bytes: 5 -> roll 6 (+1 loyalty, +2 extra activations for Comet only),
+    // then 0 -> roll 1 (+2 loyalty + two 1/1 Squirrel tokens with haste),
+    // then 2 -> roll 3 (-1 loyalty, graveyard empty -> no card returned).
+    let mut g = start_game_with_entropy(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: comet,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: other_walker,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: filler,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        vec![5, 0, 2, 0],
+    );
+
+    // Cast both planeswalkers so they enter with starting loyalty (Comet: 5, Sidekick: 3).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Red, 1),
+                    (ManaType::White, 1),
+                    (ManaType::Colourless, 2),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let comet_id = object(&g, 1).id();
+    let sidekick_id = object(&g, 2).id();
+    let comet_act = first_activated_id(&g, 1);
+    let sidekick_act = first_activated_id(&g, 2);
+    assert_eq!(
+        g.execution().loyalty_counters().get(&comet_id).cloned(),
+        Some(5.into())
+    );
+
+    // Activation 1 on Comet: rolls 6 -> +1 loyalty (5 -> 6) and accepts optional +2 extra activations for Comet.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: comet_id,
+            ability: comet_act,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    assert_eq!(
+        g.execution().loyalty_counters().get(&comet_id).cloned(),
+        Some(6.into()),
+        "roll 6 must put 1 loyalty counter on Comet (5 -> 6)"
+    );
+
+    // Sidekick Walker activates once (3 -> 4), then a 2nd activation must STILL be rejected
+    // because Comet's roll-6 grants extra activations only to Comet, not other planeswalkers.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: sidekick_id,
+            ability: sidekick_act,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().loyalty_counters().get(&sidekick_id).cloned(),
+        Some(4.into())
+    );
+    let err_sidekick = g
+        .advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateUntargetedAbility {
+                source: sidekick_id,
+                ability: sidekick_act,
+                payment: None,
+            },
+        })
+        .expect_err(
+            "Comet's roll-6 must not grant extra loyalty activations to other planeswalkers",
+        );
+    assert!(
+        format!("{err_sidekick:?}").contains("LoyaltyAlreadyActivated"),
+        "expected LoyaltyAlreadyActivated on Sidekick, got {err_sidekick:?}"
+    );
+
+    // Activation 2 on Comet (1st extra): rolls 1 -> +2 loyalty (6 -> 8) + two 1/1 Squirrel tokens with haste.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: comet_id,
+            ability: comet_act,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    if let Some(pending) = g.pending_decision()
+        && let RuleFrame::TimestampOrder(order) = pending.frame()
+    {
+        let members = order.members().iter().map(|m| m.member).collect();
+        g = reply(&g, DecisionReply::TimestampOrder(members));
+    }
+    assert_eq!(
+        g.execution().loyalty_counters().get(&comet_id).cloned(),
+        Some(8.into()),
+        "roll 1 must put 2 loyalty counters on Comet (6 -> 8)"
+    );
+    let squirrels: Vec<_> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| {
+            c.zone() == ObjectZone::Battlefield && c.controller() == Some(ALICE) && c.is_token()
+        })
+        .collect();
+    assert_eq!(squirrels.len(), 2, "roll 1 must create 2 Squirrel tokens");
+    for sq in &squirrels {
+        let ch = g
+            .execution()
+            .current_characteristics(sq.id())
+            .expect("chars")
+            .expect("squirrel present");
+        assert!(
+            ch.has_keyword(KeywordAbility::Haste),
+            "Squirrel tokens must gain haste until end of turn"
+        );
+    }
+
+    // Activation 3 on Comet (2nd extra): rolls 3 -> -1 loyalty (8 -> 7).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: comet_id,
+            ability: comet_act,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution().loyalty_counters().get(&comet_id).cloned(),
+        Some(7.into()),
+        "roll 3 must remove 1 loyalty counter from Comet (8 -> 7)"
+    );
+
+    // Activation 4 on Comet must be rejected (used 1 normal + 2 extra).
+    let err_fourth = g
+        .advance(GameInput {
+            basis: g.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::ActivateUntargetedAbility {
+                source: comet_id,
+                ability: comet_act,
+                payment: None,
+            },
+        })
+        .expect_err("4th loyalty activation on Comet must be rejected");
+    assert!(
+        format!("{err_fourth:?}").contains("LoyaltyAlreadyActivated"),
+        "expected LoyaltyAlreadyActivated on 4th activation, got {err_fourth:?}"
+    );
+}
+
+#[test]
+fn wave_c36_convoke_style_activation_cost_payment_heirloom_epic() {
+    let vocab = test_vocab();
+    let epic = compile_card(
+        &vocab,
+        "Heirloom Epic",
+        "Artifact — Book",
+        Some("{1}"),
+        None,
+        "{4}, {T}: Draw a card. For each mana in this ability's activation cost, you may tap an untapped creature you control rather than pay that mana. Activate only as a sorcery.",
+    );
+    assert!(
+        epic.activation_tables
+            .restrictions
+            .values()
+            .any(|r| r.tap_to_pay_mana_filter().is_some()),
+        "Heirloom Epic must carry ActivationRestriction::TapToPayMana"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Helper Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let draw_card = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: epic,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: draw_card,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+
+    let epic_id = object(&g, 1).id();
+    let bear1_id = object(&g, 2).id();
+    let bear2_id = object(&g, 3).id();
+    let epic_act = first_activated_id(&g, 1);
+
+    // Activating without tapping creatures when only {2} mana is available must fail.
+    g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: epic_id,
+            ability: epic_act,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    })
+    .expect_err("Heirloom Epic {4} cannot be paid with only {2} and 0 tapped creatures");
+
+    // Activating by tapping 2 untapped creatures + paying {2} mana must succeed!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateWithCostObjects {
+            source: epic_id,
+            ability: epic_act,
+            granting_effect: None,
+            target: None,
+            objects: vec![bear1_id, bear2_id],
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+
+    assert_eq!(
+        g.execution()
+            .window()
+            .cards()
+            .get(epic_id)
+            .and_then(|c| c.tapped()),
+        Some(true),
+        "Heirloom Epic must be tapped"
+    );
+    assert_eq!(
+        g.execution()
+            .window()
+            .cards()
+            .get(bear1_id)
+            .and_then(|c| c.tapped()),
+        Some(true),
+        "first helper creature must be tapped"
+    );
+    assert_eq!(
+        g.execution()
+            .window()
+            .cards()
+            .get(bear2_id)
+            .and_then(|c| c.tapped()),
+        Some(true),
+        "second helper creature must be tapped"
+    );
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Colourless),
+        0.into(),
+        "remaining 2 generic mana must be spent"
+    );
+
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "Alice must draw a card when Heirloom Epic resolves"
+    );
+}
+
+#[test]
+fn wave_c36_double_variable_x_and_copy_x_spells_unbound_flourishing() {
+    let vocab = test_vocab();
+    let flourishing = compile_card(
+        &vocab,
+        "Unbound Flourishing",
+        "Enchantment",
+        Some("{2}{G}"),
+        None,
+        "Whenever you cast a permanent spell with a mana cost that contains {X}, double the value of X.\nWhenever you cast an instant or sorcery spell or activate an ability, if that spell's mana cost or that ability's activation cost contains {X}, copy that spell or ability. You may choose new targets for the copy.",
+    );
+    assert!(
+        flourishing.triggered.len() >= 2,
+        "Unbound Flourishing must lower both its permanent-X doubling trigger and its X-copy trigger"
+    );
+
+    let endless_one = compile_card(
+        &vocab,
+        "Endless One",
+        "Creature — Eldrazi",
+        Some("{X}"),
+        Some(("0", "0")),
+        "Endless One enters with X +1/+1 counters on it.",
+    );
+    let blaze = compile_card(
+        &vocab,
+        "Blaze",
+        "Sorcery",
+        Some("{X}{R}"),
+        None,
+        "Blaze deals X damage to any target.",
+    );
+
+    let mut g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: flourishing,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: endless_one,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blaze,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 5), (ALICE, ManaType::Red, 1)],
+    );
+
+    // 1. Cast Endless One with X = 3 ({3}). Unbound Flourishing triggers and doubles X -> 6!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 3)]),
+                chosen_x: Some(3.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Unbound Flourishing's DoubleVariableX trigger, then resolve Endless One.
+    g = resolve_top(&g);
+    g = resolve_top(&g);
+
+    let endless_id = object(&g, 2).id();
+    assert_eq!(
+        g.execution()
+            .window()
+            .cards()
+            .get(endless_id)
+            .map(|c| c.zone()),
+        Some(ObjectZone::Battlefield),
+        "Endless One must be on the battlefield"
+    );
+    let ch = g
+        .execution()
+        .current_characteristics(endless_id)
+        .expect("chars")
+        .expect("Endless One present");
+    let pt = ch.power_toughness.as_ref().expect("Endless One P/T");
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (6.into(), 6.into()),
+        "Endless One cast for X=3 must enter with 6 +1/+1 counters after Unbound Flourishing doubles X"
+    );
+
+    // 2. Cast Blaze with X = 2 ({2}{R}) targeting Bob. Unbound Flourishing copies it -> 4 total damage!
+    let bob_life_before = life(&g, BOB);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Red, 1)]),
+                chosen_x: Some(2.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Unbound Flourishing's copy trigger (decline retargeting -> copy keeps Bob as target).
+    g = pass(&g);
+    g = pass(&g);
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+        );
+    }
+    // Resolve Blaze copy (2 damage), then resolve original Blaze (2 damage).
+    g = resolve_top(&g);
+    g = resolve_top(&g);
+    assert_eq!(
+        life(&g, BOB),
+        bob_life_before.minus(&4.into()),
+        "Unbound Flourishing must copy X=2 Blaze so Bob takes 4 total damage"
+    );
+}
