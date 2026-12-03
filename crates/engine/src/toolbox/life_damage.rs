@@ -654,6 +654,8 @@ pub enum TurnFlowOp {
         keep_exiled: Option<Box<crate::program::ObjectFilter>>,
         bind_preserved: Option<crate::toolbox::BindingId>,
     },
+    /// CR 705.1: The selected player chooses how each player votes this turn (e.g. Illusion of Choice).
+    ChooseHowPlayersVote,
 }
 
 /// Player designation and global-clock mutations executed by [`PlayerMutation::Designation`].
@@ -794,6 +796,16 @@ pub enum PlayerKeywordAction {
     AddManaLostThisWay,
     /// CR 107.3c: Double the chosen value of X on the triggering spell currently on the stack (Unbound Flourishing).
     DoubleTriggerSpellX,
+    /// Pay a waterbend cost during effect resolution (optionally tapping untapped artifacts and
+    /// creatures controlled by the player to pay {1} generic each, then paying remaining mana and
+    /// emitting `PlayerTriggerAction::Waterbended`).
+    PayWaterbend {
+        mana: crate::mana::ManaCost,
+        x_symbols: u8,
+        optional: bool,
+        helpers: Option<super::BindingId>,
+        bind_paid: Option<super::BindingId>,
+    },
 }
 
 /// Player-level state transition executed by [`MutatePlayerSpec`].
@@ -919,7 +931,8 @@ impl PlayerMutation {
                 | PlayerKeywordAction::NoteCharacteristic(_)
                 | PlayerKeywordAction::SecretChoice { .. }
                 | PlayerKeywordAction::ForceActivateAllLandManaAbilities
-                | PlayerKeywordAction::AddManaLostThisWay,
+                | PlayerKeywordAction::AddManaLostThisWay
+                | PlayerKeywordAction::PayWaterbend { .. },
             ) => false,
             Self::KeywordAction(PlayerKeywordAction::Amass { amount, .. }) => amount.uses_target(),
             Self::WatchNextSpellOrLoyalty { .. }
@@ -1235,6 +1248,7 @@ impl MutatePlayerSpec {
                         | PlayerKeywordAction::SecretChoice { .. }
                         | PlayerKeywordAction::ForceActivateAllLandManaAbilities
                         | PlayerKeywordAction::AddManaLostThisWay
+                        | PlayerKeywordAction::PayWaterbend { .. }
                 )
         )
     }

@@ -83522,3 +83522,814 @@ fn wave_a39_casualty_x_planeswalker_ob_nixilis_the_adversary() {
         "Casualty X=0 copy enters with 0 loyalty and dies to SBA"
     );
 }
+
+#[test]
+fn wave_c44_illusion_of_choice_vote_controller_override() {
+    let vocab = test_vocab();
+    let illusion = compile_card(
+        &vocab,
+        "Illusion of Choice",
+        "Instant",
+        Some("{U}"),
+        None,
+        "You choose how each player votes this turn.\nDraw a card.",
+    );
+    let plea = compile_card(
+        &vocab,
+        "Plea for Power",
+        "Sorcery",
+        Some("{3}{U}"),
+        None,
+        "Will of the council \u{2014} Starting with you, each player votes for time or knowledge. If time gets more votes, take an extra turn after this one. If knowledge gets more votes or the vote is tied, draw three cards.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: illusion,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: plea,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 5)],
+        6,
+    );
+
+    let hand_before = hand_count(&g, ALICE);
+    // Cast Illusion of Choice: sets turn_vote_chooser = ALICE and draws 1 card.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        hand_count(&g, ALICE),
+        hand_before,
+        "Illusion of Choice spends 1 card and draws 1 card"
+    );
+
+    // Now cast Plea for Power: BOTH Alice's vote and Bob's vote must be prompted to ALICE!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let mut vote_choosers = Vec::new();
+    for _ in 0..10 {
+        let Some(pending) = g.pending_decision() else {
+            break;
+        };
+        let RuleFrame::OptionIndex(choice) = pending.frame() else {
+            panic!(
+                "expected OptionIndex vote prompt, got {:?}",
+                pending.frame()
+            );
+        };
+        vote_choosers.push(choice.chooser());
+        // Alice forces both votes to option 1 ("knowledge") -> draw 3 cards.
+        g = reply(&g, DecisionReply::OptionIndex(1));
+    }
+    assert_eq!(
+        vote_choosers,
+        vec![ALICE, ALICE],
+        "Illusion of Choice must make Alice choose how both Alice and Bob vote this turn"
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        hand_before - 1 + 3,
+        "Voting knowledge 2-0 via Illusion of Choice must draw 3 cards"
+    );
+}
+
+#[test]
+fn wave_c44_waterbending_lesson_pay_with_helper_and_decline() {
+    let vocab = test_vocab();
+    let lesson = compile_card(
+        &vocab,
+        "Waterbending Lesson",
+        "Sorcery \u{2014} Lesson",
+        Some("{2}{U}"),
+        None,
+        "Draw three cards. Then discard a card unless you waterbend {2}. (While paying a waterbend cost, you can tap your artifacts and creatures to help. Each one pays for {1}.)",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Case A: 1 untapped creature + {1} extra mana -> tap creature + pay {1} to waterbend {2}, no discard.
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lesson.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4)],
+        6,
+    );
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Choose option 0 ("Waterbend"), then tap Grizzly Bears to pay {1} of the {2}.
+    let pending = g
+        .pending_decision()
+        .expect("expected Waterbend option prompt");
+    let RuleFrame::PromptChoice(_) = pending.frame() else {
+        panic!(
+            "expected PromptChoice for Waterbend, got {:?}",
+            pending.frame()
+        );
+    };
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0])),
+    );
+
+    let pending2 = g
+        .pending_decision()
+        .expect("expected Waterbend helper object selection");
+    let RuleFrame::PromptChoice(_) = pending2.frame() else {
+        panic!(
+            "expected PromptChoice for Waterbend helpers, got {:?}",
+            pending2.frame()
+        );
+    };
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bear_id])),
+    );
+
+    assert!(
+        g.pending_decision().is_none(),
+        "Paying Waterbend {{2}} must skip the discard prompt"
+    );
+    assert_eq!(
+        object(&g, 2).tapped(),
+        Some(true),
+        "Grizzly Bears tapped to help waterbend must be tapped"
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        3,
+        "Drawing 3 and paying Waterbend {{2}} must leave 3 cards in hand"
+    );
+
+    // Case B: Decline Waterbend -> creature stays untapped, must discard 1 card (leaving 2 in hand).
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lesson,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4)],
+        6,
+    );
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    // Choose option 1 ("Decline").
+    g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+    );
+    let discard_card = g2
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .find(|o| o.zone() == ObjectZone::Hand(ALICE))
+        .map(|o| o.id())
+        .expect("Alice should have drawn cards to discard");
+    let discard_reply = match g2
+        .pending_decision()
+        .expect("expected discard decision")
+        .frame()
+    {
+        RuleFrame::PromptChoice(_) => {
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![discard_card]))
+        }
+        other => panic!("unexpected discard frame: {other:?}"),
+    };
+    g2 = reply(&g2, discard_reply);
+    assert_eq!(
+        object(&g2, 2).tapped(),
+        Some(false),
+        "Declining Waterbend must leave Grizzly Bears untapped"
+    );
+    assert_eq!(
+        hand_count(&g2, ALICE),
+        2,
+        "Declining Waterbend must discard 1 of the 3 drawn cards"
+    );
+}
+
+#[test]
+fn wave_c44_blaze_of_glory_must_block_all_attackers() {
+    let vocab = test_vocab();
+    let blaze = compile_card(
+        &vocab,
+        "Blaze of Glory",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Cast this spell only during combat before blockers are declared.\nTarget creature defending player controls can block any number of creatures this turn. It blocks each attacking creature this turn if able.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let defender = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blaze,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: defender,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains,
+            },
+        ],
+        &[],
+        4,
+    );
+
+    let atk1 = object(&g, 2).id();
+    let atk2 = object(&g, 3).id();
+    let blk = object(&g, 4).id();
+    let plains_id = object(&g, 5).id();
+
+    // Advance to Alice's DeclareAttackers step (turn 3 so creatures have no summoning sickness).
+    let mut safety = 0usize;
+    while safety < 200 {
+        safety += 1;
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    if g.turn().is_some_and(|t| t.position().number >= 3)
+                        && g.execution().window().active_player() == ALICE
+                    {
+                        g = reply(
+                            &g,
+                            DecisionReply::DeclareAttackers(vec![
+                                spellwake_engine::combat::AttackDeclaration {
+                                    attacker: atk1,
+                                    defender: BOB,
+                                    defending_planeswalker: None,
+                                },
+                                spellwake_engine::combat::AttackDeclaration {
+                                    attacker: atk2,
+                                    defender: BOB,
+                                    defending_planeswalker: None,
+                                },
+                            ]),
+                        );
+                        break;
+                    }
+                    g = reply(&g, DecisionReply::DeclareAttackers(Vec::new()));
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    g = reply(&g, DecisionReply::DeclareBlockers(Vec::new()));
+                }
+                other => panic!("unexpected frame before Blaze of Glory: {other:?}"),
+            }
+            continue;
+        }
+        g = pass(&g);
+    }
+
+    // Tap Plains for {W} and cast Blaze of Glory targeting Bob's Hill Giant!
+    let plains_mana = g
+        .execution()
+        .programs()
+        .find(|&(c, _)| c == CardId(5))
+        .expect("plains program")
+        .1
+        .mana
+        .first()
+        .expect("plains mana ability")
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: plains_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(plains_mana),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Object(blk)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Pass priority into DeclareBlockers.
+    g = pass(&g);
+    g = pass(&g);
+    let blk_pending = g
+        .pending_decision()
+        .expect("expected DeclareBlockers after DeclareAttackers");
+    assert!(
+        matches!(
+            blk_pending.frame(),
+            RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_))
+        ),
+        "expected DeclareBlockers after DeclareAttackers"
+    );
+
+    // Blocking 0 attackers or only 1 of 2 attackers MUST be rejected!
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: blk_pending.chooser(),
+            command: GameCommand::Reply {
+                decision: blk_pending.id(),
+                choice: DecisionReply::DeclareBlockers(Vec::new()),
+            },
+        })
+        .is_err(),
+        "Blaze of Glory must reject declaring 0 blocks when Hill Giant can block both attackers"
+    );
+    assert!(
+        g.advance(GameInput {
+            basis: g.basis().clone(),
+            actor: blk_pending.chooser(),
+            command: GameCommand::Reply {
+                decision: blk_pending.id(),
+                choice: DecisionReply::DeclareBlockers(vec![
+                    spellwake_engine::combat::BlockDeclaration {
+                        blocker: blk,
+                        attacker: atk1,
+                    }
+                ]),
+            },
+        })
+        .is_err(),
+        "Blaze of Glory must reject blocking only 1 of 2 attackers"
+    );
+
+    // Blocking BOTH attackers with the single Hill Giant MUST succeed!
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![
+            spellwake_engine::combat::BlockDeclaration {
+                blocker: blk,
+                attacker: atk1,
+            },
+            spellwake_engine::combat::BlockDeclaration {
+                blocker: blk,
+                attacker: atk2,
+            },
+        ]),
+    );
+    assert!(
+        g.pending_decision().is_none()
+            || !matches!(
+                g.pending_decision().map(|p| p.frame()),
+                Some(RuleFrame::Combat(
+                    spellwake_engine::combat::CombatDecision::Blockers(_)
+                ))
+            ),
+        "Blocking both attackers with Hill Giant must satisfy Blaze of Glory"
+    );
+}
+
+#[test]
+fn wave_c44_sirens_call_destroys_only_continuous_non_wall_non_attackers() {
+    let vocab = test_vocab();
+    let sirens_call = compile_card(
+        &vocab,
+        "Siren's Call",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Cast this spell only during an opponent's turn, before attackers are declared.\nCreatures the active player controls attack this turn if able.\nAt the beginning of the next end step, destroy all non-Wall creatures that player controls that didn't attack this turn. Ignore this effect for each creature the player didn't control continuously since the beginning of the turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let wall = compile_card(
+        &vocab,
+        "Wall of Wood",
+        "Creature \u{2014} Wall",
+        Some("{G}"),
+        Some(("0", "3")),
+        "Defender",
+    );
+    let fresh_bear = compile_card(
+        &vocab,
+        "Fresh Bear",
+        "Creature \u{2014} Bear",
+        Some("{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let tapper = compile_card(
+        &vocab,
+        "Icy Manipulator",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{1}, {T}: Tap target artifact, creature, or land.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sirens_call,
+            },
+            // Card 2: Bob's continuous non-Wall bear (will be tapped by Alice so it can't attack -> destroyed at end step!)
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            // Card 3: Bob's continuous non-Wall bear (untapped -> forced to attack -> survives!)
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            // Card 4: Bob's continuous Wall (Defender -> doesn't attack, but is a Wall -> survives!)
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: wall,
+            },
+            // Card 5: Bob's Fresh Bear in hand (cast on Bob's turn -> NOT controlled continuously -> survives!)
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: fresh_bear,
+            },
+            // Card 6: Alice's Icy Manipulator to tap Card 2 before attackers
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tapper,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+        ],
+        &[],
+        6,
+    );
+
+    // Advance to Bob's PrecombatMain (turn 2, active == BOB).
+    for _ in 0..60 {
+        if g.execution().window().active_player() == BOB
+            && g.turn()
+                .is_some_and(|t| t.position().step == Step::PrecombatMain)
+        {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(Vec::new()));
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    g = reply(&g, DecisionReply::DeclareBlockers(Vec::new()));
+                }
+                other => panic!("unexpected frame advancing to Bob's turn: {other:?}"),
+            }
+            continue;
+        }
+        g = pass(&g);
+    }
+
+    let printed_mana = |state: &GameState, card: u64| {
+        spellwake_engine::mana::ManaAbilityRef::Printed(
+            state
+                .execution()
+                .programs()
+                .find(|&(c, _)| c == CardId(card))
+                .expect("land program")
+                .1
+                .mana
+                .first()
+                .expect("land mana ability")
+                .id,
+        )
+    };
+    // Bob taps Forest and casts Fresh Bear (Card 5) so it was NOT controlled continuously since the beginning of the turn.
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateMana {
+            source: object(&g, 9).id(),
+            ability: printed_mana(&g, 9),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Battlefield);
+
+    // Bob passes priority to Alice in PrecombatMain (before attackers are declared).
+    g = pass(&g);
+    // Alice taps Island #1 for {U} and activates Icy Manipulator to tap Bob's Card 2 so Card 2 cannot attack.
+    let card2_id = object(&g, 2).id();
+    let card3_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 7).id(),
+            ability: printed_mana(&g, 7),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: object(&g, 6).id(),
+            ability: first_activated_id(&g, 6),
+            target: TargetRef::Object(card2_id),
+            payment: pay_mana(&[(ManaType::Blue, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Bob passes priority again; Alice taps Island #2 and casts Siren's Call before attackers are declared!
+    g = pass(&g);
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g, 8).id(),
+            ability: printed_mana(&g, 8),
+        },
+    )
+    .into_state();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Advance through Combat (Bob MUST attack with Card 3; declining is rejected) and through Bob's End Step.
+    let mut checked_forced_attack = false;
+    for _ in 0..80 {
+        if g.turn().is_some_and(|t| t.position().number >= 3) {
+            break;
+        }
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    assert!(
+                        g.advance(GameInput {
+                            basis: g.basis().clone(),
+                            actor: pending.chooser(),
+                            command: GameCommand::Reply {
+                                decision: pending.id(),
+                                choice: DecisionReply::DeclareAttackers(Vec::new()),
+                            },
+                        })
+                        .is_err(),
+                        "Siren's Call must force Bob's untapped continuous creature (Card 3) to attack"
+                    );
+                    checked_forced_attack = true;
+                    g = reply(
+                        &g,
+                        DecisionReply::DeclareAttackers(vec![
+                            spellwake_engine::combat::AttackDeclaration {
+                                attacker: card3_id,
+                                defender: ALICE,
+                                defending_planeswalker: None,
+                            },
+                        ]),
+                    );
+                }
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_)) => {
+                    g = reply(&g, DecisionReply::DeclareBlockers(Vec::new()));
+                }
+                other => panic!("unexpected frame during Siren's Call turn: {other:?}"),
+            }
+            continue;
+        }
+        g = pass(&g);
+    }
+
+    assert!(
+        checked_forced_attack,
+        "expected DeclareAttackers prompt on Bob's turn"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Card 2 (continuous non-Wall that didn't attack) must be destroyed by Siren's Call at end step"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Card 3 (attacked this turn) must survive Siren's Call"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Card 4 (Wall) must survive Siren's Call"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Battlefield,
+        "Card 5 (not controlled continuously since turn start) must be ignored by Siren's Call and survive"
+    );
+}
