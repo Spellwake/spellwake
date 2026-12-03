@@ -2623,6 +2623,8 @@ pub enum Replacement {
         additional: bool,
     },
     AsEnters(Vec<Effect>),
+    /// `As ~ is turned face up, <effects>` (CR 614.1c/e, 708.8 — applies only on turn-up, not face-up entry).
+    AsTurnedFaceUp(Vec<Effect>),
     EnterAsCopy {
         optional: bool,
         filter: ObjectFilter,

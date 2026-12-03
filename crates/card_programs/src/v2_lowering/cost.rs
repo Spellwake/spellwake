@@ -3483,6 +3483,7 @@ fn try_lower_pure_mana_abilities(
     let mut spend_effect: Option<spellwake_engine::mana::ManaSpendEffect> = None;
     let mut side_effect: Option<ManaSideEffect> = None;
     let mut makes_uncounterable = false;
+    let mut prompts_choose_color = false;
 
     for eff in body {
         match eff {
@@ -3610,7 +3611,9 @@ fn try_lower_pure_mana_abilities(
             v2::Effect::PromptChoice {
                 chooser: v2::PlayerRef::You,
                 kind: v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::Color),
-            } => {}
+            } => {
+                prompts_choose_color = true;
+            }
             v2::Effect::MutateObject {
                 subject: v2::SubjectRef::SelfObject,
                 mutation:
@@ -3663,7 +3666,14 @@ fn try_lower_pure_mana_abilities(
     let Some(spec) = mana_spec else {
         return Ok(None);
     };
+    if matches!(spec, v2::ManaSpec::ThatColor(_))
+        && !prompts_choose_color
+        && chosen_color_filter.is_none()
+    {
+        return Ok(None);
+    }
     if matches!(spec, v2::ManaSpec::ChosenColor(_))
+        && !prompts_choose_color
         && !matches!(
             (spec, &mana_restriction),
             (v2::ManaSpec::ChosenColor(v2::ValueExpr::Const(1)), None)
@@ -4062,13 +4072,20 @@ fn try_lower_mana_spec_outputs(
             }
             v2::ValueExpr::Count(filter) => {
                 let subj = v2::SubjectRef::Each(filter.clone());
-                let Ok(sel) = lower_permanent_selector(&subj, ctx) else {
-                    return Ok(None);
-                };
-                Ok(Some(vec![ManaOutput::Counted {
-                    mana_type: None,
-                    permanents: sel,
-                }]))
+                if let Ok(sel) = lower_permanent_selector(&subj, ctx) {
+                    return Ok(Some(vec![ManaOutput::Counted {
+                        mana_type: None,
+                        permanents: sel,
+                    }]));
+                }
+                if let Ok(ve) = crate::v2_lowering::value::lower_value_expr(amount, ctx)
+                    && ve.is_world_evaluable()
+                {
+                    return Ok(Some(vec![ManaOutput::Dynamic(
+                        DynamicManaYield::ChosenColorScaledExpr(Box::new(ve)),
+                    )]));
+                }
+                Ok(None)
             }
             v2::ValueExpr::AggregateStat {
                 op: v2::AggregateOp::Max,
@@ -4078,6 +4095,16 @@ fn try_lower_mana_spec_outputs(
                 Ok(Some(vec![ManaOutput::Dynamic(
                     DynamicManaYield::GreatestCreaturePower,
                 )]))
+            }
+            other if *single_color => {
+                if let Ok(ve) = crate::v2_lowering::value::lower_value_expr(other, ctx)
+                    && ve.is_world_evaluable()
+                {
+                    return Ok(Some(vec![ManaOutput::Dynamic(
+                        DynamicManaYield::ChosenColorScaledExpr(Box::new(ve)),
+                    )]));
+                }
+                Ok(None)
             }
             _ => Ok(None),
         },
@@ -4097,6 +4124,19 @@ fn try_lower_mana_spec_outputs(
                     )]))
                 }
                 v2::ManaColorDomain::Among(filter) => {
+                    if let [zr] = filter.zones.as_slice()
+                        && zr.zone != v2::ZoneKind::Battlefield
+                        && let Ok(src_zone) =
+                            crate::v2_lowering::atoms::lower_source_zone_filter(*zr)
+                        && let Ok(ef) = crate::v2_lowering::filter::lower_object_filter(filter, ctx)
+                    {
+                        return Ok(Some(vec![ManaOutput::SpecialColor(
+                            SpecialColorYield::ColorsAmongZone {
+                                zone: src_zone,
+                                filter: Box::new(ef),
+                            },
+                        )]));
+                    }
                     let subj = v2::SubjectRef::Each(filter.clone());
                     let Ok(sel) = lower_permanent_selector(&subj, ctx) else {
                         return Ok(None);
@@ -4120,6 +4160,20 @@ fn try_lower_mana_spec_outputs(
                     {
                         Ok(Some(vec![ManaOutput::SpecialColor(
                             SpecialColorYield::OpponentsLandColors,
+                        )]))
+                    }
+                    v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f)
+                        if f.zones.is_empty()
+                            || f.zones.iter().all(|z| z.zone == v2::ZoneKind::Battlefield) =>
+                    {
+                        let Ok(ef) = crate::v2_lowering::filter::lower_object_filter(f, ctx) else {
+                            return Ok(None);
+                        };
+                        Ok(Some(vec![ManaOutput::SpecialColor(
+                            SpecialColorYield::ProducibleByFilter {
+                                filter: Box::new(ef),
+                                include_colorless: false,
+                            },
                         )]))
                     }
                     _ => Ok(None),
@@ -4174,8 +4228,47 @@ fn try_lower_mana_spec_outputs(
                 SpecialColorYield::EntryChosenColorOnly { amount: *n as u8 },
             )]))
         }
+        v2::ManaSpec::ChosenColor(amount) if !matches!(amount, v2::ValueExpr::Const(_)) => {
+            if let Ok(ve) = crate::v2_lowering::value::lower_value_expr(amount, ctx)
+                && ve.is_world_evaluable()
+            {
+                return Ok(Some(vec![ManaOutput::Dynamic(
+                    DynamicManaYield::ChosenColorScaledExpr(Box::new(ve)),
+                )]));
+            }
+            Ok(None)
+        }
+        v2::ManaSpec::ThatColor(amount) => {
+            if let Ok(ve) = crate::v2_lowering::value::lower_value_expr(amount, ctx)
+                && ve.is_world_evaluable()
+            {
+                return Ok(Some(vec![ManaOutput::Dynamic(
+                    DynamicManaYield::ChosenColorScaledExpr(Box::new(ve)),
+                )]));
+            }
+            Ok(None)
+        }
         v2::ManaSpec::DifferentColors(v2::ValueExpr::Const(2)) => {
             Ok(Some(vec![ManaOutput::TwoColors { distinct: true }]))
+        }
+        v2::ManaSpec::Scaled { base, scale }
+            if matches!(
+                base.as_ref(),
+                v2::ManaSpec::ChosenColor(v2::ValueExpr::Const(1))
+                    | v2::ManaSpec::AnyColor {
+                        amount: v2::ValueExpr::Const(1),
+                        ..
+                    }
+            ) =>
+        {
+            if let Ok(ve) = crate::v2_lowering::value::lower_value_expr(scale, ctx)
+                && ve.is_world_evaluable()
+            {
+                return Ok(Some(vec![ManaOutput::Dynamic(
+                    DynamicManaYield::ChosenColorScaledExpr(Box::new(ve)),
+                )]));
+            }
+            Ok(None)
         }
         v2::ManaSpec::Scaled { base, scale } => match scale {
             v2::ValueExpr::Count(filter) => {

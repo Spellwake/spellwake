@@ -230,6 +230,59 @@ impl EffectWindow {
         if mega && counters.valid_placement() {
             next.characteristics.place_counters(object, &counters)?;
         }
+        // CR 614.1c/e, 708.8: apply "As this creature is turned face up, put N <kind> counters on it"
+        // replacement effects immediately before SBAs are checked.
+        let turn_up_counters: Vec<(crate::effects::CounterKind, RulesInteger)> =
+            next.window
+                .cards()
+                .get(object)
+                .and_then(|c| c.card_id())
+                .and_then(|cid| next.programs.get(&cid))
+                .map(|prog| {
+                    prog.entry_counter_abilities
+                        .iter()
+                        .filter_map(|eca| match eca {
+                            crate::program::EntryCounterAbility::TurnFaceUpFixed {
+                                kind,
+                                amount,
+                            } if amount.is_positive() => Some((*kind, amount.clone())),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+        if !turn_up_counters.is_empty() {
+            let current = next.evaluated_characteristics()?;
+            let mut pt_add = PowerToughnessCounters::default();
+            for (kind, amount) in turn_up_counters {
+                match kind {
+                    crate::effects::CounterKind::PlusOne => {
+                        pt_add.plus_one = pt_add.plus_one.plus(&amount);
+                    }
+                    crate::effects::CounterKind::MinusOne => {
+                        pt_add.minus_one = pt_add.minus_one.plus(&amount);
+                    }
+                    other => {
+                        let mult =
+                            super::permanent_counters::effect_counter_multiplier(&current, object);
+                        let adj = amount.times(&mult);
+                        if adj.is_positive()
+                            && let Some(map) =
+                                next.characteristics.named_permanent_counters_mut(other)
+                        {
+                            let slot = map.entry(object).or_insert_with(|| 0.into());
+                            *slot = slot.plus(&adj);
+                        }
+                    }
+                }
+            }
+            if pt_add.plus_one.is_positive() || pt_add.minus_one.is_positive() {
+                let adj = next.adjusted_pt_counters(&current, object, pt_add, None)?;
+                if adj.valid_placement() {
+                    next.characteristics.place_counters(object, &adj)?;
+                }
+            }
+        }
         next.revision = revision;
         next.emit_from(cause, &before, turn, &mut append, |old, new, _| {
             let prior = old

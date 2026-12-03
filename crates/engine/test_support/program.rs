@@ -7872,6 +7872,9 @@ fn entry_counters(values: &[spellwake_engine::program::EntryCounterAbility]) -> 
                 RevealOrControlCounter { kind, amount } => {
                     json!({"tag":"RevealOrControlCounter","kind":format!("{kind:?}"),"amount":amount})
                 }
+                TurnFaceUpFixed { kind, amount } => {
+                    json!({"tag":"TurnFaceUpFixed","kind":format!("{kind:?}"),"amount":amount})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -13729,6 +13732,15 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             SpecialColorYield::SacrificedPermanentProducible => {
                 json!({"tag":"SacrificedPermanentProducible"})
             }
+            SpecialColorYield::ProducibleByFilter {
+                filter,
+                include_colorless,
+            } => {
+                json!({"tag":"ProducibleByFilter","filter":format!("{filter:?}"),"include_colorless":include_colorless})
+            }
+            SpecialColorYield::ColorsAmongZone { zone, filter } => {
+                json!({"tag":"ColorsAmongZone","zone":format!("{zone:?}"),"filter":format!("{filter:?}")})
+            }
         },
         ManaOutput::Dynamic(kind) => match kind {
             DynamicManaYield::GreatestCreaturePower => json!({"tag":"GreatestCreaturePower"}),
@@ -13764,6 +13776,9 @@ fn mana_output_view(output: &ManaOutput) -> Value {
                 json!({"tag":"ConditionalAnyColor", "condition":format!("{condition:?}"), "normal":normal.iter().map(|(kind,amt)|(format!("{kind:?}"),amt)).collect::<BTreeMap<_,_>>(), "amount":amount})
             }
             DynamicManaYield::DoubleUnspentMana => json!({"tag":"DoubleUnspentMana"}),
+            DynamicManaYield::ChosenColorScaledExpr(amount) => {
+                json!({"tag":"ChosenColorScaledExpr","amount":format!("{amount:?}")})
+            }
         },
         ManaOutput::Modified {
             modifier,

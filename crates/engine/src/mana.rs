@@ -1422,6 +1422,16 @@ pub enum SpecialColorYield {
     HybridFilter { colors: [ManaType; 2] },
     /// Add one mana of any type the permanent sacrificed to activate this ability could produce (CR 106.7, e.g. Squandered Resources).
     SacrificedPermanentProducible,
+    /// Add one mana of any color (or type if `include_colorless`) a battlefield permanent matching `filter` could produce (CR 106.7, e.g. Star Compass, Reflecting Pool).
+    ProducibleByFilter {
+        filter: Box<crate::program::ObjectFilter>,
+        include_colorless: bool,
+    },
+    /// Add one mana of any color among cards in `zone` matching `filter` (e.g. The Grey Havens).
+    ColorsAmongZone {
+        zone: crate::program::SourceZoneFilter,
+        filter: Box<crate::program::ObjectFilter>,
+    },
 }
 
 /// Dynamic quantity or conditional-bundle mana production modes.
@@ -1461,6 +1471,8 @@ pub enum DynamicManaYield {
     },
     /// Double the amount of each type of unspent mana in the activator's mana pool (Doubling Cube, CR 605.1a).
     DoubleUnspentMana,
+    /// Choose a color and add an amount of mana of that color equal to `amount` (e.g. Three Tree City, White Lotus Tile, CR 605.1a).
+    ChosenColorScaledExpr(Box<crate::program::ValueExpr>),
 }
 
 // Keep PermanentSelector inline in ManaOutput::Counted to avoid extra indirection in mana builders.
@@ -1700,6 +1712,10 @@ impl ManaOutput {
                 | SpecialColorYield::ChosenPlayerColor
                 | SpecialColorYield::SacrificedPermanentProducible => true,
                 SpecialColorYield::ColorsAmong(selector) => selector.validate(vocabulary).is_ok(),
+                SpecialColorYield::ProducibleByFilter { filter, .. }
+                | SpecialColorYield::ColorsAmongZone { filter, .. } => {
+                    filter.validate_vocabulary(vocabulary).is_ok()
+                }
                 SpecialColorYield::ColorCombination { amount, colors } => {
                     *amount > 0 && !colors.is_empty() && !colors.contains(&ManaType::Colourless)
                 }
@@ -1734,7 +1750,8 @@ impl ManaOutput {
                             .chain(fulfilled.values())
                             .all(RulesInteger::is_positive)
                 }
-                DynamicManaYield::ScaledExpr { amount, .. } => amount.is_world_evaluable(),
+                DynamicManaYield::ScaledExpr { amount, .. }
+                | DynamicManaYield::ChosenColorScaledExpr(amount) => amount.is_world_evaluable(),
                 DynamicManaYield::ConditionalBundle {
                     condition,
                     normal,

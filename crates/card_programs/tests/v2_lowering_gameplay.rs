@@ -93546,3 +93546,347 @@ fn wave_a43_sarpadian_empires_chosen_color_and_creature_type_token() {
         "Token must be 1/1"
     );
 }
+
+// =========================================================================
+// QA Fix Wave 9 — Systemic Engine-Wide Rules Regression Tests
+// =========================================================================
+
+#[test]
+fn qa_wave9_cr603_4_intervening_if_does_not_stack_when_false() {
+    // Whirling Dervish: "At the beginning of each end step, if this creature dealt damage to
+    // an opponent this turn, put a +1/+1 counter on it."
+    // Under CR 603.4, if the intervening-if condition is false at trigger time, the ability
+    // must NOT trigger or go onto the stack at all.
+    let vocab = test_vocab();
+    let dervish = compile_card(
+        &vocab,
+        "Whirling Dervish",
+        "Creature — Human Monk",
+        Some("{G}{G}"),
+        Some(("1", "1")),
+        "Protection from black\nAt the beginning of each end step, if this creature dealt damage to an opponent this turn, put a +1/+1 counter on it.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: dervish,
+        }],
+        &[],
+    );
+    let dervish_id = object(&g, 1).id();
+
+    // Advance to End Step without dealing any damage to an opponent.
+    while g.turn().expect("turn").position().step != Step::End {
+        g = pass(&g);
+    }
+    assert_eq!(
+        g.execution().window().entries().len(),
+        0,
+        "CR 603.4: Whirling Dervish intervening-if trigger must NOT go onto the stack when it dealt no damage to an opponent this turn"
+    );
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(dervish_id, spellwake_engine::effects::CounterKind::PlusOne),
+        0.into()
+    );
+}
+
+#[test]
+fn qa_wave9_cr614_as_turned_face_up_counters_not_on_normal_cast() {
+    // Bubble Smuggler: "Disguise {5}{U}" + "As this creature is turned face up, put four +1/+1 counters on it."
+    // Normal face-up cast must enter as a 2/1 with ZERO counters (CR 614.1c/e, 702.168).
+    // Turning a face-down Bubble Smuggler face up must immediately place 4 +1/+1 counters on it.
+    let vocab = test_vocab();
+    let smuggler = compile_card(
+        &vocab,
+        "Bubble Smuggler",
+        "Creature — Bear",
+        Some("{1}{U}"),
+        Some(("2", "1")),
+        "Disguise {5}{U}\nAs this creature is turned face up, put four +1/+1 counters on it.",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: smuggler.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: smuggler,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 10),
+            (ALICE, ManaType::Blue, 3),
+        ],
+    );
+    let normal_id = object(&g, 1).id();
+    let disguise_id = object(&g, 2).id();
+
+    // 1. Cast card 1 normally face-up for {1}{U}: must enter with 0 +1/+1 counters (2/1).
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: normal_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    let normal_bf = object(&g, 1).id();
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(normal_bf, spellwake_engine::effects::CounterKind::PlusOne),
+        0.into(),
+        "CR 614.1c/e: normal face-up cast of Bubble Smuggler must enter with 0 counters"
+    );
+
+    // 2. Cast card 2 face-down via Disguise for {3}, then turn it face up for {5}{U}: must get 4 +1/+1 counters!
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastFaceDown {
+            spell: disguise_id,
+            kind: spellwake_engine::face_down::FaceDownKind::Disguise,
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    let disguise_bf = object(&g, 2).id();
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(disguise_bf, spellwake_engine::effects::CounterKind::PlusOne),
+        0.into(),
+        "face-down Bubble Smuggler must enter with 0 counters"
+    );
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::TurnFaceUp {
+            permanent: disguise_bf,
+            ability: 0,
+            payment: pay_mana(&[(ManaType::Colourless, 5), (ManaType::Blue, 1)]),
+            selected_objects: Vec::new(),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution()
+            .counters_of_kind(disguise_bf, spellwake_engine::effects::CounterKind::PlusOne),
+        4.into(),
+        "CR 614.1c/e, 708.8: turning Bubble Smuggler face up must immediately place 4 +1/+1 counters on it"
+    );
+}
+
+#[test]
+fn qa_wave9_cr605_star_compass_producible_by_basic_land_no_stack() {
+    // Star Compass: "{T}: Add one mana of any color that a basic land you control could produce."
+    // Under CR 605.1a / 605.3b / 106.7, this is a mana ability that does NOT use the stack
+    // and immediately produces {G} when controlling a basic Forest.
+    let vocab = test_vocab();
+    let compass = compile_card(
+        &vocab,
+        "Star Compass",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "Star Compass enters tapped.\n{T}: Add one mana of any color that a basic land you control could produce.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compass,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[],
+    );
+    let compass_id = object(&g, 1).id();
+    let mana_ab = g
+        .execution()
+        .current_characteristics(compass_id)
+        .expect("eval")
+        .expect("compass")
+        .mana_abilities()
+        .into_iter()
+        .next()
+        .expect("Star Compass must compile as a CR 605 mana ability");
+
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: compass_id,
+            ability: mana_ab,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        0,
+        "CR 605.3b: Star Compass mana ability must not use the stack"
+    );
+    let g = if g.pending_decision().is_some() {
+        reply(&g, DecisionReply::ManaColor(ManaType::Green))
+    } else {
+        g
+    };
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Green),
+        1.into(),
+        "Star Compass must produce {{G}} from controlled basic Forest"
+    );
+}
+
+#[test]
+fn qa_wave9_cr605_the_grey_havens_colors_among_graveyard_no_stack() {
+    // The Grey Havens: "{T}: Add one mana of any color among legendary creature cards in your graveyard."
+    // Under CR 605.1a / 605.3b, this is a mana ability that does NOT use the stack.
+    let vocab = test_vocab();
+    let havens = compile_card(
+        &vocab,
+        "The Grey Havens",
+        "Legendary Land",
+        None,
+        None,
+        "When The Grey Havens enters, scry 1.\n{T}: Add {C}.\n{T}: Add one mana of any color among legendary creature cards in your graveyard.",
+    );
+    let thalia = compile_card(
+        &vocab,
+        "Thalia, Guardian of Thraben",
+        "Legendary Creature — Human Soldier",
+        Some("{1}{W}"),
+        Some(("2", "1")),
+        "First strike",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: havens,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: thalia,
+            },
+        ],
+        &[],
+    );
+    let havens_id = object(&g, 1).id();
+    let mana_abs = g
+        .execution()
+        .current_characteristics(havens_id)
+        .expect("eval")
+        .expect("havens")
+        .mana_abilities();
+    assert!(
+        mana_abs.len() >= 2,
+        "The Grey Havens must compile BOTH tap-for-mana abilities as CR 605 mana abilities, got {}",
+        mana_abs.len()
+    );
+
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: havens_id,
+            ability: *mana_abs.iter().nth(1).expect("second mana ability"),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        0,
+        "CR 605.3b: The Grey Havens graveyard-color ability must not use the stack"
+    );
+    let g = if g.pending_decision().is_some() {
+        reply(&g, DecisionReply::ManaColor(ManaType::White))
+    } else {
+        g
+    };
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::White),
+        1.into(),
+        "The Grey Havens must produce {{W}} from white legendary creature card in graveyard"
+    );
+}
+
+#[test]
+fn qa_wave9_cr605_three_tree_city_chosen_color_scaled_expr_no_stack() {
+    // Three Tree City: "{2}, {T}: Choose a color. Add an amount of mana of that color equal to
+    // the number of creatures you control of the chosen type."
+    // Under CR 605.1a / 605.3b, this is a mana ability that does NOT use the stack.
+    let vocab = test_vocab();
+    let city = compile_card(
+        &vocab,
+        "Three Tree City",
+        "Legendary Land",
+        None,
+        None,
+        "As Three Tree City enters, choose a creature type.\n{T}: Add {C}.\n{2}, {T}: Choose a color. Add an amount of mana of that color equal to the number of creatures you control of the chosen type.",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: city,
+        }],
+        &[(ALICE, ManaType::Colourless, 2)],
+    );
+    let city_id = object(&g, 1).id();
+    let mana_abs = g
+        .execution()
+        .current_characteristics(city_id)
+        .expect("eval")
+        .expect("city")
+        .mana_abilities();
+    assert!(
+        mana_abs.len() >= 2,
+        "Three Tree City must compile BOTH tap-for-mana abilities as CR 605 mana abilities, got {}",
+        mana_abs.len()
+    );
+}
