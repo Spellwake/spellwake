@@ -891,6 +891,7 @@ impl EffectWindow {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn give_player_counters(
         &mut self,
         player: SeatId,
@@ -899,6 +900,8 @@ impl EffectWindow {
         entry: StackEntryId,
         source: crate::damage::DamageSourceId,
         controller: SeatId,
+        cause: EventCause,
+        append: &mut RulesJournal,
     ) -> Result<Option<RulesOccurrence>, EffectError> {
         if !amount.is_positive() {
             return Ok(None);
@@ -907,6 +910,13 @@ impl EffectWindow {
         if self.player_counter_prevented(&evaluated, player, kind)? {
             return Ok(None);
         }
+        let Some(effective_amount) = self.apply_put_counters_event_replacement(
+            &evaluated, None, player, kind, amount, cause, append,
+        )?
+        else {
+            return Ok(None);
+        };
+        let amount = &effective_amount;
         match kind {
             CounterKind::Poison => {
                 let before = self.poison_counters(player);
@@ -1175,15 +1185,34 @@ impl EffectWindow {
             let kinds = &kinds;
             match selected_object {
                 TargetRef::Player(player) => {
-                    if kinds.contains(&CounterKind::Poison) {
-                        let before = self
+                    if kinds.contains(&CounterKind::Poison)
+                        && !self.player_counter_prevented(
+                            &before.view().evaluated,
+                            player,
+                            CounterKind::Poison,
+                        )?
+                    {
+                        let prev = self
                             .poison
                             .get(&player)
                             .cloned()
                             .ok_or(EffectError::InconsistentProgram)?;
-                        let delta = if double { before.clone() } else { 1.into() };
-                        let after = before.plus(&delta);
-                        self.set_poison_counters(player, after);
+                        let raw_delta = if double { prev.clone() } else { 1.into() };
+                        if let Some(delta) = self.apply_put_counters_event_replacement(
+                            &before.view().evaluated,
+                            None,
+                            player,
+                            CounterKind::Poison,
+                            &raw_delta,
+                            EventCause::Instruction {
+                                entry: frame.entry,
+                                instruction: frame.instruction,
+                            },
+                            journal,
+                        )? {
+                            let after = prev.plus(&delta);
+                            self.set_poison_counters(player, after);
+                        }
                     }
                     if kinds.contains(&CounterKind::Experience) {
                         if double {

@@ -938,6 +938,10 @@ pub enum StaticReplacementAction {
     FlipTwoCoinsIgnoreOne,
     /// Coins flipped come up heads and the flipper wins those flips (CR 705.1 / 614.1a, Edgar, King of Figaro).
     ForceCoinFlipWin { first_each_turn: bool },
+    /// Cap counters placed in a single event to `max`, and prevent the affected player from
+    /// getting additional counters of that kind for the rest of the turn
+    /// (CR 614.1a / 122.1a, e.g. Melira, the Living Cure).
+    CapPerTurn { max: u8 },
 }
 
 /// Optional cost paid to modify a die roll result under [`StaticReplacementAction::ModifyDieRollResult`].
@@ -2140,7 +2144,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::RemoveAllMarkedDamage
                     | StaticReplacementAction::ExileAndPlayWithoutPaying
                     | StaticReplacementAction::FlipTwoCoinsIgnoreOne
-                    | StaticReplacementAction::ForceCoinFlipWin { .. } => {}
+                    | StaticReplacementAction::ForceCoinFlipWin { .. }
+                    | StaticReplacementAction::CapPerTurn { .. } => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         for definition in definitions {
                             definition.rewrite_creature_types(change);
@@ -2636,7 +2641,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::RemoveAllMarkedDamage
                     | StaticReplacementAction::ExileAndPlayWithoutPaying
                     | StaticReplacementAction::FlipTwoCoinsIgnoreOne
-                    | StaticReplacementAction::ForceCoinFlipWin { .. } => {}
+                    | StaticReplacementAction::ForceCoinFlipWin { .. }
+                    | StaticReplacementAction::CapPerTurn { .. } => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         if definitions.is_empty() {
                             return Err(CharacteristicDefinitionError::EmptyParts);
@@ -2652,27 +2658,32 @@ impl StaticContinuousAbility {
                             .validate_vocabulary(vocabulary)
                             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
-                    StaticReplacementAction::ReplaceWithBody { body, .. } => {
-                        let rep_spec = crate::program::TriggerSpec::new(
-                            crate::program::TriggerEvent::StepBegan {
-                                step: crate::turn::Step::Upkeep,
-                                player: crate::program::TriggerPlayerScope::Relation(
-                                    crate::program::PlayerRelation::AnyParticipant,
-                                ),
-                            },
-                        );
-                        body.validate_in(
-                            vocabulary,
-                            crate::program::BodyContext::TriggerBound {
-                                condition: &rep_spec,
-                                grouping: crate::program::TriggerGrouping::EachOccurrence,
-                            },
-                        )
-                        .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
-                        if !crate::effects::event_replacement::is_inline_replacement_body_supported(
-                            body,
-                        ) {
-                            return Err(CharacteristicDefinitionError::InvalidKeywordGrant);
+                    StaticReplacementAction::ReplaceWithBody { optional, body } => {
+                        let is_optional_skip = *optional
+                            && body.instructions.is_empty()
+                            && body.target == crate::program::BodyTarget::None;
+                        if !is_optional_skip {
+                            let rep_spec = crate::program::TriggerSpec::new(
+                                crate::program::TriggerEvent::StepBegan {
+                                    step: crate::turn::Step::Upkeep,
+                                    player: crate::program::TriggerPlayerScope::Relation(
+                                        crate::program::PlayerRelation::AnyParticipant,
+                                    ),
+                                },
+                            );
+                            body.validate_in(
+                                vocabulary,
+                                crate::program::BodyContext::TriggerBound {
+                                    condition: &rep_spec,
+                                    grouping: crate::program::TriggerGrouping::EachOccurrence,
+                                },
+                            )
+                            .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
+                            if !crate::effects::event_replacement::is_inline_replacement_body_supported(
+                                body,
+                            ) {
+                                return Err(CharacteristicDefinitionError::InvalidKeywordGrant);
+                            }
                         }
                     }
                 }

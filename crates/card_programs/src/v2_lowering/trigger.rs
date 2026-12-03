@@ -4347,9 +4347,9 @@ fn lower_single_trigger_event(
         v2::TriggerEvent::ObjectPutIntoZoneThisWay { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:trigger-object-put-into-zone-this-way",
         )),
-        v2::TriggerEvent::SubjectPutIntoZoneThisTurn { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:trigger-subject-put-into-zone-this-turn",
-        )),
+        v2::TriggerEvent::SubjectPutIntoZoneThisTurn { subject, dest } => {
+            lower_zone_change_trigger(None, None, Some(*dest), subject, extracted, ctx)
+        }
     }
 }
 

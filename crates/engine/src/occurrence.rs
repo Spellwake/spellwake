@@ -3503,7 +3503,14 @@ impl TriggerState {
                     )?;
                 }
                 if !bound_is_damage_source && let Some(bound_id) = delay.bound_target {
-                    members.retain(|m| m.subject_object_id() == Some(bound_id));
+                    members.retain(|m| {
+                        m.subject_object_id() == Some(bound_id)
+                            || matches!(
+                                &m.related,
+                                TriggerRelated::ZoneChange { before, .. }
+                                    if before.object.id() == bound_id
+                            )
+                    });
                 }
                 let fired = !members.is_empty();
                 if fired {
