@@ -349,6 +349,7 @@ pub(crate) fn evaluate(
             combat_declaration_taxes: Vec::new(),
             granted_restrictions: Vec::new(),
             granted_unblockable: false,
+            is_ring_bearer: false,
             static_goad_sources: BTreeSet::new(),
             cannot_be_sacrificed: false,
             cannot_be_untapped: false,
@@ -1404,19 +1405,21 @@ pub(crate) fn evaluate(
                 .push(BlockingRestriction::CannotBlock);
         }
     }
-    // CR 701.52c Ring-bearer level 1: legendary and cannot be blocked by creatures with greater power.
+    // CR 701.52a/c Ring-bearer designation and level 1: legendary and cannot be blocked by greater power.
     for (&seat, &bearer_id) in &world.state.ring_bearer {
-        if world.state.ring_level.get(&seat).copied().unwrap_or(0) >= 1
-            && let Some(bearer) = objects.get_mut(&bearer_id)
+        if let Some(bearer) = objects.get_mut(&bearer_id)
             && bearer.zone == ObjectZone::Battlefield
             && bearer.controller == Some(seat)
         {
-            bearer
-                .current_supertypes
-                .insert(crate::program::Supertype::Legendary);
-            bearer
-                .blocking_restrictions
-                .push(BlockingRestriction::CannotBeBlockedByGreaterPower);
+            bearer.is_ring_bearer = true;
+            if world.state.ring_level.get(&seat).copied().unwrap_or(0) >= 1 {
+                bearer
+                    .current_supertypes
+                    .insert(crate::program::Supertype::Legendary);
+                bearer
+                    .blocking_restrictions
+                    .push(BlockingRestriction::CannotBeBlockedByGreaterPower);
+            }
         }
     }
     // Graveyard grants use each source's final controller and active ability roster.

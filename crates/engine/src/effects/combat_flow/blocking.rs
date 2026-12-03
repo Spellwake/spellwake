@@ -642,24 +642,37 @@ impl EffectWindow {
         ) {
             return Ok(false);
         }
-        if attacker.keywords.iter().any(|kw| {
-            matches!(
-                kw,
-                KeywordAbility::ProtectionFrom(
-                    crate::characteristics::ProtectionFromQuality::Dynamic(dq)
-                ) if {
-                    let prot_source =
-                        crate::effects::protection::ProtectionSource::from(blocker);
-                    Self::dynamic_protection_matches(
-                        *dq,
-                        &prot_source,
-                        attacker.controller,
-                        Some(attacker),
-                        evaluated,
-                        Some(self),
-                    )
-                }
-            )
+        if attacker.keywords.iter().any(|kw| match kw {
+            KeywordAbility::ProtectionFrom(
+                crate::characteristics::ProtectionFromQuality::Clause(clause),
+            ) => {
+                let prot_source = crate::effects::protection::ProtectionSource::from(blocker);
+                Self::protection_clause_matches(
+                    clause,
+                    &prot_source,
+                    attacker.controller,
+                    Some(attacker),
+                    evaluated,
+                    Some(self),
+                )
+            }
+            KeywordAbility::ProtectionFrom(
+                crate::characteristics::ProtectionFromQuality::WithCounter(_),
+            ) => blocker.has_any_counter,
+            KeywordAbility::ProtectionFrom(
+                crate::characteristics::ProtectionFromQuality::Dynamic(dq),
+            ) => {
+                let prot_source = crate::effects::protection::ProtectionSource::from(blocker);
+                Self::dynamic_protection_matches(
+                    *dq,
+                    &prot_source,
+                    attacker.controller,
+                    Some(attacker),
+                    evaluated,
+                    Some(self),
+                )
+            }
+            _ => false,
         }) {
             return Ok(false);
         }

@@ -267,9 +267,10 @@ pub(super) fn compile(
             && let Some(price) = line.strip_prefix("Sneak ")
         {
             if conditional
-                .replace(spellwake_engine::program::ConditionalCastCost::Sneak(
-                    fixed_cost(price)?,
-                ))
+                .replace(spellwake_engine::program::ConditionalCastCost::Sneak {
+                    mana: fixed_cost(price)?,
+                    hybrid_symbols: Vec::new(),
+                })
                 .is_some()
             {
                 return None;

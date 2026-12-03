@@ -545,42 +545,43 @@ pub struct ProtectionClause {
     /// Inclusive maximum mana value (active only when `FLAG_HAS_MV_MAX` is set in `flags`).
     pub mana_value_max: u8,
     /// Packed boolean/tri-state protection predicate flags (`Self::FLAG_*`).
-    pub flags: u32,
+    pub flags: u64,
 }
 
 impl ProtectionClause {
-    pub const FLAG_HAS_MV_MAX: u32 = 1 << 0;
-    pub const FLAG_ODD_MV: u32 = 1 << 1;
-    pub const FLAG_EVEN_MV: u32 = 1 << 2;
-    pub const FLAG_TAPPED: u32 = 1 << 3;
-    pub const FLAG_UNTAPPED: u32 = 1 << 4;
-    pub const FLAG_TOKEN: u32 = 1 << 5;
-    pub const FLAG_NONTOKEN: u32 = 1 << 6;
-    pub const FLAG_COMMANDER: u32 = 1 << 7;
-    pub const FLAG_NONCOMMANDER: u32 = 1 << 8;
-    pub const FLAG_HISTORIC: u32 = 1 << 9;
-    pub const FLAG_MODIFIED: u32 = 1 << 10;
-    pub const FLAG_ENCHANTED: u32 = 1 << 11;
-    pub const FLAG_EQUIPPED: u32 = 1 << 12;
-    pub const FLAG_CONTROLLER_OPPONENT: u32 = 1 << 13;
-    pub const FLAG_CONTROLLER_YOU: u32 = 1 << 14;
-    pub const FLAG_CONTROLLER_NOT_YOU: u32 = 1 << 15;
-    pub const FLAG_IS_ABILITY: u32 = 1 << 16;
-    pub const FLAG_IS_SPELL: u32 = 1 << 17;
-    pub const FLAG_IS_PERMANENT: u32 = 1 << 18;
-    pub const FLAG_COMMANDER_COLOR: u32 = 1 << 19;
-    pub const FLAG_CHOSEN_COLOR: u32 = 1 << 20;
-    pub const FLAG_CHOSEN_CARD_TYPE: u32 = 1 << 21;
-    pub const FLAG_CHOSEN_CREATURE_TYPE: u32 = 1 << 22;
-    pub const FLAG_CHOSEN_NAME: u32 = 1 << 23;
-    pub const FLAG_CHOSEN_PLAYER: u32 = 1 << 24;
-    pub const FLAG_FORBID_SUBTYPE: u32 = 1 << 25;
-    pub const FLAG_CAST_THIS_TURN: u32 = 1 << 26;
-    pub const FLAG_EACH_OF_ITS_COLORS: u32 = 1 << 27;
-    pub const FLAG_COLORS_AMONG_PERMANENTS_YOU_CONTROL: u32 = 1 << 28;
-    pub const FLAG_TWO_OR_MORE_CREATURE_TYPES: u32 = 1 << 29;
-    pub const FLAG_EXILED_CARD_TYPES: u32 = 1 << 30;
-    pub const FLAG_WITH_ANY_COUNTER: u32 = 1 << 31;
+    pub const FLAG_HAS_MV_MAX: u64 = 1 << 0;
+    pub const FLAG_ODD_MV: u64 = 1 << 1;
+    pub const FLAG_EVEN_MV: u64 = 1 << 2;
+    pub const FLAG_TAPPED: u64 = 1 << 3;
+    pub const FLAG_UNTAPPED: u64 = 1 << 4;
+    pub const FLAG_TOKEN: u64 = 1 << 5;
+    pub const FLAG_NONTOKEN: u64 = 1 << 6;
+    pub const FLAG_COMMANDER: u64 = 1 << 7;
+    pub const FLAG_NONCOMMANDER: u64 = 1 << 8;
+    pub const FLAG_HISTORIC: u64 = 1 << 9;
+    pub const FLAG_MODIFIED: u64 = 1 << 10;
+    pub const FLAG_ENCHANTED: u64 = 1 << 11;
+    pub const FLAG_EQUIPPED: u64 = 1 << 12;
+    pub const FLAG_CONTROLLER_OPPONENT: u64 = 1 << 13;
+    pub const FLAG_CONTROLLER_YOU: u64 = 1 << 14;
+    pub const FLAG_CONTROLLER_NOT_YOU: u64 = 1 << 15;
+    pub const FLAG_IS_ABILITY: u64 = 1 << 16;
+    pub const FLAG_IS_SPELL: u64 = 1 << 17;
+    pub const FLAG_IS_PERMANENT: u64 = 1 << 18;
+    pub const FLAG_COMMANDER_COLOR: u64 = 1 << 19;
+    pub const FLAG_CHOSEN_COLOR: u64 = 1 << 20;
+    pub const FLAG_CHOSEN_CARD_TYPE: u64 = 1 << 21;
+    pub const FLAG_CHOSEN_CREATURE_TYPE: u64 = 1 << 22;
+    pub const FLAG_CHOSEN_NAME: u64 = 1 << 23;
+    pub const FLAG_CHOSEN_PLAYER: u64 = 1 << 24;
+    pub const FLAG_FORBID_SUBTYPE: u64 = 1 << 25;
+    pub const FLAG_CAST_THIS_TURN: u64 = 1 << 26;
+    pub const FLAG_EACH_OF_ITS_COLORS: u64 = 1 << 27;
+    pub const FLAG_COLORS_AMONG_PERMANENTS_YOU_CONTROL: u64 = 1 << 28;
+    pub const FLAG_TWO_OR_MORE_CREATURE_TYPES: u64 = 1 << 29;
+    pub const FLAG_EXILED_CARD_TYPES: u64 = 1 << 30;
+    pub const FLAG_WITH_ANY_COUNTER: u64 = 1 << 31;
+    pub const FLAG_RING_BEARER: u64 = 1 << 32;
 }
 
 /// Implemented static keywords. Unsupported keywords cannot enter this enum as
@@ -3544,6 +3545,8 @@ pub struct ObjectCharacteristics {
     /// Exact granting effect and declaration order for every surviving trigger.
     pub granted_combat_keywords:
         BTreeMap<EffectInstanceKey, Vec<crate::program::CombatTriggerKeyword>>,
+    /// True when this battlefield permanent is currently a player's Ring-bearer (CR 701.52a).
+    pub is_ring_bearer: bool,
     /// Current numeric values in this exact zone. Battlefield noncreatures
     /// have none; nonbattlefield objects may retain their printed PT box.
     pub power_toughness: Option<PowerToughnessEvaluation>,

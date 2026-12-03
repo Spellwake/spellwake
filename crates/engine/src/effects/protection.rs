@@ -22,6 +22,7 @@ pub(in crate::effects) struct ProtectionSource {
     pub tapped: Option<bool>,
     pub is_token: bool,
     pub is_commander: bool,
+    pub is_ring_bearer: bool,
     pub is_spell: bool,
     pub is_permanent: bool,
     pub has_any_counter: bool,
@@ -67,6 +68,7 @@ impl From<&ObjectCharacteristics> for ProtectionSource {
             tapped: source.tapped,
             is_token: source.is_token,
             is_commander: source.commander_owner.is_some(),
+            is_ring_bearer: source.is_ring_bearer,
             is_spell: source.zone == ObjectZone::Stack,
             is_permanent: source.zone == ObjectZone::Battlefield,
             has_any_counter: source.has_any_counter,
@@ -219,6 +221,9 @@ impl EffectWindow {
             return false;
         }
         if (clause.flags & PC::FLAG_NONCOMMANDER) != 0 && source.is_commander {
+            return false;
+        }
+        if (clause.flags & PC::FLAG_RING_BEARER) != 0 && !source.is_ring_bearer {
             return false;
         }
         if (clause.flags & PC::FLAG_HISTORIC) != 0 {

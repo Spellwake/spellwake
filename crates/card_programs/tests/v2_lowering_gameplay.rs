@@ -81363,3 +81363,477 @@ fn wave_a38_offering_subtype_patron_of_the_akki() {
     let g = resolve_top(&g);
     assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
 }
+
+#[test]
+fn wave_b40_hybrid_sneak_foot_ninjas() {
+    let vocab = test_vocab();
+    let foot_ninjas = compile_card(
+        &vocab,
+        "Foot Ninjas",
+        "Creature — Human Ninja",
+        Some("{5}{B}"),
+        Some(("5", "4")),
+        "Sneak {3}{W/B}\nWhen this creature enters, you gain 3 life.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let rock_c = compile_card(
+        &vocab,
+        "Thran Dynamo",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{T}: Add {C}{C}{C}.",
+    );
+    let rock_w = compile_card(
+        &vocab,
+        "White Mox",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "{T}: Add {W}.",
+    );
+    let rock_b = compile_card(
+        &vocab,
+        "Black Mox",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "{T}: Add {B}.",
+    );
+
+    assert!(
+        matches!(
+            &foot_ninjas.conditional_cost,
+            Some(spellwake_engine::program::ConditionalCastCost::Sneak { hybrid_symbols, .. })
+                if hybrid_symbols.len() == 1
+        ),
+        "Foot Ninjas must lower Sneak {{3}}{{W/B}} with 1 hybrid symbol, got {:?}",
+        foot_ninjas.conditional_cost
+    );
+    assert_eq!(
+        foot_ninjas.triggered.len(),
+        1,
+        "Foot Ninjas must have 1 ETB trigger"
+    );
+
+    let setup_unblocked_attack = || -> GameState {
+        let mut g = start_game_at(
+            vocab.clone(),
+            vec![
+                SeedCard {
+                    card: CardId(1),
+                    owner: ALICE,
+                    destination: ObjectDestination::Hand,
+                    program: foot_ninjas.clone(),
+                },
+                SeedCard {
+                    card: CardId(2),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: bear.clone(),
+                },
+                SeedCard {
+                    card: CardId(3),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: rock_c.clone(),
+                },
+                SeedCard {
+                    card: CardId(4),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: rock_b.clone(),
+                },
+                SeedCard {
+                    card: CardId(5),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: rock_w.clone(),
+                },
+            ],
+            &[],
+            8,
+            Step::PrecombatMain,
+        );
+        let bear_id = object(&g, 2).id();
+        while !matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            g = pass(&g);
+        }
+        g = reply(
+            &g,
+            DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+                attacker: bear_id,
+                defender: BOB,
+                defending_planeswalker: None,
+            }]),
+        );
+        while g.turn().expect("turn").position().step != Step::DeclareBlockers {
+            g = pass(&g);
+        }
+        if matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Blockers(_)
+            ))
+        ) {
+            g = reply(&g, DecisionReply::DeclareBlockers(vec![]));
+        }
+        assert_eq!(
+            g.turn().expect("turn").position().step,
+            Step::DeclareBlockers
+        );
+        g
+    };
+
+    // Negative test: cannot Sneak during PrecombatMain
+    let g_main = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: foot_ninjas.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4)],
+    );
+    let err_main = g_main.advance(GameInput {
+        basis: g_main.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&g_main, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                use_alternative: true,
+                hybrid_choices: vec![spellwake_engine::mana::HybridSide::Second],
+                objects: vec![spellwake_engine::mana::CastResource::Sneak(
+                    object(&g_main, 2).id(),
+                )],
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        err_main.is_err(),
+        "Sneak outside DeclareBlockers must be rejected"
+    );
+
+    // Positive test 1: Sneak paying {3}{B} (HybridSide::Second)
+    let mut g_b = setup_unblocked_attack();
+    let rock_c_id = object(&g_b, 3).id();
+    let rock_b_id = object(&g_b, 4).id();
+    g_b = advance(
+        &g_b,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: rock_c_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(rock_c.mana[0].id),
+        },
+    )
+    .into_state();
+    g_b = advance(
+        &g_b,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: rock_b_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(rock_c.mana[0].id),
+        },
+    )
+    .into_state();
+    let ninja_id = object(&g_b, 1).id();
+    let bear_id = object(&g_b, 2).id();
+    g_b = advance(
+        &g_b,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ninja_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 3)]),
+                use_alternative: true,
+                hybrid_choices: vec![spellwake_engine::mana::HybridSide::Second],
+                objects: vec![spellwake_engine::mana::CastResource::Sneak(bear_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g_b, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Unblocked attacker must be returned to hand"
+    );
+    g_b = resolve_top(&g_b); // Foot Ninjas enters tapped and attacking
+    g_b = resolve_top(&g_b); // ETB gain 3 life trigger
+    assert_eq!(object(&g_b, 1).zone(), ObjectZone::Battlefield);
+    assert!(
+        object(&g_b, 1).tapped() == Some(true),
+        "Sneak creature must enter tapped"
+    );
+    assert_eq!(
+        life(&g_b, ALICE),
+        23.into(),
+        "Foot Ninjas ETB must gain 3 life"
+    );
+
+    // Positive test 2: Sneak paying {3}{W} (HybridSide::First)
+    let mut g_w = setup_unblocked_attack();
+    let rock_c_id_w = object(&g_w, 3).id();
+    let rock_w_id_w = object(&g_w, 5).id();
+    g_w = advance(
+        &g_w,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: rock_c_id_w,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(rock_c.mana[0].id),
+        },
+    )
+    .into_state();
+    g_w = advance(
+        &g_w,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: rock_w_id_w,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(rock_c.mana[0].id),
+        },
+    )
+    .into_state();
+    let ninja_id_w = object(&g_w, 1).id();
+    let bear_id_w = object(&g_w, 2).id();
+    g_w = advance(
+        &g_w,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ninja_id_w,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 3)]),
+                use_alternative: true,
+                hybrid_choices: vec![spellwake_engine::mana::HybridSide::First],
+                objects: vec![spellwake_engine::mana::CastResource::Sneak(bear_id_w)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_w = resolve_top(&g_w);
+    g_w = resolve_top(&g_w);
+    assert_eq!(object(&g_w, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(life(&g_w, ALICE), 23.into());
+}
+
+#[test]
+fn wave_b40_protection_from_ring_bearers_lord_of_the_nazgul() {
+    let vocab = test_vocab();
+    let lord = compile_card(
+        &vocab,
+        "Lord of the Nazgul",
+        "Legendary Creature — Wraith Noble",
+        Some("{3}{U}{B}"),
+        Some(("4", "3")),
+        "Flying\nWraiths you control have protection from Ring-bearers.\nWhenever you cast an instant or sorcery spell, create a 3/3 black Wraith creature token with menace. Then if you control nine or more Wraiths, Wraiths you control have base power and toughness 9/9 until end of turn.",
+    );
+    let tempt = compile_card(
+        &vocab,
+        "Tempt Spell",
+        "Instant",
+        Some("{B}"),
+        None,
+        "The Ring tempts you.",
+    );
+    let flyer = compile_card(
+        &vocab,
+        "Wind Drake",
+        "Creature — Bird",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+    let opt = compile_card(
+        &vocab,
+        "Tiny Instant",
+        "Instant",
+        Some("{U}"),
+        None,
+        "You gain 1 life.",
+    );
+
+    assert_eq!(
+        lord.triggered.len(),
+        1,
+        "Lord of the Nazgul must have 1 spell-cast trigger"
+    );
+
+    let mut g = start_game(
+        vocab.clone(),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: lord,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: flyer.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: flyer,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: tempt,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: opt,
+            },
+        ],
+        &[(BOB, ManaType::Black, 1), (ALICE, ManaType::Blue, 1)],
+    );
+
+    // Alice passes priority in PrecombatMain so Bob casts "The Ring tempts you." and picks Drake #2 as Ring-bearer
+    g = pass(&g);
+    let drake_bearer_id = object(&g, 2).id();
+    let drake_normal_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    if g.pending_decision().is_some() {
+        g = reply(&g, DecisionReply::OptionIndex(0));
+    }
+    let bearer_view = g
+        .execution()
+        .current_characteristics(drake_bearer_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        bearer_view.is_ring_bearer,
+        "Chosen creature must be marked is_ring_bearer"
+    );
+
+    // Alice casts an instant -> Lord of the Nazgul creates a 3/3 black Wraith token with menace
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 5).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g); // Lord trigger creates 3/3 Wraith token
+    g = resolve_top(&g); // Tiny Instant gains 1 life
+    assert_eq!(life(&g, ALICE), 21.into());
+
+    // Advance to Alice's DeclareAttackers -> Alice attacks Bob with Lord of the Nazgul
+    loop {
+        if let Some(pending) = g.pending_decision()
+            && matches!(
+                pending.frame(),
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_))
+            )
+        {
+            if pending.chooser() == ALICE {
+                break;
+            }
+            g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        g = pass(&g);
+    }
+    let lord_id = object(&g, 1).id();
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: lord_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while !matches!(
+        g.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Blockers(_)
+        ))
+    ) {
+        g = pass(&g);
+    }
+
+    // Negative test: Bob's Ring-bearer Wind Drake CANNOT block Lord of the Nazgul (protection from Ring-bearers!)
+    let pending = g.pending_decision().expect("blockers decision").clone();
+    let bad_block = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: pending.chooser(),
+        command: GameCommand::Reply {
+            decision: pending.id(),
+            choice: DecisionReply::DeclareBlockers(vec![
+                spellwake_engine::combat::BlockDeclaration {
+                    blocker: drake_bearer_id,
+                    attacker: lord_id,
+                },
+            ]),
+        },
+    });
+    assert!(
+        bad_block.is_err(),
+        "Ring-bearer must NOT be able to block a Wraith with protection from Ring-bearers"
+    );
+
+    // Positive test: Bob's non-Ring-bearer Wind Drake CAN block Lord of the Nazgul
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: drake_normal_id,
+            attacker: lord_id,
+        }]),
+    );
+    assert_eq!(
+        g.turn().expect("turn").position().step,
+        Step::DeclareBlockers
+    );
+}
