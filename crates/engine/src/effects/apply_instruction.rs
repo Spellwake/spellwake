@@ -206,7 +206,20 @@ impl EffectWindow {
                                 },
                             }
                         });
-                        let dest = if matches!(destination, CounterDestination::Exile)
+                        let target_is_spell = self.window.entries().iter().any(|spell| {
+                            spell.id() == countered
+                                && matches!(
+                                    spell.kind(),
+                                    StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
+                                )
+                        });
+                        let counter_exile_play = if target_is_spell {
+                            self.counter_spell_exile_play_controller(entry.controller())?
+                        } else {
+                            None
+                        };
+                        let dest = if counter_exile_play.is_some()
+                            || matches!(destination, CounterDestination::Exile)
                             || temp_exile_countered
                         {
                             ObjectDestination::Exile
@@ -235,6 +248,12 @@ impl EffectWindow {
                                 dest,
                             )?;
                         self.window = window;
+                        if let Some(play_ctrl) = counter_exile_play
+                            && let crate::stack_window::StackExit::Object(movement) = &exit
+                            && movement.after.zone() == ObjectZone::Exile
+                        {
+                            self.grant_exiled_free_play(play_ctrl, movement.after.id());
+                        }
                         if let crate::stack_window::StackExit::Object(movement) = &exit
                             && movement.after.zone() == ObjectZone::Battlefield
                         {
@@ -253,7 +272,11 @@ impl EffectWindow {
                         };
                         InstructionCut::Exit {
                             exit,
-                            reason: ZoneReason::Countered,
+                            reason: if counter_exile_play.is_some() {
+                                ZoneReason::ExiledByEffect
+                            } else {
+                                ZoneReason::Countered
+                            },
                         }
                     }
                     StackOpKind::GainControl => {

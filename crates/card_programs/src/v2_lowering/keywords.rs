@@ -211,6 +211,75 @@ fn lower_ward_trigger(costs: &[v2::Cost], ctx: &mut LowerCtx<'_>) -> LowerResult
         }
         return Err(LoweringError::Unsupported("v2:kw:ward-non-mana"));
     }
+    if let [v2::Cost::Waterbend(mc)] = costs {
+        let (fixed, x_cnt, hybrids, snow) = lower_v2_mana_cost(mc)?;
+        if x_cnt > 0 || !hybrids.is_empty() || snow > 0 {
+            return Err(LoweringError::Unsupported("v2:kw:ward-non-mana"));
+        }
+        let slot = ctx.alloc_binding()?;
+        let generic_total = fixed.generic;
+        let colored_only = ManaCost {
+            generic: 0.into(),
+            required: fixed.required,
+        };
+        let mut artifact_clause = spellwake_engine::program::ObjectClause::artifact().untapped();
+        artifact_clause.controller = ControllerFilter::RelatedPlayer;
+        let mut creature_clause = spellwake_engine::program::ObjectClause::creature().untapped();
+        creature_clause.controller = ControllerFilter::RelatedPlayer;
+        let helper_filter = ObjectFilter::any_of(&[artifact_clause, creature_clause])
+            .ok_or(LoweringError::Unsupported("v2:kw:ward-non-mana"))?;
+        let remaining_generic = EngineValueExpr::Sub(
+            Box::new(EngineValueExpr::Literal(generic_total.clone())),
+            Box::new(EngineValueExpr::BoundCount {
+                binding: slot,
+                filter: None,
+            }),
+        );
+        return Ok(build_ward_triggered_ability(
+            ctx.alloc_triggered_id(),
+            vec![
+                Instruction::OptionalSequence {
+                    chooser: payer,
+                    instructions: 3,
+                },
+                Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: PlayerSelector::Resolving(payer),
+                    domain: spellwake_engine::toolbox::PromptDomain::Objects {
+                        query: ObjectQuery::ZoneScan {
+                            zone: QueryZone::Battlefield,
+                            filter: Box::new(helper_filter),
+                            slice: spellwake_engine::toolbox::QuerySlice::All,
+                        },
+                        min: Box::new(EngineValueExpr::literal(0)),
+                        max: Box::new(EngineValueExpr::Literal(generic_total)),
+                        constraint: None,
+                        max_total_power: None,
+                        min_total_power: None,
+                        hidden: false,
+                        append_bindings: false,
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to: slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: true,
+                    option_branches: Vec::new(),
+                })),
+                Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                    ObjectQuery::Bound(slot),
+                    ObjectMutation::TapState(TapStateOp::Set(true)),
+                ))),
+                Instruction::PromptChoice(Box::new(PromptChoiceSpec::offer_dynamic_mana_payment(
+                    payer,
+                    colored_only,
+                    remaining_generic,
+                    5,
+                    4,
+                ))),
+                Instruction::StackOp(Box::new(StackOpSpec::counter_ward_source())),
+            ],
+        ));
+    }
 
     let mut mana_cost: Option<ManaCost> = None;
     let mut non_mana_costs: Vec<&v2::Cost> = Vec::new();
@@ -398,6 +467,146 @@ fn lower_non_mana_echo_trigger(
     Ok(TriggeredAbility {
         id: ctx.alloc_triggered_id(),
         condition: TriggerSpec::upkeep_keyword(UpkeepKeyword::Echo),
+        grouping: TriggerGrouping::EachOccurrence,
+        body: ExecutableBody::new(BodyTarget::None, instructions),
+    })
+}
+
+fn lower_recover_trigger(
+    costs: &[v2::Cost],
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<TriggeredAbility> {
+    if costs.is_empty() {
+        return Err(LoweringError::Unsupported("v2:kw:recover-cost"));
+    }
+    let mut mana_cost: Option<ManaCost> = None;
+    let mut non_mana_costs: Vec<&v2::Cost> = Vec::new();
+    for c in costs {
+        if let v2::Cost::Mana(mc) = c {
+            let fixed = lower_v2_fixed_mana_cost(mc)
+                .map_err(|_| LoweringError::Unsupported("v2:kw:recover-cost"))?;
+            match &mut mana_cost {
+                Some(existing) => merge_mana_cost(existing, &fixed),
+                None => mana_cost = Some(fixed),
+            }
+        } else {
+            non_mana_costs.push(c);
+        }
+    }
+
+    let condition = TriggerSpec {
+        event: TriggerEvent::Dies {
+            subject: ObjectFilter::creature().controlled(),
+            mode: DiesTriggerMode::Creature,
+        },
+        zone: TriggerZone::Graveyard,
+        intervening_if: None,
+        recheck_on_resolution: false,
+    };
+
+    if non_mana_costs.is_empty() {
+        let mana = mana_cost.ok_or(LoweringError::Unsupported("v2:kw:recover-cost"))?;
+        return Ok(TriggeredAbility {
+            id: ctx.alloc_triggered_id(),
+            condition,
+            grouping: TriggerGrouping::EachOccurrence,
+            body: ExecutableBody::new(
+                BodyTarget::None,
+                vec![
+                    Instruction::PromptChoice(Box::new(
+                        PromptChoiceSpec::offer_dynamic_mana_payment(
+                            ResolvingPlayer::Controller,
+                            mana,
+                            EngineValueExpr::Literal(0.into()),
+                            1,
+                            3,
+                        ),
+                    )),
+                    Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                        ObjectQuery::Source,
+                        ZoneDest::Hand,
+                    ))),
+                    Instruction::Jump { destination: 4 },
+                    Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                        ObjectQuery::Source,
+                        ZoneDest::exile(),
+                    ))),
+                ],
+            ),
+        });
+    }
+
+    let mut cost_acc = BodyAcc::new();
+    for c in non_mana_costs {
+        lower_player_mutation(
+            v2::PlayerRef::You,
+            &v2::PlayerMutation::PayCost(c.clone()),
+            &v2::Duration::Instant,
+            &mut cost_acc,
+            ctx,
+        )
+        .map_err(|_| LoweringError::Unsupported("v2:kw:recover-cost"))?;
+    }
+    if cost_acc.target_set
+        || cost_acc.target != BodyTarget::None
+        || cost_acc.instructions.is_empty()
+        || cost_acc.instructions.iter().any(|ins| {
+            matches!(
+                ins,
+                Instruction::BranchCondition { .. }
+                    | Instruction::Jump { .. }
+                    | Instruction::OptionalSequence { .. }
+            )
+        })
+    {
+        return Err(LoweringError::Unsupported("v2:kw:recover-cost"));
+    }
+    let non_mana_ops = cost_acc.instructions;
+    let mut instructions = Vec::with_capacity(non_mana_ops.len() + 6);
+    if let Some(mc) = mana_cost {
+        let exile_idx = 1 + 1 + non_mana_ops.len() + 3;
+        instructions.push(Instruction::PromptChoice(Box::new(
+            PromptChoiceSpec::offer_dynamic_mana_payment(
+                ResolvingPlayer::Controller,
+                mc,
+                EngineValueExpr::Literal(0.into()),
+                1,
+                exile_idx,
+            ),
+        )));
+    }
+    instructions.push(Instruction::OptionalSequence {
+        chooser: ResolvingPlayer::Controller,
+        instructions: non_mana_ops.len(),
+    });
+    instructions.extend(non_mana_ops);
+    let branch_idx = instructions.len();
+    let exile_idx = branch_idx + 3;
+    let end_idx = branch_idx + 4;
+    instructions.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+            ResolutionCondition {
+                left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::Literal(1.into()),
+            },
+        ))),
+        destination: exile_idx,
+    });
+    instructions.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::Source,
+        ZoneDest::Hand,
+    ))));
+    instructions.push(Instruction::Jump {
+        destination: end_idx,
+    });
+    instructions.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::Source,
+        ZoneDest::exile(),
+    ))));
+    Ok(TriggeredAbility {
+        id: ctx.alloc_triggered_id(),
+        condition,
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(BodyTarget::None, instructions),
     })
@@ -1076,43 +1285,7 @@ pub(crate) fn lower_granted_keywords(
                 });
             }
             (v2::KeywordKind::Recover, Some(v2::KeywordParam::Cost(costs))) => {
-                let mana = extract_fixed_mana_from_costs(costs, "v2:kw:recover-cost")?;
-                out.extra_triggers.push(TriggeredAbility {
-                    id: ctx.alloc_triggered_id(),
-                    condition: TriggerSpec {
-                        event: TriggerEvent::Dies {
-                            subject: ObjectFilter::creature().controlled(),
-                            mode: DiesTriggerMode::Creature,
-                        },
-                        zone: TriggerZone::Graveyard,
-                        intervening_if: None,
-                        recheck_on_resolution: false,
-                    },
-                    grouping: TriggerGrouping::EachOccurrence,
-                    body: ExecutableBody::new(
-                        BodyTarget::None,
-                        vec![
-                            Instruction::PromptChoice(Box::new(
-                                PromptChoiceSpec::offer_dynamic_mana_payment(
-                                    ResolvingPlayer::Controller,
-                                    mana,
-                                    EngineValueExpr::Literal(0.into()),
-                                    1,
-                                    3,
-                                ),
-                            )),
-                            Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-                                ObjectQuery::Source,
-                                ZoneDest::Hand,
-                            ))),
-                            Instruction::Jump { destination: 4 },
-                            Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-                                ObjectQuery::Source,
-                                ZoneDest::exile(),
-                            ))),
-                        ],
-                    ),
-                });
+                out.extra_triggers.push(lower_recover_trigger(costs, ctx)?);
             }
             (v2::KeywordKind::Extort, None) => {
                 out.extra_triggers
@@ -3919,43 +4092,10 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Recover => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:recover-cost")?;
-            program.triggered.push(TriggeredAbility {
-                id: ctx.alloc_triggered_id(),
-                condition: TriggerSpec {
-                    event: TriggerEvent::Dies {
-                        subject: ObjectFilter::creature().controlled(),
-                        mode: DiesTriggerMode::Creature,
-                    },
-                    zone: TriggerZone::Graveyard,
-                    intervening_if: None,
-                    recheck_on_resolution: false,
-                },
-                grouping: TriggerGrouping::EachOccurrence,
-                body: ExecutableBody::new(
-                    BodyTarget::None,
-                    vec![
-                        Instruction::PromptChoice(Box::new(
-                            PromptChoiceSpec::offer_dynamic_mana_payment(
-                                ResolvingPlayer::Controller,
-                                mana,
-                                EngineValueExpr::Literal(0.into()),
-                                1,
-                                3,
-                            ),
-                        )),
-                        Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-                            ObjectQuery::Source,
-                            ZoneDest::Hand,
-                        ))),
-                        Instruction::Jump { destination: 4 },
-                        Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
-                            ObjectQuery::Source,
-                            ZoneDest::exile(),
-                        ))),
-                    ],
-                ),
-            });
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:recover-cost"));
+            };
+            program.triggered.push(lower_recover_trigger(costs, ctx)?);
             Ok(())
         }
         v2::KeywordKind::Ripple => {

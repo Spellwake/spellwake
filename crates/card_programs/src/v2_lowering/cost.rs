@@ -3551,6 +3551,11 @@ fn try_lower_pure_mana_abilities(
             } if sac_cost.is_none() => {
                 if is_plain_creature_filter(filter) {
                     sac_cost = Some(ManaSacrificeCost::ControlledCreature { tap: false });
+                } else if let Some(card_type) = plain_single_card_type_filter(filter) {
+                    sac_cost = Some(ManaSacrificeCost::ControlledCardType {
+                        card_type,
+                        tap: false,
+                    });
                 } else if filter.subtypes.len() == 1
                     && !filter.subtypes_match_any
                     && filter.all_types.is_empty()
@@ -3608,7 +3613,8 @@ fn try_lower_pure_mana_abilities(
             Some(
                 ManaSacrificeCost::Source { tap }
                 | ManaSacrificeCost::ControlledCreature { tap }
-                | ManaSacrificeCost::ControlledSubtype { tap, .. },
+                | ManaSacrificeCost::ControlledSubtype { tap, .. }
+                | ManaSacrificeCost::ControlledCardType { tap, .. },
             ) => {
                 *tap = true;
             }
@@ -3676,6 +3682,27 @@ fn try_lower_pure_mana_abilities(
         vec![ManaOutput::SpecialColor(SpecialColorYield::ColorsAmong(
             Box::new(sel),
         ))]
+    } else if sac_cost.is_some()
+        && matches!(
+            spec,
+            v2::ManaSpec::ColorFromDomain {
+                amount: v2::ValueExpr::Const(1),
+                domain: v2::ManaColorDomain::ProducedBySubject(subj),
+            } if matches!(
+                subj.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatLand
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatObject
+                        | v2::AnaphoraRef::SacrificedObject
+                )
+            )
+        )
+    {
+        vec![ManaOutput::SpecialColor(
+            SpecialColorYield::SacrificedPermanentProducible,
+        )]
     } else {
         let Some(outs) = try_lower_mana_spec_outputs(spec, ctx)? else {
             return Ok(None);
@@ -3694,8 +3721,14 @@ fn try_lower_pure_mana_abilities(
             out = out.tap_controlled_artifact();
         }
         if let Some(sac) = sac_cost {
-            // Engine `ManaOutput::valid` requires sacrifice inner to be Fixed or ChooseColor.
-            if !matches!(out, ManaOutput::Fixed(_) | ManaOutput::ChooseColor { .. }) {
+            // Engine `ManaOutput::valid` requires sacrifice inner to be Fixed, ChooseColor,
+            // or SacrificedPermanentProducible.
+            if !matches!(
+                out,
+                ManaOutput::Fixed(_)
+                    | ManaOutput::ChooseColor { .. }
+                    | ManaOutput::SpecialColor(SpecialColorYield::SacrificedPermanentProducible)
+            ) {
                 return Ok(None);
             }
             out = out.sacrifice(sac);
@@ -5572,6 +5605,47 @@ fn is_plain_creature_filter(f: &v2::ObjectFilter) -> bool {
 
 fn is_plain_controlled_creature_filter(f: &v2::ObjectFilter) -> bool {
     is_plain_creature_filter(f) && f.controller == Some(ControllerRelation::You)
+}
+
+fn plain_single_card_type_filter(
+    f: &v2::ObjectFilter,
+) -> Option<spellwake_engine::program::CardType> {
+    if !f.forbidden_types.is_empty()
+        || !f.required_supertypes.is_empty()
+        || !f.forbidden_supertypes.is_empty()
+        || !f.subtypes.is_empty()
+        || !f.forbidden_subtypes.is_empty()
+        || !f.any_colors.is_empty()
+        || !f.forbidden_colors.is_empty()
+        || f.color_arity.is_some()
+        || !matches!(f.controller, None | Some(ControllerRelation::You))
+        || f.owner.is_some()
+        || !f.zones.is_empty()
+        || f.combat.is_some()
+        || f.tapped.is_some()
+        || f.token.is_some()
+        || !f.required_keywords.is_empty()
+        || !f.forbidden_keywords.is_empty()
+        || !f.stat_bounds.is_empty()
+        || !f.flags.is_empty()
+        || !f.predicates.is_empty()
+    {
+        return None;
+    }
+    let types = f.all_types.union(f.any_types);
+    if types == AstCardTypeMask::LAND {
+        Some(spellwake_engine::program::CardType::Land)
+    } else if types == AstCardTypeMask::ARTIFACT {
+        Some(spellwake_engine::program::CardType::Artifact)
+    } else if types == AstCardTypeMask::ENCHANTMENT {
+        Some(spellwake_engine::program::CardType::Enchantment)
+    } else if types == AstCardTypeMask::PLANESWALKER {
+        Some(spellwake_engine::program::CardType::Planeswalker)
+    } else if types == AstCardTypeMask::BATTLE {
+        Some(spellwake_engine::program::CardType::Battle)
+    } else {
+        None
+    }
 }
 
 fn is_plain_opponents_land_filter(f: &v2::ObjectFilter) -> bool {

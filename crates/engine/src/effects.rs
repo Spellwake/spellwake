@@ -15068,7 +15068,8 @@ impl EffectWindow {
                 | SpecialColorYield::ColorsAmong(_)
                 | SpecialColorYield::ExiledWithSource
                 | SpecialColorYield::ChosenPlayerColor
-                | SpecialColorYield::EntryChosenColorOnly { .. },
+                | SpecialColorYield::EntryChosenColorOnly { .. }
+                | SpecialColorYield::SacrificedPermanentProducible,
             )
             | ManaOutput::Dynamic(
                 DynamicManaYield::GreatestCreaturePower

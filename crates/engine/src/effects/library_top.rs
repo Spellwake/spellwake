@@ -989,7 +989,8 @@ impl EffectWindow {
                         | crate::characteristics::StaticReplacementAction::RollExtraDieIgnoreHighest
                         | crate::characteristics::StaticReplacementAction::ModifyDieRollResult { .. }
                         | crate::characteristics::StaticReplacementAction::EnterUnderRuleController
-                        | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage => {}
+                        | crate::characteristics::StaticReplacementAction::RemoveAllMarkedDamage
+                        | crate::characteristics::StaticReplacementAction::ExileAndPlayWithoutPaying => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             ..
                         } => {

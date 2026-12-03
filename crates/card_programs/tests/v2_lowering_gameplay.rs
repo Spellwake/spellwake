@@ -48,6 +48,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Horror".to_string(),
         "Plant".to_string(),
         "Detective".to_string(),
+        "Serpent".to_string(),
+        "Incarnation".to_string(),
         "Squirrel".to_string(),
         "Beast".to_string(),
         "Berserker".to_string(),
@@ -77035,4 +77037,620 @@ fn wave_b37_cloak_and_dagger_multi_target_choose_one_exile_until_leaves() {
         ObjectZone::Battlefield,
         "Exiled creature must return to battlefield when Cloak and Dagger leaves"
     );
+}
+
+#[test]
+fn wave_a36_recover_non_mana_pay_half_life_garzas_assassin() {
+    let vocab = test_vocab();
+    let assassin = compile_card(
+        &vocab,
+        "Garza's Assassin",
+        "Creature \u{2014} Human Assassin",
+        Some("{B}{B}{B}"),
+        Some(("2", "2")),
+        "Sacrifice this creature: Destroy target nonblack creature.\nRecover\u{2014}Pay half your life, rounded up.",
+    );
+    // Program sanity audit: 1 activated (sacrifice-self destroy), 1 graveyard Recover trigger, 0 mana abilities.
+    assert_eq!(
+        assassin.activated.len(),
+        1,
+        "Garza's Assassin must have 1 activated ability"
+    );
+    assert_eq!(
+        assassin.triggered.len(),
+        1,
+        "Garza's Assassin must have 1 Recover trigger"
+    );
+    assert!(
+        assassin.mana.is_empty(),
+        "Garza's Assassin must have no mana abilities"
+    );
+    assert_eq!(
+        assassin.triggered[0].condition.zone,
+        spellwake_engine::program::TriggerZone::Graveyard,
+        "Recover must trigger from Graveyard"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+
+    // Path 1: Alice at 19 life (odd -> half rounded up = 10). Accept Recover -> pays 10 life (19 -> 9), returns to hand.
+    let g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: assassin.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Gut Shot",
+                    "Instant",
+                    Some("{R}"),
+                    None,
+                    "Gut Shot deals 1 damage to any target.",
+                ),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+    );
+    // Ping Alice for 1 so life is 19 (tests rounding up of 19 / 2 = 10).
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 19.into());
+
+    // Kill Alice's Bear -> triggers Garza's Assassin's Recover from graveyard.
+    let bear_id = object(&g, 2).id();
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g); // Shock resolves -> Bear dies -> Recover triggers.
+    let g = pass(&g);
+    let g = pass(&g);
+    assert!(
+        matches!(
+            g.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::OptionalEffect(_))
+        ),
+        "Recover must offer optional payment prompt"
+    );
+    let g = reply(
+        &g,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        9.into(),
+        "Recover must pay half of 19 rounded up (10 life: 19 -> 9)"
+    );
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Hand(ALICE),
+        "Paying Recover must return Garza's Assassin from graveyard to hand"
+    );
+
+    // Path 2: Decline Recover -> life stays 20, Garza's Assassin is exiled.
+    let g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: assassin,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+    );
+    let bear2_id = object(&g2, 2).id();
+    let g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 3).id(),
+            target: Some(TargetRef::Object(bear2_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g2 = resolve_top(&g2);
+    let g2 = pass(&g2);
+    let g2 = pass(&g2);
+    let g2 = reply(
+        &g2,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+    assert_eq!(life(&g2, ALICE), 20.into());
+    assert_eq!(
+        object(&g2, 1).zone(),
+        ObjectZone::Exile,
+        "Declining Recover must exile Garza's Assassin from graveyard"
+    );
+}
+
+#[test]
+fn wave_a36_ward_waterbend_the_unagi_of_kyoshi_island() {
+    let vocab = test_vocab();
+    let unagi = compile_card(
+        &vocab,
+        "The Unagi of Kyoshi Island",
+        "Legendary Creature \u{2014} Serpent",
+        Some("{3}{U}{U}"),
+        Some(("5", "5")),
+        "Flash\nWard\u{2014}Waterbend {4}.\nWhenever an opponent draws their second card each turn, you draw two cards.",
+    );
+    // Program sanity audit: Flash keyword, 2 triggered abilities (Ward + 2nd card drawn), 0 activated/mana.
+    assert_eq!(
+        unagi.triggered.len(),
+        2,
+        "Unagi must have Ward + 2nd-draw triggers"
+    );
+    assert!(unagi.activated.is_empty());
+    assert!(unagi.mana.is_empty());
+
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let reliquary = compile_card(
+        &vocab,
+        "Darksteel Relic",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "Indestructible",
+    );
+
+    let make_state = || {
+        start_game(
+            Arc::clone(&vocab),
+            vec![
+                SeedCard {
+                    card: CardId(1),
+                    owner: ALICE,
+                    destination: ObjectDestination::Battlefield { controller: ALICE },
+                    program: unagi.clone(),
+                },
+                SeedCard {
+                    card: CardId(2),
+                    owner: BOB,
+                    destination: ObjectDestination::Hand,
+                    program: murder.clone(),
+                },
+                SeedCard {
+                    card: CardId(3),
+                    owner: BOB,
+                    destination: ObjectDestination::Battlefield { controller: BOB },
+                    program: reliquary.clone(),
+                },
+                SeedCard {
+                    card: CardId(4),
+                    owner: BOB,
+                    destination: ObjectDestination::Battlefield { controller: BOB },
+                    program: reliquary.clone(),
+                },
+            ],
+            &[(BOB, ManaType::Black, 2), (BOB, ManaType::Colourless, 3)],
+        )
+    };
+
+    // Path 1: Bob targets Unagi with Murder, declines Ward -> artifacts stay untapped, Murder countered, Unagi survives.
+    let g1 = make_state();
+    let g1 = pass(&g1); // Alice passes priority to Bob.
+    let unagi_id = object(&g1, 1).id();
+    let g1 = advance(
+        &g1,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g1, 2).id(),
+            target: Some(TargetRef::Object(unagi_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Ward trigger is on top of stack above Murder.
+    let g1 = pass(&g1);
+    let g1 = pass(&g1);
+    assert!(
+        matches!(
+            g1.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::OptionalEffect(_))
+        ),
+        "Ward Waterbend must offer optional payment prompt"
+    );
+    let g1 = reply(
+        &g1,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+    assert_eq!(
+        object(&g1, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Declining Ward Waterbend must counter Murder"
+    );
+    assert_eq!(object(&g1, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g1, 3).tapped(), Some(false));
+    assert_eq!(object(&g1, 4).tapped(), Some(false));
+    assert_eq!(g1.execution().mana(BOB, ManaType::Colourless), 2.into());
+
+    // Path 2: Bob accepts Ward Waterbend, taps 2 artifacts to cover {2}, pays remaining {2} -> Murder resolves!
+    let g2 = make_state();
+    let g2 = pass(&g2);
+    let unagi2_id = object(&g2, 1).id();
+    let art1 = object(&g2, 3).id();
+    let art2 = object(&g2, 4).id();
+    let g2 = advance(
+        &g2,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 2).id(),
+            target: Some(TargetRef::Object(unagi2_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let g2 = pass(&g2);
+    let g2 = pass(&g2);
+    let g2 = reply(
+        &g2,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert!(
+        matches!(
+            g2.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::PromptChoice(_))
+        ),
+        "Waterbend must prompt Bob to choose untapped artifacts/creatures to tap"
+    );
+    let g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![art1, art2])),
+    );
+    assert_eq!(object(&g2, 3).tapped(), Some(true));
+    assert_eq!(object(&g2, 4).tapped(), Some(true));
+    let Some(RuleFrame::ResolutionPayment(pay_frame)) = g2.pending_decision().map(|d| d.frame())
+    else {
+        panic!("expected ResolutionPayment for remaining Waterbend mana");
+    };
+    assert_eq!(
+        pay_frame.cost().generic,
+        2.into(),
+        "Tapping 2 artifacts must reduce Waterbend {{4}} to {{2}}"
+    );
+    let g2 = reply(
+        &g2,
+        DecisionReply::ResolutionPayment(ResolutionPaymentReply::Pay(
+            pay_mana(&[(ManaType::Colourless, 2)]).expect("mana payment"),
+        )),
+    );
+    // Murder is still on stack; resolve it -> destroys Unagi.
+    let g2 = resolve_top(&g2);
+    assert_eq!(
+        object(&g2, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Paying Ward Waterbend must allow Murder to resolve and destroy Unagi"
+    );
+}
+
+#[test]
+fn wave_a36_sacrificed_land_producible_mana_squandered_resources() {
+    let vocab = test_vocab();
+    let squandered = compile_card(
+        &vocab,
+        "Squandered Resources",
+        "Enchantment",
+        Some("{B}{G}"),
+        None,
+        "Sacrifice a land: Add one mana of any type the sacrificed land could produce.",
+    );
+    // Program sanity audit: CR 605.1a mana ability (not stack-using activated ability).
+    assert_eq!(
+        squandered.mana.len(),
+        1,
+        "Squandered Resources must lower as a CR 605.1a mana ability"
+    );
+    assert!(
+        squandered.activated.is_empty(),
+        "Squandered Resources must not put its mana ability in activated"
+    );
+    let mana_ab_id = squandered.mana[0].id;
+
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "({T}: Add {G}.)",
+    );
+    let adarkar_wastes = compile_card(
+        &vocab,
+        "Adarkar Wastes",
+        "Land",
+        None,
+        None,
+        "{T}: Add {C}.\n{T}: Add {W} or {U}. Adarkar Wastes deals 1 damage to you.",
+    );
+
+    let g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: squandered,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: adarkar_wastes,
+            },
+        ],
+        &[],
+    );
+
+    let sq_id = object(&g, 1).id();
+    let forest_id = object(&g, 2).id();
+    let wastes_id = object(&g, 3).id();
+
+    // Test A: Sacrifice basic Forest -> produces {G} immediately without using the stack.
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateManaWithCostObjects {
+            source: sq_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_ab_id),
+            objects: vec![forest_id],
+        },
+    )
+    .into_state();
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(g.execution().mana(ALICE, ManaType::Green), 1.into());
+
+    // Test B: Sacrifice Adarkar Wastes ({C}, {W}, {U}) -> prompts ManaColorChoice including Colourless!
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateManaWithCostObjects {
+            source: sq_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_ab_id),
+            objects: vec![wastes_id],
+        },
+    )
+    .into_state();
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Graveyard(ALICE));
+    let Some(RuleFrame::ManaColor(choice)) = g.pending_decision().map(|d| d.frame()) else {
+        panic!("expected ManaColor choice for sacrificed multi-type land");
+    };
+    assert!(
+        choice.colors().contains(&ManaType::Colourless)
+            && choice.colors().contains(&ManaType::White)
+            && choice.colors().contains(&ManaType::Blue),
+        "Adarkar Wastes must offer {{C}}, {{W}}, and {{U}}; got {:?}",
+        choice.colors()
+    );
+    let g = reply(&g, DecisionReply::ManaColor(ManaType::Colourless));
+    assert_eq!(g.execution().mana(ALICE, ManaType::Colourless), 1.into());
+}
+
+#[test]
+fn wave_a36_counter_spell_exile_play_replacement_guile() {
+    let vocab = test_vocab();
+    let guile = compile_card(
+        &vocab,
+        "Guile",
+        "Creature \u{2014} Elemental Incarnation",
+        Some("{3}{U}{U}{U}"),
+        Some(("6", "6")),
+        "This creature can't be blocked except by three or more creatures.\nIf a spell or ability you control would counter a spell, instead exile that spell and you may play that card without paying its mana cost.\nWhen Guile is put into a graveyard from anywhere, shuffle it into its owner's library.",
+    );
+    // Program sanity audit: 2 static abilities (evasion + CounterSpell replacement), 1 graveyard-shuffle trigger.
+    let static_count =
+        usize::from(guile.continuous.is_some()) + guile.additional_battlefield_abilities.len();
+    assert_eq!(
+        static_count, 2,
+        "Guile must have CantBeBlockedExceptByCount(3) and CounterSpell EventReplacement"
+    );
+    assert_eq!(
+        guile.triggered.len(),
+        1,
+        "Guile must have its graveyard-shuffle trigger"
+    );
+
+    let counterspell = compile_card(
+        &vocab,
+        "Counterspell",
+        "Instant",
+        Some("{U}{U}"),
+        None,
+        "Counter target spell.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let g = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: guile,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: counterspell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 2),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+    );
+
+    // Alice casts Grizzly Bears, then counters it with Counterspell while controlling Guile.
+    let bear_id = object(&g, 3).id();
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bear_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bear_stack_id = g
+        .execution()
+        .window()
+        .entries()
+        .last()
+        .expect("bear on stack")
+        .id();
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: Some(TargetRef::Stack(bear_stack_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Counterspell resolves -> Guile replaces countering with exile + free play permission!
+    let g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Exile,
+        "Guile must exile the countered spell instead of putting it into graveyard"
+    );
+    assert_eq!(g.execution().mana(ALICE, ManaType::Green), 0.into());
+    assert_eq!(g.execution().mana(ALICE, ManaType::Blue), 0.into());
+
+    // Alice casts the exiled Grizzly Bears without paying its mana cost!
+    let exiled_bear_id = object(&g, 3).id();
+    let g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: exiled_bear_id,
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    let g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Alice must be able to cast the exiled card without paying its mana cost"
+    );
+    assert_eq!(object(&g, 3).controller(), Some(ALICE));
 }
