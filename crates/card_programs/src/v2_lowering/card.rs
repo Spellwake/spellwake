@@ -2467,6 +2467,12 @@ fn lower_face_v2_inner(
 
     let mut program = build_base_program(card, face, opts, vocab)?;
     let mut ctx = LowerCtx::new(vocab, &card.name, &face.name);
+    if let Some(tl) = face.type_line.as_deref()
+        && let Ok(parsed_tl) = parse_type_line(tl, vocab)
+    {
+        ctx.source_is_aura = parsed_tl.is_aura;
+        ctx.source_is_equipment = parsed_tl.is_equipment;
+    }
     ctx.meld_partner_name = layout_flags
         .meld_partner_name
         .clone()

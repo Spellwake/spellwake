@@ -11153,4 +11153,52 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             );
         }
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_b35_corpus_unlocks() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        let names = [
+            "Hollow Warrior",
+            "Inspire Awe",
+            "Blex, Vexing Pest // Search for Blex",
+        ];
+        for name in names {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let debug_repr = format!("{prog:?}");
+            if name == "Hollow Warrior" {
+                assert!(
+                    debug_repr.contains("CombatDeclarationTax")
+                        && debug_repr.contains("TapPermanent")
+                        && debug_repr.contains("NotAttackingOrBlocking"),
+                    "Hollow Warrior: expected CombatDeclarationTax with TapPermanent excluding attackers/blockers"
+                );
+            }
+            if name == "Inspire Awe" {
+                assert!(
+                    debug_repr.contains("PreventDamageShield") && debug_repr.contains("AnyOf"),
+                    "Inspire Awe: expected De Morgan expanded AnyOf source filter on PreventDamageShield"
+                );
+            }
+            if name == "Blex, Vexing Pest // Search for Blex" {
+                assert!(
+                    !debug_repr.contains("OptionalSequence"),
+                    "Search for Blex: any-number move + TheRest must not wrap TheRest in OptionalSequence"
+                );
+                assert!(
+                    debug_repr.contains("AdjustLife") && debug_repr.contains("Bound(BindingId("),
+                    "Search for Blex: expected life loss scaled by hand-moved binding count"
+                );
+            }
+        }
+    }
 }

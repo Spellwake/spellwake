@@ -3758,6 +3758,44 @@ fn lower_count_expr(
             spellwake_engine::toolbox::BindingId::LAST_SEARCH_MOVED_FROM_HAND,
         ));
     }
+    if let Some(hand_slot) = ctx.last_put_into_hand_binding
+        && filter.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::PutIntoHandThisWay {
+                    actor: None | Some(v2::PlayerRef::You)
+                }
+            )
+        })
+        && (filter.zones.is_empty()
+            || (filter.zones.len() == 1
+                && filter.zones[0].zone == v2::ZoneKind::Hand
+                && matches!(
+                    filter.zones[0].owner,
+                    v2::ZoneOwner::Default | v2::ZoneOwner::You
+                )))
+    {
+        let mut cleaned = filter.clone();
+        cleaned.zones.clear();
+        cleaned.predicates.retain(|p| {
+            !matches!(
+                p,
+                v2::FilterPredicate::PutIntoHandThisWay {
+                    actor: None | Some(v2::PlayerRef::You)
+                }
+            )
+        });
+        let ef = if cleaned.is_empty() {
+            EngineObjectFilter::any()
+        } else {
+            lower_object_filter(&cleaned, ctx)?
+        };
+        return Ok(EngineValueExpr::Count {
+            zone: ValueZone::Bound(hand_slot),
+            filter: Box::new(ef),
+            controller_scope: None,
+        });
+    }
     let (mut stripped_prior, prior_match) = split_prior_set_predicate(filter);
     if let Some(prior) = prior_match
         && stripped_prior.zones.is_empty()

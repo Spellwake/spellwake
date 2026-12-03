@@ -6803,6 +6803,7 @@ fn extract_arity_exclusion_colors(
 fn try_split_conjunctive_exclude_factors(
     clause: &ObjectClause,
     ex: &v2::ObjectFilter,
+    ctx: &LowerCtx<'_>,
 ) -> Option<Vec<v2::ObjectFilter>> {
     if !ex.forbidden_types.is_empty()
         || !ex.forbidden_supertypes.is_empty()
@@ -6815,6 +6816,12 @@ fn try_split_conjunctive_exclude_factors(
         || ex.is_ability
         || ex.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
         || ex.flags.contains(v2::FilterFlags::BOTH_COLORS)
+    {
+        return None;
+    }
+    if ((ctx.source_is_aura && ex.flags.contains(v2::FilterFlags::ENCHANTED))
+        || (ctx.source_is_equipment && ex.flags.contains(v2::FilterFlags::EQUIPPED)))
+        && (!ex.all_types.is_empty() || !ex.any_types.is_empty())
     {
         return None;
     }
@@ -7105,7 +7112,9 @@ fn apply_excluded_subject_to_clause(
             match apply_excluded_group_filter(clause, ex_flt, ctx) {
                 Ok(()) => Ok(()),
                 Err(err) => {
-                    if let Some(factors) = try_split_conjunctive_exclude_factors(clause, ex_flt) {
+                    if let Some(factors) =
+                        try_split_conjunctive_exclude_factors(clause, ex_flt, ctx)
+                    {
                         deferred_demorgan_excludes.push(factors);
                         Ok(())
                     } else {

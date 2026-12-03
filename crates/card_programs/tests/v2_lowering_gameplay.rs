@@ -71126,3 +71126,610 @@ fn wave_a33_tainted_pact_exile_until_hand_or_duplicate_name() {
         "Island remains in library"
     );
 }
+
+#[test]
+fn wave_b35_hollow_warrior_combat_tap_extra_cost_live_gameplay() {
+    let vocab = Arc::new(test_vocab());
+    let hollow_warrior = compile_card(
+        &vocab,
+        "Hollow Warrior",
+        "Artifact Creature \u{2014} Golem Warrior",
+        Some("{4}"),
+        Some(("2", "2")),
+        "This creature can't attack or block unless you tap an untapped creature you control not declared as an attacking or blocking creature this combat.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Part A: Attack negative (solo Hollow Warrior cannot tap itself) and positive (with untapped Bear).
+    let mut g1 = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: hollow_warrior.clone(),
+        }],
+        &[],
+    );
+    while !matches!(
+        g1.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::Combat(_))
+    ) {
+        g1 = pass(&g1);
+    }
+    let hw1 = object(&g1, 1).id();
+    let dec1 = g1.pending_decision().expect("declare attackers").id();
+    assert!(
+        g1.advance(GameInput {
+            basis: g1.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::Reply {
+                decision: dec1,
+                choice: DecisionReply::DeclareAttackers(vec![
+                    spellwake_engine::combat::AttackDeclaration {
+                        attacker: hw1,
+                        defender: BOB,
+                        defending_planeswalker: None,
+                    },
+                ]),
+            },
+        })
+        .is_err(),
+        "Hollow Warrior must not be able to attack without another untapped non-combatant creature to tap"
+    );
+
+    // Part B: Attack positive (with untapped Grizzly Bears) + Block negative & positive.
+    let mut g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hollow_warrior.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hollow_warrior,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[],
+    );
+    // Advance to Alice's next Declare Attackers (Turn 3, after summoning sickness clears; skip Bob's Turn 2 combat).
+    while !(g2.execution().window().active_player() == ALICE
+        && matches!(
+            g2.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ))
+    {
+        if matches!(
+            g2.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g2 = reply(&g2, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+    let alice_hw = object(&g2, 1).id();
+    let alice_bear = object(&g2, 2).id();
+    let bob_hw = object(&g2, 3).id();
+    let bob_bear = object(&g2, 4).id();
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: alice_hw,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert_eq!(
+        object(&g2, 2).tapped(),
+        Some(true),
+        "Alice's Grizzly Bears must be tapped to pay Hollow Warrior's attack cost"
+    );
+    assert_eq!(
+        object(&g2, 1).tapped(),
+        Some(true),
+        "Alice's Hollow Warrior must be tapped from attacking"
+    );
+    assert_ne!(alice_hw, alice_bear);
+
+    // Advance to Declare Blockers.
+    // Advance to Alice's next Declare Attackers (Turn 3, after summoning sickness clears; skip Bob's Turn 2 combat).
+    while !(g2.execution().window().active_player() == ALICE
+        && matches!(
+            g2.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ))
+    {
+        if matches!(
+            g2.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            g2 = reply(&g2, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g2 = pass(&g2);
+        }
+    }
+    // Bob cannot block with BOTH Hollow Warrior and Bear (no third creature left to tap for HW!).
+    let blk_dec = g2.pending_decision().expect("declare blockers").id();
+    assert!(
+        g2.advance(GameInput {
+            basis: g2.basis().clone(),
+            actor: BOB,
+            command: GameCommand::Reply {
+                decision: blk_dec,
+                choice: DecisionReply::DeclareBlockers(vec![
+                    spellwake_engine::combat::BlockDeclaration {
+                        blocker: bob_hw,
+                        attacker: alice_hw,
+                    },
+                    spellwake_engine::combat::BlockDeclaration {
+                        blocker: bob_bear,
+                        attacker: alice_hw,
+                    },
+                ]),
+            },
+        })
+        .is_err(),
+        "Bob cannot block with both Hollow Warrior and Bear when no non-blocking creature remains to tap"
+    );
+    // Bob blocks with Hollow Warrior alone -> succeeds and taps Bob's Bear!
+    g2 = reply(
+        &g2,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: bob_hw,
+            attacker: alice_hw,
+        }]),
+    );
+    assert_eq!(
+        object(&g2, 4).tapped(),
+        Some(true),
+        "Bob's Grizzly Bears must be tapped to pay Hollow Warrior's block cost"
+    );
+    assert_eq!(
+        object(&g2, 3).tapped(),
+        Some(false),
+        "Bob's blocking Hollow Warrior itself must remain untapped"
+    );
+}
+
+#[test]
+fn wave_b35_inspire_awe_multi_axis_exclude_prevent_damage_live_gameplay() {
+    let vocab = Arc::new(test_vocab());
+    let inspire_awe = compile_card(
+        &vocab,
+        "Inspire Awe",
+        "Instant",
+        Some("{3}{G}"),
+        None,
+        "Prevent all combat damage that would be dealt this turn except combat damage that would be dealt by enchanted creatures and enchantment creatures. Scry 2.",
+    );
+    let plain_bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let enchanted_bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let aura = compile_card(
+        &vocab,
+        "Holy Strength",
+        "Enchantment \u{2014} Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +1/+2.",
+    );
+    let enchantment_creature = compile_card(
+        &vocab,
+        "Nyxborn Shieldmate",
+        "Enchantment Creature \u{2014} Human Soldier",
+        Some("{W}"),
+        Some(("2", "2")),
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plain_bear,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: enchanted_bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: aura,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: enchantment_creature,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: inspire_awe,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::White, 1)],
+        6,
+    );
+
+    // Alice enchants Runeclaw Bear (#2) with Holy Strength (#3) -> becomes a 3/4 enchanted creature.
+    let runeclaw_id = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(runeclaw_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 3).zone(), ObjectZone::Battlefield);
+
+    // Advance to Declare Attackers and attack with all 3 creatures (plain 2/2, enchanted 3/4, enchantment 2/2).
+    while !matches!(
+        game.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::Combat(_))
+    ) {
+        game = pass(&game);
+    }
+    let plain_id = object(&game, 1).id();
+    let ench_cr_id = object(&game, 4).id();
+    game = reply(
+        &game,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: plain_id,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: runeclaw_id,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: ench_cr_id,
+                defender: BOB,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+
+    // Pass priority to Bob; Bob taps 4 Forests and casts Inspire Awe.
+    game = pass(&game);
+    for land_card in [6u64, 7, 8, 9] {
+        let lid = object(&game, land_card).id();
+        let ab = game
+            .execution()
+            .current_characteristics(lid)
+            .expect("eval")
+            .expect("view")
+            .mana_abilities()
+            .into_iter()
+            .next()
+            .expect("forest mana");
+        game = advance(
+            &game,
+            BOB,
+            GameCommand::ActivateMana {
+                source: lid,
+                ability: ab,
+            },
+        )
+        .into_state();
+    }
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = pass(&game);
+    game = pass(&game);
+    // Resolve Scry 2 prompt if offered (leave both on top).
+    if let Some(dec) = game.pending_decision() {
+        match dec.frame() {
+            RuleFrame::LibraryTop(frame) => {
+                let top_first = frame.domain_top_first().to_vec();
+                game = reply(
+                    &game,
+                    DecisionReply::LibraryTop(LibraryTopReply::Scry {
+                        top_first,
+                        bottom_top_first: Vec::new(),
+                    }),
+                );
+            }
+            other => panic!("unexpected Inspire Awe prompt: {other:?}"),
+        }
+    }
+
+    // Advance through Declare Blockers (Bob declares no blockers) and Combat Damage.
+    let bob_life_before = life(&game, BOB);
+    while game.turn().expect("turn").position().step != Step::PostcombatMain {
+        if matches!(
+            game.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            game = reply(&game, DecisionReply::DeclareBlockers(vec![]));
+        } else {
+            game = pass(&game);
+        }
+    }
+    // Plain Grizzly Bears (2) PREVENTED; Enchanted Runeclaw Bear (3) + Enchantment Creature (2) = 5 damage dealt!
+    assert_eq!(
+        life(&game, BOB),
+        bob_life_before.minus(&5.into()),
+        "Inspire Awe must prevent plain creature damage (2) while allowing enchanted (3) and enchantment (2) creatures to deal 5 total"
+    );
+}
+
+#[test]
+fn wave_b35_search_for_blex_put_into_hand_this_way_live_gameplay() {
+    let vocab = Arc::new(test_vocab());
+    let search_for_blex = compile_card(
+        &vocab,
+        "Search for Blex",
+        "Sorcery",
+        Some("{2}{B}{B}"),
+        None,
+        "Look at the top five cards of your library. You may put any number of them into your hand and the rest into your graveyard. You lose 3 life for each card you put into your hand this way.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Case A: Choose 2 of top 5 to put into hand -> 2 in hand, 3 in graveyard, lose 6 life (3 * 2).
+    let mut g1 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: search_for_blex.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4)],
+    );
+    let alice_life_before = life(&g1, ALICE);
+    let c5 = object(&g1, 5).id();
+    let c6 = object(&g1, 6).id();
+    g1 = advance(
+        &g1,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g1, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g1 = pass(&g1);
+    g1 = pass(&g1);
+    let pending = g1
+        .pending_decision()
+        .expect("Search for Blex must prompt to choose any number of the top 5 cards for hand");
+    assert!(
+        matches!(pending.frame(), RuleFrame::PromptChoice(_)),
+        "expected PromptChoice for Search for Blex, got {:?}",
+        pending.frame()
+    );
+    g1 = reply(
+        &g1,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![c5, c6])),
+    );
+    assert_eq!(object(&g1, 5).zone(), ObjectZone::Hand(ALICE));
+    assert_eq!(object(&g1, 6).zone(), ObjectZone::Hand(ALICE));
+    assert_eq!(object(&g1, 2).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&g1, 3).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&g1, 4).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(
+        life(&g1, ALICE),
+        alice_life_before.minus(&6.into()),
+        "Putting 2 cards into hand with Search for Blex must lose 6 life (not 9 for the 3 milled cards)"
+    );
+
+    // Case B: Choose 0 of top 5 to put into hand -> all 5 go to graveyard, lose 0 life.
+    let mut g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: search_for_blex,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4)],
+    );
+    let alice_life_before_2 = life(&g2, ALICE);
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g2, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = pass(&g2);
+    g2 = pass(&g2);
+    g2 = reply(
+        &g2,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![])),
+    );
+    for id in 2u64..=6 {
+        assert_eq!(
+            object(&g2, id).zone(),
+            ObjectZone::Graveyard(ALICE),
+            "Choosing 0 cards for hand must still put all 5 looked-at cards into graveyard"
+        );
+    }
+    assert_eq!(
+        life(&g2, ALICE),
+        alice_life_before_2,
+        "Putting 0 cards into hand with Search for Blex must lose 0 life"
+    );
+}
