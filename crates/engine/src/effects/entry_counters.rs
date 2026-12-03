@@ -2138,6 +2138,7 @@ impl EffectWindow {
                             )?;
                         }
                     }
+                    EntryCounterAbility::TurnFaceUpFixed { .. } => {}
                     EntryCounterAbility::FixedPlusOne(n) => {
                         placement.plus_one = placement.plus_one.plus(n)
                     }

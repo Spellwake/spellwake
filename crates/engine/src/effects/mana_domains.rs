@@ -373,6 +373,75 @@ impl EffectWindow {
                     })
                     .flat_map(|perm| domains.get(&perm.object).into_iter().flatten().copied())
                     .collect(),
+                SpecialColorYield::ProducibleByFilter {
+                    filter,
+                    include_colorless,
+                } => {
+                    let excluded = BTreeSet::new();
+                    world
+                        .objects
+                        .values()
+                        .filter(|perm| {
+                            perm.zone == ObjectZone::Battlefield
+                                && perm.object != source
+                                && self.matches_object_filter(
+                                    **filter,
+                                    perm,
+                                    controller,
+                                    Some(source),
+                                    &excluded,
+                                    world,
+                                )
+                        })
+                        .flat_map(|perm| domains.get(&perm.object).into_iter().flatten().copied())
+                        .filter(|color| *include_colorless || *color != ManaType::Colourless)
+                        .collect()
+                }
+                SpecialColorYield::ColorsAmongZone { zone, filter } => {
+                    let excluded = BTreeSet::new();
+                    world
+                        .objects
+                        .values()
+                        .filter(|obj| {
+                            let zone_ok = match zone {
+                                crate::program::SourceZoneFilter::Graveyard => {
+                                    obj.zone == ObjectZone::Graveyard(controller)
+                                }
+                                crate::program::SourceZoneFilter::OpponentGraveyard => {
+                                    matches!(obj.zone, ObjectZone::Graveyard(s) if s != controller)
+                                }
+                                crate::program::SourceZoneFilter::AnyGraveyard => {
+                                    matches!(obj.zone, ObjectZone::Graveyard(_))
+                                }
+                                crate::program::SourceZoneFilter::Exile => {
+                                    obj.zone == ObjectZone::Exile
+                                }
+                                crate::program::SourceZoneFilter::Hand => {
+                                    obj.zone == ObjectZone::Hand(controller)
+                                }
+                                _ => false,
+                            };
+                            zone_ok
+                                && self.matches_object_filter(
+                                    **filter,
+                                    obj,
+                                    controller,
+                                    Some(source),
+                                    &excluded,
+                                    world,
+                                )
+                        })
+                        .flat_map(|obj| {
+                            obj.defined.colors.iter().map(|c| match c {
+                                crate::characteristics::Color::White => ManaType::White,
+                                crate::characteristics::Color::Blue => ManaType::Blue,
+                                crate::characteristics::Color::Black => ManaType::Black,
+                                crate::characteristics::Color::Red => ManaType::Red,
+                                crate::characteristics::Color::Green => ManaType::Green,
+                            })
+                        })
+                        .collect()
+                }
             },
             ManaOutput::Dynamic(kind) => match kind {
                 DynamicManaYield::GreatestCreaturePower => {
@@ -391,6 +460,7 @@ impl EffectWindow {
                 }
                 DynamicManaYield::ControlledCreaturePowerColor { .. } => colored_mana(),
                 DynamicManaYield::ScaledExpr { mana_type, .. } => BTreeSet::from([*mana_type]),
+                DynamicManaYield::ChosenColorScaledExpr(_) => colored_mana(),
                 DynamicManaYield::ConditionalBundle {
                     normal, fulfilled, ..
                 } => normal.keys().chain(fulfilled.keys()).copied().collect(),

@@ -1148,6 +1148,7 @@ pub(crate) fn lower_temporary_replacement(
         }
         v2::Replacement::EntersTapped { .. }
         | v2::Replacement::AsEnters(_)
+        | v2::Replacement::AsTurnedFaceUp(_)
         | v2::Replacement::EnterAsCopy { .. }
         | v2::Replacement::EnterAsCopyWithRider { .. }
         | v2::Replacement::ExcessDamageRedirect { .. }
@@ -1497,6 +1498,45 @@ fn lower_replacement_with_condition(
             count,
             additional: _,
         } => lower_enters_with_counters(subject.as_ref(), kind, count, condition, program, ctx),
+        v2::Replacement::AsTurnedFaceUp(effects) if condition.is_none() => {
+            let mut turn_up_counters = Vec::new();
+            let all_fixed_self_counters =
+                !effects.is_empty()
+                    && effects.iter().all(|eff| {
+                        if let v2::Effect::MutateObject {
+                            subject:
+                                v2::SubjectRef::SelfObject
+                                | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                            mutation:
+                                v2::ObjectMutation::PutCounters {
+                                    kind,
+                                    count: v2::ValueExpr::Const(n),
+                                },
+                            ..
+                        } = eff
+                            && *n > 0
+                            && let Ok(ck) = super::atoms::lower_counter_kind(kind)
+                            && ck.is_permanent()
+                        {
+                            turn_up_counters.push((ck, RulesInteger::from(i64::from(*n))));
+                            true
+                        } else {
+                            false
+                        }
+                    });
+            if all_fixed_self_counters {
+                for (kind, amount) in turn_up_counters {
+                    program
+                        .entry_counter_abilities
+                        .push(EntryCounterAbility::TurnFaceUpFixed { kind, amount });
+                }
+                return Ok(());
+            }
+            lower_as_enters(effects, program, ctx)
+        }
+        v2::Replacement::AsTurnedFaceUp(_) => Err(LoweringError::Unsupported(
+            "v2:replacement-conditional-as-turned-face-up",
+        )),
         v2::Replacement::AsEnters(effects) => {
             if let Some(cond) = condition {
                 if is_immutable_entry_history_condition(cond)

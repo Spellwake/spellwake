@@ -215,6 +215,40 @@ fn lower_triggered_ability_with_engine_guards(
         &merged_spec_storage
     };
 
+    // CR 603.4: a triggered ability whose entire body is a single `if <cond>, <effects>`
+    // (`BranchCondition` with empty `else_body`) has an intervening-if clause — hoist `condition`
+    // into `spec.intervening_if` so world-evaluable conditions are enforced at trigger time!
+    if let [
+        v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        },
+    ] = exec_effects.as_slice()
+        && else_body.is_empty()
+        && !then_body.is_empty()
+    {
+        let merged_if = match effective_spec.intervening_if.as_ref() {
+            Some(existing) => {
+                v2::ConditionExpr::And(Box::new(existing.clone()), Box::new(condition.clone()))
+            }
+            None => condition.clone(),
+        };
+        let hoisted_spec = v2::TriggerSpec {
+            events: effective_spec.events.clone(),
+            intervening_if: Some(merged_if),
+        };
+        if let Ok(hoisted) = lower_triggered_ability_with_engine_guards(
+            &hoisted_spec,
+            then_body,
+            is_attachment,
+            &extra_engine_conds,
+            ctx,
+        ) {
+            return Ok(hoisted);
+        }
+    }
+
     // Split a top-level `BranchCondition { condition, then_body: [Modal], else_body: [Modal] }`
     // (e.g. `Depth Defiler`: "choose one. If it was kicked, choose both instead.") into two
     // mutually exclusive triggered abilities with world-evaluable intervening-if conditions so each
@@ -588,6 +622,14 @@ fn lower_triggered_ability_with_engine_guards(
     }
     let exec_body_res =
         lower_triggered_body_with_extra_guard(&exec_effects, remaining_cond, extra_guard, ctx);
+    // CR 603.4: lower world-evaluable intervening-if while trigger context (`self_antecedent`,
+    // `in_trigger`, etc.) is still active, so it can be attached to `cond_spec.intervening_if`.
+    let prev_in_trig = ctx.in_trigger;
+    ctx.in_trigger = true;
+    let trigger_time_intervening_if = remaining_cond
+        .and_then(|rc_ir| lower_condition_expr(rc_ir, ctx).ok())
+        .filter(is_trigger_time_evaluable_condition);
+    ctx.in_trigger = prev_in_trig;
     ctx.extremum_player_stat = prev_extremum_stat;
     ctx.intervening_if_object_filter = prev_if_filter;
     ctx.intervening_if_linked_exile = prev_if_linked;
@@ -634,17 +676,10 @@ fn lower_triggered_ability_with_engine_guards(
         } else if self_in_exile && cond_spec.zone == TriggerZone::Battlefield {
             cond_spec.zone = TriggerZone::Exile;
         }
-        if matches!(
-            remaining_cond,
-            Some(v2::ConditionExpr::PlayerCheck {
-                player: v2::PlayerRef::You,
-                kind: v2::PlayerConditionKind::HasInitiativeOrAttackingHasInitiative,
-            })
-        ) && let Ok(gate) = lower_condition_expr(remaining_cond.unwrap(), ctx)
-        {
+        if let Some(ref gate) = trigger_time_intervening_if {
             cond_spec.intervening_if = Some(match cond_spec.intervening_if.take() {
-                Some(existing) => EngineConditionExpr::and(existing, gate),
-                None => gate,
+                Some(existing) => EngineConditionExpr::and(existing, gate.clone()),
+                None => gate.clone(),
             });
             cond_spec.recheck_on_resolution = true;
         }
@@ -663,6 +698,39 @@ fn lower_triggered_ability_with_engine_guards(
         });
     }
     Ok(out)
+}
+
+fn is_trigger_time_evaluable_condition(cond: &EngineConditionExpr) -> bool {
+    match cond {
+        EngineConditionExpr::Always(_)
+        | EngineConditionExpr::RoomDoorUnlocked(_)
+        | EngineConditionExpr::ClassLevel { .. }
+        | EngineConditionExpr::SelectorCount { .. }
+        | EngineConditionExpr::AttachedHostMatches(_)
+        | EngineConditionExpr::PreviousTurnCasts(_)
+        | EngineConditionExpr::TriggeringAbilityNotMana
+        | EngineConditionExpr::ControlsSameNameCount { .. }
+        | EngineConditionExpr::AnyOpponentLostLifeAtLeast(_)
+        | EngineConditionExpr::TurnDamageSources { .. } => true,
+        EngineConditionExpr::And(cs) | EngineConditionExpr::Or(cs) => {
+            cs.iter().all(is_trigger_time_evaluable_condition)
+        }
+        EngineConditionExpr::Not(c) => is_trigger_time_evaluable_condition(c),
+        EngineConditionExpr::Compare { left, right, .. } => {
+            left.is_world_evaluable() && right.is_world_evaluable()
+        }
+        EngineConditionExpr::Resolution(rc) => {
+            rc.left.is_world_evaluable() && rc.right.is_world_evaluable()
+        }
+        EngineConditionExpr::PlayerCount { .. } => true,
+        EngineConditionExpr::ControlsMeldPair
+        | EngineConditionExpr::BoundBool(_)
+        | EngineConditionExpr::TargetIsPlayer
+        | EngineConditionExpr::NonEmpty(_)
+        | EngineConditionExpr::AllMatch { .. }
+        | EngineConditionExpr::AnyMatch { .. }
+        | EngineConditionExpr::HasTag { .. } => false,
+    }
 }
 
 fn effects_reference_self_in_graveyard(effects: &[v2::Effect]) -> bool {

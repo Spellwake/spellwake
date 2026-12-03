@@ -15382,7 +15382,9 @@ impl EffectWindow {
                 | SpecialColorYield::ExiledWithSource
                 | SpecialColorYield::ChosenPlayerColor
                 | SpecialColorYield::EntryChosenColorOnly { .. }
-                | SpecialColorYield::SacrificedPermanentProducible,
+                | SpecialColorYield::SacrificedPermanentProducible
+                | SpecialColorYield::ProducibleByFilter { .. }
+                | SpecialColorYield::ColorsAmongZone { .. },
             )
             | ManaOutput::Dynamic(
                 DynamicManaYield::GreatestCreaturePower
@@ -15390,7 +15392,8 @@ impl EffectWindow {
                 | DynamicManaYield::ScaledExpr { .. }
                 | DynamicManaYield::ConditionalBundle { .. }
                 | DynamicManaYield::ConditionalAnyColor { .. }
-                | DynamicManaYield::DoubleUnspentMana,
+                | DynamicManaYield::DoubleUnspentMana
+                | DynamicManaYield::ChosenColorScaledExpr(_),
             ) => false,
         }
     }

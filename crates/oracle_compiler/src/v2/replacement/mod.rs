@@ -1177,15 +1177,17 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
     {
         let cp = ts.checkpoint();
         let mut enters_or_turned_face_up = false;
+        let mut turned_face_up_only = false;
         let matched_as = ts.eat_word("as")
             && (ts.eat_tilde() || ts.eat_word("it"))
             && (if ts.eat_phrase(&["enters", "or", "is", "turned", "face", "up"]) {
                 enters_or_turned_face_up = true;
                 true
+            } else if ts.eat_phrase(&["is", "turned", "face", "up"]) {
+                turned_face_up_only = true;
+                true
             } else {
-                ts.eat_phrase(&["is", "turned", "face", "up"])
-                    || ts.eat_word("enters")
-                    || (ts.eat_phrase(&["transforms", "into"]) && ts.eat_tilde())
+                ts.eat_word("enters") || (ts.eat_phrase(&["transforms", "into"]) && ts.eat_tilde())
             })
             && ts.eat_comma();
         if matched_as {
@@ -1507,6 +1509,9 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
             if body.is_empty() {
                 ts.restore(cp);
                 return Err(ts.err("empty `As ~ enters` body"));
+            }
+            if turned_face_up_only {
+                return Ok(Replacement::AsTurnedFaceUp(body));
             }
             return Ok(Replacement::AsEnters(body));
         }

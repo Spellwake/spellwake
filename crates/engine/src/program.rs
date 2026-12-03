@@ -385,6 +385,12 @@ pub enum EntryCounterAbility {
         kind: crate::effects::CounterKind,
         amount: RulesInteger,
     },
+    /// Fixed counters placed as this permanent is turned face up (CR 614.1c/e, 708.8),
+    /// NOT when entering the battlefield face up (e.g. Bubble Smuggler, Hooded Hydra).
+    TurnFaceUpFixed {
+        kind: crate::effects::CounterKind,
+        amount: RulesInteger,
+    },
     /// Dynamically counted entry counters of any permanent counter kind (`+1/+1`, `-1/-1`, or named/keyword).
     DynamicCounter {
         kind: crate::effects::CounterKind,
@@ -13156,6 +13162,9 @@ impl Program {
                         | EntryCounterAbility::MorbidPlusOne(n) => n < &0.into(),
                         EntryCounterAbility::FixedNamed { kind, amount } => {
                             !kind.is_named() || amount < &0.into()
+                        }
+                        EntryCounterAbility::TurnFaceUpFixed { kind, amount } => {
+                            !kind.is_permanent() || amount < &0.into()
                         }
                         EntryCounterAbility::DynamicCounter { kind, amount } => {
                             !kind.is_permanent()

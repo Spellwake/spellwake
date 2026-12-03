@@ -1636,6 +1636,141 @@ impl EffectWindow {
                         append,
                     ))
                 }
+                SpecialColorYield::ProducibleByFilter {
+                    filter,
+                    include_colorless,
+                } => {
+                    let colors = next.producible_mana_for_filter(
+                        actor,
+                        Some(source),
+                        &filter,
+                        include_colorless,
+                    )?;
+                    if colors.is_empty() {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount: 1.into(),
+                        colors,
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage,
+                        triggered: false,
+                        activation_controller: None,
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
+                        append,
+                    ))
+                }
+                SpecialColorYield::ColorsAmongZone { zone, filter } => {
+                    let evaluated = next.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    let colors: BTreeSet<ManaType> = evaluated
+                        .objects
+                        .values()
+                        .filter(|obj| {
+                            let zone_ok = match zone {
+                                crate::program::SourceZoneFilter::Graveyard => {
+                                    obj.zone == ObjectZone::Graveyard(actor)
+                                }
+                                crate::program::SourceZoneFilter::OpponentGraveyard => {
+                                    matches!(obj.zone, ObjectZone::Graveyard(s) if s != actor)
+                                }
+                                crate::program::SourceZoneFilter::AnyGraveyard => {
+                                    matches!(obj.zone, ObjectZone::Graveyard(_))
+                                }
+                                crate::program::SourceZoneFilter::Exile => {
+                                    obj.zone == ObjectZone::Exile
+                                }
+                                crate::program::SourceZoneFilter::Hand => {
+                                    obj.zone == ObjectZone::Hand(actor)
+                                }
+                                _ => false,
+                            };
+                            zone_ok
+                                && next.matches_object_filter(
+                                    *filter,
+                                    obj,
+                                    actor,
+                                    Some(source),
+                                    &excluded,
+                                    &evaluated,
+                                )
+                        })
+                        .flat_map(|obj| {
+                            obj.defined.colors.iter().map(|c| match c {
+                                crate::characteristics::Color::White => ManaType::White,
+                                crate::characteristics::Color::Blue => ManaType::Blue,
+                                crate::characteristics::Color::Black => ManaType::Black,
+                                crate::characteristics::Color::Red => ManaType::Red,
+                                crate::characteristics::Color::Green => ManaType::Green,
+                            })
+                        })
+                        .collect();
+                    if colors.is_empty() {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount: 1.into(),
+                        colors,
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage,
+                        triggered: false,
+                        activation_controller: None,
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
+                        append,
+                    ))
+                }
                 SpecialColorYield::OpponentsLandColors => {
                     let colors = next.opponents_land_colors(actor)?;
                     if colors.is_empty() {
@@ -1943,6 +2078,67 @@ impl EffectWindow {
                     Ok(ManaActivationProgress::new(
                         next,
                         ManaActivationResult::Complete { production },
+                        append,
+                    ))
+                }
+                DynamicManaYield::ChosenColorScaledExpr(amount) => {
+                    let evaluated = next.evaluated_characteristics()?;
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: next.window.active_player(),
+                        step: next.current_step,
+                        participants: next.window.participants(),
+                        life: Some(&next.life),
+                        combat: next.combat.as_ref(),
+                        cards: next.window.cards(),
+                        programs: &next.programs,
+                        state: &next.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: actor,
+                        trigger_subject: None,
+                        name_rules: &next.name_rules,
+                        related_player: None,
+                        defending_player: None,
+                        mana: Some(&self.mana),
+                    };
+                    let qty = crate::characteristics::eval_world_value_expr(&ctx, &amount);
+                    if !qty.is_positive() {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount: qty,
+                        colors: ManaOutput::all_colors(),
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage,
+                        triggered: false,
+                        activation_controller: None,
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
                         append,
                     ))
                 }
