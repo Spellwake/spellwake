@@ -480,6 +480,18 @@ fn check_intervening_if_with_ctx(
                 | RulesOccurrence::ArtifactTappedForMana { .. }
                 | RulesOccurrence::PermanentTappedForMana { .. }
         )),
+        entered_spell_x: match occurrence_value {
+            RulesOccurrence::ZoneChange(change) => Some(
+                change
+                    .before
+                    .spell_x
+                    .as_ref()
+                    .and_then(|v| v.to_usize())
+                    .and_then(|u| i64::try_from(u).ok())
+                    .unwrap_or(0),
+            ),
+            _ => None,
+        },
     };
     crate::characteristics::eval_world_condition_expr_with_overlay(&ctx, cond, overlay)
 }

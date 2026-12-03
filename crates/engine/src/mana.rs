@@ -1243,10 +1243,13 @@ impl TriggeredManaRule {
 pub enum ManaSacrificeCost {
     /// Sacrifice the ability's source, optionally also tapping it.
     Source { tap: bool },
-    /// Sacrifice a controlled creature without tapping the source.
-    ControlledCreature,
-    /// Sacrifice a controlled permanent with the given creature subtype without tapping the source.
-    ControlledSubtype(spellwake_contracts::creature_types::CreatureTypeId),
+    /// Sacrifice a controlled creature, optionally also tapping the source.
+    ControlledCreature { tap: bool },
+    /// Sacrifice a controlled permanent with the given creature subtype, optionally also tapping the source.
+    ControlledSubtype {
+        subtype: spellwake_contracts::creature_types::CreatureTypeId,
+        tap: bool,
+    },
 }
 
 /// Scope of spending restriction bound to the source permanent's entry-chosen creature type.
@@ -1683,11 +1686,11 @@ impl ManaOutput {
                     }
                     ManaOutputModifier::Sacrifice(cost) => {
                         let subtype_ok = match cost {
-                            ManaSacrificeCost::ControlledSubtype(subtype) => {
+                            ManaSacrificeCost::ControlledSubtype { subtype, .. } => {
                                 vocabulary.label(*subtype).is_some()
                             }
                             ManaSacrificeCost::Source { .. }
-                            | ManaSacrificeCost::ControlledCreature => true,
+                            | ManaSacrificeCost::ControlledCreature { .. } => true,
                         };
                         subtype_ok && output.valid_for_sacrifice_inner()
                     }

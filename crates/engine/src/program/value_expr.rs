@@ -1725,6 +1725,7 @@ impl ValueExpr {
             Self::EventValue(kind) => matches!(
                 kind,
                 EventValueKind::CreaturesDiedThisTurn
+                    | EventValueKind::EnteredKickerX
                     | EventValueKind::SourceAttackedThisTurn
                     | EventValueKind::ManaSpentToCast
                     | EventValueKind::ColorsSpentToCast
@@ -2064,7 +2065,8 @@ impl ValueExpr {
                 subj_ok && world_filter(filter)
             }
             Self::EventValue(kind) => match kind {
-                EventValueKind::CreaturesDiedThisTurn
+                EventValueKind::EnteredKickerX
+                | EventValueKind::CreaturesDiedThisTurn
                 | EventValueKind::SourceAttackedThisTurn
                 | EventValueKind::ManaSpentToCast
                 | EventValueKind::ColorsSpentToCast
@@ -4250,7 +4252,6 @@ impl ValueExpr {
                 | EventValueKind::LastActionSucceeded
                 | EventValueKind::LastActionCount
                 | EventValueKind::SelectedGraveyardExileCreatures
-                | EventValueKind::EnteredKickerX
                 | EventValueKind::EnteredKickerCount(_)
                 | EventValueKind::PaidCreatureTaps
                 | EventValueKind::PaidNamedCounters
@@ -4299,7 +4300,8 @@ impl ValueExpr {
                 | EventValueKind::SharesCardTypeWithLinkedExile(_)
                 | EventValueKind::PaidEnergy
                 | EventValueKind::TriggerEventCount
-                | EventValueKind::TriggerSpellManaSpent => Ok(()),
+                | EventValueKind::TriggerSpellManaSpent
+                | EventValueKind::EnteredKickerX => Ok(()),
             },
             Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
                 expr.validate_condition(context, vocabulary)

@@ -1370,6 +1370,8 @@ pub(crate) fn lower_object_mutation(
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::double_pt(query, *power, *toughness, dur),
             )));
+            ctx.last_moved_binding = Some(BindingId::LAST_CONTINUOUS_AFFECTED);
+            ctx.last_antecedent_is_source = false;
             Ok(())
         }
         v2::ObjectMutation::BecomeCopy { source, exceptions } => {
@@ -3308,6 +3310,14 @@ fn lower_player_mutation_inner(
                     DieRollMode::Sum,
                     Vec::new(),
                 ),
+            )));
+            Ok(())
+        }
+        v2::PlayerMutation::SkipNextStep(
+            spellwake_oracle_compiler::ast::TurnStepAst::CleanupStep,
+        ) if matches!(duration, v2::Duration::Instant) => {
+            acc.push(Instruction::MutatePlayer(Box::new(
+                MutatePlayerSpec::end_turn(),
             )));
             Ok(())
         }

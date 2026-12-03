@@ -3420,7 +3420,16 @@ impl EffectWindow {
             | ActivationOrigin::SelectedCostWithTargets { objects, .. }
             | ActivationOrigin::SlotTargets { objects, .. }
                 if !matches!(selected.source_cost, SourceCost::TapPermanents { .. })
-                    && selected.source_cost.uses_selected_cost_origin() =>
+                    && (selected.source_cost.uses_selected_cost_origin()
+                        || matches!(
+                            selected.source_cost,
+                            SourceCost::Discard {
+                                mode: DiscardCostMode::WholeHand,
+                                ..
+                            } | SourceCost::GraveyardDiscard {
+                                mode: DiscardCostMode::WholeHand,
+                            }
+                        )) =>
             {
                 Some(objects.clone())
             }

@@ -99,6 +99,7 @@ pub(crate) fn eval_world_condition(
 pub(crate) struct TriggerEvalOverlay {
     pub previous_turn_casts: Option<crate::program::PreviousTurnCastCondition>,
     pub triggering_ability_is_mana: Option<bool>,
+    pub entered_spell_x: Option<i64>,
 }
 
 /// Evaluate any world-evaluable [`crate::toolbox::ConditionExpr`] against a borrowed world cut.
@@ -123,7 +124,21 @@ pub(crate) fn eval_world_condition_expr_with_overlay(
             let rhs = eval_world_value_expr(ctx, right);
             op.evaluate(&lhs, &rhs)
         }
-        ConditionExpr::Resolution(rc) => eval_world_condition(ctx, rc),
+        ConditionExpr::Resolution(rc) => {
+            if matches!(
+                rc.left,
+                crate::program::ValueExpr::EventValue(
+                    crate::program::EventValueKind::EnteredKickerX
+                )
+            ) && let Some(x) = overlay.entered_spell_x
+            {
+                let lhs = RulesInteger::from(x);
+                let rhs = eval_world_value_expr(ctx, &rc.right);
+                rc.comparison.evaluate(&lhs, &rhs)
+            } else {
+                eval_world_condition(ctx, rc)
+            }
+        }
         ConditionExpr::And(cs) => cs
             .iter()
             .all(|c| eval_world_condition_expr_with_overlay(ctx, c, overlay)),

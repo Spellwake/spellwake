@@ -8196,12 +8196,12 @@ pub fn decode_for_owner(
                     nested_mana_output(*output)?.sacrifice(ManaSacrificeCost::Source { tap })
                 }
                 Output::SacrificeSubtype { subtype, output } => nested_mana_output(*output)?
-                    .sacrifice(ManaSacrificeCost::ControlledSubtype(creature_types::id(
-                        subtype, vocabulary,
-                    )?)),
-                Output::SacrificeCreature { output } => {
-                    nested_mana_output(*output)?.sacrifice(ManaSacrificeCost::ControlledCreature)
-                }
+                    .sacrifice(ManaSacrificeCost::ControlledSubtype {
+                        subtype: creature_types::id(subtype, vocabulary)?,
+                        tap: false,
+                    }),
+                Output::SacrificeCreature { output } => nested_mana_output(*output)?
+                    .sacrifice(ManaSacrificeCost::ControlledCreature { tap: false }),
                 Output::RestrictedFixed {
                     produced,
                     restriction,
@@ -13734,12 +13734,17 @@ fn mana_output_view(output: &ManaOutput) -> Value {
                 json!({"tag":"SacrificeSource","tap":tap,"output":mana_output_view(inner)})
             }
             (
-                ManaOutputModifier::Sacrifice(ManaSacrificeCost::ControlledSubtype(subtype)),
+                ManaOutputModifier::Sacrifice(ManaSacrificeCost::ControlledSubtype {
+                    subtype, ..
+                }),
                 inner,
             ) => {
                 json!({"tag":"SacrificeSubtype","subtype":projection::creature_type_id(*subtype),"output":mana_output_view(inner)})
             }
-            (ManaOutputModifier::Sacrifice(ManaSacrificeCost::ControlledCreature), inner) => {
+            (
+                ManaOutputModifier::Sacrifice(ManaSacrificeCost::ControlledCreature { .. }),
+                inner,
+            ) => {
                 json!({"tag":"SacrificeCreature","output":mana_output_view(inner)})
             }
             (

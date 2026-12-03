@@ -3044,30 +3044,24 @@ pub(crate) fn apply_face_keyword(
             program
                 .entry_counter_abilities
                 .push(EntryCounterAbility::ChosenXPlusOne);
+            let mut trig_cond = TriggerSpec::self_enters();
+            trig_cond.intervening_if = Some(EngineConditionExpr::Resolution(Box::new(
+                ResolutionCondition {
+                    left: EngineValueExpr::EventValue(EventValueKind::EnteredKickerX),
+                    comparison: Comparison::GreaterOrEqual,
+                    right: EngineValueExpr::literal(5),
+                },
+            )));
             program.triggered.push(TriggeredAbility {
                 id: ctx.alloc_triggered_id(),
-                condition: TriggerSpec::self_enters(),
+                condition: trig_cond,
                 grouping: TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
                     BodyTarget::None,
-                    vec![
-                        Instruction::BranchCondition {
-                            condition: Box::new(EngineConditionExpr::Resolution(Box::new(
-                                ResolutionCondition {
-                                    left: EngineValueExpr::EventValue(
-                                        EventValueKind::EnteredKickerX,
-                                    ),
-                                    comparison: Comparison::GreaterOrEqual,
-                                    right: EngineValueExpr::literal(5),
-                                },
-                            ))),
-                            destination: 2,
-                        },
-                        Instruction::DrawCards(Box::new(DrawCardsSpec::simple(
-                            PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                            EngineValueExpr::literal(1),
-                        ))),
-                    ],
+                    vec![Instruction::DrawCards(Box::new(DrawCardsSpec::simple(
+                        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        EngineValueExpr::literal(1),
+                    )))],
                 ),
             });
             Ok(())
