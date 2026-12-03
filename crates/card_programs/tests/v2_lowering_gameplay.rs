@@ -73405,3 +73405,232 @@ fn wave_a34_razorfield_ripper_reconfigure_or_energy_cost_and_trigger() {
         "Razorfield Ripper must unattach when paying {{2}}"
     );
 }
+
+#[test]
+fn qa_manual_w5_peerless_ropemaster_up_to_one_target_triggers_with_zero_targets() {
+    let vocab = test_vocab();
+    let ropemaster = compile_card(
+        &vocab,
+        "Peerless Ropemaster",
+        "Creature \u{2014} Human Pirate",
+        Some("{4}{U}"),
+        Some(("4", "4")),
+        "When this creature enters, return up to one target tapped creature to its owner's hand.",
+    );
+    assert_eq!(ropemaster.triggered.len(), 1);
+    assert!(
+        ropemaster.triggered[0].body.is_up_to_one_target(),
+        "Peerless Ropemaster ETB trigger body must mark up_to_one_target=true"
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: ropemaster,
+        }],
+        &[(ALICE, ManaType::Blue, 5)],
+        3,
+    );
+    let rm_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: rm_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Peerless Ropemaster -> enters battlefield with NO tapped creatures in play.
+    g = pass(&g);
+    g = pass(&g);
+
+    // ETB trigger prompts with bounds=(0, 1) and empty domain; choosing 0 targets places it on the stack.
+    if g.pending_decision().is_some() {
+        g = reply(&g, DecisionReply::TriggerPermanentTargets(vec![]));
+    }
+
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Peerless Ropemaster ETB trigger MUST be placed on the stack with 0 targets when no tapped creatures exist"
+    );
+    g = pass(&g);
+    g = pass(&g);
+    assert_eq!(g.execution().window().entries().len(), 0);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+}
+
+#[test]
+fn qa_manual_w5_heart_of_yavimaya_enters_battlefield_after_sacrificing_forest() {
+    let vocab = test_vocab();
+    let heart = compile_card(
+        &vocab,
+        "Heart of Yavimaya",
+        "Land",
+        None,
+        None,
+        "If Heart of Yavimaya would enter, sacrifice a Forest instead. If you do, put Heart of Yavimaya onto the battlefield. If you don't, put it into its owner's graveyard.\n{T}: Target creature gets +1/+1 until end of turn.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+
+    // Case A: Alice controls a Forest -> sacrificing it puts Heart of Yavimaya onto the battlefield.
+    let mut g_with = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: heart.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[],
+        3,
+    );
+    let heart_id = object(&g_with, 1).id();
+    g_with = advance(&g_with, ALICE, GameCommand::PlayLand { land: heart_id }).into_state();
+    assert!(
+        g_with.pending_decision().is_none(),
+        "unexpected pending decision: {:?}",
+        g_with.pending_decision()
+    );
+    assert_eq!(
+        object(&g_with, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Forest must be sacrificed to Heart of Yavimaya's replacement effect"
+    );
+    assert_eq!(
+        object(&g_with, 1).zone(),
+        ObjectZone::Battlefield,
+        "Heart of Yavimaya MUST enter the battlefield after sacrificing a Forest"
+    );
+
+    // Case B: Alice controls NO Forests -> Heart of Yavimaya goes to owner's graveyard.
+    let mut g_without = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: heart,
+        }],
+        &[],
+        3,
+    );
+    let heart_id_b = object(&g_without, 1).id();
+    g_without = advance(
+        &g_without,
+        ALICE,
+        GameCommand::PlayLand { land: heart_id_b },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g_without, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Heart of Yavimaya must go to its owner's graveyard when no Forest is sacrificed"
+    );
+}
+
+#[test]
+fn qa_manual_w5_sunken_ruins_hybrid_filter_land_is_cr605_mana_ability() {
+    let vocab = test_vocab();
+    let sunken_ruins = compile_card(
+        &vocab,
+        "Sunken Ruins",
+        "Land",
+        None,
+        None,
+        "{T}: Add {C}.\n{U/B}, {T}: Add {U}{U}, {U}{B}, or {B}{B}.",
+    );
+    assert!(
+        sunken_ruins.activated.is_empty(),
+        "Sunken Ruins filter ability must NOT be lowered to stack-bound activated abilities: {:?}",
+        sunken_ruins.activated
+    );
+    // 1 ({T}: Add {C}) + 2 hybrid cost alternatives * 3 output options = 7 CR 605 mana abilities.
+    assert_eq!(
+        sunken_ruins.mana.len(),
+        7,
+        "Sunken Ruins must lower to 7 CR 605 mana abilities (1 colorless + 2 hybrid alts x 3 outputs)"
+    );
+
+    // Find the `{U}, {T}: Add {U}{B}` mana ability id.
+    let ub_ability_id = sunken_ruins
+        .mana
+        .iter()
+        .find(|ab| {
+            matches!(
+                &ab.output,
+                spellwake_engine::mana::ManaOutput::Modified {
+                    modifier: spellwake_engine::mana::ManaOutputModifier::PayMana(cost),
+                    output,
+                } if cost.required.get(&ManaType::Blue) == Some(&1.into())
+                    && !cost.required.contains_key(&ManaType::Black)
+                    && matches!(
+                        output.as_ref(),
+                        spellwake_engine::mana::ManaOutput::Fixed(produced)
+                            if produced.get(&ManaType::Blue) == Some(&1.into())
+                                && produced.get(&ManaType::Black) == Some(&1.into())
+                    )
+            )
+        })
+        .expect("Sunken Ruins must have a `{U}, {T}: Add {U}{B}` CR 605 mana ability")
+        .id;
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: sunken_ruins,
+        }],
+        &[(ALICE, ManaType::Blue, 1)],
+        3,
+    );
+    let land_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateManaWithPayment {
+            source: land_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(ub_ability_id),
+            payment: pay_mana(&[(ManaType::Blue, 1)]).unwrap(),
+        },
+    )
+    .into_state();
+
+    assert_eq!(
+        g.execution().window().entries().len(),
+        0,
+        "Filter land mana ability must resolve immediately without using the stack (CR 605.3b)"
+    );
+    assert_eq!(
+        object(&g, 1).tapped(),
+        Some(true),
+        "Sunken Ruins must be tapped after activating its filter mana ability"
+    );
+    assert_eq!(g.execution().mana(ALICE, ManaType::Blue), 1.into());
+    assert_eq!(g.execution().mana(ALICE, ManaType::Black), 1.into());
+}

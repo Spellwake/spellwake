@@ -7744,6 +7744,7 @@ impl EffectWindow {
         cause: crate::occurrence::EventCause,
         append: &mut RulesJournal,
     ) -> Result<Option<crate::program::PublicZoneDestination>, EffectError> {
+        let mut inline_succeeded = false;
         if !spec.body.instructions.is_empty() {
             let rep = event_replacement::EventBodyReplacement {
                 source: Some(object),
@@ -7753,13 +7754,27 @@ impl EffectWindow {
                 optional: false,
                 body: (*spec.body).clone(),
             };
-            if let Some(redirect) = self.execute_as_enters_replacement_body(&rep, cause, append)? {
+            let (redirect, succeeded) =
+                self.execute_as_enters_replacement_body(&rep, cause, append)?;
+            inline_succeeded = succeeded;
+            if let Some(redirect) = redirect {
                 return Ok(Some(redirect));
             }
         }
         if let Some(cond) = spec.require_condition.as_deref() {
-            let satisfied =
-                self.eval_condition_expr_at(controller, entry, cond, self.resolution_cursor())?;
+            let satisfied = if let crate::toolbox::ConditionExpr::Resolution(rc) = cond
+                && matches!(
+                    rc.left,
+                    crate::program::ValueExpr::EventValue(
+                        crate::program::EventValueKind::LastActionSucceeded
+                    )
+                ) {
+                let lhs = RulesInteger::from(i64::from(inline_succeeded));
+                let rhs = self.resolve_value_expr(controller, &rc.right)?;
+                rc.comparison.evaluate(&lhs, &rhs)
+            } else {
+                self.eval_condition_expr_at(controller, entry, cond, self.resolution_cursor())?
+            };
             if !satisfied {
                 return Ok(Some(self.zone_dest_to_public_destination(
                     object,

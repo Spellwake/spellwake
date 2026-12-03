@@ -3475,6 +3475,7 @@ fn try_lower_pure_mana_abilities(
     // Analyze cost structure for ManaAbility compatibility.
     let mut tap_self = false;
     let mut paid_mana: Option<ManaCost> = None;
+    let mut paid_mana_hybrid_alts: Option<Vec<ManaCost>> = None;
     let mut sac_cost: Option<ManaSacrificeCost> = None;
     let mut tap_controlled_artifact = false;
     let mut remove_one_charge = false;
@@ -3488,15 +3489,57 @@ fn try_lower_pure_mana_abilities(
                 tap_self = true;
             }
             v2::Cost::Mana(mc) => {
-                let Ok(fixed) = lower_v2_fixed_mana_cost(mc) else {
-                    return Ok(None);
-                };
-                if fixed.total().is_positive() {
-                    if let Some(prev) = paid_mana.as_mut() {
-                        merge_mana_cost(prev, &fixed);
-                    } else {
-                        paid_mana = Some(fixed);
+                if let Ok(fixed) = lower_v2_fixed_mana_cost(mc) {
+                    if fixed.total().is_positive() {
+                        if let Some(prev) = paid_mana.as_mut() {
+                            merge_mana_cost(prev, &fixed);
+                        } else {
+                            paid_mana = Some(fixed);
+                        }
                     }
+                } else if paid_mana_hybrid_alts.is_none()
+                    && mc
+                        .symbols
+                        .iter()
+                        .filter(|s| matches!(s, v2::ManaSymbol::Hybrid(_, _)))
+                        .count()
+                        == 1
+                {
+                    let mut alts = Vec::with_capacity(2);
+                    let mut valid = true;
+                    for branch in 0..2 {
+                        let expanded = v2::ManaCost {
+                            symbols: mc
+                                .symbols
+                                .iter()
+                                .map(|s| match s {
+                                    v2::ManaSymbol::Hybrid(a, b) => {
+                                        if branch == 0 {
+                                            (**a).clone()
+                                        } else {
+                                            (**b).clone()
+                                        }
+                                    }
+                                    other => other.clone(),
+                                })
+                                .collect(),
+                        };
+                        if let Ok(fixed) = lower_v2_fixed_mana_cost(&expanded)
+                            && fixed.total().is_positive()
+                        {
+                            alts.push(fixed);
+                        } else {
+                            valid = false;
+                            break;
+                        }
+                    }
+                    if valid && !alts.is_empty() {
+                        paid_mana_hybrid_alts = Some(alts);
+                    } else {
+                        return Ok(None);
+                    }
+                } else {
+                    return Ok(None);
                 }
             }
             v2::Cost::SacrificeSelf if sac_cost.is_none() => {
@@ -3574,11 +3617,12 @@ fn try_lower_pure_mana_abilities(
     }
 
     // Must have a recognized mana-ability activation cost (tap, sacrifice, tap-artifact, charge-remove, or pure mana filter).
+    let has_paid_mana = paid_mana.is_some() || paid_mana_hybrid_alts.is_some();
     let pure_mana_filter = !tap_self
         && sac_cost.is_none()
         && !tap_controlled_artifact
         && !remove_one_charge
-        && paid_mana.is_some();
+        && has_paid_mana;
     if !tap_self
         && sac_cost.is_none()
         && !tap_controlled_artifact
@@ -3589,7 +3633,7 @@ fn try_lower_pure_mana_abilities(
         return Ok(None);
     }
     if remove_one_charge {
-        if tap_self || sac_cost.is_some() || tap_controlled_artifact || paid_mana.is_some() {
+        if tap_self || sac_cost.is_some() || tap_controlled_artifact || has_paid_mana {
             return Ok(None);
         }
         if !matches!(
@@ -3676,6 +3720,23 @@ fn try_lower_pure_mana_abilities(
         }
         if let Some(effect) = spend_effect {
             out = out.spend_effect(effect);
+        }
+        if let Some(ref alts) = paid_mana_hybrid_alts {
+            for alt in alts {
+                let mut combined = alt.clone();
+                if let Some(ref base_paid) = paid_mana {
+                    merge_mana_cost(&mut combined, base_paid);
+                }
+                let mut variant = out.clone().paid(combined);
+                if let Some(se) = side_effect.clone() {
+                    variant = variant.side_effect(se);
+                }
+                if let Some(res) = act_res.clone() {
+                    variant = variant.with_activation_condition(res);
+                }
+                final_outputs.push(variant);
+            }
+            continue;
         }
         if let Some(paid) = paid_mana.clone() {
             out = out.paid(paid);
