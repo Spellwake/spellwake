@@ -33,11 +33,11 @@ import {
   AccountGate,
   AuthCallbackRoute,
   EntryRoute,
-  UsernameRoute,
 } from "./entry/EntryRoutes";
 import type { FrameHandle } from "./frame-mode";
 import { PatreonReturnRoute } from "./patreon/PatreonReturnRoute";
 import { CustomCardsStudioRoute } from "./custom-cards/CustomCardsStudioRoute";
+import { OnboardingRoute } from "./onboarding/OnboardingRoute";
 
 /** A screen of the signed-in app. In a configured build it waits behind account entry. */
 const gated = (element: ReactElement): ReactElement => (
@@ -148,7 +148,8 @@ const router = createBrowserRouter(
           handle: entry,
           element: <AuthCallbackRoute />,
         },
-        { path: "username", handle: entry, element: <UsernameRoute /> },
+        { path: "username", handle: entry, element: <OnboardingRoute /> },
+        { path: "onboarding", handle: entry, element: <OnboardingRoute /> },
         // Where Patreon returns a person. It only reopens Account settings.
         {
           path: "patreon/return",

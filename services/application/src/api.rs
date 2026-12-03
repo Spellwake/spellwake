@@ -51,6 +51,7 @@ mod native_reconnect_routes;
 mod native_replay_routes;
 mod native_stream_routes;
 mod native_view_routes;
+mod onboarding_routes;
 mod opening_choice_routes;
 mod patreon_routes;
 mod prediction_routes;
@@ -621,7 +622,17 @@ fn router_with_state(state: ApiState) -> Router {
             post(room_control_routes::unready_disposition),
         )
         .route("/v1/session", get(session))
+        .route("/v1/onboarding", get(onboarding_routes::read))
+        .route(
+            "/v1/onboarding/starter-deck",
+            post(onboarding_routes::claim_starter_deck),
+        )
+        .route(
+            "/v1/onboarding/referral",
+            post(onboarding_routes::save_referral),
+        )
         .route("/v1/quests", get(progression_routes::quests))
+        .route("/v1/quests/sync", post(onboarding_routes::sync_quests))
         .route("/v1/quests/reroll", post(quest_reroll_routes::execute))
         .route(
             "/v1/quests/reroll/disposition",

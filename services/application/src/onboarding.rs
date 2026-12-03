@@ -1,6 +1,6 @@
 //! Collection Play onboarding, maturity gating (`7d + 25 real matchmade PvP games`),
-//! Pick-2-of-5 Standard-legal *Foundations* (`FDN`) Welcome Half-Decks, Day-1 Buy-Only
-//! Marketplace price-band validation, and Zero-Coin Card Salvage Forge.
+//! Pick-2-of-5 Standard-legal *Foundations* (`FDN`) Welcome Half-Decks, and Day-1 Buy-Only
+//! Marketplace price-band validation.
 
 use serde::{Deserialize, Serialize};
 
@@ -407,50 +407,6 @@ pub const fn foundations_welcome_half_deck(
     }
 }
 
-/// Zero-Coin Card Salvage Forge: burn excess `>4x` pack-opened bulk cards (never `starter_welcome`)
-/// into rarity-upgrade forge progress or Set Master cosmetic prestige points (zero coins minted!).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SalvageRarity {
-    Common,
-    Uncommon,
-    Rare,
-    Mythic,
-}
-
-impl SalvageRarity {
-    /// Non-monetary forge prestige points granted per burned excess copy (zero coin buybacks).
-    #[must_use]
-    pub const fn forge_points(self) -> u32 {
-        match self {
-            Self::Common => 1,
-            Self::Uncommon => 4,
-            Self::Rare => 15,
-            Self::Mythic => 40,
-        }
-    }
-}
-
-/// Validate a Card Salvage Forge burn request: requires `owned_pack_copies > 4`, rejects
-/// `starter_welcome` copies, and returns pure non-coin forge prestige points.
-///
-/// # Errors
-/// Returns a static message if starter copies or non-excess (`<= 4x`) copies are submitted.
-pub const fn evaluate_salvage_forge_burn(
-    rarity: SalvageRarity,
-    owned_pack_copies: u32,
-    burn_quantity: u32,
-    includes_starter_welcome: bool,
-) -> Result<u64, &'static str> {
-    if includes_starter_welcome {
-        return Err("starter welcome deck cards cannot be burned in the salvage forge");
-    }
-    if burn_quantity == 0 || owned_pack_copies <= 4 || owned_pack_copies - 4 < burn_quantity {
-        return Err("salvage forge only accepts excess copies above a 4-card playset");
-    }
-    Ok((burn_quantity as u64).saturating_mul(rarity.forge_points() as u64))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn foundations_welcome_half_decks_each_have_17_nonlands_and_salvage_rejects_starters() {
+    fn foundations_welcome_half_decks_each_have_17_nonlands() {
         for color in [
             FoundationsHalfDeckColor::White,
             FoundationsHalfDeckColor::Blue,
@@ -484,12 +440,6 @@ mod tests {
             let nonland_count: u32 = lines.iter().map(|l| u32::from(l.quantity)).sum();
             assert_eq!(nonland_count, 17);
         }
-        assert!(evaluate_salvage_forge_burn(SalvageRarity::Common, 10, 2, true).is_err());
-        assert!(evaluate_salvage_forge_burn(SalvageRarity::Common, 4, 1, false).is_err());
-        assert_eq!(
-            evaluate_salvage_forge_burn(SalvageRarity::Rare, 6, 2, false).unwrap(),
-            30
-        );
     }
 
     #[test]
