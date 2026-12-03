@@ -1959,6 +1959,31 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2zi. Fuse `[ForEach(ThatMany, [Optional([PromptChoice(ChooseObject(any_number, filter)), PayCost(Mana)])]),
+        //              IfPrevious(true, [ForEach(Object(_), [CopyObject(ThatSpell, 1)])]),
+        //              MutateObject(TheCopy, RetargetTo(ThatCreature))]`
+        // (Feather, Radiant Arbiter-style choose any number + pay per chosen + copy targeting each).
+        if let Some(next_i) = try_fuse_choose_pay_each_and_copy_retarget(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
+        // 2zj. Fuse per-player target sacrifice + `Each player who sacrificed a permanent this way ...`
+        // (e.g. Vaevictis Asmadi, the Dire).
+        if let Some(next_i) = try_fuse_per_player_target_sacrifice_who_does(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
+        // 2zk. Fuse per-player target shuffle + `Each player who controlled one of those permanents ...`
+        // (e.g. Guff Rewrites History).
+        if let Some(next_i) =
+            try_fuse_per_player_target_shuffle_and_exile_cast(effects, i, acc, ctx)?
+        {
+            i = next_i;
+            continue;
+        }
+
         // 2z0. Fuse `[PromptChoice(ChooseObject(Compound([TargetObject(ctrl=You), TargetObject(ctrl=Opp/NotYou)]))), ...]`
         //      so downstream references to "the creature you control" / "the creature an opponent controls"
         //      and "those creatures fight each other" bind cleanly to the two MultiTarget slots
@@ -37412,6 +37437,600 @@ fn lower_when_counter_removed_this_way(
         body: Box::new(refl_body),
     });
     Ok(())
+}
+
+/// Rewrite `EachPlayer` actors to `ThatPlayer` when splicing a trailing effect inside a
+/// `ForEachPlayerQuery` loop body.
+fn rewrite_each_player_to_that_player(effect: &v2::Effect) -> v2::Effect {
+    match effect {
+        v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::EachPlayer,
+            op,
+            subject,
+            from,
+            to,
+            modifiers,
+            except,
+            count,
+        } => v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::ThatPlayer,
+            op: op.clone(),
+            subject: subject.clone(),
+            from: from.clone(),
+            to: to.clone(),
+            modifiers: modifiers.clone(),
+            except: except.clone(),
+            count: count.clone(),
+        },
+        v2::Effect::Optional {
+            actor: v2::PlayerRef::EachPlayer,
+            body,
+        } => v2::Effect::Optional {
+            actor: v2::PlayerRef::ThatPlayer,
+            body: body
+                .iter()
+                .map(rewrite_each_player_to_that_player)
+                .collect(),
+        },
+        v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::EachPlayer,
+            mutation,
+            duration,
+        } => v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::ThatPlayer,
+            mutation: mutation.clone(),
+            duration: duration.clone(),
+        },
+        other => other.clone(),
+    }
+}
+
+/// Fuse `[ZoneOp(Sacrifice, ThosePermanents), ForEach(EachPlayerWhoDoes, followup)]` (including
+/// when a trailing `if it's a <filter>` condition wraps `[ForEach(EachPlayerWhoDoes, reveal), move]`)
+/// after a per-player target selection (e.g. Vaevictis Asmadi, the Dire).
+fn try_fuse_per_player_target_sacrifice_who_does(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if !acc.target_set || !matches!(acc.target, BodyTarget::MultiTarget(_)) {
+        return Ok(None);
+    }
+    let Some(v2::Effect::ZoneOp {
+        op: v2::ZoneOpKind::Sacrifice,
+        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThosePermanents | v2::AnaphoraRef::Them),
+        ..
+    }) = effects.get(i)
+    else {
+        return Ok(None);
+    };
+
+    let followup_effects: Vec<v2::Effect> = match effects.get(i + 1) {
+        Some(v2::Effect::ForEach {
+            over: v2::ForEachDomain::EachPlayerWhoDoes(_),
+            body,
+        }) => body
+            .iter()
+            .map(rewrite_each_player_to_that_player)
+            .collect(),
+        Some(v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        }) if else_body.is_empty()
+            && matches!(
+                condition,
+                v2::ConditionExpr::SubjectMatches { subject, .. }
+                    if matches!(
+                        subject.as_ref(),
+                        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                    )
+            )
+            && then_body.len() == 2 =>
+        {
+            let v2::Effect::ForEach {
+                over: v2::ForEachDomain::EachPlayerWhoDoes(_),
+                body: reveal_body,
+            } = &then_body[0]
+            else {
+                return Ok(None);
+            };
+            let mut combined: Vec<v2::Effect> = reveal_body
+                .iter()
+                .map(rewrite_each_player_to_that_player)
+                .collect();
+            combined.push(v2::Effect::BranchCondition {
+                condition: condition.clone(),
+                then_body: vec![rewrite_each_player_to_that_player(&then_body[1])],
+                else_body: Vec::new(),
+            });
+            combined
+        }
+        _ => return Ok(None),
+    };
+
+    let track_slot = ctx.alloc_binding()?;
+    let per_player_key = StateTrackKeySpec {
+        scope: StateTrackScope::Player(Box::new(PlayerSelector::Bound(BindingId::LOOP_PLAYER))),
+        name: format!("v2:who_sac_target:{}", track_slot.0),
+    };
+
+    // Pass 1: for each player, sacrifice any targeted permanent they control and record success
+    // in per-player StateTrack (preserving LKI controller even for stolen permanents).
+    let ok_slot = ctx.alloc_binding()?;
+    let moved_slot = ctx.alloc_binding()?;
+    let targets_for_loop_player = ObjectQuery::Filtered {
+        source: Box::new(ObjectQuery::Targets),
+        filter: Box::new(EngineObjectFilter::from_clause(ObjectClause {
+            controller: ControllerFilter::RelatedPlayer,
+            ..ObjectClause::any()
+        })),
+    };
+    let mut sac_spec = ZoneOpSpec::move_all(
+        targets_for_loop_player,
+        spellwake_engine::toolbox::ZoneDest::Graveyard {
+            semantics: spellwake_engine::toolbox::GraveyardSemantics::Sacrifice,
+        },
+    );
+    sac_spec.bind_moved = Some(moved_slot);
+    sac_spec.bind_succeeded = Some(ok_slot);
+    let pass1_body = ExecutableBody::new(
+        BodyTarget::None,
+        vec![
+            Instruction::ZoneOp(Box::new(sac_spec)),
+            Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::BoundBool(ok_slot)),
+                destination: 3,
+            },
+            Instruction::UpdateStateTrack {
+                key: Box::new(per_player_key.clone()),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+            },
+        ],
+    );
+
+    // Pass 2: for each player who sacrificed a permanent this way (in APNAP order),
+    // clear the flag and execute the follow-up body.
+    let mut pass2_acc = BodyAcc::new();
+    pass2_acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::StateTrackInt(Box::new(
+                per_player_key.clone(),
+            ))),
+            op: Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+        }),
+        destination: 0,
+    });
+    pass2_acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(per_player_key),
+        op: StateTrackOp::Clear,
+    });
+    let prev_loop = ctx.in_loop_player;
+    let prev_moved = ctx.last_moved_binding;
+    let prev_succeeded = ctx.last_succeeded_binding;
+    let prev_unchosen = ctx.last_unchosen_binding;
+    ctx.in_loop_player = true;
+    ctx.last_moved_binding = None;
+    ctx.last_succeeded_binding = None;
+    ctx.last_unchosen_binding = None;
+    let res = lower_effects_into(&followup_effects, &mut pass2_acc, ctx);
+    ctx.in_loop_player = prev_loop;
+    ctx.last_moved_binding = prev_moved;
+    ctx.last_succeeded_binding = prev_succeeded;
+    ctx.last_unchosen_binding = prev_unchosen;
+    res?;
+    if pass2_acc.target_set {
+        return Err(LoweringError::Unsupported("v2:for-each-player-who-does"));
+    }
+    let end_idx = pass2_acc.instructions.len();
+    if let Some(Instruction::BranchCondition { destination, .. }) =
+        pass2_acc.instructions.get_mut(0)
+    {
+        *destination = end_idx;
+    }
+    let pass2_body = pass2_acc.into_body()?;
+
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(pass1_body),
+    });
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(pass2_body),
+    });
+
+    Ok(Some(i + 2))
+}
+
+/// Fuse `[ZoneOp(Shuffle, Them), ForEach(PlayersMatching(ControlsSubject(ThosePermanents)), [ExileUntilReveal]), Move(TheRest, BottomRandom), (Optional(GrantPlayPermission(ExiledThisWay)))?]`
+/// after a per-player target selection (e.g. Guff Rewrites History).
+fn try_fuse_per_player_target_shuffle_and_exile_cast(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if !acc.target_set || !matches!(acc.target, BodyTarget::MultiTarget(_)) {
+        return Ok(None);
+    }
+    let Some(
+        shuffle_eff @ v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Shuffle,
+            subject:
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them | v2::AnaphoraRef::ThosePermanents),
+            ..
+        },
+    ) = effects.get(i)
+    else {
+        return Ok(None);
+    };
+    let Some(v2::Effect::ForEach {
+        over: v2::ForEachDomain::PlayersMatching(players_subj),
+        body: reveal_body,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    let v2::SubjectRef::PlayerWithCondition {
+        player: v2::PlayerRef::EachPlayer,
+        condition: ctrl_cond,
+    } = players_subj.as_ref()
+    else {
+        return Ok(None);
+    };
+    let v2::ConditionExpr::ControlsSubject {
+        player: v2::PlayerRef::ThatPlayer,
+        subject: ctrl_subj,
+    } = ctrl_cond.as_ref()
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        ctrl_subj.as_ref(),
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThosePermanents | v2::AnaphoraRef::Them)
+    ) {
+        return Ok(None);
+    }
+
+    let mut per_player_effects: Vec<v2::Effect> = reveal_body
+        .iter()
+        .map(rewrite_each_player_to_that_player)
+        .collect();
+    let mut consumed = 2usize;
+
+    // Fold trailing `Move(TheRest, Library(Bottom, RandomOrder))` into the per-player loop.
+    if let Some(
+        rest_eff @ v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Move,
+            subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheRest),
+            ..
+        },
+    ) = effects.get(i + consumed)
+    {
+        per_player_effects.push(rewrite_each_player_to_that_player(rest_eff));
+        consumed += 1;
+    }
+
+    // Fold trailing `Optional(GrantPlayPermission(ExiledThisWay))` into the per-player loop.
+    if let Some(
+        cast_eff @ v2::Effect::Optional {
+            actor: v2::PlayerRef::EachPlayer | v2::PlayerRef::ThatPlayer,
+            body: cast_body,
+        },
+    ) = effects.get(i + consumed)
+        && matches!(
+            cast_body.as_slice(),
+            [v2::Effect::MutatePlayer {
+                mutation: v2::PlayerMutation::GrantPlayPermission { .. },
+                ..
+            }]
+        )
+    {
+        per_player_effects.push(rewrite_each_player_to_that_player(cast_eff));
+        consumed += 1;
+    }
+
+    let track_slot = ctx.alloc_binding()?;
+    let per_player_key = StateTrackKeySpec {
+        scope: StateTrackScope::Player(Box::new(PlayerSelector::Bound(BindingId::LOOP_PLAYER))),
+        name: format!("v2:ctrl_target:{}", track_slot.0),
+    };
+
+    // Pass 1 (BEFORE shuffling): record every player who controlled one of the targeted permanents.
+    let targets_for_loop_player = ObjectQuery::Filtered {
+        source: Box::new(ObjectQuery::Targets),
+        filter: Box::new(EngineObjectFilter::from_clause(ObjectClause {
+            controller: ControllerFilter::RelatedPlayer,
+            ..ObjectClause::any()
+        })),
+    };
+    let mark_body = ExecutableBody::new(
+        BodyTarget::None,
+        vec![
+            Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::QueryCount(Box::new(
+                        targets_for_loop_player,
+                    ))),
+                    op: Comparison::GreaterOrEqual,
+                    right: Box::new(EngineValueExpr::literal(1)),
+                }),
+                destination: 2,
+            },
+            Instruction::UpdateStateTrack {
+                key: Box::new(per_player_key.clone()),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+            },
+        ],
+    );
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(mark_body),
+    });
+
+    // Shuffle the targeted permanents into their owners' libraries.
+    lower_one_effect(shuffle_eff, acc, ctx)?;
+
+    // Pass 2: for each marked player (in APNAP order), clear the flag and run the exile + rest + cast.
+    let mut pass2_acc = BodyAcc::new();
+    pass2_acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Compare {
+            left: Box::new(EngineValueExpr::StateTrackInt(Box::new(
+                per_player_key.clone(),
+            ))),
+            op: Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+        }),
+        destination: 0,
+    });
+    pass2_acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(per_player_key),
+        op: StateTrackOp::Clear,
+    });
+    let prev_loop = ctx.in_loop_player;
+    let prev_moved = ctx.last_moved_binding;
+    let prev_succeeded = ctx.last_succeeded_binding;
+    let prev_unchosen = ctx.last_unchosen_binding;
+    ctx.in_loop_player = true;
+    ctx.last_moved_binding = None;
+    ctx.last_succeeded_binding = None;
+    ctx.last_unchosen_binding = None;
+    let res = lower_effects_into(&per_player_effects, &mut pass2_acc, ctx);
+    ctx.in_loop_player = prev_loop;
+    ctx.last_moved_binding = prev_moved;
+    ctx.last_succeeded_binding = prev_succeeded;
+    ctx.last_unchosen_binding = prev_unchosen;
+    res?;
+    if pass2_acc.target_set {
+        return Err(LoweringError::Unsupported("v2:for-each-players-matching"));
+    }
+    let end_idx = pass2_acc.instructions.len();
+    if let Some(Instruction::BranchCondition { destination, .. }) =
+        pass2_acc.instructions.get_mut(0)
+    {
+        *destination = end_idx;
+    }
+    let pass2_body = pass2_acc.into_body()?;
+
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer)),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(pass2_body),
+    });
+
+    Ok(Some(i + consumed))
+}
+
+/// Fuse the reusable "you may choose any number of <filter> and pay <mana> for each of those;
+/// if you do, for each of those, copy that spell; the copy targets that creature/object"
+/// pattern (e.g. Feather, Radiant Arbiter).
+fn try_fuse_choose_pay_each_and_copy_retarget(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    let Some(v2::Effect::ForEach {
+        over:
+            v2::ForEachDomain::Count(v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany)),
+        body: outer_body,
+    }) = effects.get(i)
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::Optional {
+            actor,
+            body: opt_body,
+        },
+    ] = outer_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::PromptChoice {
+            chooser,
+            kind:
+                v2::ChoiceKind::ChooseObject(v2::SubjectRef::Counted {
+                    filter: choose_filter,
+                    count: choose_count,
+                }),
+        },
+        v2::Effect::MutatePlayer {
+            player: pay_player,
+            mutation: v2::PlayerMutation::PayCost(v2::Cost::Mana(per_object_mc)),
+            duration: v2::Duration::Instant | v2::Duration::Permanent,
+        },
+    ] = opt_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    if !choose_count.any_number || chooser != actor || pay_player != actor {
+        return Ok(None);
+    }
+
+    let Some(v2::Effect::IfPrevious {
+        succeeded: true,
+        body: copy_outer,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::ForEach {
+            over: v2::ForEachDomain::Object(_),
+            body: copy_body,
+        },
+    ] = copy_outer.as_slice()
+    else {
+        return Ok(None);
+    };
+    let [
+        v2::Effect::CopyObject {
+            actor: copy_actor,
+            subject: copy_subject,
+            count: copy_count,
+            modifiers,
+            exceptions,
+        },
+    ] = copy_body.as_slice()
+    else {
+        return Ok(None);
+    };
+    if copy_actor != actor
+        || !matches!(copy_count, v2::ValueExpr::Const(1))
+        || modifiers.tapped
+        || modifiers.attacking
+        || modifiers.face_down
+        || !exceptions.is_empty()
+    {
+        return Ok(None);
+    }
+
+    let Some(v2::Effect::MutateObject {
+        subject:
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::TheCopy | v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSpell,
+            ),
+        mutation: v2::ObjectMutation::RetargetTo(dest_subj),
+        duration: v2::Duration::Instant | v2::Duration::Permanent,
+    }) = effects.get(i + 2)
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        dest_subj.as_ref(),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThatObject
+                | v2::AnaphoraRef::It
+        )
+    ) {
+        return Ok(None);
+    }
+
+    let copy_target = match copy_subject {
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It | v2::AnaphoraRef::ThatObject,
+        ) => {
+            if ctx.has_object_target || acc.target_set {
+                spellwake_engine::program::StackCopyTarget::TargetSpellOrAbility
+            } else {
+                spellwake_engine::program::StackCopyTarget::TriggeringSpell
+            }
+        }
+        _ => return Ok(None),
+    };
+
+    let (unit_mana, x_count, hybrids) = atoms::lower_mana_cost(per_object_mc)?;
+    if x_count > 0 || !hybrids.is_empty() {
+        return Ok(None);
+    }
+
+    let actor_rp = atoms::lower_resolving_player(*actor, acc, ctx)?;
+    let engine_filter = filter::lower_object_filter(choose_filter, ctx)?;
+    let query = PromptChoiceSpec::objects_query_for_source_zone(
+        spellwake_engine::program::SourceZoneFilter::Battlefield,
+        PlayerSelector::Resolving(actor_rp),
+        engine_filter,
+    );
+    let chosen_slot = ctx.alloc_binding()?;
+    let item_slot = ctx.alloc_binding()?;
+
+    let mut choose_spec = PromptChoiceSpec::choose_objects(
+        PlayerSelector::Resolving(actor_rp),
+        query.clone(),
+        EngineValueExpr::literal(0),
+        EngineValueExpr::QueryCount(Box::new(query)),
+        false,
+        None,
+        None,
+    );
+    choose_spec.bind_to = chosen_slot;
+    acc.push(Instruction::PromptChoice(Box::new(choose_spec)));
+
+    let chosen_count_expr = EngineValueExpr::BoundCount {
+        binding: chosen_slot,
+        filter: None,
+    };
+    let branch_idx = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Compare {
+            left: Box::new(chosen_count_expr.clone()),
+            op: Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(1)),
+        }),
+        destination: 0,
+    });
+
+    let pay_idx = acc.instructions.len();
+    let paid_idx = pay_idx + 1;
+    let after_all = pay_idx + 2;
+    let mut pay_spec = PromptChoiceSpec::offer_dynamic_mana_payment(
+        actor_rp,
+        ManaCost::free(),
+        EngineValueExpr::literal(0),
+        paid_idx,
+        after_all,
+    );
+    if let PromptDomain::ManaPayment { scaled_mana, .. } = &mut pay_spec.domain {
+        *scaled_mana = Some((unit_mana, Box::new(chosen_count_expr)));
+    }
+    pay_spec.bind_to = BindingId(0);
+    acc.push(Instruction::PromptChoice(Box::new(pay_spec)));
+
+    let copy_ins = Instruction::StackOp(Box::new(StackOpSpec {
+        target: StackTargetSelector::CopyTarget(copy_target),
+        op: StackOpKind::Copy {
+            count: EngineValueExpr::literal(1),
+            may_choose_new_targets: false,
+            interactive_retarget: false,
+            ability_mode: false,
+            copy_controller: None,
+            exceptions: None,
+            forced_target: Some(Box::new(ObjectQuery::Bound(item_slot))),
+            forced_target_player: None,
+        },
+    }));
+    acc.push(Instruction::ForEach {
+        query: Box::new(ObjectQuery::Bound(chosen_slot)),
+        bind_item: item_slot,
+        body: Box::new(ExecutableBody::new(BodyTarget::None, vec![copy_ins])),
+    });
+
+    if let Some(Instruction::BranchCondition { destination, .. }) =
+        acc.instructions.get_mut(branch_idx)
+    {
+        *destination = after_all;
+    }
+
+    Ok(Some(i + 3))
 }
 
 /// Fuse `[ForEach(Object(flt), [PromptChoice(ChooseObject(Player(p)))]), GainControlOfChosenPermanent(EachPlayer), (MutateObject(anaphora, Untap))?]`

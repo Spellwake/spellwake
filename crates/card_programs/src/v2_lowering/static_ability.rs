@@ -7509,6 +7509,7 @@ fn lower_grant_keywords_into_program(
                     )),
                     extra_costs: Vec::new(),
                     hybrid_symbols: Vec::new(),
+                    cost_reduction: None,
                 });
             }
             (v2::KeywordKind::Absorb, Some(v2::KeywordParam::Number(n))) if *n > 0 => {
@@ -7729,6 +7730,7 @@ fn lower_non_battlefield_keyword_grants(
                     restriction: Some(Box::new(ActivationRestriction::Sorcery)),
                     extra_costs: Vec::new(),
                     hybrid_symbols: Vec::new(),
+                    cost_reduction: None,
                 });
             }
             _ => {
@@ -7827,6 +7829,7 @@ fn append_granted_keywords_static(parts: &mut Vec<StaticPart>, granted: GrantedK
                 restriction: Some(Box::new(res)),
                 extra_costs: Vec::new(),
                 hybrid_symbols: Vec::new(),
+                cost_reduction: None,
             });
         } else {
             parts.push(StaticPart::GrantActivated(Box::new(act)));
@@ -7838,6 +7841,7 @@ fn append_granted_keywords_static(parts: &mut Vec<StaticPart>, granted: GrantedK
             restriction: entry.restriction.map(Box::new),
             extra_costs: entry.extra_costs,
             hybrid_symbols: entry.hybrid_symbols,
+            cost_reduction: entry.cost_reduction.map(Box::new),
         });
     }
 }
@@ -7859,6 +7863,7 @@ fn append_granted_keywords_resolved(
                 restriction: Some(Box::new(res)),
                 extra_costs: Vec::new(),
                 hybrid_symbols: Vec::new(),
+                cost_reduction: None,
             });
         } else {
             parts.push(ResolvedPartSpec::GrantActivated(Box::new(act)));
@@ -7870,6 +7875,7 @@ fn append_granted_keywords_resolved(
             restriction: entry.restriction.map(Box::new),
             extra_costs: entry.extra_costs,
             hybrid_symbols: entry.hybrid_symbols,
+            cost_reduction: entry.cost_reduction.map(Box::new),
         });
     }
 }
@@ -7912,6 +7918,7 @@ fn lower_temp_grant_ability(
             restriction: entry.restriction.map(Box::new),
             extra_costs: entry.extra_costs,
             hybrid_symbols: entry.hybrid_symbols,
+            cost_reduction: entry.cost_reduction.map(Box::new),
         });
     }
     for mana_ab in granted.mana {
@@ -7950,6 +7957,7 @@ fn lower_temp_grant_ability(
                             restriction,
                             extra_costs,
                             hybrid_symbols,
+                            cost_reduction,
                         } => {
                             ability.id = ActivatedAbilityId(0);
                             parts.push(ResolvedPartSpec::GrantActivatedRestricted {
@@ -7957,6 +7965,7 @@ fn lower_temp_grant_ability(
                                 restriction,
                                 extra_costs,
                                 hybrid_symbols,
+                                cost_reduction,
                             });
                         }
                         StaticPart::GrantLoyalty {
@@ -9570,6 +9579,7 @@ fn lower_granted_face_into_selector(
             restriction: entry.restriction.map(Box::new),
             extra_costs: entry.extra_costs,
             hybrid_symbols: entry.hybrid_symbols,
+            cost_reduction: entry.cost_reduction.map(Box::new),
         });
     }
     for mana_ab in granted.mana {
@@ -9639,6 +9649,7 @@ fn lower_granted_face_into_selector(
                             restriction,
                             extra_costs,
                             hybrid_symbols,
+                            cost_reduction,
                         } => {
                             ability.id = ActivatedAbilityId(0);
                             StaticPart::GrantActivatedRestricted {
@@ -9646,6 +9657,7 @@ fn lower_granted_face_into_selector(
                                 restriction,
                                 extra_costs,
                                 hybrid_symbols,
+                                cost_reduction,
                             }
                         }
                         StaticPart::GrantLoyalty {

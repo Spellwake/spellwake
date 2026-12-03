@@ -1257,14 +1257,22 @@ pub(crate) fn lower_extra_cost_atom(
         v2::Cost::ExileSelf => Ok(ExtraActivationCost::ExileSource {
             from_graveyard: false,
             from_hand: false,
+            granting_source: false,
+        }),
+        v2::Cost::ExileGrantingSource => Ok(ExtraActivationCost::ExileSource {
+            from_graveyard: false,
+            from_hand: false,
+            granting_source: true,
         }),
         v2::Cost::ExileSelfFromGraveyard => Ok(ExtraActivationCost::ExileSource {
             from_graveyard: true,
             from_hand: false,
+            granting_source: false,
         }),
         v2::Cost::ExileSelfFromHand => Ok(ExtraActivationCost::ExileSource {
             from_graveyard: false,
             from_hand: true,
+            granting_source: false,
         }),
         v2::Cost::ExertSelf => Ok(ExtraActivationCost::SourceAction(
             SourceActivationCost::Exert,
@@ -2740,6 +2748,7 @@ pub(crate) fn lower_activation_cost_parts(
             extra_costs.push(ExtraActivationCost::ExileSource {
                 from_graveyard,
                 from_hand: false,
+                granting_source: false,
             });
         }
         let mut used_discard_source = false;
@@ -2838,6 +2847,7 @@ pub(crate) fn lower_activation_cost_parts(
                     extra_costs.push(ExtraActivationCost::ExileSource {
                         from_graveyard: false,
                         from_hand: false,
+                        granting_source: false,
                     });
                 }
                 SourceCost::None
@@ -2892,6 +2902,7 @@ pub(crate) fn lower_activation_cost_parts(
                 extra_costs.push(ExtraActivationCost::ExileSource {
                     from_graveyard: false,
                     from_hand: false,
+                    granting_source: false,
                 });
             }
             SourceCost::None

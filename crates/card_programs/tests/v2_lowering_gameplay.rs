@@ -86568,29 +86568,6 @@ fn wave_b44_adamaro_opponent_max_hand_size_cda() {
         "Target player draws a card.",
     );
     let filler = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
-// =========================================================================
-// QA Fix Wave 8 — Live GameState Regression Tests
-// =========================================================================
-
-#[test]
-fn qa_wave8_cr115_5_trigger_cannot_target_itself() {
-    let vocab = test_vocab();
-    let ertai = compile_card(
-        &vocab,
-        "Ertai Resurrected",
-        "Legendary Creature — Phyrexian Human Wizard",
-        Some("{2}{U}{B}"),
-        Some(("3", "2")),
-        "Flash\nWhen Ertai Resurrected enters, choose up to one —\n• Counter target spell, activated ability, or triggered ability. Its controller draws a card.\n• Destroy another target creature or planeswalker. Its controller draws a card.",
-    );
-    let bear = compile_card(
-        &vocab,
-        "Grizzly Bears",
-        "Creature — Bear",
-        Some("{1}{G}"),
-        Some(("2", "2")),
-        "",
-    );
 
     let mut g = start_game(
         vocab,
@@ -86600,102 +86577,12 @@ fn qa_wave8_cr115_5_trigger_cannot_target_itself() {
                 owner: ALICE,
                 destination: ObjectDestination::Battlefield { controller: ALICE },
                 program: adamaro,
-                destination: ObjectDestination::Hand,
-                program: ertai,
-            },
-            SeedCard {
-                card: CardId(2),
-                owner: BOB,
-                destination: ObjectDestination::Battlefield { controller: BOB },
-                program: bear,
-            },
-        ],
-        &[
-            (ALICE, ManaType::Colourless, 2),
-            (ALICE, ManaType::Blue, 1),
-            (ALICE, ManaType::Black, 1),
-        ],
-    );
-    let ertai_id = object(&g, 1).id();
-
-    g = advance(
-        &g,
-        ALICE,
-        GameCommand::CastWithResources {
-            spell: ertai_id,
-            target: None,
-            payment: CastingPayment {
-                mana: pay_mana(&[
-                    (ManaType::Colourless, 2),
-                    (ManaType::Blue, 1),
-                    (ManaType::Black, 1),
-                ]),
-                ..Default::default()
-            },
-        },
-    )
-    .into_state();
-    // Resolve Ertai Resurrected; its ETB modal trigger goes on the stack.
-    g = pass(&g);
-    g = pass(&g);
-
-    let pending = g
-        .pending_decision()
-        .expect("expected TriggerTarget decision for Ertai ETB");
-    match pending.frame() {
-        RuleFrame::TriggerTarget(choice) => {
-            let modal = choice.modal().expect("Ertai ETB trigger is modal");
-            assert!(
-                modal.modes.iter().all(|m| m.index != 0),
-                "CR 115.5: counter mode 0 must not be offered when only Ertai's own trigger is on the stack; got modes={:?}",
-                modal.modes
-            );
-            assert!(
-                modal.modes.iter().any(|m| m.index == 1),
-                "destroy mode 1 should still be offered for Bob's Bear; got modes={:?}",
-                modal.modes
-            );
-        }
-        other => panic!("expected RuleFrame::TriggerTarget for Ertai ETB, got {other:?}"),
-    }
-}
-
-#[test]
-fn qa_wave8_equip_targets_only_controlled_creature() {
-    let vocab = test_vocab();
-    let worldslayer = compile_card(
-        &vocab,
-        "Worldslayer",
-        "Artifact — Equipment",
-        Some("{5}"),
-        None,
-        "Whenever equipped creature deals combat damage to a player, destroy all permanents other than Worldslayer.\nEquip {5}",
-    );
-    let bear = compile_card(
-        &vocab,
-        "Grizzly Bears",
-        "Creature — Bear",
-        Some("{1}{G}"),
-        Some(("2", "2")),
-        "",
-    );
-
-    let g = start_game(
-        vocab,
-        vec![
-            SeedCard {
-                card: CardId(1),
-                owner: ALICE,
-                destination: ObjectDestination::Battlefield { controller: ALICE },
-                program: worldslayer,
             },
             SeedCard {
                 card: CardId(2),
                 owner: ALICE,
                 destination: ObjectDestination::Hand,
                 program: draw_spell,
-                destination: ObjectDestination::Battlefield { controller: ALICE },
-                program: bear.clone(),
             },
             SeedCard {
                 card: CardId(3),
@@ -86786,6 +86673,270 @@ fn wave_b44_plague_of_vermin_life_bidding_repeat_loop() {
     );
 
     let mut g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: plague,
+        }],
+        &[(ALICE, ManaType::Black, 7)],
+    );
+
+    let plague_id = object(&g, 1).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: plague_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 7)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Round 1: Alice pays 2, Bob pays 3.
+    let p1 = g.pending_decision().expect("Round 1 Alice prompt");
+    assert_eq!(
+        p1.chooser(),
+        ALICE,
+        "Bidding must start with controller (Alice)"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(2.into())),
+    );
+    assert_eq!(life(&g, ALICE), 18.into(), "Alice paid 2 life in Round 1");
+
+    let p2 = g.pending_decision().expect("Round 1 Bob prompt");
+    assert_eq!(p2.chooser(), BOB, "Bob must bid second in Round 1");
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(3.into())),
+    );
+    assert_eq!(life(&g, BOB), 17.into(), "Bob paid 3 life in Round 1");
+
+    // Round 2 (since someone paid in Round 1): Alice pays 1, Bob pays 0.
+    let p3 = g.pending_decision().expect("Round 2 Alice prompt");
+    assert_eq!(p3.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(1.into())),
+    );
+    assert_eq!(
+        life(&g, ALICE),
+        17.into(),
+        "Alice paid 1 more life in Round 2"
+    );
+
+    let p4 = g.pending_decision().expect("Round 2 Bob prompt");
+    assert_eq!(p4.chooser(), BOB);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(0.into())),
+    );
+    assert_eq!(life(&g, BOB), 17.into(), "Bob declined (0 life) in Round 2");
+
+    // Round 3 (since Alice paid in Round 2): Alice pays 0, Bob pays 0 -> loop ends!
+    let p5 = g.pending_decision().expect("Round 3 Alice prompt");
+    assert_eq!(p5.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(0.into())),
+    );
+
+    let p6 = g.pending_decision().expect("Round 3 Bob prompt");
+    assert_eq!(p6.chooser(), BOB);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(0.into())),
+    );
+
+    // Drain any simultaneous-entry TimestampOrder decisions for the created Rat token batches.
+    while let Some(dec) = g.pending_decision() {
+        match dec.frame() {
+            RuleFrame::TimestampOrder(order) => {
+                let members: Vec<_> = order.members().iter().map(|m| m.member).collect();
+                g = reply(&g, DecisionReply::TimestampOrder(members));
+            }
+            other => panic!("Unexpected pending decision after bidding loop ended: {other:?}"),
+        }
+    }
+    assert_eq!(life(&g, ALICE), 17.into());
+    assert_eq!(life(&g, BOB), 17.into());
+
+    // Count 1/1 black Rat tokens controlled by Alice (2 + 1 = 3) and Bob (3 + 0 = 3).
+    let eval = g
+        .execution()
+        .evaluated_characteristics()
+        .expect("eval after Plague of Vermin");
+    let alice_rats: Vec<_> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
+        .filter_map(|o| eval.get(o.id()))
+        .filter(|c| c.controller == Some(ALICE))
+        .collect();
+    let bob_rats: Vec<_> = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
+        .filter_map(|o| eval.get(o.id()))
+        .filter(|c| c.controller == Some(BOB))
+        .collect();
+
+    assert_eq!(
+        alice_rats.len(),
+        3,
+        "Alice must create 3 Rat tokens (2 + 1 life paid)"
+    );
+    assert_eq!(
+        bob_rats.len(),
+        3,
+        "Bob must create 3 Rat tokens (3 + 0 life paid)"
+    );
+    for rat in alice_rats.iter().chain(bob_rats.iter()) {
+        assert_eq!(
+            rat.power_toughness
+                .as_ref()
+                .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone())),
+            Some((1.into(), 1.into())),
+            "Each Rat token must be 1/1"
+        );
+    }
+}
+
+#[test]
+fn qa_wave8_cr115_5_trigger_cannot_target_itself() {
+    let vocab = test_vocab();
+    let ertai = compile_card(
+        &vocab,
+        "Ertai Resurrected",
+        "Legendary Creature — Phyrexian Human Wizard",
+        Some("{2}{U}{B}"),
+        Some(("3", "2")),
+        "Flash\nWhen Ertai Resurrected enters, choose up to one —\n• Counter target spell, activated ability, or triggered ability. Its controller draws a card.\n• Destroy another target creature or planeswalker. Its controller draws a card.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ertai,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 2),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Black, 1),
+        ],
+    );
+    let ertai_id = object(&g, 1).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: ertai_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[
+                    (ManaType::Colourless, 2),
+                    (ManaType::Blue, 1),
+                    (ManaType::Black, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Ertai Resurrected; its ETB modal trigger goes on the stack.
+    g = pass(&g);
+    g = pass(&g);
+
+    let pending = g
+        .pending_decision()
+        .expect("expected TriggerTarget decision for Ertai ETB");
+    match pending.frame() {
+        RuleFrame::TriggerTarget(choice) => {
+            let modal = choice.modal().expect("Ertai ETB trigger is modal");
+            assert!(
+                modal.modes.iter().all(|m| m.index != 0),
+                "CR 115.5: counter mode 0 must not be offered when only Ertai's own trigger is on the stack; got modes={:?}",
+                modal.modes
+            );
+            assert!(
+                modal.modes.iter().any(|m| m.index == 1),
+                "destroy mode 1 should still be offered for Bob's Bear; got modes={:?}",
+                modal.modes
+            );
+        }
+        other => panic!("expected RuleFrame::TriggerTarget for Ertai ETB, got {other:?}"),
+    }
+}
+
+#[test]
+fn qa_wave8_equip_targets_only_controlled_creature() {
+    let vocab = test_vocab();
+    let ws = compile_card(
+        &vocab,
+        "Worldslayer",
+        "Artifact — Equipment",
+        Some("{5}"),
+        None,
+        "Whenever equipped creature deals combat damage to a player, destroy all permanents other than Worldslayer.\nEquip {5}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ws,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
                 destination: ObjectDestination::Battlefield { controller: BOB },
                 program: bear,
             },
@@ -86797,7 +86948,6 @@ fn wave_b44_plague_of_vermin_life_bidding_repeat_loop() {
     let alice_bear = object(&g, 2).id();
     let bob_bear = object(&g, 3).id();
 
-    // Targeting opponent's creature MUST fail with IllegalTarget (CR 702.6a).
     let bad = g.advance(GameInput {
         basis: g.basis().clone(),
         actor: ALICE,
@@ -86813,7 +86963,6 @@ fn wave_b44_plague_of_vermin_life_bidding_repeat_loop() {
         "CR 702.6a: Equip must reject opponent's creature, got {bad:?}"
     );
 
-    // Targeting Alice's own creature MUST succeed.
     let good = advance(
         &g,
         ALICE,
@@ -86845,21 +86994,6 @@ fn qa_wave8_emergence_zone_flash_permission_no_take_decline() {
         vec![SeedCard {
             card: CardId(1),
             owner: ALICE,
-            destination: ObjectDestination::Hand,
-            program: plague,
-        }],
-        &[(ALICE, ManaType::Black, 7)],
-    );
-
-    let plague_id = object(&g, 1).id();
-    g = advance(
-        &g,
-        ALICE,
-        GameCommand::CastWithResources {
-            spell: plague_id,
-            target: None,
-            payment: CastingPayment {
-                mana: pay_mana(&[(ManaType::Black, 7)]),
             destination: ObjectDestination::Battlefield { controller: ALICE },
             program: ez,
         }],
@@ -87003,121 +87137,6 @@ fn qa_wave8_shed_weakness_impossible_counter_removal_skips_take() {
         },
     )
     .into_state();
-    g = resolve_top(&g);
-
-    // Round 1: Alice pays 2, Bob pays 3.
-    let p1 = g.pending_decision().expect("Round 1 Alice prompt");
-    assert_eq!(
-        p1.chooser(),
-        ALICE,
-        "Bidding must start with controller (Alice)"
-    );
-    g = reply(
-        &g,
-        DecisionReply::PromptChoice(PromptChoiceReply::Number(2.into())),
-    );
-    assert_eq!(life(&g, ALICE), 18.into(), "Alice paid 2 life in Round 1");
-
-    let p2 = g.pending_decision().expect("Round 1 Bob prompt");
-    assert_eq!(p2.chooser(), BOB, "Bob must bid second in Round 1");
-    g = reply(
-        &g,
-        DecisionReply::PromptChoice(PromptChoiceReply::Number(3.into())),
-    );
-    assert_eq!(life(&g, BOB), 17.into(), "Bob paid 3 life in Round 1");
-
-    // Round 2 (since someone paid in Round 1): Alice pays 1, Bob pays 0.
-    let p3 = g.pending_decision().expect("Round 2 Alice prompt");
-    assert_eq!(p3.chooser(), ALICE);
-    g = reply(
-        &g,
-        DecisionReply::PromptChoice(PromptChoiceReply::Number(1.into())),
-    );
-    assert_eq!(
-        life(&g, ALICE),
-        17.into(),
-        "Alice paid 1 more life in Round 2"
-    );
-
-    let p4 = g.pending_decision().expect("Round 2 Bob prompt");
-    assert_eq!(p4.chooser(), BOB);
-    g = reply(
-        &g,
-        DecisionReply::PromptChoice(PromptChoiceReply::Number(0.into())),
-    );
-    assert_eq!(life(&g, BOB), 17.into(), "Bob declined (0 life) in Round 2");
-
-    // Round 3 (since Alice paid in Round 2): Alice pays 0, Bob pays 0 -> loop ends!
-    let p5 = g.pending_decision().expect("Round 3 Alice prompt");
-    assert_eq!(p5.chooser(), ALICE);
-    g = reply(
-        &g,
-        DecisionReply::PromptChoice(PromptChoiceReply::Number(0.into())),
-    );
-
-    let p6 = g.pending_decision().expect("Round 3 Bob prompt");
-    assert_eq!(p6.chooser(), BOB);
-    g = reply(
-        &g,
-        DecisionReply::PromptChoice(PromptChoiceReply::Number(0.into())),
-    );
-
-    // Drain any simultaneous-entry TimestampOrder decisions for the created Rat token batches.
-    while let Some(dec) = g.pending_decision() {
-        match dec.frame() {
-            RuleFrame::TimestampOrder(order) => {
-                let members: Vec<_> = order.members().iter().map(|m| m.member).collect();
-                g = reply(&g, DecisionReply::TimestampOrder(members));
-            }
-            other => panic!("Unexpected pending decision after bidding loop ended: {other:?}"),
-        }
-    }
-    assert_eq!(life(&g, ALICE), 17.into());
-    assert_eq!(life(&g, BOB), 17.into());
-
-    // Count 1/1 black Rat tokens controlled by Alice (2 + 1 = 3) and Bob (3 + 0 = 3).
-    let eval = g
-        .execution()
-        .evaluated_characteristics()
-        .expect("eval after Plague of Vermin");
-    let alice_rats: Vec<_> = g
-        .execution()
-        .window()
-        .cards()
-        .iter()
-        .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
-        .filter_map(|o| eval.get(o.id()))
-        .filter(|c| c.controller == Some(ALICE))
-        .collect();
-    let bob_rats: Vec<_> = g
-        .execution()
-        .window()
-        .cards()
-        .iter()
-        .filter(|o| o.zone() == ObjectZone::Battlefield && o.is_token())
-        .filter_map(|o| eval.get(o.id()))
-        .filter(|c| c.controller == Some(BOB))
-        .collect();
-
-    assert_eq!(
-        alice_rats.len(),
-        3,
-        "Alice must create 3 Rat tokens (2 + 1 life paid)"
-    );
-    assert_eq!(
-        bob_rats.len(),
-        3,
-        "Bob must create 3 Rat tokens (3 + 0 life paid)"
-    );
-    for rat in alice_rats.iter().chain(bob_rats.iter()) {
-        assert_eq!(
-            rat.power_toughness
-                .as_ref()
-                .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone())),
-            Some((1.into(), 1.into())),
-            "Each Rat token must be 1/1"
-        );
-    }
     let g = pass(&g);
     let g = pass(&g);
 
@@ -87273,4 +87292,652 @@ fn qa_wave8_cryptolith_fragment_mana_ability_immediate_lose_life() {
     assert_eq!(life(&g, BOB), 19.into());
     let g = reply(&g, DecisionReply::ManaColor(ManaType::Blue));
     assert_eq!(g.execution().mana(ALICE, ManaType::Blue), 1.into());
+}
+
+#[test]
+fn wave_a41_the_dominion_bracelet_granted_cost_reduction_and_granting_source_exile() {
+    let vocab = test_vocab();
+    let bracelet = compile_card(
+        &vocab,
+        "The Dominion Bracelet",
+        "Legendary Artifact — Equipment",
+        Some("{2}"),
+        None,
+        "Equipped creature gets +1/+1 and has \"{15}, Exile The Dominion Bracelet: You control target opponent during their next turn. This ability costs {X} less to activate, where X is this creature's power. Activate only as a sorcery.\"\nEquip {1}",
+    );
+    // Program sanity audit: Equipment grants +1/+1 and a restricted activated ability carrying
+    // both `cost_reduction` and `ExileSource { granting_source: true }`.
+    let has_granted_bracelet_ab = bracelet
+        .additional_battlefield_abilities
+        .iter()
+        .chain(bracelet.continuous.iter())
+        .any(|st| {
+            if let spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
+                parts,
+                ..
+            } = st
+            {
+                parts.0.iter().any(|part| {
+                    matches!(
+                        part,
+                        spellwake_engine::characteristics::StaticPart::GrantActivatedRestricted {
+                            restriction: Some(_),
+                            extra_costs,
+                            cost_reduction: Some(_),
+                            ..
+                        } if extra_costs.iter().any(|c| matches!(
+                            c,
+                            spellwake_engine::activated::ExtraActivationCost::ExileSource {
+                                granting_source: true,
+                                ..
+                            }
+                        ))
+                    )
+                })
+            } else {
+                false
+            }
+        });
+    assert!(
+        has_granted_bracelet_ab,
+        "The Dominion Bracelet must lower to GrantActivatedRestricted with cost_reduction and granting_source ExileSource"
+    );
+
+    let beast = compile_card(
+        &vocab,
+        "Ravenous Baloth",
+        "Creature — Beast",
+        Some("{2}{G}{G}"),
+        Some(("5", "5")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bracelet,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 10)],
+    );
+
+    let bracelet_id = object(&g, 1).id();
+    let beast_id = object(&g, 2).id();
+
+    // Equip The Dominion Bracelet ({1}) onto the 5/5 Beast -> Beast becomes 6/6.
+    let equip_ab = g
+        .execution()
+        .current_characteristics(bracelet_id)
+        .expect("eval")
+        .expect("bracelet")
+        .printed_text
+        .activated
+        .first()
+        .expect("Equip ability")
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: bracelet_id,
+            ability: equip_ab,
+            target: TargetRef::Object(beast_id),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let beast_chars = g
+        .execution()
+        .current_characteristics(beast_id)
+        .expect("eval")
+        .expect("beast");
+    assert_eq!(
+        beast_chars
+            .power_toughness
+            .as_ref()
+            .map(|pt| &pt.derived.power),
+        Some(&spellwake_contracts::RulesInteger::from(6)),
+        "Equipped 5/5 must be 6/6"
+    );
+    let granted_effect = *beast_chars
+        .granted_activated
+        .keys()
+        .next()
+        .expect("Equipped creature must gain The Dominion Bracelet's activated ability");
+
+    // Paying {8} must fail because {15} - 6 = {9}.
+    let underpaid = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateGranted {
+            source: beast_id,
+            effect: granted_effect,
+            target: Some(TargetRef::Player(BOB)),
+            payment: pay_mana(&[(ManaType::Colourless, 8)]),
+        },
+    });
+    assert!(
+        underpaid.is_err(),
+        "Granted ability must require 9 mana (15 reduced by equipped creature's power 6)"
+    );
+
+    // Paying {9} succeeds, exiles The Dominion Bracelet (NOT the Beast), and controls Bob's next turn.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateGranted {
+            source: beast_id,
+            effect: granted_effect,
+            target: Some(TargetRef::Player(BOB)),
+            payment: pay_mana(&[(ManaType::Colourless, 9)]),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Exile,
+        "Exile The Dominion Bracelet cost must exile the granting Equipment"
+    );
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Equipped creature must remain on the battlefield"
+    );
+    g = resolve_top(&g);
+    let beast_after = g
+        .execution()
+        .current_characteristics(beast_id)
+        .expect("eval")
+        .expect("beast");
+    assert_eq!(
+        beast_after
+            .power_toughness
+            .as_ref()
+            .map(|pt| &pt.derived.power),
+        Some(&spellwake_contracts::RulesInteger::from(5)),
+        "Beast returns to 5/5 once The Dominion Bracelet is exiled"
+    );
+}
+
+#[test]
+fn wave_a41_feather_radiant_arbiter_choose_pay_each_and_copy_retarget() {
+    let vocab = test_vocab();
+    let feather = compile_card(
+        &vocab,
+        "Feather, Radiant Arbiter",
+        "Legendary Creature — Angel",
+        Some("{R}{W}{W}"),
+        Some(("3", "4")),
+        "Flying, lifelink\nWhenever you cast a noncreature spell that targets only Feather, you may choose any number of other creatures that spell could target and pay {2} for each of those creatures. If you do, for each of those creatures, copy that spell. The copy targets that creature.",
+    );
+    assert_eq!(
+        feather.triggered.len(),
+        1,
+        "Feather, Radiant Arbiter must have 1 spell-cast triggered ability"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant_growth = compile_card(
+        &vocab,
+        "Giant Growth",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Target creature gets +3/+3 until end of turn.",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: feather,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: giant_growth,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+    );
+
+    let feather_id = object(&g, 1).id();
+    let bear_a_id = object(&g, 2).id();
+    let bear_b_id = object(&g, 3).id();
+    let growth_id = object(&g, 4).id();
+
+    // Cast Giant Growth targeting only Feather -> triggers Feather.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: growth_id,
+            target: Some(TargetRef::Object(feather_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Giant Growth + Feather trigger should be on the stack"
+    );
+
+    // Begin resolving Feather's trigger -> prompts to choose any number of other legal creatures.
+    g = pass(&g);
+    g = pass(&g);
+    assert!(
+        g.pending_decision().is_some(),
+        "Feather trigger must prompt to choose other creatures"
+    );
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bear_a_id, bear_b_id])),
+    );
+
+    // Next prompt: pay {2} * 2 = {4}.
+    assert!(
+        g.pending_decision().is_some(),
+        "Feather trigger must prompt to pay 4 mana for 2 chosen creatures"
+    );
+    g = reply(
+        &g,
+        DecisionReply::ResolutionPayment(spellwake_engine::effects::ResolutionPaymentReply::Pay(
+            pay_mana(&[(ManaType::Colourless, 4)]).unwrap(),
+        )),
+    );
+
+    // Original Giant Growth + 2 copies should now be on the stack (3 entries total).
+    assert_eq!(
+        g.execution().window().entries().len(),
+        3,
+        "Stack must hold original Giant Growth plus 2 copies targeting Bear A and Bear B"
+    );
+
+    // Resolve both copies and the original Giant Growth.
+    g = resolve_top(&g);
+    g = resolve_top(&g);
+    g = resolve_top(&g);
+
+    assert_eq!(
+        g.execution()
+            .current_characteristics(feather_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .map(|pt| &pt.derived.power),
+        Some(&spellwake_contracts::RulesInteger::from(6)),
+        "Feather (3/4) gets +3/+3 -> 6/7"
+    );
+    assert_eq!(
+        g.execution()
+            .current_characteristics(bear_a_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .map(|pt| &pt.derived.power),
+        Some(&spellwake_contracts::RulesInteger::from(5)),
+        "Bear A (2/2) gets +3/+3 from its forced-retarget copy -> 5/5"
+    );
+    assert_eq!(
+        g.execution()
+            .current_characteristics(bear_b_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .map(|pt| &pt.derived.power),
+        Some(&spellwake_contracts::RulesInteger::from(5)),
+        "Bear B (2/2) gets +3/+3 from its forced-retarget copy -> 5/5"
+    );
+}
+
+#[test]
+fn wave_a41_vaevictis_asmadi_per_player_target_sacrifice_and_reveal_put() {
+    let vocab = test_vocab();
+    let vaevictis = compile_card(
+        &vocab,
+        "Vaevictis Asmadi, the Dire",
+        "Legendary Creature — Dragon",
+        Some("{3}{B}{R}{G}"),
+        Some(("6", "6")),
+        "Flying\nWhenever Vaevictis Asmadi attacks, for each player, choose target permanent that player controls. Those players sacrifice those permanents. Each player who sacrificed a permanent this way reveals the top card of their library, then puts it onto the battlefield if it's a permanent card.",
+    );
+    assert_eq!(
+        vaevictis.triggered.len(),
+        1,
+        "Vaevictis Asmadi must have 1 attack trigger"
+    );
+
+    let elf = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature — Elf Druid",
+        Some("{G}"),
+        Some(("1", "1")),
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: vaevictis,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: elf,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+        ],
+        &[],
+    );
+
+    // Advance to Turn 3 (Alice's second turn) DeclareAttackers so Vaevictis has no summoning sickness.
+    while !(g.turn().expect("turn").position().number >= 3
+        && g.turn().expect("turn").position().step == Step::DeclareAttackers
+        && g.pending_decision().is_some())
+    {
+        if g.pending_decision().is_some() {
+            if g.turn().expect("turn").position().step == Step::DeclareAttackers {
+                g = reply(&g, DecisionReply::DeclareAttackers(Vec::new()));
+            } else {
+                g = reply(&g, DecisionReply::DeclareBlockers(Vec::new()));
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+    let vaevictis_id = object(&g, 1).id();
+    let alice_elf_id = object(&g, 2).id();
+    let bob_bear_id = object(&g, 3).id();
+
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: vaevictis_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    // Choose per-player targets for Vaevictis's attack trigger (Alice's Elf and Bob's Bear).
+    if g.pending_decision().is_some() {
+        g = reply(
+            &g,
+            DecisionReply::TriggerSlotTargets {
+                slot_targets: vec![
+                    vec![TargetRef::Object(alice_elf_id)],
+                    vec![TargetRef::Object(bob_bear_id)],
+                ],
+                target_division: Default::default(),
+            },
+        );
+    }
+
+    g = resolve_top(&g);
+
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Alice's targeted Elf must be sacrificed"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's targeted Bear must be sacrificed"
+    );
+    assert_eq!(
+        object(&g, 4).zone(),
+        ObjectZone::Battlefield,
+        "Alice revealed a permanent card (Grizzly Bears) and must put it onto the battlefield"
+    );
+    assert_eq!(
+        object(&g, 5).zone(),
+        ObjectZone::Library(BOB),
+        "Bob revealed an Instant (Lightning Bolt) which must stay on top of Bob's library"
+    );
+}
+
+#[test]
+fn wave_a41_guff_rewrites_history_per_player_target_shuffle_and_exile_cast() {
+    let vocab = test_vocab();
+    let guff = compile_card(
+        &vocab,
+        "Guff Rewrites History",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "For each player, choose target nonenchantment, nonland permanent that player controls. Those permanents' owners shuffle them into their libraries. Each player who controlled one of those permanents exiles cards from the top of their library until they exile a nonland card, then puts the rest on the bottom of their library in a random order. Each player may cast the nonland card they exiled without paying its mana cost.",
+    );
+    assert!(
+        matches!(guff.kind, spellwake_engine::program::ProgramKind::Spell(_)),
+        "Guff Rewrites History must lower to a valid spell resolution body"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let forest = compile_card(&vocab, "Forest", "Basic Land — Forest", None, None, "");
+    let divination = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+
+    let mut g = start_game_with_entropy(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: guff,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: divination.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: divination,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2), (ALICE, ManaType::Red, 1)],
+        vec![42, 99, 7, 13, 21, 55],
+    );
+
+    let guff_id = object(&g, 1).id();
+    let alice_bear_id = object(&g, 2).id();
+    let bob_bear_id = object(&g, 3).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: guff_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Red, 1)]),
+                slot_targets: vec![
+                    vec![TargetRef::Object(alice_bear_id)],
+                    vec![TargetRef::Object(bob_bear_id)],
+                ],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    // Resolve Guff Rewrites History, declining free casts if prompted so we can verify
+    // both Bears left the battlefield and each player exiled a nonland card.
+    g = pass(&g);
+    g = pass(&g);
+    let mut safety = 0;
+    while g.pending_decision().is_some() {
+        safety += 1;
+        assert!(safety < 16, "unexpected decision loop");
+        g = reply(
+            &g,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+        );
+    }
+
+    assert_ne!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Alice's Bear must be shuffled off the battlefield"
+    );
+    assert_ne!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Bob's Bear must be shuffled off the battlefield"
+    );
+    // Exactly one nonland card must have been exiled for Alice and one for Bob.
+    let alice_exiled = [object(&g, 2), object(&g, 4)]
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Exile)
+        .count();
+    let bob_exiled = [object(&g, 3), object(&g, 6)]
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Exile)
+        .count();
+    assert_eq!(
+        alice_exiled, 1,
+        "Alice must have exiled exactly 1 nonland card from her library"
+    );
+    assert_eq!(
+        bob_exiled, 1,
+        "Bob must have exiled exactly 1 nonland card from his library"
+    );
 }

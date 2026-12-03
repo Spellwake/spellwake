@@ -1059,6 +1059,7 @@ pub enum ExtraActivationCost {
     ExileSource {
         from_graveyard: bool,
         from_hand: bool,
+        granting_source: bool,
     },
     SourceAction(SourceActivationCost),
     /// Roll `count` `sides`-sided dice as an activation or additional cast cost (CR 706).

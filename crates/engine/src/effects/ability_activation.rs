@@ -1656,13 +1656,7 @@ impl EffectWindow {
             Some(TargetRef::Object(id)) => Some(id),
             _ => None,
         };
-        let quoted = if granting_effect.is_none()
-            && let Some(reduction_expr) = current
-                .printed_text
-                .activation_tables
-                .cost_reductions
-                .get(&selected.id)
-        {
+        let quoted = if let Some(reduction_expr) = terms.cost_reduction.as_ref() {
             let ctx = crate::characteristics::WorldEvalCtx {
                 active_player: self.window.active_player(),
                 step: self.current_step,

@@ -44,6 +44,7 @@ pub struct ActivationTerms {
     pub variable_loyalty: bool,
     pub extra_costs: Vec<crate::activated::ExtraActivationCost>,
     pub hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+    pub cost_reduction: Option<crate::program::ValueExpr>,
     pub(crate) origin: ActivationOriginPath,
 }
 
@@ -140,6 +141,7 @@ impl ObjectCharacteristics {
                 variable_loyalty: false,
                 extra_costs: Vec::new(),
                 hybrid_symbols: Vec::new(),
+                cost_reduction: None,
                 origin: ActivationOriginPath::direct(id, grant),
             };
         }
@@ -175,6 +177,12 @@ impl ObjectCharacteristics {
                 .get(&id)
                 .cloned()
                 .unwrap_or_default(),
+            cost_reduction: self
+                .printed_text
+                .activation_tables
+                .cost_reductions
+                .get(&id)
+                .cloned(),
             origin: ActivationOriginPath::direct(id, None),
         }
     }
