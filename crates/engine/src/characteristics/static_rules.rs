@@ -1409,6 +1409,8 @@ pub struct TriggerMultiplierRule {
     pub exclude_self: bool,
     /// True for death-trigger doublers (Teysa Karlov, Drivnod) where sacrifice triggers do not double.
     pub exclude_sacrifice_triggers: bool,
+    /// True when this multiplier applies to triggered abilities of emblems owned by the controller (CR 603.2d).
+    pub target_owned_emblems: bool,
 }
 
 /// Orthogonal static continuous ability replacing the flat 69-variant enum.

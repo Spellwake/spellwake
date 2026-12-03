@@ -491,9 +491,10 @@ pub(super) fn conditional(
                 _ => ConditionalCastCost::WebSlinging(cost),
             })
         }
-        "surge" => Some(ConditionalCastCost::Surge(fixed_cost(
-            &symbols.to_ascii_uppercase(),
-        )?)),
+        "surge" => Some(ConditionalCastCost::Surge {
+            mana: fixed_cost(&symbols.to_ascii_uppercase())?,
+            x_symbols: 0,
+        }),
         "spectacle" => Some(ConditionalCastCost::Spectacle(fixed_cost(
             &symbols.to_ascii_uppercase(),
         )?)),

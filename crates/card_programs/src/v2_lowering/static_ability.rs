@@ -1335,13 +1335,25 @@ pub(crate) fn lower_static_into_program(
             subject,
             rule,
             condition,
-        } => lower_rule_restriction_into_program(
-            subject.as_ref(),
-            rule,
-            condition.as_ref(),
-            program,
-            ctx,
-        ),
+        } => {
+            let prev_host_ant = ctx.attached_host_antecedent;
+            if subject.as_ref().is_some_and(subject_is_attached_host)
+                || condition
+                    .as_ref()
+                    .is_some_and(condition_mentions_attached_host)
+            {
+                ctx.attached_host_antecedent = true;
+            }
+            let res = lower_rule_restriction_into_program(
+                subject.as_ref(),
+                rule,
+                condition.as_ref(),
+                program,
+                ctx,
+            );
+            ctx.attached_host_antecedent = prev_host_ant;
+            res
+        }
         v2::StaticAbility::PlayerRestriction {
             player,
             restriction,
@@ -16488,6 +16500,7 @@ fn lower_trigger_modifier_into_program(
                                 triggering_source: Some(self_sel),
                                 exclude_self: false,
                                 exclude_sacrifice_triggers: false,
+                                target_owned_emblems: false,
                             },
                         )),
                     },
@@ -16504,6 +16517,7 @@ fn lower_trigger_modifier_into_program(
                                 triggering_source: Some(other_sel),
                                 exclude_self: true,
                                 exclude_sacrifice_triggers: false,
+                                target_owned_emblems: false,
                             },
                         )),
                     },
@@ -16542,6 +16556,7 @@ fn lower_trigger_modifier_into_program(
                         triggering_source,
                         exclude_self,
                         exclude_sacrifice_triggers: false,
+                        target_owned_emblems: false,
                     })),
                 },
                 None,
@@ -16558,24 +16573,70 @@ fn lower_trigger_modifier_into_program(
                     "v2:static-trigger-modifier-zero",
                 ));
             }
-            if let Some(pf) = permanent_filter
-                && let Some(parts) = try_split_disjoint_any_of_filter(pf)
-            {
-                for part in parts {
-                    lower_trigger_modifier_into_program(
-                        kind,
-                        filter,
-                        Some(&part),
-                        extra_count,
-                        program,
-                        ctx,
-                    )?;
+            let is_pure_owned_emblem_filter = |pf: &v2::ObjectFilter| -> bool {
+                pf.all_types.is_empty()
+                    && pf.any_types.is_empty()
+                    && pf.forbidden_types.is_empty()
+                    && pf.required_supertypes.is_empty()
+                    && pf.forbidden_supertypes.is_empty()
+                    && pf.subtypes.len() == 1
+                    && pf.subtypes[0].eq_ignore_ascii_case("emblem")
+                    && pf.forbidden_subtypes.is_empty()
+                    && pf.any_colors.is_empty()
+                    && pf.forbidden_colors.is_empty()
+                    && pf.color_arity.is_none()
+                    && pf.controller.is_none()
+                    && pf.owner == Some(ControllerRelation::OwnerYou)
+                    && pf.zones.is_empty()
+                    && pf.combat.is_none()
+                    && pf.tapped.is_none()
+                    && pf.token.is_none()
+                    && pf.required_keywords.is_empty()
+                    && pf.forbidden_keywords.is_empty()
+                    && pf.stat_bounds.is_empty()
+                    && pf.flags.is_empty()
+                    && !pf.any_permanent
+                    && !pf.any_card
+                    && !pf.any_spell
+                    && !pf.is_ability
+                    && pf.predicates.is_empty()
+            };
+            if let Some(pf) = permanent_filter {
+                if let Some((base, branches)) = extract_single_any_of(pf)
+                    && base.is_empty()
+                    && branches.len() == 2
+                    && (is_pure_owned_emblem_filter(&branches[0])
+                        ^ is_pure_owned_emblem_filter(&branches[1]))
+                {
+                    for part in branches {
+                        lower_trigger_modifier_into_program(
+                            kind,
+                            filter,
+                            Some(&part),
+                            extra_count,
+                            program,
+                            ctx,
+                        )?;
+                    }
+                    return Ok(());
                 }
-                return Ok(());
+                if let Some(parts) = try_split_disjoint_any_of_filter(pf) {
+                    for part in parts {
+                        lower_trigger_modifier_into_program(
+                            kind,
+                            filter,
+                            Some(&part),
+                            extra_count,
+                            program,
+                            ctx,
+                        )?;
+                    }
+                    return Ok(());
+                }
             }
-            let (triggering_source, exclude_self) = match permanent_filter {
-                None => (None, false),
-                Some(pf) if pf.is_empty() => (None, false),
+            let (triggering_source, exclude_self, target_owned_emblems) = match permanent_filter {
+                None => (None, false, false),
+                Some(pf) if pf.is_empty() => (None, false, false),
                 Some(pf) => {
                     if matches!(
                         pf.controller,
@@ -16614,18 +16675,26 @@ fn lower_trigger_modifier_into_program(
                         && !pf.any_spell
                         && !pf.is_ability
                         && pf.predicates.as_slice() == [v2::FilterPredicate::NamedSelf];
-                    let sel = if is_pure_self_ref {
-                        PermanentSelector {
-                            controller: ControllerSelector::SourceItself,
-                            ..PermanentSelector::default()
-                        }
+                    if is_pure_owned_emblem_filter(pf) {
+                        (None, false, true)
                     } else {
-                        lower_subject_to_permanent_selector(
-                            &v2::SubjectRef::All(Box::new(pf.clone())),
-                            ctx,
-                        )?
-                    };
-                    (Some(sel), pf.flags.contains(v2::FilterFlags::EXCLUDE_SELF))
+                        let sel = if is_pure_self_ref {
+                            PermanentSelector {
+                                controller: ControllerSelector::SourceItself,
+                                ..PermanentSelector::default()
+                            }
+                        } else {
+                            lower_subject_to_permanent_selector(
+                                &v2::SubjectRef::All(Box::new(pf.clone())),
+                                ctx,
+                            )?
+                        };
+                        (
+                            Some(sel),
+                            pf.flags.contains(v2::FilterFlags::EXCLUDE_SELF),
+                            false,
+                        )
+                    }
                 }
             };
             let (event, exclude_sacrifice_triggers) = match kind {
@@ -16717,6 +16786,7 @@ fn lower_trigger_modifier_into_program(
                         triggering_source,
                         exclude_self,
                         exclude_sacrifice_triggers,
+                        target_owned_emblems,
                     })),
                 },
                 None,
@@ -16761,6 +16831,7 @@ fn lower_trigger_modifier_into_program(
                         triggering_source: None,
                         exclude_self: false,
                         exclude_sacrifice_triggers: false,
+                        target_owned_emblems: false,
                     })),
                 },
                 None,
@@ -24062,6 +24133,7 @@ fn subject_is_attached_host(subject: &v2::SubjectRef) -> bool {
 fn condition_uses_attached_host(cond: &v2::ConditionExpr) -> bool {
     match cond {
         v2::ConditionExpr::SubjectMatches { subject, .. }
+        | v2::ConditionExpr::SubjectState { subject, .. }
         | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(subject) => {
             subject_is_attached_host(subject)
         }
@@ -24491,6 +24563,9 @@ fn merge_compound_same_selector_battlefield_statics(
 }
 
 fn condition_mentions_attached_host(cond: &v2::ConditionExpr) -> bool {
+    if condition_uses_attached_host(cond) {
+        return true;
+    }
     match cond {
         v2::ConditionExpr::SubjectAttachedTo { target, .. } => {
             target.flags.contains(v2::FilterFlags::ENCHANTED)

@@ -195,8 +195,8 @@ pub enum ConditionalCastCost {
     },
     /// Alternative cost while the caster controls any designated commander on the battlefield.
     ControlsCommander(ManaCost),
-    /// The caster has cast another spell this turn.
-    Surge(ManaCost),
+    /// The caster has cast another spell this turn (CR 702.117).
+    Surge { mana: ManaCost, x_symbols: u8 },
     /// Combat damage to a player this turn by a source sharing one of this spell's creature types.
     Prowl(ManaCost),
     /// Combat damage to a player by an Assassin creature or commander controlled by the caster.
@@ -316,7 +316,7 @@ impl ConditionalCastCost {
             | Self::Mayhem(price)
             | Self::WebSlinging(price)
             | Self::ControlsCommander(price)
-            | Self::Surge(price)
+            | Self::Surge { mana: price, .. }
             | Self::Spectacle(price)
             | Self::Escape { mana: price, .. }
             | Self::Condition { mana: price, .. }
@@ -11840,7 +11840,6 @@ impl Program {
         };
         if spell.modes.is_some()
             || spell.body.instructions.is_empty()
-            || spell.body.permanent_target_bounds().is_some()
             || spell.body.ordered_any_target_bounds().is_some()
             || spell.body.dependent_targets().is_some()
             || spell.body.has_x_target_count()

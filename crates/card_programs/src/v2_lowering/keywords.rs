@@ -2667,8 +2667,15 @@ pub(crate) fn apply_face_keyword(
             )
         }
         v2::KeywordKind::Surge => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:surge-cost")?;
-            set_conditional_cost(program, ConditionalCastCost::Surge(mana))
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:surge-cost"));
+            };
+            let (mana, x_symbols, hybrids, extra_costs) =
+                extract_keyword_activation_cost_with_x(costs, ctx, "v2:kw:surge-cost")?;
+            if !hybrids.is_empty() || !extra_costs.is_empty() {
+                return Err(LoweringError::Unsupported("v2:kw:surge-cost"));
+            }
+            set_conditional_cost(program, ConditionalCastCost::Surge { mana, x_symbols })
         }
         v2::KeywordKind::Spectacle => {
             let mana = extract_single_fixed_mana(&spec.param, "v2:kw:spectacle-cost")?;
