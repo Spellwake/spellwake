@@ -2099,6 +2099,23 @@ impl EffectWindow {
                 }
             }
         }
+        let mut life_to_zero_replacements = Vec::new();
+        for (&player, loss) in &mut losses {
+            if !loss.is_positive() {
+                continue;
+            }
+            if let Some(current_life) = self.life.get(player)
+                && current_life.minus(loss) <= 0.into()
+                && let Some(rep) = self.find_life_to_zero_replacement(
+                    &before.view().evaluated,
+                    player,
+                    &BTreeSet::new(),
+                )?
+            {
+                *loss = 0.into();
+                life_to_zero_replacements.push(rep);
+            }
+        }
         losses.retain(|_, loss| loss.is_positive());
         let life_changes = self
             .life
@@ -2283,6 +2300,13 @@ impl EffectWindow {
                     }
                     Ok(values)
                 },
+            )?;
+        }
+        for rep in life_to_zero_replacements {
+            self.execute_inline_replacement_body(
+                &rep,
+                EventCause::DamageResults { batch: id },
+                append,
             )?;
         }
         let mut total_dealt = RulesInteger::from(0);

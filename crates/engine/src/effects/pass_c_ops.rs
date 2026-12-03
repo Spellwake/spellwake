@@ -1727,6 +1727,20 @@ impl EffectWindow {
                         let mut ops = Vec::new();
                         let learn_slot = crate::toolbox::BindingId(u16::MAX - 2);
                         for seat in seats {
+                            let learn_rep = self.find_learn_replacement(&evaluated, seat)?;
+                            if let Some(ref rep) = learn_rep
+                                && !rep.optional
+                            {
+                                self.execute_inline_replacement_body(
+                                    rep,
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    ctx.append,
+                                )?;
+                                continue;
+                            }
                             let has_lesson = self.window.cards().iter().any(|card| {
                                 card.zone() == ObjectZone::OutsideTheGame(seat)
                                     && evaluated.get(card.id()).is_some_and(|view| {
@@ -1741,6 +1755,40 @@ impl EffectWindow {
                                 .any(|card| card.zone() == ObjectZone::Hand(seat));
                             let mut labels = Vec::new();
                             let mut branches = Vec::new();
+                            if let Some(rep) = learn_rep {
+                                let mut rep_body = rep.body;
+                                if let Some(src) = rep.source {
+                                    for ins in &mut rep_body.instructions {
+                                        match ins {
+                                            Instruction::ZoneOp(z) => {
+                                                if matches!(
+                                                    z.source,
+                                                    crate::toolbox::ObjectQuery::Source
+                                                ) {
+                                                    z.source =
+                                                        crate::toolbox::ObjectQuery::Fixed(vec![
+                                                            src,
+                                                        ]);
+                                                }
+                                            }
+                                            Instruction::MutateObject(m) => {
+                                                if matches!(
+                                                    m.source,
+                                                    crate::toolbox::ObjectQuery::Source
+                                                ) {
+                                                    m.source =
+                                                        crate::toolbox::ObjectQuery::Fixed(vec![
+                                                            src,
+                                                        ]);
+                                                }
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                                labels.push("Apply replacement instead of learning".to_owned());
+                                branches.push(rep_body);
+                            }
                             if has_lesson {
                                 labels.push("Reveal a Lesson from outside the game".to_owned());
                                 let lesson_filter = ObjectFilter::any()

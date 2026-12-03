@@ -301,6 +301,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                         _
                     )) | crate::toolbox::ObjectMutation::Orientation(
                         crate::toolbox::OrientationOp::TurnFaceDown
+                            | crate::toolbox::OrientationOp::Transform
                     ) | crate::toolbox::ObjectMutation::Regenerate
                         | crate::toolbox::ObjectMutation::Attach(
                             crate::toolbox::AttachOp::ToObject { ability: None, .. }
@@ -2022,6 +2023,262 @@ impl EffectWindow {
             }
         }
         (thumb_count, force_win)
+    }
+
+    fn value_expr_is_source_in_graveyard(expr: &crate::program::ValueExpr) -> bool {
+        matches!(
+            expr,
+            crate::program::ValueExpr::SourceState(crate::program::SourceStateExpr::InZone(
+                crate::program::SourceZoneKind::Graveyard
+            ))
+        )
+    }
+
+    fn condition_mentions_source_in_graveyard(cond: &crate::toolbox::ConditionExpr) -> bool {
+        match cond {
+            crate::toolbox::ConditionExpr::Compare { left, right, .. } => {
+                Self::value_expr_is_source_in_graveyard(left)
+                    || Self::value_expr_is_source_in_graveyard(right)
+            }
+            crate::toolbox::ConditionExpr::Resolution(rc) => {
+                Self::value_expr_is_source_in_graveyard(&rc.left)
+                    || Self::value_expr_is_source_in_graveyard(&rc.right)
+            }
+            crate::toolbox::ConditionExpr::And(items)
+            | crate::toolbox::ConditionExpr::Or(items) => items
+                .iter()
+                .any(Self::condition_mentions_source_in_graveyard),
+            _ => false,
+        }
+    }
+
+    /// Find an active `ReplaceableEvent::Learn` replacement for `player` (CR 701.46 / 614.1a),
+    /// scanning both battlefield permanents and graveyard cards whose static condition explicitly
+    /// requires the card to be in a graveyard (CR 113.6m, e.g. Retriever Phoenix).
+    pub(super) fn find_learn_replacement(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        player: SeatId,
+    ) -> Result<Option<EventBodyReplacement>, EffectError> {
+        let opponents = self
+            .combat_rules
+            .opponents(self.window.participants(), player)?;
+        let relation_applies = |rel: AffectedPlayers, ctrl: SeatId| match rel {
+            AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
+            AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
+                opponents.contains(&ctrl)
+            }
+            AffectedPlayers::EachPlayer
+            | AffectedPlayers::One(_)
+            | AffectedPlayers::OpponentsOf(_)
+            | AffectedPlayers::EachPlayerExcept(_) => true,
+            AffectedPlayers::BoundSlot(_) => false,
+        };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let StaticContinuousAbility::EventReplacement {
+                    id,
+                    event: ReplaceableEvent::Learn { player: rel },
+                    condition,
+                    action: StaticReplacementAction::ReplaceWithBody { optional, body },
+                } = ab
+                {
+                    let key = (Some(perm.object), *id);
+                    if self.active_event_replacements.contains(&key)
+                        || !relation_applies(*rel, ctrl)
+                    {
+                        continue;
+                    }
+                    let cond_ok = condition.as_deref().is_none_or(|cond| {
+                        self.eval_static_source_condition_at(
+                            evaluated,
+                            cond,
+                            Some(perm.object),
+                            ctrl,
+                            Some(player),
+                        )
+                    });
+                    if cond_ok {
+                        return Ok(Some(EventBodyReplacement {
+                            source: Some(perm.object),
+                            ability: *id,
+                            controller: ctrl,
+                            affected_player: player,
+                            optional: *optional,
+                            body: (**body).clone(),
+                        }));
+                    }
+                }
+            }
+        }
+        for card in evaluated.objects.values() {
+            let ObjectZone::Graveyard(owner) = card.zone else {
+                continue;
+            };
+            for ab in card
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&card.printed_text.additional_battlefield_abilities)
+            {
+                if let StaticContinuousAbility::EventReplacement {
+                    id,
+                    event: ReplaceableEvent::Learn { player: rel },
+                    condition,
+                    action: StaticReplacementAction::ReplaceWithBody { optional, body },
+                } = ab
+                {
+                    let Some(cond) = condition
+                        .as_deref()
+                        .or_else(|| card.printed_text.static_conditions.get(id))
+                    else {
+                        continue;
+                    };
+                    if !Self::condition_mentions_source_in_graveyard(cond) {
+                        continue;
+                    }
+                    let key = (Some(card.object), *id);
+                    if self.active_event_replacements.contains(&key)
+                        || !relation_applies(*rel, owner)
+                    {
+                        continue;
+                    }
+                    if self.eval_static_source_condition_at(
+                        evaluated,
+                        cond,
+                        Some(card.object),
+                        owner,
+                        Some(player),
+                    ) {
+                        return Ok(Some(EventBodyReplacement {
+                            source: Some(card.object),
+                            ability: *id,
+                            controller: owner,
+                            affected_player: player,
+                            optional: *optional,
+                            body: (**body).clone(),
+                        }));
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Find an active `ReplaceableEvent::LifeToZeroOrLess` replacement for `player`
+    /// (CR 614.1a / 119.8, e.g. Enduring Angel).
+    pub(super) fn find_life_to_zero_replacement(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        player: SeatId,
+        declined: &BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
+    ) -> Result<Option<EventBodyReplacement>, EffectError> {
+        let opponents = self
+            .combat_rules
+            .opponents(self.window.participants(), player)?;
+        let relation_applies = |rel: AffectedPlayers, ctrl: SeatId| match rel {
+            AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
+            AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
+                opponents.contains(&ctrl)
+            }
+            AffectedPlayers::EachPlayer
+            | AffectedPlayers::One(_)
+            | AffectedPlayers::OpponentsOf(_)
+            | AffectedPlayers::EachPlayerExcept(_) => true,
+            AffectedPlayers::BoundSlot(_) => false,
+        };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let StaticContinuousAbility::EventReplacement {
+                    id,
+                    event: ReplaceableEvent::LifeToZeroOrLess { player: rel },
+                    condition,
+                    action: StaticReplacementAction::ReplaceWithBody { optional, body },
+                } = ab
+                {
+                    let key = (Some(perm.object), *id);
+                    if self.active_event_replacements.contains(&key)
+                        || declined.contains(&key)
+                        || !relation_applies(*rel, ctrl)
+                    {
+                        continue;
+                    }
+                    let cond_ok = condition.as_deref().is_none_or(|cond| {
+                        self.eval_static_source_condition_at(
+                            evaluated,
+                            cond,
+                            Some(perm.object),
+                            ctrl,
+                            Some(player),
+                        )
+                    });
+                    if cond_ok {
+                        return Ok(Some(EventBodyReplacement {
+                            source: Some(perm.object),
+                            ability: *id,
+                            controller: ctrl,
+                            affected_player: player,
+                            optional: *optional,
+                            body: (**body).clone(),
+                        }));
+                    }
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            let Some(ab) = self.active_temporary_static(active, evaluated) else {
+                continue;
+            };
+            if let StaticContinuousAbility::EventReplacement {
+                id,
+                event: ReplaceableEvent::LifeToZeroOrLess { player: rel },
+                condition,
+                action: StaticReplacementAction::ReplaceWithBody { optional, body },
+            } = ab
+            {
+                let key = (active.source_object, *id);
+                if self.active_event_replacements.contains(&key)
+                    || declined.contains(&key)
+                    || !relation_applies(*rel, active.controller)
+                {
+                    continue;
+                }
+                let cond_ok = condition.as_deref().is_none_or(|cond| {
+                    self.eval_static_source_condition_at(
+                        evaluated,
+                        cond,
+                        active.source_object,
+                        active.controller,
+                        Some(player),
+                    )
+                });
+                if cond_ok {
+                    return Ok(Some(EventBodyReplacement {
+                        source: active.source_object,
+                        ability: *id,
+                        controller: active.controller,
+                        affected_player: player,
+                        optional: *optional,
+                        body: (**body).clone(),
+                    }));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// Collect all active battlefield `ModifyDieRollResult` static abilities applying to `roller`
@@ -4072,6 +4329,20 @@ impl EffectWindow {
                                 append,
                             )?;
                             inline_env.last_action_count = Some(removed);
+                        }
+                        crate::toolbox::ObjectMutation::Orientation(
+                            crate::toolbox::OrientationOp::Transform,
+                        ) => {
+                            let transformed = self.transform_objects_with_cause(
+                                None,
+                                cause.clone(),
+                                targets,
+                                append,
+                            )?;
+                            inline_env.last_action_count = Some(transformed);
+                            if let Some(binding) = spec.bind_succeeded {
+                                inline_env.bool_bindings.insert(binding, transformed > 0);
+                            }
                         }
                         crate::toolbox::ObjectMutation::Orientation(
                             crate::toolbox::OrientationOp::TurnFaceDown,

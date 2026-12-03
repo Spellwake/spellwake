@@ -841,6 +841,7 @@ impl EffectWindow {
                                 controller,
                                 Some(permanent.object),
                                 None,
+                                Some(attempt.source.controller()),
                                 &opponents,
                                 evaluated,
                             );
@@ -1127,6 +1128,7 @@ impl EffectWindow {
                         controller,
                         Some(permanent.object),
                         None,
+                        Some(attempt.source.controller()),
                         &opponents,
                         evaluated,
                     );
@@ -1456,6 +1458,7 @@ impl EffectWindow {
                             controller,
                             active.source_object,
                             active.target,
+                            Some(attempt.source.controller()),
                             &opponents,
                             evaluated,
                         );
@@ -1629,6 +1632,7 @@ impl EffectWindow {
                             controller,
                             active.source_object,
                             active.target,
+                            Some(attempt.source.controller()),
                             &opponents,
                             evaluated,
                         );
@@ -1706,6 +1710,7 @@ impl EffectWindow {
                             controller,
                             active.source_object,
                             active.target,
+                            Some(attempt.source.controller()),
                             &opponents,
                             evaluated,
                         );
@@ -1753,6 +1758,7 @@ impl EffectWindow {
         controller: SeatId,
         source_object: Option<ObjectId>,
         bound_target: Option<TargetRef>,
+        damage_source_controller: Option<SeatId>,
         opponents: &[SeatId],
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
@@ -1901,6 +1907,26 @@ impl EffectWindow {
                     | DamageRecipient::Battle(id) => evaluated
                         .get(id)
                         .is_some_and(|view| view.controller == Some(seat)),
+                }
+            }
+            crate::characteristics::StaticDamageRecipient::OtherChosenPlayerOrPermanent => {
+                let Some([p1, p2]) = source_object
+                    .and_then(|src| self.characteristics.chosen_entry_players.get(&src).copied())
+                else {
+                    return false;
+                };
+                let other = match damage_source_controller {
+                    Some(src) if src == p1 => p2,
+                    Some(src) if src == p2 => p1,
+                    _ => return false,
+                };
+                match target {
+                    DamageRecipient::Player(target_seat) => target_seat == other,
+                    DamageRecipient::Creature(id)
+                    | DamageRecipient::Planeswalker(id)
+                    | DamageRecipient::Battle(id) => evaluated
+                        .get(id)
+                        .is_some_and(|view| view.controller == Some(other)),
                 }
             }
         }

@@ -589,9 +589,38 @@ impl EffectWindow {
                 *adjustment = LifeAdjustment::Lose(amount.clone());
             }
         }
-        adjustments.retain(|_, adjustment| match adjustment {
-            LifeAdjustment::Gain(a) | LifeAdjustment::Lose(a) => a.is_positive(),
-            LifeAdjustment::Set(_) => true,
+        let mut replaced_zero_players = BTreeSet::new();
+        for (&player, adjustment) in adjustments.iter() {
+            let reduces_to_zero = match adjustment {
+                LifeAdjustment::Lose(a) if a.is_positive() => self
+                    .life
+                    .get(player)
+                    .is_some_and(|cur| cur.minus(a) <= 0.into()),
+                LifeAdjustment::Set(target) => {
+                    *target <= 0.into() && self.life.get(player).is_some_and(|cur| target < cur)
+                }
+                _ => false,
+            };
+            if reduces_to_zero
+                && let Some(rep) = self.find_life_to_zero_replacement(current, player, declined)?
+            {
+                if rep.optional {
+                    if outcome.optional.is_none() {
+                        outcome.optional = Some((player, adjustment.clone(), rep));
+                        replaced_zero_players.insert(player);
+                    }
+                } else {
+                    outcome.mandatory.push(rep);
+                    replaced_zero_players.insert(player);
+                }
+            }
+        }
+        adjustments.retain(|player, adjustment| {
+            !replaced_zero_players.contains(player)
+                && match adjustment {
+                    LifeAdjustment::Gain(a) | LifeAdjustment::Lose(a) => a.is_positive(),
+                    LifeAdjustment::Set(_) => true,
+                }
         });
         Ok(outcome)
     }

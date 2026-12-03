@@ -67,6 +67,23 @@ impl EffectWindow {
         ids: Vec<ObjectId>,
         append: &mut crate::occurrence::RulesJournal,
     ) -> Result<(), EffectError> {
+        let cause = crate::occurrence::EventCause::Instruction {
+            entry: entry.id(),
+            instruction,
+        };
+        let _ = self.transform_objects_with_cause(Some(entry), cause, ids, append)?;
+        Ok(())
+    }
+
+    /// Transform every qualifying double-faced or flip permanent in `ids` (CR 701.28)
+    /// and return how many objects actually transformed.
+    pub(super) fn transform_objects_with_cause(
+        &mut self,
+        entry: Option<&crate::stack_window::StackEntry>,
+        cause: crate::occurrence::EventCause,
+        ids: Vec<ObjectId>,
+        append: &mut crate::occurrence::RulesJournal,
+    ) -> Result<usize, EffectError> {
         let evaluated = self.evaluated_characteristics()?;
         let mut transformable = Vec::new();
         for id in ids {
@@ -98,7 +115,7 @@ impl EffectWindow {
             }
         }
         if transformable.is_empty() {
-            return Ok(());
+            return Ok(0);
         }
         let before = self.rules_snapshot(None)?;
         self.characteristics
@@ -106,33 +123,16 @@ impl EffectWindow {
         for &id in &transformable {
             self.window.transform(id)?;
         }
-        let transform_cause = crate::occurrence::EventCause::Instruction {
-            entry: entry.id(),
-            instruction,
-        };
         for &id in &transformable {
             if let Some(controller) = self.window.cards().get(id).and_then(|obj| obj.controller()) {
-                let _ = self.apply_as_enters_spec(
-                    id,
-                    controller,
-                    Some(entry),
-                    transform_cause.clone(),
-                    append,
-                )?;
+                let _ = self.apply_as_enters_spec(id, controller, entry, cause.clone(), append)?;
             }
         }
         let clock = self.day_night();
-        self.emit_from(
-            crate::occurrence::EventCause::Instruction {
-                entry: entry.id(),
-                instruction,
-            },
-            &before,
-            None,
-            append,
-            |old, new, _| Self::day_change_occurrences(clock, clock, &transformable, old, new),
-        )?;
-        Ok(())
+        self.emit_from(cause, &before, None, append, |old, new, _| {
+            Self::day_change_occurrences(clock, clock, &transformable, old, new)
+        })?;
+        Ok(transformable.len())
     }
 
     fn subtype_transform_groups(
