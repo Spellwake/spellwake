@@ -63,7 +63,128 @@ fn player_scope_matches(
                 .get(&source.object.id())
                 == Some(&player)
         }
+        TriggerPlayerScope::Specific(seat) => seat == Some(player),
     }
+}
+
+fn damage_source_stack_entry<'a>(
+    damage: &crate::damage::AppliedDamage,
+    after: &'a RulesView<'_>,
+) -> Option<&'a crate::stack_window::StackEntry> {
+    after
+        .window
+        .entries()
+        .iter()
+        .chain(after.window.resolving())
+        .find(|entry| match damage.source.id() {
+            crate::damage::DamageSourceId::Object(oid) => {
+                after.window.spell_object(entry) == Some(oid)
+            }
+            crate::damage::DamageSourceId::SpellCopy(eid) => entry.id() == eid,
+            crate::damage::DamageSourceId::Emblem(_) => false,
+        })
+}
+
+fn stack_entry_matches_spell_target_req(
+    entry: &crate::stack_window::StackEntry,
+    req: crate::program::SpellTargetRequirement,
+    controller: SeatId,
+    after: &RulesView<'_>,
+) -> bool {
+    use crate::program::ControllerFilter;
+    let seat_ok = |seat: SeatId, cf: ControllerFilter| match cf {
+        ControllerFilter::Any => true,
+        ControllerFilter::You => seat == controller,
+        ControllerFilter::Opponent => seat != controller,
+        _ => false,
+    };
+    entry
+        .targets()
+        .targets()
+        .iter()
+        .any(|t| match t.choice().target {
+            crate::targets::TargetRef::Player(seat) => {
+                req.player.is_some_and(|cf| seat_ok(seat, cf))
+            }
+            crate::targets::TargetRef::Object(obj_id) => {
+                if !req.any_permanent && req.object_types.is_empty() {
+                    return false;
+                }
+                after.evaluated.get(obj_id).is_some_and(|view| {
+                    view.zone == ObjectZone::Battlefield
+                        && (req.any_permanent
+                            || view
+                                .current_types
+                                .iter()
+                                .any(|ct| req.object_types.contains(*ct)))
+                        && view
+                            .controller
+                            .is_some_and(|c| seat_ok(c, req.object_controller))
+                        && req.min_power.is_none_or(|min_p| {
+                            view.power_toughness
+                                .as_ref()
+                                .is_some_and(|pt| pt.derived.power >= i64::from(min_p).into())
+                        })
+                })
+            }
+            _ => false,
+        })
+}
+
+fn damage_recipient_is_target_of_source(
+    damage: &crate::damage::AppliedDamage,
+    after: &RulesView<'_>,
+) -> bool {
+    let Some(entry) = damage_source_stack_entry(damage, after) else {
+        return false;
+    };
+    let expected = match damage.target {
+        DamageRecipient::Player(p) => crate::targets::TargetRef::Player(p),
+        DamageRecipient::Creature(id)
+        | DamageRecipient::Planeswalker(id)
+        | DamageRecipient::Battle(id) => crate::targets::TargetRef::Object(id),
+    };
+    entry
+        .targets()
+        .targets()
+        .iter()
+        .any(|t| t.choice().target == expected)
+}
+
+fn damage_source_matches_object_filter(
+    source_filter: ObjectFilter,
+    dealer: ObjectId,
+    damage: &crate::damage::AppliedDamage,
+    source: &SupportedAppearance,
+    controller: SeatId,
+    after: &RulesView<'_>,
+) -> bool {
+    if let ObjectFilter::Clause(mut c) = source_filter
+        && (c.flags.contains(ObjectFilterFlags::SINGLE_TARGET_SPELL)
+            || c.target_requirement.is_some())
+    {
+        let Some(entry) = damage_source_stack_entry(damage, after) else {
+            return false;
+        };
+        if c.flags.contains(ObjectFilterFlags::SINGLE_TARGET_SPELL)
+            && entry.targets().targets().len() != 1
+        {
+            return false;
+        }
+        if let Some(req) = c.target_requirement
+            && !stack_entry_matches_spell_target_req(entry, req, controller, after)
+        {
+            return false;
+        }
+        c.flags = c.flags.difference(ObjectFilterFlags::SINGLE_TARGET_SPELL);
+        c.target_requirement = None;
+        return after.evaluated.get(dealer).is_some_and(|view| {
+            matches_evaluated_permanent(ObjectFilter::Clause(c), source, controller, view, after)
+        });
+    }
+    after.evaluated.get(dealer).is_some_and(|view| {
+        matches_evaluated_permanent(source_filter, source, controller, view, after)
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1416,6 +1537,9 @@ pub(super) fn match_trigger_event(
                     damage.target,
                     DamageRecipient::Player(p) if seat == Some(p)
                 ),
+                DamageTriggerRecipient::TargetOfSource => {
+                    damage_recipient_is_target_of_source(damage, after)
+                }
                 DamageTriggerRecipient::AnyPlayer
                 | DamageTriggerRecipient::Opponent
                 | DamageTriggerRecipient::Controller
@@ -4159,15 +4283,14 @@ pub(super) fn match_trigger_event(
                     } else if *source_filter == ObjectFilter::any() {
                         true
                     } else {
-                        after.evaluated.get(dealer).is_some_and(|view| {
-                            matches_evaluated_permanent(
-                                *source_filter,
-                                source,
-                                controller,
-                                view,
-                                after,
-                            )
-                        })
+                        damage_source_matches_object_filter(
+                            *source_filter,
+                            dealer,
+                            damage,
+                            source,
+                            controller,
+                            after,
+                        )
                     };
                     (dealer, ok)
                 }
@@ -4695,6 +4818,42 @@ pub(super) fn match_trigger_event(
                         });
                     }
                 }
+                DamageTriggerRecipient::TargetOfSource => {
+                    if damage_recipient_is_target_of_source(damage, after) {
+                        match damage.target {
+                            DamageRecipient::Player(player) => {
+                                members.push(TriggerCauseMember {
+                                    occurrence: occurrence.id,
+                                    related_player: Some(player),
+                                    related: TriggerRelated::CombatDamageToPlayer {
+                                        source: dealer,
+                                        amount: damage.amount.clone(),
+                                        player,
+                                        attempt: damage.attempt,
+                                    },
+                                });
+                            }
+                            DamageRecipient::Creature(id)
+                            | DamageRecipient::Planeswalker(id)
+                            | DamageRecipient::Battle(id) => {
+                                let seat = after
+                                    .evaluated
+                                    .get(id)
+                                    .and_then(|p| p.controller)
+                                    .unwrap_or(controller);
+                                members.push(TriggerCauseMember {
+                                    occurrence: occurrence.id,
+                                    related_player: Some(seat),
+                                    related: TriggerRelated::DamageDealtToPermanent {
+                                        recipient: id,
+                                        attempt: damage.attempt,
+                                        amount: damage.amount.clone(),
+                                    },
+                                });
+                            }
+                        }
+                    }
+                }
             }
         }
         TriggerEvent::DealsNoncombatDamage {
@@ -4747,15 +4906,14 @@ pub(super) fn match_trigger_event(
                     } else if *source_filter == ObjectFilter::any() {
                         true
                     } else {
-                        after.evaluated.get(dealer).is_some_and(|view| {
-                            matches_evaluated_permanent(
-                                *source_filter,
-                                source,
-                                controller,
-                                view,
-                                after,
-                            )
-                        })
+                        damage_source_matches_object_filter(
+                            *source_filter,
+                            dealer,
+                            damage,
+                            source,
+                            controller,
+                            after,
+                        )
                     };
                     (dealer, ok)
                 }
@@ -4891,6 +5049,9 @@ pub(super) fn match_trigger_event(
                     damage.target,
                     DamageRecipient::Player(p) if seat == Some(p)
                 ),
+                DamageTriggerRecipient::TargetOfSource => {
+                    damage_recipient_is_target_of_source(damage, after)
+                }
             };
             if rec_ok {
                 let (related_player, related) = match damage.target {
@@ -6709,6 +6870,9 @@ pub(super) fn match_trigger_event(
                     damage.target,
                     DamageRecipient::Player(p) if seat == Some(p)
                 ),
+                DamageTriggerRecipient::TargetOfSource => {
+                    damage_recipient_is_target_of_source(damage, after)
+                }
             };
             if rec_ok {
                 let (related_player, related) = match damage.target {

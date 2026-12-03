@@ -2034,6 +2034,86 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2z4. Two-target-player life total exchange followed by `BindVariable(X, DifferenceBetween(...))`
+        //      (CR 701.10a/b, e.g. Profane Transfusion).
+        if let Some(opponent_only) = is_two_target_player_life_exchange(&effects[i])
+            && let Some(v2::Effect::BindVariable {
+                var: v2::VarName::X,
+                expr: v2::ValueExpr::DifferenceBetween(lhs, rhs),
+                body: bind_body,
+            }) = effects.get(i + 1)
+            && matches!(
+                lhs.as_ref(),
+                v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::ThatPlayer,
+                    stat: ast::PlayerStatKind::LifeTotal,
+                }
+            )
+            && matches!(
+                rhs.as_ref(),
+                v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::ThatPlayer,
+                    stat: ast::PlayerStatKind::LifeTotal,
+                }
+            )
+        {
+            let diff_slot = ctx.alloc_binding()?;
+            let diff_key = spellwake_engine::toolbox::StateTrackKeySpec {
+                scope: spellwake_engine::toolbox::StateTrackScope::Global,
+                name: format!("v2:exch_life_diff:{}", diff_slot.0),
+            };
+            lower_two_target_player_life_exchange(opponent_only, Some(diff_key.clone()), acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(
+                MutatePlayerSpec::bind_resolution_x(EngineValueExpr::StateTrackInt(Box::new(
+                    diff_key,
+                ))),
+            )));
+            lower_effects_into(bind_body, acc, ctx)?;
+            i += 2;
+            continue;
+        }
+
+        // 2z5. Multi-target-player `ForEach` followed by sibling `ThatPlayer` effects
+        //      (e.g. Wheel and Deal: "Any number of target opponents each discard their hands,
+        //      then draw seven cards."; Will of the Abzan: "...each sacrifice a creature... and
+        //      lose 3 life."). Fold trailing `ThatPlayer`-acted effects into the loop body.
+        if let v2::Effect::ForEach {
+            over: v2::ForEachDomain::PlayersMatching(subj),
+            body: fe_body,
+        } = &effects[i]
+            && let v2::SubjectRef::TargetPlayer {
+                opponent_only,
+                count,
+            } = subj.as_ref()
+            && !matches!(count, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1))
+            && is_two_target_player_life_exchange(&effects[i]).is_none()
+        {
+            let mut extra = 0usize;
+            while let Some(next_eff) = effects.get(i + 1 + extra) {
+                if is_that_player_followup_effect(next_eff) {
+                    extra += 1;
+                } else {
+                    break;
+                }
+            }
+            if extra > 0 {
+                let mut merged_body = fe_body.clone();
+                merged_body.extend_from_slice(&effects[i + 1..i + 1 + extra]);
+                let fused = v2::Effect::ForEach {
+                    over: v2::ForEachDomain::PlayersMatching(Box::new(
+                        v2::SubjectRef::TargetPlayer {
+                            opponent_only: *opponent_only,
+                            count: *count,
+                        },
+                    )),
+                    body: merged_body,
+                };
+                lower_step_with_target_dispatch(&fused, acc, ctx)?;
+                i += 1 + extra;
+                continue;
+            }
+        }
+
         // 2z3. Campsite Cuisine: `[Optional([ZoneOp(Sacrifice, Counted(filter, Var(X)))]), ReflexiveTrigger(refl)]`
         //      on a non-X card: sacrifice any number (>=1) of matching permanents, bind `ResolutionX`
         //      to the count sacrificed, and emit the reflexive trigger with X bound.
@@ -22694,6 +22774,232 @@ fn lower_for_each_players_excluding(
     Ok(())
 }
 
+fn is_that_player_followup_effect(eff: &v2::Effect) -> bool {
+    match eff {
+        v2::Effect::ZoneOp { actor, .. } => *actor == v2::PlayerRef::ThatPlayer,
+        v2::Effect::AdjustLife { player, .. } => *player == v2::PlayerRef::ThatPlayer,
+        v2::Effect::MutatePlayer { player, .. } => *player == v2::PlayerRef::ThatPlayer,
+        _ => false,
+    }
+}
+
+fn is_two_target_player_life_exchange_body(body: &[v2::Effect]) -> bool {
+    matches!(
+        body,
+        [
+            v2::Effect::AdjustLife {
+                player: v2::PlayerRef::ThatPlayer,
+                amount: v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::TargetPlayer,
+                    stat: ast::PlayerStatKind::LifeTotal,
+                },
+                op: v2::LifeOp::Set,
+            },
+            v2::Effect::AdjustLife {
+                player: v2::PlayerRef::TargetPlayer,
+                amount: v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::ThatPlayer,
+                    stat: ast::PlayerStatKind::LifeTotal,
+                },
+                op: v2::LifeOp::Set,
+            },
+        ]
+    )
+}
+
+fn is_two_target_player_life_exchange(eff: &v2::Effect) -> Option<bool> {
+    if let v2::Effect::ForEach {
+        over: v2::ForEachDomain::PlayersMatching(subj),
+        body,
+    } = eff
+        && let v2::SubjectRef::TargetPlayer {
+            opponent_only,
+            count: v2::TargetCount::Exact(2),
+        } = subj.as_ref()
+        && is_two_target_player_life_exchange_body(body)
+    {
+        return Some(*opponent_only);
+    }
+    None
+}
+
+fn lower_two_target_player_life_exchange(
+    opponent_only: bool,
+    diff_track_key: Option<spellwake_engine::toolbox::StateTrackKeySpec>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    use spellwake_engine::toolbox::{StateTrackKeySpec, StateTrackScope};
+
+    let slot = ctx.alloc_binding()?;
+    acc.register_multi_slot(TargetSlotSpec::new(
+        SingleTargetKind::Player {
+            opponents_only: opponent_only,
+        },
+        TargetBound::Fixed(2),
+        TargetBound::Fixed(2),
+        slot,
+    ))?;
+
+    let p1_key = StateTrackKeySpec {
+        scope: StateTrackScope::Global,
+        name: format!("v2:exch_life_p1:{}", slot.0),
+    };
+    let p2_key = StateTrackKeySpec {
+        scope: StateTrackScope::Global,
+        name: format!("v2:exch_life_p2:{}", slot.0),
+    };
+    let idx_key = StateTrackKeySpec {
+        scope: StateTrackScope::Global,
+        name: format!("v2:exch_life_idx:{}", slot.0),
+    };
+
+    let p1_val = EngineValueExpr::StateTrackInt(Box::new(p1_key.clone()));
+    let p2_val = EngineValueExpr::StateTrackInt(Box::new(p2_key.clone()));
+    let idx_val = EngineValueExpr::StateTrackInt(Box::new(idx_key.clone()));
+    let loop_player = PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer);
+    let loop_life = EngineValueExpr::PlayerStat(
+        spellwake_engine::program::PlayerStatExpr::PlayerLife(ResolvingPlayer::LoopPlayer),
+    );
+
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(p1_key.clone()),
+        op: StateTrackOp::Clear,
+    });
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(p2_key.clone()),
+        op: StateTrackOp::Clear,
+    });
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(idx_key.clone()),
+        op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+    });
+    if let Some(ref dk) = diff_track_key {
+        acc.push(Instruction::UpdateStateTrack {
+            key: Box::new(dk.clone()),
+            op: StateTrackOp::Clear,
+        });
+    }
+
+    let collect_body = ExecutableBody::new(
+        BodyTarget::None,
+        vec![
+            Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Compare {
+                    left: Box::new(idx_val.clone()),
+                    op: Comparison::Equal,
+                    right: Box::new(EngineValueExpr::literal(0)),
+                }),
+                destination: 4,
+            },
+            Instruction::UpdateStateTrack {
+                key: Box::new(p1_key.clone()),
+                op: StateTrackOp::SetInt(Box::new(loop_life.clone())),
+            },
+            Instruction::UpdateStateTrack {
+                key: Box::new(idx_key.clone()),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+            },
+            Instruction::Jump { destination: 6 },
+            Instruction::UpdateStateTrack {
+                key: Box::new(p2_key.clone()),
+                op: StateTrackOp::SetInt(Box::new(loop_life)),
+            },
+            Instruction::UpdateStateTrack {
+                key: Box::new(idx_key.clone()),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(2))),
+            },
+        ],
+    );
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(AffectedPlayers::BoundSlot(slot))),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(collect_body),
+    });
+
+    let skip_branch_idx = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Compare {
+            left: Box::new(idx_val.clone()),
+            op: Comparison::GreaterOrEqual,
+            right: Box::new(EngineValueExpr::literal(2)),
+        }),
+        destination: 0,
+    });
+
+    if let Some(dk) = diff_track_key {
+        let diff_branch_idx = acc.instructions.len();
+        acc.push(Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Compare {
+                left: Box::new(p1_val.clone()),
+                op: Comparison::GreaterOrEqual,
+                right: Box::new(p2_val.clone()),
+            }),
+            destination: diff_branch_idx + 3,
+        });
+        acc.push(Instruction::UpdateStateTrack {
+            key: Box::new(dk.clone()),
+            op: StateTrackOp::SetInt(Box::new(EngineValueExpr::Sub(
+                Box::new(p1_val.clone()),
+                Box::new(p2_val.clone()),
+            ))),
+        });
+        acc.push(Instruction::Jump {
+            destination: diff_branch_idx + 4,
+        });
+        acc.push(Instruction::UpdateStateTrack {
+            key: Box::new(dk),
+            op: StateTrackOp::SetInt(Box::new(EngineValueExpr::Sub(
+                Box::new(p2_val.clone()),
+                Box::new(p1_val.clone()),
+            ))),
+        });
+    }
+
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(idx_key.clone()),
+        op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
+    });
+    let swap_body = ExecutableBody::new(
+        BodyTarget::None,
+        vec![
+            Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Compare {
+                    left: Box::new(idx_val),
+                    op: Comparison::Equal,
+                    right: Box::new(EngineValueExpr::literal(0)),
+                }),
+                destination: 4,
+            },
+            Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+                loop_player.clone(),
+                EngineLifeOp::Set(p2_val),
+            ))),
+            Instruction::UpdateStateTrack {
+                key: Box::new(idx_key),
+                op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+            },
+            Instruction::Jump { destination: 5 },
+            Instruction::AdjustLife(Box::new(AdjustLifeSpec::new(
+                loop_player,
+                EngineLifeOp::Set(p1_val),
+            ))),
+        ],
+    );
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(AffectedPlayers::BoundSlot(slot))),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(swap_body),
+    });
+
+    let after_swap = acc.instructions.len();
+    if let Instruction::BranchCondition { destination, .. } = &mut acc.instructions[skip_branch_idx]
+    {
+        *destination = after_swap;
+    }
+    Ok(())
+}
+
 fn lower_for_each_players_matching(
     subj: &v2::SubjectRef,
     body: &[v2::Effect],
@@ -22756,6 +23062,10 @@ fn lower_for_each_players_matching(
             opponent_only,
             count,
         } => {
+            if *count == v2::TargetCount::Exact(2) && is_two_target_player_life_exchange_body(body)
+            {
+                return lower_two_target_player_life_exchange(*opponent_only, None, acc, ctx);
+            }
             let (min, max) = atoms::lower_target_count_bounds(*count)?;
             let slot = ctx.alloc_binding()?;
             acc.register_multi_slot(TargetSlotSpec::new(
@@ -22766,7 +23076,6 @@ fn lower_for_each_players_matching(
                 max,
                 slot,
             ))?;
-            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
             let prev_self = ctx.self_antecedent;
             ctx.self_antecedent = true;
             let res = lower_for_each_over_player_selector(
@@ -25561,7 +25870,20 @@ fn lower_scoped_duration(
                 body: inner_body,
             } => {
                 let dur = atoms::lower_duration_with_ctx(outer_duration, ctx)?;
-                lower_delayed_trigger(dt, inner_body, Some(dur), acc, ctx)?;
+                let has_bound_player = matches!(
+                    outer_duration,
+                    v2::Duration::UntilEndOfPlayersNextTurn(p)
+                        | v2::Duration::UntilNextTurnOf(p)
+                        | v2::Duration::DuringNextTurnOf(p)
+                        if *p != v2::PlayerRef::You
+                );
+                let prev_bound_dt = ctx.bindings.in_bound_player_delayed_trigger;
+                if has_bound_player {
+                    ctx.bindings.in_bound_player_delayed_trigger = true;
+                }
+                let res = lower_delayed_trigger(dt, inner_body, Some(dur), acc, ctx);
+                ctx.bindings.in_bound_player_delayed_trigger = prev_bound_dt;
+                res?;
             }
             v2::Effect::ZoneOp {
                 actor,

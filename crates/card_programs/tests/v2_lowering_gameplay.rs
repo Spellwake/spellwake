@@ -16044,11 +16044,12 @@ fn stage4b_mega_wave_b6_pillar5_lockstep_live_gameplay() {
     );
 
     // (f) Explicit fail-closed negative guards for unsupported Pillar 5 IR variants
-    for (name, type_line, oracle) in [(
-        "Cruel Entertainment Guard",
-        "Sorcery",
-        "Choose two target players. The first player controls the second player during the second player's next turn, and the second player controls the first player during the first player's next turn.",
-    )] {
+    {
+        let (name, type_line, oracle) = (
+            "Cruel Entertainment Guard",
+            "Sorcery",
+            "Choose two target players. The first player controls the second player during the second player's next turn, and the second player controls the first player during the first player's next turn.",
+        );
         assert!(
             try_compile_card(&vocab, name, type_line, Some("{2}"), None, oracle).is_err(),
             "Unsupported Pillar 5 card `{name}` must fail closed honestly"
@@ -99463,5 +99464,673 @@ fn qa_wave12_cr113_6m_torrent_elemental_exile_ability_rejected_on_battlefield_al
         object(&g_done, 1).tapped(),
         Some(true),
         "Torrent Elemental returned from exile must enter tapped"
+    );
+}
+
+#[test]
+fn wave_c50_caged_sun_triggered_mana_ability() {
+    let vocab = test_vocab();
+    let caged_sun = compile_card(
+        &vocab,
+        "Caged Sun",
+        "Artifact",
+        Some("{6}"),
+        None,
+        "As this artifact enters, choose a color.\nCreatures you control of the chosen color get +1/+1.\nWhenever a land's ability causes you to add one or more mana of the chosen color, add an additional one mana of that color.",
+    );
+    // CR 605.1b: triggered mana ability must be lowered as a mana ability, not a stack trigger.
+    assert!(
+        caged_sun.triggered.is_empty(),
+        "Caged Sun's triggered mana ability must not use the stack"
+    );
+    assert!(
+        caged_sun.mana.iter().any(|m| matches!(
+            m.output,
+            spellwake_engine::mana::ManaOutput::Triggered(
+                spellwake_engine::mana::TriggeredManaRule::LandTappedChosenColor {
+                    controller_only: true
+                }
+            )
+        )),
+        "Caged Sun must lower its triggered mana ability to LandTappedChosenColor {{ controller_only: true }}"
+    );
+
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: caged_sun,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 6)],
+        10,
+    );
+
+    // Cast Caged Sun and choose Green as it enters.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 6)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Color(ManaType::Green)),
+    );
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+
+    // Tap Alice's Forest: Caged Sun immediately adds an extra {G} without using the stack!
+    let alice_forest = object(&g, 2).id();
+    let forest_ability = g
+        .execution()
+        .current_characteristics(alice_forest)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .mana[0]
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: alice_forest,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(forest_ability),
+        },
+    )
+    .into_state();
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Caged Sun triggered mana ability must resolve immediately without using the stack"
+    );
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Green),
+        2.into(),
+        "Alice must receive 2 Green mana when tapping a Forest with Caged Sun on Green"
+    );
+
+    // Tap Alice's Mountain: non-chosen color gives no bonus.
+    let alice_mountain = object(&g, 3).id();
+    let mountain_ability = g
+        .execution()
+        .current_characteristics(alice_mountain)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .mana[0]
+        .id;
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: alice_mountain,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mountain_ability),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().mana(ALICE, ManaType::Red),
+        1.into(),
+        "Caged Sun must not add bonus mana for a non-chosen color"
+    );
+
+    // Pass priority to Bob; Bob taps Forest and gets only 1 {G} (controller_only: true).
+    g = pass(&g);
+    let bob_forest = object(&g, 4).id();
+    let bob_forest_ability = g
+        .execution()
+        .current_characteristics(bob_forest)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .mana[0]
+        .id;
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateMana {
+            source: bob_forest,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(bob_forest_ability),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().mana(BOB, ManaType::Green),
+        1.into(),
+        "Caged Sun must not add bonus mana to opponents"
+    );
+}
+
+#[test]
+fn wave_c50_nuka_nuke_launcher_bound_player_delayed_trigger() {
+    let vocab = test_vocab();
+    let launcher = compile_card(
+        &vocab,
+        "Nuka-Nuke Launcher",
+        "Artifact \u{2014} Equipment",
+        Some("{2}"),
+        None,
+        "Equipped creature gets +3/+0 and has intimidate.\nWhenever equipped creature attacks, until the end of defending player's next turn, that player gets two rad counters whenever they cast a spell.\nEquip {3}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+    let instant_gain = compile_card(
+        &vocab,
+        "Zero-Cost Instant",
+        "Instant",
+        Some("{0}"),
+        None,
+        "You gain 1 life.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: launcher,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: instant_gain.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: instant_gain,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 3)],
+        10,
+    );
+
+    let launcher_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let equip_id = g
+        .execution()
+        .current_characteristics(launcher_id)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .activated[0]
+        .id;
+
+    // Equip Nuka-Nuke Launcher to Grizzly Bears.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: launcher_id,
+            ability: equip_id,
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Advance to Declare Attackers and attack Bob with equipped Bear.
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    g = pass(&g);
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Nuka-Nuke Launcher must trigger when equipped creature attacks"
+    );
+    g = resolve_top(&g); // Schedules delayed SpellCast trigger bound to BOB.
+
+    // Alice casts a spell: must NOT trigger Bob's bound-player delayed trigger!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Alice casting a spell must not trigger the delayed trigger scoped to defending player Bob"
+    );
+    g = resolve_top(&g);
+
+    // Pass priority to Bob; Bob casts a spell -> delayed trigger fires and gives Bob 2 rad counters!
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g.execution().window().entries().len(),
+        2,
+        "Bob casting a spell must trigger Nuka-Nuke Launcher's bound-player delayed trigger"
+    );
+    g = resolve_top(&g); // Delayed trigger resolves -> Bob gets 2 rad counters!
+    assert_eq!(
+        g.execution()
+            .player_counters_of_kind(BOB, spellwake_engine::effects::CounterKind::Rad),
+        2.into(),
+        "Bob must receive 2 rad counters from Nuka-Nuke Launcher's delayed trigger"
+    );
+    assert_eq!(
+        g.execution()
+            .player_counters_of_kind(ALICE, spellwake_engine::effects::CounterKind::Rad),
+        0.into(),
+        "Alice must not receive any rad counters"
+    );
+}
+
+#[test]
+fn wave_c50_imodane_single_target_creature_damage_trigger() {
+    let vocab = test_vocab();
+    let imodane = compile_card(
+        &vocab,
+        "Imodane, the Pyrohammer",
+        "Legendary Creature \u{2014} Human Knight",
+        Some("{2}{R}{R}"),
+        Some(("4", "4")),
+        "Whenever an instant or sorcery spell you control that targets only a single creature deals damage to that creature, Imodane deals that much damage to each opponent.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: imodane,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+        10,
+    );
+
+    // 1. Bolt targeting Bob's Hill Giant (single creature) -> triggers Imodane for 3 damage to Bob!
+    let giant_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: Some(TargetRef::Object(giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g); // Bolt deals 3 damage to Hill Giant -> Imodane triggers!
+    assert_eq!(
+        g.execution().window().entries().len(),
+        1,
+        "Imodane must trigger when a single-target instant deals damage to that creature"
+    );
+    g = resolve_top(&g); // Imodane deals 3 damage to Bob!
+    assert_eq!(
+        life(&g, BOB),
+        17.into(),
+        "Imodane must deal 3 damage to each opponent matching the damage dealt by Lightning Bolt"
+    );
+
+    // 2. Bolt targeting Bob directly (not a creature) -> must NOT trigger Imodane!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 4).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g); // Bolt deals 3 damage to Bob (17 -> 14), no Imodane trigger!
+    assert!(
+        g.execution().window().entries().is_empty(),
+        "Imodane must not trigger when a spell targets a player instead of a creature"
+    );
+    assert_eq!(life(&g, BOB), 14.into());
+}
+
+#[test]
+fn wave_c50_wheel_and_deal_multi_target_opponent_loop() {
+    let vocab = test_vocab();
+    let wheel_and_deal = compile_card(
+        &vocab,
+        "Wheel and Deal",
+        "Instant",
+        Some("{3}{U}"),
+        None,
+        "Any number of target opponents each discard their hands, then draw seven cards.\nDraw a card.",
+    );
+    let _will_of_the_abzan = compile_card(
+        &vocab,
+        "Will of the Abzan",
+        "Sorcery",
+        Some("{3}{B}"),
+        None,
+        "Choose one. If you control a commander as you cast this spell, you may choose both instead.\n\u{2022} Any number of target opponents each sacrifice a creature with the greatest power among creatures that player controls and lose 3 life.\n\u{2022} Return target creature card from your graveyard to the battlefield.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wheel_and_deal,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 3)],
+        12,
+    );
+
+    let alice_hand_before = hand_count(&g, ALICE);
+    let bob_gy_before = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Graveyard(BOB))
+        .count();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 3)]),
+                slot_targets: vec![vec![TargetRef::Player(BOB)]],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    let bob_gy_after = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Graveyard(BOB))
+        .count();
+    assert_eq!(
+        bob_gy_after,
+        bob_gy_before + 2,
+        "Targeted opponent Bob must discard both cards in hand"
+    );
+    assert_eq!(
+        hand_count(&g, BOB),
+        7,
+        "Targeted opponent Bob must draw 7 cards after discarding hand"
+    );
+    assert_eq!(
+        hand_count(&g, ALICE),
+        alice_hand_before,
+        "Alice must cast Wheel and Deal (-1) and draw a card (+1)"
+    );
+}
+
+#[test]
+fn wave_c50_profane_transfusion_life_exchange_and_diff_token() {
+    let vocab = test_vocab();
+    let profane_transfusion = compile_card(
+        &vocab,
+        "Profane Transfusion",
+        "Sorcery",
+        Some("{6}{B}{B}{B}"),
+        None,
+        "Two target players exchange life totals. You create an X/X colorless Horror artifact creature token, where X is the difference between those players' life totals.",
+    );
+    let _soul_conduit = compile_card(
+        &vocab,
+        "Soul Conduit",
+        "Artifact",
+        Some("{6}"),
+        None,
+        "{6}, {T}: Two target players exchange life totals.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lava Axe Test",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Lava Axe Test deals 7 damage to target player.",
+    );
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: profane_transfusion,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Black, 3),
+            (ALICE, ManaType::Colourless, 6),
+        ],
+        10,
+    );
+
+    // Deal 7 damage to Bob (20 -> 13), while Alice stays at 20 (difference = 7).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(life(&g, ALICE), 20.into());
+    assert_eq!(life(&g, BOB), 13.into());
+
+    // Cast Profane Transfusion targeting Alice and Bob.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3), (ManaType::Colourless, 6)]),
+                slot_targets: vec![vec![TargetRef::Player(ALICE), TargetRef::Player(BOB)]],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(
+        life(&g, ALICE),
+        13.into(),
+        "Alice's life total must become Bob's prior life total (13)"
+    );
+    assert_eq!(
+        life(&g, BOB),
+        20.into(),
+        "Bob's life total must become Alice's prior life total (20)"
+    );
+
+    // Verify Alice controls a 7/7 Horror artifact creature token.
+    let horror_pt = g
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|obj| obj.zone() == ObjectZone::Battlefield && obj.controller() == Some(ALICE))
+        .find_map(|obj| {
+            let chars = g.execution().current_characteristics(obj.id()).ok()??;
+            chars.power_toughness.as_ref().map(|pt| {
+                (
+                    pt.derived.power.clone(),
+                    pt.derived.toughness.clone(),
+                    chars.has_type(spellwake_engine::program::CardType::Artifact),
+                )
+            })
+        });
+    assert_eq!(
+        horror_pt,
+        Some((7.into(), 7.into(), true)),
+        "Profane Transfusion must create a 7/7 Horror artifact creature token matching the life total difference"
     );
 }

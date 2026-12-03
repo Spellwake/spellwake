@@ -7167,6 +7167,47 @@ fn try_lower_triggered_mana_rule(
     if trigger.intervening_if.is_some() || trigger.events.len() != 1 || body.len() != 1 {
         return None;
     }
+    if let v2::TriggerEvent::LandAbilityAddsMana {
+        player,
+        chosen_color_only,
+    } = &trigger.events[0]
+    {
+        let controller_only = match player {
+            v2::PlayerRef::You => true,
+            v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => false,
+            _ => return None,
+        };
+        let v2::Effect::MutatePlayer {
+            player: recipient,
+            mutation: v2::PlayerMutation::AddMana(spec),
+            duration: v2::Duration::Instant,
+        } = &body[0]
+        else {
+            return None;
+        };
+        let recipient_ok = if controller_only {
+            matches!(
+                recipient,
+                v2::PlayerRef::You | v2::PlayerRef::ThatPlayer | v2::PlayerRef::ItsController
+            )
+        } else {
+            matches!(
+                recipient,
+                v2::PlayerRef::ThatPlayer | v2::PlayerRef::ItsController
+            )
+        };
+        if !recipient_ok {
+            return None;
+        }
+        if *chosen_color_only && matches!(spec, v2::ManaSpec::ThatColor(v2::ValueExpr::Const(1))) {
+            return Some(
+                spellwake_engine::mana::TriggeredManaRule::LandTappedChosenColor {
+                    controller_only,
+                },
+            );
+        }
+        return None;
+    }
     let v2::TriggerEvent::PlayerObjectEvent {
         player,
         kind: v2::PlayerObjectTriggerKind::TappedForMana,
