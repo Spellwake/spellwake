@@ -2360,6 +2360,17 @@ impl StackWindow {
         self.cards.set_orientation(object, kind)?;
         Ok(())
     }
+    /// Record a non-stack special action (e.g. unlocking a Room door, CR 116.2m) that resets
+    /// the priority round to `actor` without placing a stack entry.
+    pub(crate) fn record_special_action(&self, actor: SeatId) -> Result<Self, StackWindowError> {
+        let current = self.priority()?;
+        let round = current.record_action(current.revision(), actor)?;
+        let mut next = self.clone();
+        next.revision = self.next_revision(self.revision)?;
+        next.status = Status::Priority(round);
+        Ok(next)
+    }
+
     pub(crate) fn record_turn_face_up(
         &self,
         actor: SeatId,

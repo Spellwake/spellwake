@@ -95991,3 +95991,394 @@ fn wave_c48_goblin_welder_cross_zone_same_player_swap() {
         "Ornithopter must return under Alice's control"
     );
 }
+
+#[test]
+fn qa_wave10_cr500_8_own_the_day_additional_combat_followed_by_main() {
+    // Own the Day: "Untap all creatures that attacked this turn. After this main phase,
+    // there is an additional combat phase followed by an additional main phase."
+    // Under CR 500.8 / 505.1, resolving in PrecombatMain must produce:
+    // PrecombatMain -> Combat 1 (Added) -> PostcombatMain (Added Main) -> Combat 2 (Regular) -> PostcombatMain (Regular) -> End.
+    let vocab = test_vocab();
+    let own_the_day = compile_card(
+        &vocab,
+        "Own the Day",
+        "Sorcery",
+        Some("{3}{R}"),
+        None,
+        "Untap all creatures that attacked this turn. After this main phase, there is an additional combat phase followed by an additional main phase.",
+    );
+    let mut g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: own_the_day,
+        }],
+        &[(ALICE, ManaType::Red, 4)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: Some(ManaPayment {
+                    from_lots: std::collections::BTreeMap::new(),
+                    spend: vec![ManaSpend {
+                        mana_type: ManaType::Red,
+                        amount: 4.into(),
+                    }],
+                }),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(g.turn().expect("turn").position().step, Step::PrecombatMain);
+
+    let mut steps = Vec::new();
+    let mut last_recorded = Step::PrecombatMain;
+    for _ in 0..48 {
+        g = pass(&g);
+        let cur = g.turn().expect("turn").position().step;
+        if cur != last_recorded
+            && matches!(
+                cur,
+                Step::BeginningCombat | Step::PostcombatMain | Step::End
+            )
+        {
+            steps.push(cur);
+            last_recorded = cur;
+            if cur == Step::End {
+                break;
+            }
+        }
+    }
+    assert_eq!(
+        steps,
+        vec![
+            Step::BeginningCombat,
+            Step::PostcombatMain,
+            Step::BeginningCombat,
+            Step::PostcombatMain,
+            Step::End,
+        ],
+        "CR 500.8: AdditionalCombat with followed_by_main in PrecombatMain must run Combat -> Main -> Combat -> Main -> End"
+    );
+}
+
+#[test]
+fn qa_wave10_cr601_2c_seize_the_day_ordinary_target_routes_to_single_fixed_clause() {
+    // Seize the Day: "Untap target creature. After this main phase, there is an additional
+    // combat phase followed by an additional main phase."
+    // Passing the battlefield creature through the ordinary `target: Some(...)` field must
+    // succeed (not return UnexpectedTarget).
+    let vocab = test_vocab();
+    let seize = compile_card(
+        &vocab,
+        "Seize the Day",
+        "Sorcery",
+        Some("{3}{R}"),
+        None,
+        "Untap target creature. After this main phase, there is an additional combat phase followed by an additional main phase.\nFlashback {2}{R}",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: seize,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 4)],
+    );
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: Some(ManaPayment {
+                    from_lots: std::collections::BTreeMap::new(),
+                    spend: vec![ManaSpend {
+                        mana_type: ManaType::Red,
+                        amount: 4.into(),
+                    }],
+                }),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+}
+
+#[test]
+fn qa_wave10_cr608_2d_curious_forager_optional_forage_unavailable_without_resources() {
+    // Curious Forager: "When this creature enters, you may forage. When you do, return target
+    // permanent card from your graveyard to your hand."
+    // With only 1 card in graveyard and 0 Foods controlled, neither forage method is possible,
+    // so the entry trigger must NOT offer `OptionalEffectChoice::Take` (CR 608.2d / 701.61a).
+    let vocab = test_vocab();
+    let forager = compile_card(
+        &vocab,
+        "Curious Forager",
+        "Creature — Squirrel Druid",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "When this creature enters, you may forage. When you do, return target permanent card from your graveyard to your hand.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: forager,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 3)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: Some(ManaPayment {
+                    from_lots: std::collections::BTreeMap::new(),
+                    spend: vec![ManaSpend {
+                        mana_type: ManaType::Green,
+                        amount: 3.into(),
+                    }],
+                }),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve creature spell -> ETB trigger goes on stack
+    g = resolve_top(&g);
+    // Pass both players to resolve ETB trigger
+    let after_p0 = pass(&g);
+    let after_trigger = pass(&after_p0);
+    if let Some(decision) = after_trigger.pending_decision()
+        && let RuleFrame::OptionalEffect(opt) = decision.frame()
+    {
+        assert!(
+            !opt.options().contains(&OptionalEffectChoice::Take),
+            "CR 608.2d / 701.61a: Curious Forager must NOT offer Take when player has <3 GY cards and 0 Foods"
+        );
+    }
+    assert_eq!(
+        object(&after_trigger, 2).zone(),
+        ObjectZone::Graveyard(ALICE)
+    );
+}
+
+#[test]
+fn qa_wave10_cr601_2c_donatellos_science_lesson_up_to_two_target_players_zero_legal() {
+    // Donatello's Science Lesson: "Tap up to two target creatures. Up to two target players each draw a card."
+    // Casting with ZERO creature targets and ZERO player targets must be legal under CR 601.2c.
+    let vocab = test_vocab();
+    let lesson = compile_card(
+        &vocab,
+        "Donatello's Science Lesson",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Tap up to two target creatures. Up to two target players each draw a card.",
+    );
+    let mut g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: lesson,
+        }],
+        &[(ALICE, ManaType::Blue, 3)],
+    );
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                slot_targets: vec![vec![], vec![]],
+                mana: Some(ManaPayment {
+                    from_lots: std::collections::BTreeMap::new(),
+                    spend: vec![ManaSpend {
+                        mana_type: ManaType::Blue,
+                        amount: 3.into(),
+                    }],
+                }),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Graveyard(ALICE));
+}
+
+#[test]
+fn qa_wave10_cr116_2m_room_unlock_special_action_triggers_target_immediately() {
+    // Glassworks // Shattered Yard: unlocking Glassworks is a CR 116.2m special action (never
+    // uses the stack), so its targeted "When you unlock this door" trigger immediately prompts
+    // for a target without any ActivatedAbility stack entry or priority pass.
+    let vocab = test_vocab();
+    let left = compile_card(
+        &vocab,
+        "Glassworks",
+        "Enchantment — Room",
+        Some("{2}{R}"),
+        None,
+        "When you unlock this door, this Room deals 4 damage to target creature an opponent controls.",
+    );
+    let right = compile_card(
+        &vocab,
+        "Shattered Yard",
+        "Enchantment — Room",
+        Some("{4}{R}"),
+        None,
+        "At the beginning of your end step, this Room deals 1 damage to each opponent.",
+    );
+    let room = spellwake_engine::program::SplitCard {
+        left,
+        right,
+        aftermath: false,
+        fuse: false,
+    }
+    .into_program()
+    .expect("Room split card must combine");
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: room,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 8)],
+    );
+    // Cast Shattered Yard (Right door, {4}{R}) so Glassworks (Left door, {2}{R}) starts locked.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                split_half: Some(spellwake_engine::program::SplitHalf::Right),
+                mana: Some(ManaPayment {
+                    from_lots: std::collections::BTreeMap::new(),
+                    spend: vec![ManaSpend {
+                        mana_type: ManaType::Red,
+                        amount: 5.into(),
+                    }],
+                }),
+                ..CastingPayment::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Pay {2}{R} to unlock Glassworks (Left door = ActivatedAbilityId(1)) as a special action.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&g, 1).id(),
+            ability: spellwake_engine::activated::ActivatedAbilityId(1),
+            payment: Some(ManaPayment {
+                from_lots: std::collections::BTreeMap::new(),
+                spend: vec![ManaSpend {
+                    mana_type: ManaType::Red,
+                    amount: 3.into(),
+                }],
+            }),
+        },
+    )
+    .into_state();
+    assert!(
+        g.execution().window().entries().iter().all(|e| !matches!(
+            e.kind(),
+            spellwake_engine::stack_window::StackKind::ActivatedAbility { .. }
+        )),
+        "CR 116.2m: unlocking a Room door must NEVER place an ActivatedAbility on the stack"
+    );
+    let decision = g
+        .pending_decision()
+        .expect("CR 116.2m: Glassworks unlock trigger must immediately prompt for target");
+    assert!(
+        matches!(decision.frame(), RuleFrame::TriggerTarget(_)),
+        "Expected RuleFrame::TriggerTarget immediately on Room unlock, got {:?}",
+        decision.frame()
+    );
+    // Choose Bob's Bear as the target of Glassworks's trigger and resolve it -> 4 damage kills the 2/2 Bear!
+    let bear_id = object(&g, 2).id();
+    g = reply(&g, DecisionReply::TriggerTarget(TargetRef::Object(bear_id)));
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Glassworks unlock trigger must deal 4 damage and kill Bob's 2/2 Bear"
+    );
+}

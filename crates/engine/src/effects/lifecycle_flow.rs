@@ -482,7 +482,7 @@ impl EffectWindow {
             self.additional_combats_no_main -= 1;
             return true;
         }
-        if self.additional_combats > 0 {
+        if step == crate::turn::Step::PostcombatMain && self.additional_combats > 0 {
             self.additional_combats -= 1;
             return true;
         }

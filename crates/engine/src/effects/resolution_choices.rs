@@ -1013,14 +1013,31 @@ impl EffectWindow {
         &self,
         cursor: &ResolutionCursor,
     ) -> Result<&Instruction, EffectError> {
-        let following = cursor
+        let body = self
+            .payloads
+            .get(&cursor.entry)
+            .and_then(StackPayload::instructions)
+            .ok_or(EffectError::InconsistentProgram)?;
+        let start = cursor
             .instruction
             .checked_add(1)
             .ok_or(EffectError::InconsistentProgram)?;
-        self.payloads
-            .get(&cursor.entry)
-            .and_then(StackPayload::instructions)
-            .and_then(|body| body.get(following))
+        let count = match body.get(cursor.instruction) {
+            Some(Instruction::OptionalSequence { instructions, .. }) => *instructions,
+            _ => 1,
+        };
+        let end = start
+            .checked_add(count)
+            .ok_or(EffectError::InconsistentProgram)?;
+        let window = body
+            .get(start..end)
+            .ok_or(EffectError::InconsistentProgram)?;
+        // Skip leading setup BindEnv instructions (e.g. ok = false before Cost::Or / Forage)
+        // so availability checks inspect the actual optional action.
+        window
+            .iter()
+            .find(|op| !matches!(op, Instruction::BindEnv { .. }))
+            .or_else(|| window.first())
             .ok_or(EffectError::InconsistentProgram)
     }
 
@@ -1395,6 +1412,34 @@ impl EffectWindow {
                     excluding,
                     ..
                 } => Ok(excluding.len() < self.creature_vocabulary.len()),
+                crate::toolbox::PromptDomain::Options { min, .. }
+                    if *min > 0 && !spec.option_branches.is_empty() =>
+                {
+                    for branch in &spec.option_branches {
+                        let first_op = branch
+                            .instructions
+                            .iter()
+                            .find(|op| !matches!(op, Instruction::BindEnv { .. }));
+                        let Some(op) = first_op else {
+                            return Ok(true);
+                        };
+                        let branch_is_seq = branch.instructions.len() > 1;
+                        let checkable = op.is_optional_primitive()
+                            || matches!(
+                                op,
+                                Instruction::PromptChoice(inner) if inner.as_mana_payment().is_some()
+                            )
+                            || (branch_is_seq
+                                && matches!(
+                                    op,
+                                    Instruction::BranchCondition { .. } | Instruction::Jump { .. }
+                                ));
+                        if !checkable || self.optional_effect_available(op, branch_is_seq)? {
+                            return Ok(true);
+                        }
+                    }
+                    Ok(false)
+                }
                 _ => Ok(true),
             },
             Instruction::DrawCards(_)

@@ -5322,6 +5322,10 @@ fn parse_single_clause(
                     | SubjectRef::PlayerWithCondition { .. }
                     | SubjectRef::PlayerOtherThanController { .. }
                     | SubjectRef::PlayersDealtCombatDamageBy { .. }
+            ) || matches!(
+                subj,
+                SubjectRef::TargetPlayer { count, .. }
+                    if !matches!(count, crate::v2::ir::TargetCount::Exact(1))
             );
             if is_player_matching_subj {
                 let _ = ts.eat_word("each");

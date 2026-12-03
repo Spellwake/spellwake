@@ -3350,7 +3350,9 @@ fn phase11_room_split_card_unlock_doors_and_cr709_5e_characteristics() {
         "unlocking an already-unlocked door must be rejected"
     );
 
-    // Unlock locked Right door (ActivatedAbilityId(2)) as a sorcery.
+    // Unlock locked Right door (ActivatedAbilityId(2)) as a sorcery special action (CR 116.2m).
+    // Unlocking does NOT use the stack: the door unlocks immediately and only the
+    // DoorUnlocked triggered ability is placed onto the stack.
     let unlock_right = submit(
         &after_left_trigger,
         P0,
@@ -3360,8 +3362,19 @@ fn phase11_room_split_card_unlock_doors_and_cr709_5e_characteristics() {
             payment: Some(ManaPayment::default()),
         },
     );
-    let after_unlock = pass_pair(unlock_right.state());
-    let after_right_trigger = pass_pair(after_unlock.state()).into_state();
+    assert_eq!(
+        unlock_right.state().execution().window().entries().len(),
+        1,
+        "CR 116.2m: unlocking a Room door must not put an ActivatedAbility on the stack"
+    );
+    assert!(
+        matches!(
+            unlock_right.state().execution().window().entries()[0].kind(),
+            spellwake_engine::stack_window::StackKind::TriggeredAbility { .. }
+        ),
+        "CR 116.2m: stack entry after Room unlock must be the triggered ability, not an ActivatedAbility"
+    );
+    let after_right_trigger = pass_pair(unlock_right.state()).into_state();
     assert_eq!(
         after_right_trigger.execution().life_total(P0),
         Some(&RulesInteger::from(28)),
