@@ -40,12 +40,12 @@ export function useConnectedQuests(): QuestsSource {
     enabled: !!owner && !!services,
     queryFn: async ({ signal }) => {
       if (!owner || !services) throw new Error("Sign in to see quests.");
-      const read = await services.api.quests(
-        await ownerBearer(services, owner),
-        null,
-        50,
-        signal,
-      );
+      const bearer = await ownerBearer(services, owner);
+      const synced = await services.api.syncQuests(bearer, null, 50, signal);
+      if (synced.status === "success") {
+        return questPageSchema.parse(synced.data);
+      }
+      const read = await services.api.quests(bearer, null, 50, signal);
       if (read.status !== "success") throw new Error("Quests unavailable.");
       return questPageSchema.parse(read.data);
     },

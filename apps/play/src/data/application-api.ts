@@ -2395,6 +2395,61 @@ export class ApplicationApi {
     );
   }
 
+  syncQuests(
+    bearer: string,
+    after?: string | null,
+    limit = 50,
+    signal?: AbortSignal,
+  ) {
+    const q = new URLSearchParams({ limit: String(limit) });
+    if (after) q.set("after", after);
+    return this.request(
+      `/v1/quests/sync?${q}`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      {},
+      signal,
+    );
+  }
+
+  onboarding(bearer: string, signal?: AbortSignal) {
+    return this.request(
+      "/v1/onboarding",
+      bearer,
+      z.record(z.string(), z.unknown()),
+      undefined,
+      signal,
+    );
+  }
+
+  claimStarterDeck(
+    bearer: string,
+    colors: readonly [string, string],
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      "/v1/onboarding/starter-deck",
+      bearer,
+      z.record(z.string(), z.unknown()),
+      { colors },
+      signal,
+    );
+  }
+
+  saveOnboardingReferral(
+    bearer: string,
+    input: { howHeard?: string | null; detail?: string | null },
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      "/v1/onboarding/referral",
+      bearer,
+      z.record(z.string(), z.unknown()),
+      input,
+      signal,
+    );
+  }
+
   rerollQuest(
     bearer: string,
     input: { requestId: string; assignmentId: string },

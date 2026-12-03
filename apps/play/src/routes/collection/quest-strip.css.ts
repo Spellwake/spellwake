@@ -82,7 +82,7 @@ export const list = style({
   flexWrap: "wrap",
   alignItems: "center",
   justifyContent: "center",
-  gap: "24px",
+  gap: "20px",
   margin: 0,
   padding: "6px 8px 20px",
   listStyle: "none",

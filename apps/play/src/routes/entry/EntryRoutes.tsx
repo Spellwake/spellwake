@@ -39,6 +39,7 @@ import {
   readInvite,
   takeHeldInvite,
 } from "../../data/room-invite";
+import { useConnectedOnboarding } from "../../play/connected-onboarding";
 import {
   CodeScreen,
   DeletionPendingScreen,
@@ -53,7 +54,7 @@ import {
  * accepted code is never treated as signed in until the API says so.
  */
 const SIGN_IN = "/sign-in";
-const USERNAME = "/username";
+const ONBOARDING = "/onboarding";
 /** How long an accepted provider return may take to appear as a session. */
 const SESSION_WAIT_MS = 10_000;
 /**
@@ -137,6 +138,7 @@ function AccountReturn(): ReactElement | null {
  */
 export function AccountGate({ children }: { children: ReactNode }): ReactNode {
   const { state } = useAccount();
+  const onboarding = useConnectedOnboarding();
   const location = useLocation();
   const navigate = useNavigate();
   const isSignedOut = state.status === "signed_out";
@@ -166,11 +168,15 @@ export function AccountGate({ children }: { children: ReactNode }): ReactNode {
   }
   if (state.status === "ready") {
     if (state.session.state === "deletion_pending") return <DeletionPending />;
-    return state.session.accountId ? (
-      children
-    ) : (
-      <Navigate to={USERNAME} replace />
-    );
+    if (!state.session.accountId) return <Navigate to={ONBOARDING} replace />;
+    if (
+      onboarding.state.status === "ready" &&
+      !onboarding.state.data.completed &&
+      location.pathname !== ONBOARDING
+    ) {
+      return <Navigate to={ONBOARDING} replace />;
+    }
+    return children;
   }
   return <AccountReturn />;
 }
@@ -232,7 +238,7 @@ export function EntryRoute({
   if (state.status === "ready")
     return (
       <Navigate
-        to={state.session.accountId ? landing(next) : USERNAME}
+        to={state.session.accountId ? landing(next) : ONBOARDING}
         replace
       />
     );
