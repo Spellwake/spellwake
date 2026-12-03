@@ -98739,3 +98739,162 @@ fn wave_c49_stand_or_fall_pile_split_blocking_restriction() {
         legal_block.err()
     );
 }
+
+#[test]
+fn wave_a46_aven_mindcensor_search_top_n_instead() {
+    let vocab = test_vocab();
+    let mindcensor = compile_card(
+        &vocab,
+        "Aven Mindcensor",
+        "Creature \u{2014} Bird Wizard",
+        Some("{2}{W}"),
+        Some(("2", "1")),
+        "Flash\nFlying\nIf an opponent would search a library, that player searches the top four cards of that library instead.",
+    );
+    assert!(matches!(
+        mindcensor.continuous,
+        Some(
+            spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
+                event: spellwake_engine::characteristics::ReplaceableEvent::SearchLibrary { .. },
+                action: spellwake_engine::characteristics::StaticReplacementAction::SearchTopN(4),
+                ..
+            }
+        )
+    ));
+
+    let tutor = compile_card(
+        &vocab,
+        "Demonic Tutor",
+        "Sorcery",
+        Some("{1}{B}"),
+        None,
+        "Search your library for a card, put that card into your hand, then shuffle.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // BOB controls Aven Mindcensor; ALICE has 6 cards in library (cards 3..=8).
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: mindcensor.clone(),
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: tutor.clone(),
+        },
+    ];
+    for id in 3..=8 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: bear.clone(),
+        });
+    }
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        seeds,
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        0,
+    );
+    let top_four = g.execution().window().cards().library(ALICE)[..4].to_vec();
+    assert_eq!(g.execution().window().cards().library(ALICE).len(), 6);
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+
+    let frame = match g.pending_decision().expect("search decision").frame() {
+        RuleFrame::LibraryTop(frame) => frame.clone(),
+        other => panic!("expected LibraryTop search frame, got {other:?}"),
+    };
+    assert_eq!(
+        frame.domain_top_first(),
+        top_four.as_slice(),
+        "Aven Mindcensor must restrict opponent library search to only the top 4 cards"
+    );
+
+    // Confirm controller's own search is NOT restricted: ALICE controls Aven Mindcensor and sees all 6 cards.
+    let mut seeds_own = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mindcensor,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: tutor,
+        },
+    ];
+    for id in 3..=8 {
+        seeds_own.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: bear.clone(),
+        });
+    }
+    let mut g_own = start_game_with_padding(
+        Arc::clone(&vocab),
+        seeds_own,
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        0,
+    );
+    g_own = advance(
+        &g_own,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_own, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_own = pass(&g_own);
+    g_own = pass(&g_own);
+    let own_frame = match g_own.pending_decision().expect("search decision").frame() {
+        RuleFrame::LibraryTop(frame) => frame.clone(),
+        other => panic!("expected LibraryTop search frame, got {other:?}"),
+    };
+    assert_eq!(
+        own_frame.domain_top_first().len(),
+        6,
+        "Aven Mindcensor must not restrict its own controller's library searches"
+    );
+}

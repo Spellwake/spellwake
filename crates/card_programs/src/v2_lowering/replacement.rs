@@ -7025,9 +7025,15 @@ fn lower_player_replacement_static(
                 action: StaticReplacementAction::ExileTopInstead,
             })
         }
-        v2::PlayerReplacementKind::SearchTopNInstead(_) => Err(LoweringError::Unsupported(
-            "v2:replacement-search-top-n-instead",
-        )),
+        v2::PlayerReplacementKind::SearchTopNInstead(count) => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::SearchLibrary { player: affected },
+                condition: None,
+                action: StaticReplacementAction::SearchTopN(*count),
+            })
+        }
         v2::PlayerReplacementKind::SkipDrawStepWithRider(_) => Err(LoweringError::Unsupported(
             "v2:replacement-skip-draw-step-with-rider",
         )),

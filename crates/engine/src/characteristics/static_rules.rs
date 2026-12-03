@@ -853,6 +853,10 @@ pub enum ReplaceableEvent {
     PayLife {
         player: crate::program::AffectedPlayers,
     },
+    /// Library search replacement for matching players (CR 701.19 / 614.1a, e.g. Aven Mindcensor).
+    SearchLibrary {
+        player: crate::program::AffectedPlayers,
+    },
 }
 
 /// How a [`ManaProductionReplacement`] transforms produced mana (CR 614.1, 106.12).
@@ -954,6 +958,9 @@ pub enum StaticReplacementAction {
     /// life, provided their library has at least that many cards (CR 119.4 / 614.1a, e.g. Ashiok,
     /// Wicked Manipulator).
     ExileTopInstead,
+    /// Restrict a library search to only the top `count` cards of that library
+    /// (CR 701.19 / 614.1a, e.g. Aven Mindcensor).
+    SearchTopN(u8),
 }
 
 /// Optional cost paid to modify a die roll result under [`StaticReplacementAction::ModifyDieRollResult`].
@@ -2158,7 +2165,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::FlipTwoCoinsIgnoreOne
                     | StaticReplacementAction::ForceCoinFlipWin { .. }
                     | StaticReplacementAction::CapPerTurn { .. }
-                    | StaticReplacementAction::ExileTopInstead => {}
+                    | StaticReplacementAction::ExileTopInstead
+                    | StaticReplacementAction::SearchTopN(_) => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         for definition in definitions {
                             definition.rewrite_creature_types(change);
@@ -2656,7 +2664,8 @@ impl StaticContinuousAbility {
                     | StaticReplacementAction::FlipTwoCoinsIgnoreOne
                     | StaticReplacementAction::ForceCoinFlipWin { .. }
                     | StaticReplacementAction::CapPerTurn { .. }
-                    | StaticReplacementAction::ExileTopInstead => {}
+                    | StaticReplacementAction::ExileTopInstead
+                    | StaticReplacementAction::SearchTopN(_) => {}
                     StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
                         if definitions.is_empty() {
                             return Err(CharacteristicDefinitionError::EmptyParts);
