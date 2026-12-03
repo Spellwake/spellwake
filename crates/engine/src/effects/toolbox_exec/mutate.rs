@@ -1251,15 +1251,22 @@ impl EffectWindow {
                     }
                 }
             }
-            ObjectMutation::Attach(AttachOp::Unattach) => {
+            ObjectMutation::Attach(op @ (AttachOp::Unattach | AttachOp::UnattachFromHost)) => {
                 if !selected.is_empty() {
                     let before = self.rules_snapshot(None)?;
                     let mut changes = Vec::new();
+                    let bind_host = matches!(op, AttachOp::UnattachFromHost);
                     for obj_id in selected {
                         if self.window.cards().phased_out_under(obj_id).is_none()
                             && let Some(host) = self.characteristics.detach(obj_id)
                         {
-                            mutated.push(obj_id);
+                            if bind_host {
+                                if let TargetRef::Object(host_id) = host {
+                                    mutated.push(host_id);
+                                }
+                            } else {
+                                mutated.push(obj_id);
+                            }
                             changes.push(RulesOccurrence::AttachmentChanged {
                                 source: obj_id,
                                 before: Some(host),

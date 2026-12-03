@@ -5687,6 +5687,9 @@ impl EffectWindow {
                         v.nonnegative_half_rounded_up() != v.nonnegative_half_rounded_down()
                     })
                 }
+                crate::program::ManaValueFilter::ExactGenericOnly { min, max } => self
+                    .copiable_program(spell.object)
+                    .is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max)),
                 _ => true,
             };
             if !mv_ok {
@@ -5839,6 +5842,9 @@ impl EffectWindow {
                         v.nonnegative_half_rounded_up() != v.nonnegative_half_rounded_down()
                     })
                 }
+                crate::program::ManaValueFilter::ExactGenericOnly { min, max } => self
+                    .copiable_program(spell.object)
+                    .is_some_and(|p| p.has_exact_generic_mana_cost_in(min, max)),
                 _ => true,
             }
         };

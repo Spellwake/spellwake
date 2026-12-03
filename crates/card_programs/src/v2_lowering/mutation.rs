@@ -1991,6 +1991,29 @@ pub(crate) fn lower_object_mutation(
         }
         v2::ObjectMutation::Unattach => {
             require_instant_duration(duration, "v2:unattach-unexpected-duration")?;
+            if let v2::SubjectRef::Group(f) = subject
+                && f.predicates
+                    .iter()
+                    .any(|p| matches!(p, v2::FilterPredicate::FromSource(_)))
+            {
+                let ef = filter::lower_object_filter(f, ctx)?;
+                let source = ObjectQuery::zone(QueryZone::Battlefield, ef);
+                let selection = ZoneSelection::Prompt {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    min: Box::new(EngineValueExpr::Literal(1.into())),
+                    max: Box::new(EngineValueExpr::Literal(1.into())),
+                    constraint: None,
+                    category: ChoiceCategory::Generic,
+                    hidden: false,
+                };
+                return emit_object_mutation_selected(
+                    source,
+                    selection,
+                    EngineObjectMutation::Attach(AttachOp::UnattachFromHost),
+                    acc,
+                    ctx,
+                );
+            }
             let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
             emit_object_mutation_selected(
                 source,

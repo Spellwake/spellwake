@@ -3085,8 +3085,17 @@ fn apply_predicates_to_clause(
             v2::FilterPredicate::TargetsSubject(subj) => {
                 apply_combat_targets_subject(clause, pending_blocking_or_blocked_by, subj, ctx)?;
             }
-            v2::FilterPredicate::FromSource(_) => {
-                return Err(LoweringError::Unsupported("v2:filter:pred:from-source"));
+            v2::FilterPredicate::FromSource(host_flt) => {
+                if clause.attached_host.is_none()
+                    && let Ok(EngineObjectFilter::Clause(host_clause)) =
+                        lower_object_filter(host_flt, ctx)
+                    && let Some(host_filter) =
+                        spellwake_engine::program::AttachedHostFilter::from_clause(host_clause)
+                {
+                    clause.attached_host = Some(host_filter);
+                } else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:from-source"));
+                }
             }
             v2::FilterPredicate::AttackedPlayerThisTurn(player) => {
                 if clause.combat == CombatFilter::Attacking {
@@ -3201,8 +3210,42 @@ fn apply_predicates_to_clause(
                     "v2:filter:pred:of-chosen-player",
                 ));
             }
-            v2::FilterPredicate::ManaCostIn(_) => {
-                return Err(LoweringError::Unsupported("v2:filter:pred:mana-cost-in"));
+            v2::FilterPredicate::ManaCostIn(costs) => {
+                if costs.is_empty() || clause.mana_value != ManaValueFilter::Any {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:mana-cost-in"));
+                }
+                let mut generics: Vec<u8> = Vec::with_capacity(costs.len());
+                for mc in costs {
+                    if mc.symbols.is_empty() {
+                        return Err(LoweringError::Unsupported("v2:filter:pred:mana-cost-in"));
+                    }
+                    let mut sum: u16 = 0;
+                    for sym in &mc.symbols {
+                        match sym {
+                            v2::ManaSymbol::Generic(n) => {
+                                sum = sum.saturating_add(*n);
+                            }
+                            _ => {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:filter:pred:mana-cost-in",
+                                ));
+                            }
+                        }
+                    }
+                    let Ok(val) = u8::try_from(sum) else {
+                        return Err(LoweringError::Unsupported("v2:filter:pred:mana-cost-in"));
+                    };
+                    generics.push(val);
+                }
+                generics.sort_unstable();
+                generics.dedup();
+                let min = generics[0];
+                let max = *generics.last().expect("non-empty costs");
+                let contiguous = usize::from(max - min) + 1 == generics.len();
+                if !contiguous {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:mana-cost-in"));
+                }
+                clause.mana_value = ManaValueFilter::ExactGenericOnly { min, max };
             }
             v2::FilterPredicate::InChosenPile => {
                 return Err(LoweringError::Unsupported("v2:filter:pred:in-chosen-pile"));
