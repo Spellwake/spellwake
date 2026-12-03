@@ -356,6 +356,8 @@ pub enum KeywordZoneOp {
     ReturnEarthbentCard,
     /// Exile the haunting source card from its graveyard haunting the targeted creature (CR 702.55a).
     ExileHauntingTarget,
+    /// Exchange this Aura on the battlefield with an Aura card in its controller's hand (CR 702.65).
+    AuraSwap,
 }
 
 /// Token creation, copy, and attachment actions executed by [`ObjectMutation::TokenAttach`].
@@ -981,6 +983,14 @@ impl MutateObjectSpec {
         Self::all(
             ObjectQuery::Source,
             ObjectMutation::KeywordZoneAction(KeywordZoneOp::ReturnEarthbentCard),
+        )
+    }
+
+    #[must_use]
+    pub fn aura_swap() -> Self {
+        Self::all(
+            ObjectQuery::Source,
+            ObjectMutation::KeywordZoneAction(KeywordZoneOp::AuraSwap),
         )
     }
 

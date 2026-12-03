@@ -11,8 +11,8 @@ use spellwake_engine::{
     activated::{
         ActivatedAbility, ActivationRestriction as EngineActivationRestriction, CostExileZone,
         CounterCostDelta, DiscardCostMode, ExtraActivationCost, ExtraLifeCost, GraveyardExileCost,
-        HandDiscardKeyword, LifeCostAmount, RevealCostTarget, SelectedSacrificeFilter, SourceCost,
-        TapCostCount, TapCostFilter,
+        HandDiscardKeyword, LifeCostAmount, RevealCostTarget, SelectedSacrificeFilter,
+        SourceActivationCost, SourceCost, TapCostCount, TapCostFilter,
     },
     characteristics::{Color, ControllerSelector, PermanentSelector},
     mana::{
@@ -890,12 +890,14 @@ fn cost_establishes_self_antecedent(
         matches!(
             c,
             ExtraActivationCost::SacrificeSource
-                | ExtraActivationCost::DiscardSource
-                | ExtraActivationCost::ReturnSourceToHand
+                | ExtraActivationCost::SourceAction(
+                    SourceActivationCost::Discard
+                        | SourceActivationCost::ReturnToHand
+                        | SourceActivationCost::Exert,
+                )
                 | ExtraActivationCost::RevealSource(_)
                 | ExtraActivationCost::SourceCounter { .. }
                 | ExtraActivationCost::ExileSource { .. }
-                | ExtraActivationCost::ExertSource
                 | ExtraActivationCost::Unattach { self_source: true }
         )
     }) {
@@ -1206,7 +1208,9 @@ pub(crate) fn lower_extra_cost_atom(
 ) -> LowerResult<ExtraActivationCost> {
     match cost {
         v2::Cost::TapSelf => Ok(ExtraActivationCost::TapSource),
-        v2::Cost::UntapSelf => Ok(ExtraActivationCost::UntapSource),
+        v2::Cost::UntapSelf => Ok(ExtraActivationCost::SourceAction(
+            SourceActivationCost::Untap,
+        )),
         v2::Cost::SacrificeSelf => Ok(ExtraActivationCost::SacrificeSource),
         v2::Cost::ExileSelf => Ok(ExtraActivationCost::ExileSource {
             from_graveyard: false,
@@ -1220,7 +1224,9 @@ pub(crate) fn lower_extra_cost_atom(
             from_graveyard: false,
             from_hand: true,
         }),
-        v2::Cost::ExertSelf => Ok(ExtraActivationCost::ExertSource),
+        v2::Cost::ExertSelf => Ok(ExtraActivationCost::SourceAction(
+            SourceActivationCost::Exert,
+        )),
         v2::Cost::UnattachSelf => Ok(ExtraActivationCost::Unattach { self_source: true }),
         v2::Cost::Forage => Ok(ExtraActivationCost::Forage),
         v2::Cost::Mana(mc) if is_energy_only_mana_symbols(mc) => {
@@ -1413,10 +1419,12 @@ pub(crate) fn lower_extra_cost_atom(
             })
         }
         v2::Cost::ReturnToHand { subject } => match subject {
-            v2::SubjectRef::SelfObject => Ok(ExtraActivationCost::ReturnSourceToHand),
-            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => {
-                Ok(ExtraActivationCost::ReturnSourceToHand)
-            }
+            v2::SubjectRef::SelfObject => Ok(ExtraActivationCost::SourceAction(
+                SourceActivationCost::ReturnToHand,
+            )),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) => Ok(ExtraActivationCost::SourceAction(
+                SourceActivationCost::ReturnToHand,
+            )),
             v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
                 let exclude_source = f.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
                 let obj_filter = lower_object_filter(f, ctx)?;
@@ -1706,7 +1714,9 @@ pub(crate) fn lower_extra_cost_atom(
                 whole_hand: false,
             })
         }
-        v2::Cost::DiscardSelf => Ok(ExtraActivationCost::DiscardSource),
+        v2::Cost::DiscardSelf => Ok(ExtraActivationCost::SourceAction(
+            SourceActivationCost::Discard,
+        )),
         v2::Cost::PutZone { subject, dest } => {
             if is_process_exiled_card_cost(subject, dest) {
                 Ok(ExtraActivationCost::ProcessExiledCard)
@@ -1743,7 +1753,21 @@ pub(crate) fn lower_extra_cost_atom(
         v2::Cost::PayObjectManaCost { .. } => {
             Err(LoweringError::Unsupported("v2:cost:pay-object-mana-cost"))
         }
-        v2::Cost::RollDie { .. } => Err(LoweringError::Unsupported("v2:cost:roll-die")),
+        v2::Cost::RollDie { sides, count } => {
+            if *sides < 2 || *count == 0 {
+                return Err(LoweringError::Unsupported("v2:cost:roll-die"));
+            }
+            let Some(sides_nz) = NonZeroU8::new(*sides) else {
+                return Err(LoweringError::Unsupported("v2:cost:roll-die"));
+            };
+            let Some(count_nz) = NonZeroU8::new(*count) else {
+                return Err(LoweringError::Unsupported("v2:cost:roll-die"));
+            };
+            Ok(ExtraActivationCost::RollDie {
+                sides: sides_nz,
+                count: count_nz,
+            })
+        }
         v2::Cost::ChooseCharacteristic(_) => {
             Err(LoweringError::Unsupported("v2:cost:choose-characteristic"))
         }
@@ -2658,7 +2682,9 @@ pub(crate) fn lower_activation_cost_parts(
     // 1. Variable X mana cost uses `SourceCost::GenericX`.
     if x_symbols > 0 {
         if untap_self {
-            extra_costs.push(ExtraActivationCost::UntapSource);
+            extra_costs.push(ExtraActivationCost::SourceAction(
+                SourceActivationCost::Untap,
+            ));
         }
         if sac_self {
             extra_costs.push(ExtraActivationCost::SacrificeSource);
@@ -2684,7 +2710,9 @@ pub(crate) fn lower_activation_cost_parts(
                 } = atom
                 && is_bare_any_card_filter(f)
             {
-                extra_costs.push(ExtraActivationCost::DiscardSource);
+                extra_costs.push(ExtraActivationCost::SourceAction(
+                    SourceActivationCost::Discard,
+                ));
                 used_discard_source = true;
             } else {
                 extra_costs.push(lower_extra_cost_atom(atom, ctx)?);
@@ -2752,7 +2780,9 @@ pub(crate) fn lower_activation_cost_parts(
                     extra_costs.push(ExtraActivationCost::TapSource);
                 }
                 if untap_self {
-                    extra_costs.push(ExtraActivationCost::UntapSource);
+                    extra_costs.push(ExtraActivationCost::SourceAction(
+                        SourceActivationCost::Untap,
+                    ));
                 }
                 if sac_self {
                     extra_costs.push(ExtraActivationCost::SacrificeSource);
@@ -2807,7 +2837,9 @@ pub(crate) fn lower_activation_cost_parts(
                 extra_costs.push(ExtraActivationCost::SacrificeSource);
             }
             if untap_self {
-                extra_costs.push(ExtraActivationCost::UntapSource);
+                extra_costs.push(ExtraActivationCost::SourceAction(
+                    SourceActivationCost::Untap,
+                ));
             }
             if exile_self {
                 extra_costs.push(ExtraActivationCost::ExileSource {
@@ -5568,12 +5600,9 @@ fn lower_cost_exile_zone(
 pub(crate) fn is_battlefield_only_source_cost(cost: &ExtraActivationCost) -> bool {
     match cost {
         ExtraActivationCost::TapSource
-        | ExtraActivationCost::UntapSource
+        | ExtraActivationCost::SourceAction(_)
         | ExtraActivationCost::SacrificeSource
-        | ExtraActivationCost::ExertSource
-        | ExtraActivationCost::ReturnSourceToHand
         | ExtraActivationCost::SourceCounter { .. }
-        | ExtraActivationCost::DiscardSource
         | ExtraActivationCost::ExileSource { .. }
         | ExtraActivationCost::RevealSource(_)
         | ExtraActivationCost::Unattach { self_source: true } => true,

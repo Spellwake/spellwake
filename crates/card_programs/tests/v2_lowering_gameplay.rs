@@ -77956,3 +77956,501 @@ fn qa_manual_w6_invasive_species_returns_only_one_other_permanent() {
         "Unchosen second Forest must stay on the battlefield"
     );
 }
+
+#[test]
+fn wave_b38_aura_swap_exchanges_legal_aura_and_filters_illegal() {
+    let vocab = test_vocab();
+    let arcanum_wings = compile_card(
+        &vocab,
+        "Arcanum Wings",
+        "Enchantment — Aura",
+        Some("{1}{U}"),
+        None,
+        "Enchant creature\nEnchanted creature has flying.\nAura swap {2}{U} ({2}{U}: Exchange this Aura with an Aura card in your hand.)",
+    );
+    let unholy_strength = compile_card(
+        &vocab,
+        "Unholy Strength",
+        "Enchantment — Aura",
+        Some("{B}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +2/+1.",
+    );
+    let wild_growth = compile_card(
+        &vocab,
+        "Wild Growth",
+        "Enchantment — Aura",
+        Some("{G}"),
+        None,
+        "Enchant land\nWhenever enchanted land is tapped for mana, its controller adds an additional {G}.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    assert_eq!(arcanum_wings.activated.len(), 1);
+    let aura_swap_id = arcanum_wings.activated[0].id;
+
+    let mut g = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: arcanum_wings,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: unholy_strength,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wild_growth,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3), (ALICE, ManaType::Colourless, 5)],
+        6,
+    );
+
+    // Cast Arcanum Wings targeting Grizzly Bears.
+    let bear_id = object(&g, 2).id();
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    let wings_id = object(&g, 1).id();
+    assert_eq!(
+        g.execution().attached_to(wings_id),
+        Some(TargetRef::Object(bear_id))
+    );
+    assert!(
+        g.execution()
+            .current_characteristics(bear_id)
+            .unwrap()
+            .unwrap()
+            .has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Grizzly Bears should have flying while enchanted by Arcanum Wings"
+    );
+
+    // Subtest A: Activate Aura swap {2}{U} and decline (choose []).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: wings_id,
+            ability: aura_swap_id,
+            payment: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Blue, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Inspect prompt: only Unholy Strength (CardId 3) is legal; Wild Growth (Enchant land, CardId 4) is filtered out per CR 702.65b.
+    let unholy_hand_id = object(&g, 3).id();
+    let wild_hand_id = object(&g, 4).id();
+    let pending = g
+        .pending_decision()
+        .expect("expected Aura swap PromptChoice");
+    match pending.frame() {
+        RuleFrame::PromptChoice(frame) => match &frame.domain {
+            spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                candidates,
+                min,
+                max,
+                ..
+            } => {
+                assert_eq!(*min, 0, "Aura swap is optional (You may exchange)");
+                assert_eq!(*max, 1);
+                assert!(
+                    candidates.contains(&unholy_hand_id),
+                    "Legal Enchant creature Aura must be offered"
+                );
+                assert!(
+                    !candidates.contains(&wild_hand_id),
+                    "Illegal Enchant land Aura must NOT be offered per CR 702.65b"
+                );
+            }
+            other => panic!("Expected Objects prompt domain, got {other:?}"),
+        },
+        other => panic!("Expected PromptChoice frame, got {other:?}"),
+    }
+
+    // Decline swap -> nothing moves.
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![])),
+    );
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Hand(ALICE));
+
+    // Subtest B: Activate Aura swap {2}{U} again and choose Unholy Strength.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: wings_id,
+            ability: aura_swap_id,
+            payment: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Blue, 1)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![unholy_hand_id])),
+    );
+
+    assert_eq!(
+        object(&g, 1).zone(),
+        ObjectZone::Hand(ALICE),
+        "Arcanum Wings must return to owner's hand"
+    );
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Battlefield,
+        "Unholy Strength must enter the battlefield"
+    );
+    let unholy_bf_id = object(&g, 3).id();
+    assert_eq!(
+        g.execution().attached_to(unholy_bf_id),
+        Some(TargetRef::Object(bear_id)),
+        "Unholy Strength must be attached to the previously enchanted creature"
+    );
+    let bear_chars = g
+        .execution()
+        .current_characteristics(bear_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        !bear_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Grizzly Bears should no longer have flying after Arcanum Wings left"
+    );
+    let bear_pt = bear_chars.power_toughness.expect("pt");
+    assert_eq!(
+        bear_pt.derived.power,
+        4.into(),
+        "Grizzly Bears should get +2/+1 from Unholy Strength (4/3)"
+    );
+    assert_eq!(bear_pt.derived.toughness, 3.into());
+}
+
+#[test]
+fn wave_b38_die_roll_activation_cost_clay_golem_monstrosity_and_berserk() {
+    let vocab = test_vocab();
+    let clay_golem = compile_card(
+        &vocab,
+        "Clay Golem",
+        "Artifact Creature — Golem",
+        Some("{4}"),
+        Some(("4", "4")),
+        "{6}, Roll a d8: Monstrosity X, where X is the result. (If this creature isn't monstrous, put X +1/+1 counters on it and it becomes monstrous.)\nBerserk — When this creature becomes monstrous, destroy target permanent.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    assert_eq!(clay_golem.activated.len(), 1);
+    assert_eq!(clay_golem.triggered.len(), 1);
+    let monstrosity_id = clay_golem.activated[0].id;
+
+    let mut g = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: clay_golem,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 6)],
+        6,
+    );
+
+    let golem_id = object(&g, 1).id();
+    let bob_bear_id = object(&g, 2).id();
+
+    let tr = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: golem_id,
+            ability: monstrosity_id,
+            payment: pay_mana(&[(ManaType::Colourless, 6)]),
+        },
+    );
+    let rolled_value = tr
+        .rules_journal()
+        .records
+        .iter()
+        .find_map(|rec| match rec {
+            spellwake_engine::occurrence::RulesRecord::Event(ev) => {
+                ev.occurrences.iter().find_map(|occ| match occ.value {
+                    spellwake_engine::occurrence::RulesOccurrence::DieRolled {
+                        player,
+                        sides,
+                        result,
+                    } if player == ALICE && sides == 8 => Some(result),
+                    _ => None,
+                })
+            }
+            _ => None,
+        })
+        .expect("Activating Clay Golem must emit a d8 DieRolled occurrence as part of the cost");
+    assert!(
+        (1..=8).contains(&rolled_value),
+        "d8 roll result must be in 1..=8, got {rolled_value}"
+    );
+    g = tr.into_state();
+
+    // Resolve the Monstrosity X ability -> Clay Golem becomes monstrous with `rolled_value` +1/+1 counters and Berserk triggers!
+    g = resolve_top(&g);
+    let counters = g
+        .execution()
+        .counters_of_kind(golem_id, spellwake_engine::effects::CounterKind::PlusOne);
+    assert_eq!(
+        counters,
+        spellwake_contracts::RulesInteger::from(i64::from(rolled_value)),
+        "Clay Golem must receive X +1/+1 counters equal to the d8 roll result"
+    );
+
+    // Choose Bob's Grizzly Bears for the Berserk trigger and resolve it.
+    g = reply(
+        &g,
+        DecisionReply::TriggerTarget(TargetRef::Object(bob_bear_id)),
+    );
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Berserk trigger must destroy target permanent"
+    );
+}
+
+#[test]
+fn wave_b38_thieves_auction_round_robin_exiled_pool_exhaustion() {
+    let vocab = test_vocab();
+    let thieves_auction = compile_card(
+        &vocab,
+        "Thieves' Auction",
+        "Sorcery",
+        Some("{4}{R}{R}{R}"),
+        None,
+        "Exile all nontoken permanents. Starting with you, each player chooses one of the exiled cards and puts it onto the battlefield tapped under their control. Repeat this process until all cards exiled this way have been chosen.",
+    );
+    let bear_a = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear_b = compile_card(
+        &vocab,
+        "Runeclaw Bear",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear_c = compile_card(
+        &vocab,
+        "Balduvian Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bear_d = compile_card(
+        &vocab,
+        "Bear Cub",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game_with_padding(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: thieves_auction,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear_a,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_b,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_c,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear_d,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3), (ALICE, ManaType::Colourless, 4)],
+        6,
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 4), (ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+
+    // Round 1, Pick 1: Alice chooses CardId(3) (Runeclaw Bear) from all 4 exiled cards.
+    let exiled_2 = object(&g, 2).id();
+    let exiled_3 = object(&g, 3).id();
+    let exiled_4 = object(&g, 4).id();
+    let exiled_5 = object(&g, 5).id();
+    let p1 = g.pending_decision().expect("expected Round 1 Alice prompt");
+    match p1.frame() {
+        RuleFrame::PromptChoice(frame) => {
+            assert_eq!(frame.chooser, ALICE, "Round 1 must start with caster Alice");
+            match &frame.domain {
+                spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } => {
+                    assert_eq!(
+                        candidates.len(),
+                        4,
+                        "All 4 nontoken permanents must be exiled"
+                    );
+                }
+                other => panic!("Expected Objects prompt, got {other:?}"),
+            }
+        }
+        other => panic!("Expected PromptChoice for Alice, got {other:?}"),
+    }
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![exiled_3])),
+    );
+
+    // Round 1, Pick 2: Bob chooses CardId(2) (Grizzly Bears) from the 3 remaining exiled cards.
+    let p2 = g.pending_decision().expect("expected Round 1 Bob prompt");
+    match p2.frame() {
+        RuleFrame::PromptChoice(frame) => {
+            assert_eq!(frame.chooser, BOB, "Bob picks second in Round 1");
+            match &frame.domain {
+                spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } => {
+                    assert_eq!(candidates.len(), 3, "3 exiled cards must remain for Bob");
+                    assert!(!candidates.contains(&exiled_3));
+                }
+                other => panic!("Expected Objects prompt, got {other:?}"),
+            }
+        }
+        other => panic!("Expected PromptChoice for Bob, got {other:?}"),
+    }
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![exiled_2])),
+    );
+
+    // Round 2, Pick 3: Alice chooses CardId(4) (Balduvian Bears) from the 2 remaining exiled cards.
+    // The final card CardId(5) is a forced 1-of-1 pick for Bob and resolves automatically.
+    let p3 = g.pending_decision().expect("expected Round 2 Alice prompt");
+    match p3.frame() {
+        RuleFrame::PromptChoice(frame) => {
+            assert_eq!(frame.chooser, ALICE, "Round 2 starts with Alice again");
+            match &frame.domain {
+                spellwake_engine::toolbox::ResolvedPromptDomain::Objects { candidates, .. } => {
+                    assert_eq!(
+                        candidates.len(),
+                        2,
+                        "2 exiled cards must remain for Round 2"
+                    );
+                    assert!(candidates.contains(&exiled_4));
+                    assert!(candidates.contains(&exiled_5));
+                }
+                other => panic!("Expected Objects prompt, got {other:?}"),
+            }
+        }
+        other => panic!("Expected PromptChoice for Alice in Round 2, got {other:?}"),
+    }
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![exiled_4])),
+    );
+
+    // Loop must terminate cleanly after all 4 exiled cards are chosen.
+    assert!(
+        g.pending_decision().is_none(),
+        "No pending decision after all exiled cards are chosen"
+    );
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Battlefield);
+    assert_eq!(object(&g, 3).controller(), Some(ALICE));
+    assert_eq!(object(&g, 2).controller(), Some(BOB));
+    assert_eq!(object(&g, 4).controller(), Some(ALICE));
+    assert_eq!(object(&g, 5).controller(), Some(BOB));
+    assert_eq!(object(&g, 3).tapped(), Some(true));
+    assert_eq!(object(&g, 2).tapped(), Some(true));
+    assert_eq!(object(&g, 4).tapped(), Some(true));
+    assert_eq!(object(&g, 5).tapped(), Some(true));
+}

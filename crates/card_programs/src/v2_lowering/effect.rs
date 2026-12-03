@@ -6,6 +6,7 @@
 //! `DelayedTrigger`, `ScopedDuration`, `ExchangeControl`, and `FixedTargetClause`
 //! decomposition when sequential effects require distinct targets.
 
+use super::zone_op::{is_bare_repeat_process_effect, is_repeat_process_once_effect};
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::mem;
@@ -27927,34 +27928,14 @@ fn effect_mentions_var_deep(eff: &v2::Effect, var: v2::VarName) -> bool {
     }
 }
 
-fn is_repeat_process_once_effect(eff: &v2::Effect) -> bool {
-    matches!(
-        eff,
-        v2::Effect::MutatePlayer {
-            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::RepeatProcessOnce),
-            ..
-        }
-    )
-}
-
-fn is_bare_repeat_process_effect(eff: &v2::Effect) -> bool {
-    matches!(
-        eff,
-        v2::Effect::RepeatProcess {
-            until: None,
-            count: None,
-            any_number: false,
-            for_filters,
-        } if for_filters.is_empty()
-    )
-}
-
 fn is_repeat_process_continue_marker(eff: &v2::Effect) -> bool {
-    is_repeat_process_once_effect(eff) || is_bare_repeat_process_effect(eff)
+    zone_op::is_repeat_process_once_effect(eff) || zone_op::is_bare_repeat_process_effect(eff)
 }
 
 fn effect_has_repeat_process(eff: &v2::Effect) -> bool {
-    if is_repeat_process_once_effect(eff) || matches!(eff, v2::Effect::RepeatProcess { .. }) {
+    if zone_op::is_repeat_process_once_effect(eff)
+        || matches!(eff, v2::Effect::RepeatProcess { .. })
+    {
         return true;
     }
     match eff {
@@ -28879,6 +28860,8 @@ fn try_lower_repeat_process_segment(
                     return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
                 }
                 if try_lower_repeat_exile_until_hand_or_duplicate_name(
+                    process, until_cond, acc, ctx,
+                )? || zone_op::try_lower_repeat_exiled_pool_round_robin(
                     process, until_cond, acc, ctx,
                 )? {
                     return Ok(Some(k + 1));

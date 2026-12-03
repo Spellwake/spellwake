@@ -7671,6 +7671,14 @@ impl ExecutableBody {
                             }
                             None
                         }
+                        crate::toolbox::ObjectMutation::KeywordZoneAction(
+                            crate::toolbox::KeywordZoneOp::AuraSwap,
+                        ) => {
+                            if self.target != BodyTarget::None {
+                                return Err(DefinitionError::InvalidInstruction);
+                            }
+                            None
+                        }
                         _ => None,
                     };
                     toolbox_merge_family(family, op_fam)?

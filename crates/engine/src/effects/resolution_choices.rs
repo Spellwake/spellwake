@@ -1816,6 +1816,7 @@ impl EffectWindow {
                                 | crate::toolbox::KeywordZoneOp::ExileUnearthed(_)
                                 | crate::toolbox::KeywordZoneOp::SacrificeStateTriggerSource
                                 | crate::toolbox::KeywordZoneOp::ExileHauntingTarget
+                                | crate::toolbox::KeywordZoneOp::AuraSwap
                         )
                         | crate::toolbox::ObjectMutation::ResolveTransfer(_)
                         | crate::toolbox::ObjectMutation::ResolvePowerAbility(_)

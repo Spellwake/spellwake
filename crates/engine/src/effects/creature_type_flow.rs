@@ -5224,6 +5224,14 @@ impl EffectWindow {
                 }
                 EventValueKind::LastDieRoll => Ok(cursor
                     .and_then(|c| c.results.last_die_roll.clone())
+                    .or_else(|| {
+                        cursor.and_then(|c| {
+                            self.payloads.get(&c.entry).and_then(|p| match p {
+                                StackPayload::Instructions(v) => v.cost_die_roll_result.clone(),
+                                _ => None,
+                            })
+                        })
+                    })
                     .unwrap_or_else(|| 0.into())),
                 EventValueKind::CoinFlipsWon => Ok(cursor
                     .and_then(|c| c.results.last_coin_flips_won.clone())

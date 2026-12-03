@@ -1036,20 +1036,31 @@ pub enum RevealCostTarget {
     ChosenPlayer,
 }
 
+/// Source-object state or zone transition paid as an activation cost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceActivationCost {
+    Untap,
+    ReturnToHand,
+    Discard,
+    Exert,
+}
+
 /// Additional non-mana cost paid atomically alongside an activated ability's `SourceCost`
 /// or as a mandatory additional cost to cast a spell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtraActivationCost {
     TapSource,
-    UntapSource,
     SacrificeSource,
     ExileSource {
         from_graveyard: bool,
         from_hand: bool,
     },
-    ReturnSourceToHand,
-    DiscardSource,
-    ExertSource,
+    SourceAction(SourceActivationCost),
+    /// Roll `count` `sides`-sided dice as an activation or additional cast cost (CR 706).
+    RollDie {
+        sides: std::num::NonZeroU8,
+        count: std::num::NonZeroU8,
+    },
     PayLife(ExtraLifeCost),
     PayEnergy(crate::program::ValueExpr),
     /// Have an opponent or each other player gain `amount` life as a cost (Invigorate, Reverent Silence, Skyshroud Cutter).
@@ -1225,13 +1236,11 @@ impl ExtraActivationCost {
                 b.validate(vocabulary)
             }
             Self::TapSource
-            | Self::UntapSource
             | Self::SacrificeSource
             | Self::ExileSource { .. }
-            | Self::ReturnSourceToHand
-            | Self::DiscardSource
+            | Self::SourceAction(_)
+            | Self::RollDie { .. }
             | Self::RevealSource(_)
-            | Self::ExertSource
             | Self::PayLife(_)
             | Self::HavePlayerGainLife { .. }
             | Self::PaySnowMana(_)
@@ -1282,7 +1291,7 @@ impl ExtraActivationCost {
     /// Whether this cost atom untaps the ability source itself.
     #[must_use]
     pub fn untaps_source(&self) -> bool {
-        matches!(self, Self::UntapSource)
+        matches!(self, Self::SourceAction(SourceActivationCost::Untap))
     }
 
     /// Whether this cost atom requires activating from the graveyard.
@@ -1302,7 +1311,7 @@ impl ExtraActivationCost {
     pub fn is_from_hand(&self) -> bool {
         matches!(
             self,
-            Self::DiscardSource
+            Self::SourceAction(SourceActivationCost::Discard)
                 | Self::RevealSource(RevealCostTarget::SourceFromHand)
                 | Self::ExileSource {
                     from_hand: true,
@@ -1348,13 +1357,11 @@ impl ExtraActivationCost {
             | Self::Unattach { self_source: false } => true,
             Self::Either(a, b) => a.uses_selected_objects() || b.uses_selected_objects(),
             Self::TapSource
-            | Self::UntapSource
             | Self::SacrificeSource
             | Self::ExileSource { .. }
-            | Self::ReturnSourceToHand
-            | Self::DiscardSource
+            | Self::SourceAction(_)
+            | Self::RollDie { .. }
             | Self::RevealSource(_)
-            | Self::ExertSource
             | Self::PayLife(_)
             | Self::PayEnergy(_)
             | Self::HavePlayerGainLife { .. }

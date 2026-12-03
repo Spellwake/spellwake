@@ -7101,3 +7101,144 @@ pub(crate) fn is_optional_any_number_move_with_rest(body: &[v2::Effect]) -> bool
         ]
     )
 }
+
+pub(crate) fn is_repeat_process_once_effect(eff: &v2::Effect) -> bool {
+    matches!(
+        eff,
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::Action(v2::PlayerActionKind::RepeatProcessOnce),
+            ..
+        }
+    )
+}
+
+pub(crate) fn is_bare_repeat_process_effect(eff: &v2::Effect) -> bool {
+    matches!(
+        eff,
+        v2::Effect::RepeatProcess {
+            until: None,
+            count: None,
+            any_number: false,
+            for_filters,
+        } if for_filters.is_empty()
+    )
+}
+
+/// Lower `[setup..., StartingWith(start_player, [PromptChoice(EachPlayer, OneOfThem(1)), Move(EachPlayer, It -> Battlefield under ThatPlayer)]), RepeatProcess(until: AllExiledCardsChosen)]`
+/// (e.g. Thieves' Auction): executes `setup` once to populate the exiled pool, then loops in turn order
+/// starting with `start_player` until every card exiled that way has left exile.
+pub(crate) fn try_lower_repeat_exiled_pool_round_robin(
+    process: &[v2::Effect],
+    until_cond: &v2::ConditionExpr,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    if !matches!(
+        until_cond,
+        v2::ConditionExpr::Flag(v2::ConditionFlag::AllExiledCardsChosen)
+    ) {
+        return Ok(false);
+    }
+    let Some((
+        v2::Effect::StartingWith {
+            player: start_player,
+            body: start_body,
+        },
+        prefix,
+    )) = process.split_last()
+    else {
+        return Ok(false);
+    };
+    if prefix.is_empty() {
+        return Ok(false);
+    }
+    let [
+        v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::EachPlayer,
+            kind: v2::ChoiceKind::ChooseObject(v2::SubjectRef::OneOfThem(v2::ValueExpr::Const(1))),
+        },
+        v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::EachPlayer,
+            op: v2::ZoneOpKind::Move,
+            subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+            from,
+            to: Some(dest),
+            modifiers,
+            except: None,
+            count: None,
+        },
+    ] = start_body.as_slice()
+    else {
+        return Ok(false);
+    };
+    if !from.is_empty()
+        || dest.zone != v2::ZoneKind::Battlefield
+        || !matches!(
+            dest.under_control,
+            Some(v2::ZoneOwner::ThatPlayer | v2::ZoneOwner::Default) | None
+        )
+    {
+        return Ok(false);
+    }
+    let players_order = match start_player {
+        v2::PlayerRef::You => PlayerSelector::Union(vec![
+            PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachOpponent),
+        ]),
+        v2::PlayerRef::ActivePlayer => {
+            PlayerSelector::Group(spellwake_engine::program::AffectedPlayers::EachPlayer)
+        }
+        _ => return Ok(false),
+    };
+
+    effect::lower_effects_into(prefix, acc, ctx)?;
+    let Some(exiled_slot) = ctx.last_moved_binding else {
+        return Ok(false);
+    };
+    let remaining_exiled = ObjectQuery::BoundFiltered {
+        binding: exiled_slot,
+        filter: Box::new(spellwake_engine::program::ObjectFilter::any()),
+    };
+    let player_slot = ctx.alloc_binding()?;
+    let per_player_move = Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+        remaining_exiled.clone(),
+        ZoneSelection::Prompt {
+            chooser: PlayerSelector::Bound(player_slot),
+            min: Box::new(EngineValueExpr::literal(1)),
+            max: Box::new(EngineValueExpr::literal(1)),
+            constraint: None,
+            category: ChoiceCategory::Generic,
+            hidden: false,
+        },
+        EngineZoneDest::Battlefield {
+            controller: ZoneController::Player(Box::new(PlayerSelector::Bound(player_slot))),
+            tapped: modifiers.tapped,
+            attacking: modifiers.attacking,
+            transformed: modifiers.transformed,
+            face_down: None,
+            entering_counters: Vec::new(),
+            attach_to: None,
+        },
+    )));
+    let round_body = ExecutableBody::new(
+        BodyTarget::None,
+        vec![Instruction::ForEachPlayerQuery {
+            selector: Box::new(players_order),
+            bind_player: player_slot,
+            body: Box::new(ExecutableBody::new(BodyTarget::None, vec![per_player_move])),
+        }],
+    );
+    acc.push(Instruction::RepeatLoop(Box::new(
+        spellwake_engine::program::RepeatLoopSpec {
+            body: round_body,
+            count: None,
+            continue_if: Some(EngineConditionExpr::NonEmpty(Box::new(remaining_exiled))),
+            check_before_first: true,
+            optional_repeat_by: None,
+            reset_continue_slot: None,
+            max_iterations: 256,
+            completed_iterations: 0,
+        },
+    )));
+    Ok(true)
+}

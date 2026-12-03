@@ -3,7 +3,7 @@
 use super::*;
 use crate::activated::{
     CostExileZone, CounterCostDelta, ExtraActivationCost, ExtraLifeCost, LifeGainCostRecipient,
-    RevealCostTarget,
+    RevealCostTarget, SourceActivationCost,
 };
 use crate::occurrence::{EventCause, RulesOccurrence, StatusReason, ZoneReason};
 
@@ -152,7 +152,7 @@ impl EffectWindow {
                     ))
                 })?;
             }
-            ExtraActivationCost::UntapSource => {
+            ExtraActivationCost::SourceAction(SourceActivationCost::Untap) => {
                 let id = source.ok_or(EffectError::InvalidCastResource)?;
                 if self.window.cards().get(id).and_then(GameObject::tapped) != Some(true) {
                     return Err(EffectError::InvalidCastResource);
@@ -163,7 +163,7 @@ impl EffectWindow {
                     Ok(occurrences)
                 })?;
             }
-            ExtraActivationCost::ExertSource => {
+            ExtraActivationCost::SourceAction(SourceActivationCost::Exert) => {
                 let id = source.ok_or(EffectError::InvalidCastResource)?;
                 if self
                     .window
@@ -174,6 +174,65 @@ impl EffectWindow {
                     return Err(EffectError::InvalidCastResource);
                 }
                 self.skip_next_controller_untap.insert(id);
+            }
+            ExtraActivationCost::RollDie { sides, count } => {
+                let n = usize::from(count.get());
+                let evaluated = self.evaluated_characteristics()?;
+                let (extra_ignore_lowest, extra_ignore_highest) =
+                    self.count_roll_dice_replacements(&evaluated, actor);
+                let total_rolls = n
+                    .saturating_add(extra_ignore_lowest)
+                    .saturating_add(extra_ignore_highest)
+                    .min(64);
+                let side_count = u64::from(sides.get());
+                let mut rolls = Vec::with_capacity(total_rolls);
+                for roll_idx in 0..total_rolls {
+                    let mut z = self.revision.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                        ^ self.current_turn_number.wrapping_mul(0xBF58_476D_1CE4_E5B9)
+                        ^ entry.raw().wrapping_mul(0x94D0_49BB_1331_11EB)
+                        ^ ((roll_idx as u64).wrapping_add(1)).wrapping_mul(0xD6E8_FEB8_6659_FD93);
+                    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                    z ^= z >> 31;
+                    let value =
+                        u16::try_from((z % side_count) + 1).unwrap_or(u16::from(sides.get()));
+                    rolls.push(value);
+                }
+                for _ in 0..extra_ignore_lowest {
+                    if rolls.len() <= n {
+                        break;
+                    }
+                    if let Some((min_idx, _)) = rolls.iter().enumerate().min_by_key(|&(_, &v)| v) {
+                        rolls.remove(min_idx);
+                    }
+                }
+                for _ in 0..extra_ignore_highest {
+                    if rolls.len() <= n {
+                        break;
+                    }
+                    if let Some((max_idx, _)) = rolls.iter().enumerate().max_by_key(|&(_, &v)| v) {
+                        rolls.remove(max_idx);
+                    }
+                }
+                let before = self.rules_snapshot(turn)?;
+                let occs: Vec<RulesOccurrence> = rolls
+                    .iter()
+                    .map(|&result| RulesOccurrence::DieRolled {
+                        player: actor,
+                        sides: u16::from(sides.get()),
+                        result,
+                    })
+                    .collect();
+                self.emit_from(cause.clone(), &before, turn, append, |_, _, _| Ok(occs))?;
+                let total = rolls.iter().copied().fold(0u16, u16::saturating_add);
+                let final_result = RulesInteger::from(i64::from(total));
+                self.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Player(actor, "last_roll_result".to_owned()),
+                    crate::toolbox::StateTrackValue::Int(final_result.clone()),
+                );
+                if let Some(StackPayload::Instructions(value)) = self.payloads.get_mut(&entry) {
+                    value.cost_die_roll_result = Some(final_result);
+                }
             }
             ExtraActivationCost::SacrificeSource => {
                 let id = source.ok_or(EffectError::InvalidCastResource)?;
@@ -236,7 +295,7 @@ impl EffectWindow {
                         .collect()
                 })?;
             }
-            ExtraActivationCost::ReturnSourceToHand => {
+            ExtraActivationCost::SourceAction(SourceActivationCost::ReturnToHand) => {
                 let id = source.ok_or(EffectError::InvalidCastResource)?;
                 if self
                     .window
@@ -263,7 +322,7 @@ impl EffectWindow {
                         .collect()
                 })?;
             }
-            ExtraActivationCost::DiscardSource => {
+            ExtraActivationCost::SourceAction(SourceActivationCost::Discard) => {
                 let id = source.ok_or(EffectError::InvalidCastResource)?;
                 if self
                     .window
