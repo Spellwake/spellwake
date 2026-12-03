@@ -4980,6 +4980,10 @@ fn additional_trigger_count_for(
                 }
             }),
             TriggerMultiplierEvent::DungeonRoom => false,
+            TriggerMultiplierEvent::PlayerDraw => causes
+                .members()
+                .iter()
+                .any(|m| matches!(&m.related, TriggerRelated::CardDrawn { .. })),
             TriggerMultiplierEvent::AnyOf(items) => items
                 .iter()
                 .any(|item| check_ev(item, mult_source, controller, causes, before, after, cut)),

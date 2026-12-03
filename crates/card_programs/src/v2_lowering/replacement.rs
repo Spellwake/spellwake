@@ -1834,9 +1834,29 @@ fn lower_replacement_with_condition(
         v2::Replacement::UntapRemoveCountersInstead { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-untap-remove-counters-instead",
         )),
-        v2::Replacement::TriggerOnPlayerDrawAdditional { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-trigger-on-player-draw-additional",
-        )),
+        v2::Replacement::TriggerOnPlayerDrawAdditional { filter } => {
+            let selector =
+                lower_permanent_selector(&v2::SubjectRef::All(Box::new(filter.clone())), ctx)?;
+            let ability = StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::AdditionalTrigger(Box::new(
+                    spellwake_engine::characteristics::TriggerMultiplierRule {
+                        additional: 1,
+                        event:
+                            spellwake_engine::characteristics::TriggerMultiplierEvent::PlayerDraw,
+                        triggering_source: Some(selector),
+                        exclude_self: false,
+                        exclude_sacrifice_triggers: false,
+                        target_owned_emblems: false,
+                    },
+                )),
+            };
+            let cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            push_static_ability(program, ability, cond)
+        }
         v2::Replacement::ConniveInstead { .. } => {
             let ability = lower_replacement_to_static_ability(rep, ctx)?;
             let cond = match condition {

@@ -100134,3 +100134,176 @@ fn wave_c50_profane_transfusion_life_exchange_and_diff_token() {
         "Profane Transfusion must create a 7/7 Horror artifact creature token matching the life total difference"
     );
 }
+
+#[test]
+fn wave_a47_krang_player_draw_trigger_multiplier() {
+    let vocab = test_vocab();
+    let krang = compile_card(
+        &vocab,
+        "Krang, the All-Powerful",
+        "Legendary Artifact Creature \u{2014} Human",
+        Some("{5}"),
+        Some(("3", "3")),
+        "If a player drawing a card causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nWhenever a player draws their second card each turn, put a +1/+1 counter on Krang.",
+    );
+    assert!(matches!(
+        krang.continuous,
+        Some(
+            spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+                rule: spellwake_engine::characteristics::StaticModifierRule::AdditionalTrigger(
+                    ref mult
+                ),
+                ..
+            }
+        ) if mult.additional == 1
+            && mult.event == spellwake_engine::characteristics::TriggerMultiplierEvent::PlayerDraw
+    ));
+    assert_eq!(krang.triggered.len(), 1);
+
+    let chimera = compile_card(
+        &vocab,
+        "Horizon Chimera",
+        "Creature \u{2014} Bird",
+        Some("{2}{G}{U}"),
+        Some(("3", "2")),
+        "Flash\nFlying, trample\nWhenever you draw a card, you gain 1 life.",
+    );
+    let divination = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: krang,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: chimera.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: chimera,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: divination.clone(),
+        },
+        SeedCard {
+            card: CardId(5),
+            owner: BOB,
+            destination: ObjectDestination::Hand,
+            program: divination,
+        },
+    ];
+    for id in 10..20 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: island.clone(),
+        });
+    }
+    for id in 20..30 {
+        seeds.push(SeedCard {
+            card: CardId(id),
+            owner: BOB,
+            destination: ObjectDestination::LibraryBottom,
+            program: island.clone(),
+        });
+    }
+
+    let mut g = start_game_with_padding(
+        Arc::clone(&vocab),
+        seeds,
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 2)],
+        0,
+    );
+    let krang_id = object(&g, 1).id();
+    let alice_life_before = life(&g, ALICE);
+    let bob_life_before = life(&g, BOB);
+
+    // ALICE casts Divination (draws cards 1 and 2 this turn):
+    // - ALICE's Horizon Chimera triggers twice per draw -> +4 life total (not +2).
+    // - ALICE's Krang triggers twice on the 2nd draw -> +2 +1/+1 counters (not +1).
+    g = wave_b50_cast(
+        &g,
+        ALICE,
+        object(&g, 4).id(),
+        None,
+        &[(ManaType::Blue, 1), (ManaType::Colourless, 2)],
+    );
+    while !g.execution().window().entries().is_empty() || g.pending_decision().is_some() {
+        if let Some(RuleFrame::Triggers(order)) = g.pending_decision().map(|p| p.frame().clone()) {
+            g = reply(&g, DecisionReply::OrderTriggers(order.instances().to_vec()));
+        } else {
+            g = resolve_top(&g);
+        }
+    }
+
+    assert_eq!(
+        life(&g, ALICE),
+        alice_life_before.plus(&4.into()),
+        "Krang must double Horizon Chimera's draw trigger on permanents you control (+4 life for 2 draws)"
+    );
+    let krang_counters = g
+        .execution()
+        .counters_of_kind(krang_id, spellwake_engine::effects::CounterKind::PlusOne);
+    assert_eq!(
+        krang_counters,
+        2.into(),
+        "Krang must double its own second-card-drawn trigger (+2 +1/+1 counters)"
+    );
+
+    // Advance to BOB's main phase (BOB draws card 1 during draw step).
+    // BOB's Horizon Chimera must trigger only ONCE on BOB's draw step (+1 life, NOT doubled by ALICE's Krang).
+    let mut guard = 0usize;
+    while !(g.execution().window().active_player() == BOB
+        && g.turn().map(|t| t.position().step) == Some(Step::PrecombatMain)
+        && g.execution().window().entries().is_empty())
+        && guard < 80
+    {
+        if let Some(pending) = g.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    g = reply(&g, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected decision advancing to BOB main: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+        guard += 1;
+    }
+    assert_eq!(g.execution().window().active_player(), BOB);
+    assert_eq!(
+        g.turn().map(|t| t.position().step),
+        Some(Step::PrecombatMain)
+    );
+    assert_eq!(
+        life(&g, BOB),
+        bob_life_before.plus(&1.into()),
+        "ALICE's Krang must NOT double BOB's Horizon Chimera draw trigger"
+    );
+}
