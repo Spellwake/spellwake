@@ -3877,7 +3877,9 @@ pub(crate) fn apply_face_keyword(
                 let mut x_symbols: u8 = 0;
                 let mut hybrids = Vec::new();
                 let mut snow_mana: u8 = 0;
-                let mut extra_costs = vec![ExtraActivationCost::DiscardSource];
+                let mut extra_costs = vec![ExtraActivationCost::SourceAction(
+                    spellwake_engine::activated::SourceActivationCost::Discard,
+                )];
                 for atom in costs {
                     match atom {
                         v2::Cost::Mana(mc)
@@ -4605,6 +4607,35 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Craft => Err(LoweringError::Unsupported("v2:kw:craft-on-spell")),
+        v2::KeywordKind::AuraSwap if !is_spell => {
+            let Some(v2::KeywordParam::Cost(cost)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:aura-swap"));
+            };
+            let (mana_cost, hybrids, extra_costs) =
+                extract_keyword_activation_cost(cost, ctx, "v2:kw:aura-swap")?;
+            let id = ctx.alloc_activated_id();
+            if !hybrids.is_empty() {
+                program.activation_tables.hybrid_symbols.insert(id, hybrids);
+            }
+            if !extra_costs.is_empty() {
+                program
+                    .activation_tables
+                    .extra_costs
+                    .insert(id, extra_costs);
+            }
+            program.activated.push(ActivatedAbility {
+                id,
+                mana_cost,
+                source_cost: SourceCost::None,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutateObject(Box::new(
+                        MutateObjectSpec::aura_swap(),
+                    ))],
+                ),
+            });
+            Ok(())
+        }
         v2::KeywordKind::AuraSwap => Err(LoweringError::Unsupported("v2:kw:aura-swap")),
         // Champion a/an <filter> (CR 702.72)
         v2::KeywordKind::Champion if !is_spell => {

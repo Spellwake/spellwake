@@ -910,6 +910,151 @@ impl EffectWindow {
                 if matches!(
                     spec.op,
                     crate::toolbox::ObjectMutation::KeywordZoneAction(
+                        crate::toolbox::KeywordZoneOp::AuraSwap
+                    )
+                )
+        ) {
+            let pending_reply = self
+                .resolution_cursor_mut()
+                .and_then(|c| c.pending_prompt_reply.take());
+            let controller = entry.controller();
+            let Some(source_id) = (match entry.kind() {
+                StackKind::ActivatedAbility { source, .. }
+                | StackKind::TriggeredAbility { source } => Some(source.id()),
+                _ => None,
+            }) else {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+            let host_id = self
+                .window
+                .cards()
+                .get(source_id)
+                .filter(|card| card.zone() == ObjectZone::Battlefield)
+                .and_then(|_| self.attached_to(source_id))
+                .and_then(|target| match target {
+                    TargetRef::Object(id)
+                        if self
+                            .window
+                            .cards()
+                            .get(id)
+                            .is_some_and(|card| card.zone() == ObjectZone::Battlefield) =>
+                    {
+                        Some(id)
+                    }
+                    _ => None,
+                });
+            let Some(host_id) = host_id else {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            };
+            let evaluated = self.evaluated_characteristics()?;
+            let candidates: Vec<ObjectId> = self
+                .window
+                .cards()
+                .iter()
+                .filter(|card| card.zone() == ObjectZone::Hand(controller))
+                .filter_map(|card| {
+                    let view = evaluated.get(card.id())?;
+                    let is_aura = matches!(
+                        view.attachment_kind
+                            .or_else(|| self.attachment_kind(card.id())),
+                        Some(crate::attachment::AttachmentKind::Aura(_))
+                    );
+                    if is_aura
+                        && self.aura_can_enchant_object(view, host_id, controller, &evaluated)
+                    {
+                        Some(card.id())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if let Some(crate::toolbox::PromptChoiceReply::Objects(chosen)) = pending_reply {
+                if chosen.len() > 1 {
+                    return Err(EffectError::SelectionOutsideDomain);
+                }
+                if let Some(&hand_aura_id) = chosen.first() {
+                    if !candidates.contains(&hand_aura_id) {
+                        return Err(EffectError::SelectionOutsideDomain);
+                    }
+                    let hand_aura_card_id = self
+                        .window
+                        .cards()
+                        .get(hand_aura_id)
+                        .and_then(|c| c.card_id());
+                    self.move_objects_to_subject_destination_ids(
+                        entry,
+                        index,
+                        controller,
+                        &[source_id],
+                        crate::program::SubjectDestination::Hand,
+                        ctx.append,
+                    )?;
+                    self.move_objects_to_subject_destination_ids(
+                        entry,
+                        index,
+                        controller,
+                        &[hand_aura_id],
+                        crate::program::SubjectDestination::Battlefield {
+                            tapped: false,
+                            attacking: false,
+                            transformed: false,
+                            under_owner_control: false,
+                            with_counter: None,
+                            attach_to_self: false,
+                        },
+                        ctx.append,
+                    )?;
+                    let new_aura_id = hand_aura_card_id.and_then(|cid| {
+                        self.window
+                            .cards()
+                            .iter()
+                            .find(|card| {
+                                card.zone() == ObjectZone::Battlefield
+                                    && card.card_id() == Some(cid)
+                            })
+                            .map(GameObject::id)
+                    });
+                    if let Some(new_aura_id) = new_aura_id {
+                        let _ = self.attach_if_legal(
+                            entry.id(),
+                            new_aura_id,
+                            TargetRef::Object(host_id),
+                        );
+                    }
+                }
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            if candidates.is_empty() {
+                self.advance_instruction()?;
+                return Ok(StepOutcome::Continue);
+            }
+            let frame = crate::toolbox::PromptChoiceFrame {
+                revision: self.revision,
+                entry: entry.id(),
+                instruction: index,
+                chooser: controller,
+                category: crate::toolbox::ChoiceCategory::Generic,
+                domain: crate::toolbox::ResolvedPromptDomain::Objects {
+                    candidates,
+                    min: 0,
+                    max: 1,
+                    hidden: true,
+                },
+            };
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.pending_prompt_frame = Some(frame.clone());
+            }
+            return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(frame)));
+        }
+        if matches!(
+            &instruction,
+            Instruction::MutateObject(spec)
+                if matches!(
+                    spec.op,
+                    crate::toolbox::ObjectMutation::KeywordZoneAction(
                         crate::toolbox::KeywordZoneOp::ReturnEarthbentCard
                     )
                 )

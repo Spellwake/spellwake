@@ -38,6 +38,10 @@ impl StackEntryId {
     pub(crate) const fn entry_replacement_creator() -> Self {
         Self(0)
     }
+
+    pub(crate) const fn raw(self) -> u64 {
+        self.0
+    }
 }
 
 /// Minimal source evidence only, not a complete ability program or last-known state.
