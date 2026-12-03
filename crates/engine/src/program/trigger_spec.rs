@@ -494,6 +494,8 @@ pub enum ActivatedAbilityKindFilter {
     Outlast,
     /// A mana ability that resolved and produced mana (CR 605.1 / 605.3).
     ManaAbility,
+    /// An activated ability whose activation cost contains `{X}` (e.g. Unbound Flourishing).
+    HasXInCost,
 }
 
 /// Kind of stack object targeting the subject in `TriggerEvent::Targeted` / `PlayerTargeted`.

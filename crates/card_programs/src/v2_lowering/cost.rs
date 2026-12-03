@@ -166,12 +166,28 @@ pub(crate) fn lower_activated_ability(
     let mut x_cant_be_zero = false;
     let mut only_spend_entry_chosen_color = false;
     let mut max_per_turn_values: Vec<EngineValueExpr> = Vec::new();
+    let mut tap_to_pay_mana_filters: Vec<ObjectFilter> = Vec::new();
     for eff in body {
         if let v2::Effect::Restriction(rs) = eff {
             all_restrictions.extend(rs.iter().cloned());
         } else if let v2::Effect::ActivateLimitByValue { max } = eff {
             let lowered = super::value::lower_value_expr(max, ctx)?;
             max_per_turn_values.push(lowered);
+        } else if let v2::Effect::ForEach {
+            over: v2::ForEachDomain::ManaInActivationCost,
+            body: inner,
+        } = eff
+            && let [v2::Effect::ApplyContinuous { effect, .. }] = inner.as_slice()
+            && let v2::StaticAbility::AlternativeCost(alt_costs) = effect.as_ref()
+            && let [
+                v2::Cost::TapUntapped {
+                    count: v2::ValueExpr::Const(1),
+                    filter,
+                },
+            ] = alt_costs.as_slice()
+        {
+            let lowered = super::filter::lower_object_filter(filter, ctx)?;
+            tap_to_pay_mana_filters.push(lowered);
         } else if matches!(
             eff,
             v2::Effect::MutatePlayer {
@@ -550,6 +566,12 @@ pub(crate) fn lower_activated_ability(
             restriction = Some(combine_restrictions(
                 restriction,
                 EngineActivationRestriction::MaxPerTurnValue(Box::new(max_expr)),
+            ));
+        }
+        for tap_filter in tap_to_pay_mana_filters {
+            restriction = Some(combine_restrictions(
+                restriction,
+                EngineActivationRestriction::TapToPayMana(Box::new(tap_filter)),
             ));
         }
 

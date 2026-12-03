@@ -262,6 +262,25 @@ fn activated_ability_matches_kind(
                 })
         }),
         ActivatedAbilityKindFilter::ManaAbility => false,
+        ActivatedAbilityKindFilter::HasXInCost => {
+            tables.is_some_and(|t| {
+                t.x_mana_symbols.get(&ability).is_some_and(|&n| n > 0)
+                    || t.variable_loyalty_costs.contains(&ability)
+                    || t.extra_costs.get(&ability).is_some_and(|cs| {
+                        cs.iter()
+                            .any(crate::activated::ExtraActivationCost::uses_chosen_x)
+                    })
+            }) || activated_ab.is_some_and(|ab| {
+                ab.source_cost.generic_x_symbols().is_some()
+                    || matches!(
+                        ab.source_cost,
+                        crate::activated::SourceCost::Counter {
+                            delta: crate::activated::CounterCostDelta::RemoveX,
+                            ..
+                        }
+                    )
+            })
+        }
     }
 }
 

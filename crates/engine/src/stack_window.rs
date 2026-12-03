@@ -2478,6 +2478,24 @@ impl StackWindow {
         entry.chosen_x = Some(x);
         Ok(())
     }
+    /// CR 107.3c: Double the chosen value of X on a spell currently on the stack (e.g. Unbound Flourishing).
+    pub(crate) fn double_spell_chosen_x(&mut self, spell_object: ObjectId) -> bool {
+        let Some(index) = self
+            .stack
+            .iter()
+            .rposition(|entry| self.spell_object(entry) == Some(spell_object))
+        else {
+            return false;
+        };
+        let entry = &mut self.stack[index];
+        let Some(current_x) = entry.chosen_x.clone() else {
+            return false;
+        };
+        let doubled = current_x.times(&2.into());
+        entry.cast_summary.chosen_x = Some(doubled.clone());
+        entry.chosen_x = Some(doubled);
+        true
+    }
     pub(crate) fn mark_sunburst_colors(
         &mut self,
         entry: StackEntryId,

@@ -776,14 +776,26 @@ impl EffectWindow {
                 .get(&source)
                 .is_some_and(|count| count >= &normal_limit);
             if uses_extra_loyalty {
-                let available = self.characteristics.extra_loyalty_activations.get(&actor);
+                let global_available = self
+                    .characteristics
+                    .extra_loyalty_activations
+                    .get(&actor)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into());
+                let source_available = self
+                    .characteristics
+                    .extra_loyalty_activations_for_object
+                    .get(&source)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into());
+                let available = global_available.plus(&source_available);
                 let used = self
                     .characteristics
                     .extra_loyalty_used
                     .get(&(source, actor))
                     .cloned()
                     .unwrap_or_else(|| 0.into());
-                if !walker || available.is_none_or(|limit| &used >= limit) {
+                if !walker || used >= available {
                     return Err(EffectError::LoyaltyAlreadyActivated);
                 }
             }
@@ -1235,6 +1247,49 @@ impl EffectWindow {
                             }
                         }
                         _ if !extra_activation_costs.is_empty() => {}
+                        _ if restriction
+                            .as_ref()
+                            .and_then(|r| r.tap_to_pay_mana_filter())
+                            .is_some()
+                            && matches!(selected.body.target, BodyTarget::None) =>
+                        {
+                            let tap_filter = restriction
+                                .as_ref()
+                                .and_then(|r| r.tap_to_pay_mana_filter())
+                                .expect("checked above");
+                            let unique = objects.iter().copied().collect::<BTreeSet<_>>();
+                            if unique.len() != objects.len() {
+                                return Err(EffectError::InvalidCastResource);
+                            }
+                            let taps_source = selected.source_cost.taps_source();
+                            for &id in objects {
+                                if taps_source && id == source {
+                                    return Err(EffectError::InvalidCastResource);
+                                }
+                                let Some(card) = self.window.cards().get(id) else {
+                                    return Err(EffectError::InvalidCastResource);
+                                };
+                                if card.zone() != ObjectZone::Battlefield
+                                    || card.controller() != Some(actor)
+                                    || card.tapped() != Some(false)
+                                {
+                                    return Err(EffectError::InvalidCastResource);
+                                }
+                                let Some(ev) = evaluated.get(id) else {
+                                    return Err(EffectError::InvalidCastResource);
+                                };
+                                if !self.matches_object_filter(
+                                    *tap_filter,
+                                    ev,
+                                    actor,
+                                    Some(source),
+                                    &BTreeSet::new(),
+                                    &evaluated,
+                                ) {
+                                    return Err(EffectError::InvalidCastResource);
+                                }
+                            }
+                        }
                         _ => return Err(EffectError::InvalidCastResource),
                     }
                 }
@@ -1284,6 +1339,49 @@ impl EffectWindow {
                 }
                 (_, _) if selected.source_cost.power_cost().is_some() => {
                     return Err(EffectError::InvalidPowerContributors);
+                }
+                (ActivationOrigin::Contributors(objects), BodyTarget::None)
+                    if restriction
+                        .as_ref()
+                        .and_then(|r| r.tap_to_pay_mana_filter())
+                        .is_some() =>
+                {
+                    let tap_filter = restriction
+                        .as_ref()
+                        .and_then(|r| r.tap_to_pay_mana_filter())
+                        .expect("checked above");
+                    let unique = objects.iter().copied().collect::<BTreeSet<_>>();
+                    if unique.len() != objects.len() {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    let taps_source = selected.source_cost.taps_source();
+                    for &id in objects {
+                        if taps_source && id == source {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        let Some(card) = self.window.cards().get(id) else {
+                            return Err(EffectError::InvalidCastResource);
+                        };
+                        if card.zone() != ObjectZone::Battlefield
+                            || card.controller() != Some(actor)
+                            || card.tapped() != Some(false)
+                        {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        let Some(ev) = evaluated.get(id) else {
+                            return Err(EffectError::InvalidCastResource);
+                        };
+                        if !self.matches_object_filter(
+                            *tap_filter,
+                            ev,
+                            actor,
+                            Some(source),
+                            &BTreeSet::new(),
+                            &evaluated,
+                        ) {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                    }
                 }
                 (ActivationOrigin::Modal(_), _) if modal_activation.is_some() => {}
                 (ActivationOrigin::SlotTargets { .. } | ActivationOrigin::Untargeted, _)
@@ -2429,6 +2527,54 @@ impl EffectWindow {
             }
             Ok(spend)
         };
+        let quoted = if restriction
+            .as_ref()
+            .and_then(|r| r.tap_to_pay_mana_filter())
+            .is_some()
+            && let ActivationOrigin::Contributors(objects)
+            | ActivationOrigin::SelectedCost { objects, .. } = &origin
+            && !objects.is_empty()
+        {
+            let mut reduced = quoted;
+            for &id in objects {
+                let ev = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
+                let matched_color = ev
+                    .current_colors
+                    .iter()
+                    .map(|c| match c {
+                        crate::characteristics::Color::White => ManaType::White,
+                        crate::characteristics::Color::Blue => ManaType::Blue,
+                        crate::characteristics::Color::Black => ManaType::Black,
+                        crate::characteristics::Color::Red => ManaType::Red,
+                        crate::characteristics::Color::Green => ManaType::Green,
+                    })
+                    .find(|mt| {
+                        reduced
+                            .required
+                            .get(mt)
+                            .is_some_and(RulesInteger::is_positive)
+                    });
+                if let Some(mt) = matched_color {
+                    let cur = reduced
+                        .required
+                        .get_mut(&mt)
+                        .expect("matched positive required mana");
+                    let next_amt = cur.minus(&1.into());
+                    if next_amt.is_positive() {
+                        *cur = next_amt;
+                    } else {
+                        reduced.required.remove(&mt);
+                    }
+                } else if reduced.generic.is_positive() {
+                    reduced.generic = reduced.generic.minus(&1.into());
+                } else {
+                    return Err(EffectError::InvalidCastResource);
+                }
+            }
+            reduced
+        } else {
+            quoted
+        };
         let (quoted, spend, selected_life) = if matches!(
             selected.source_cost,
             SourceCost::ExileGraveyard {
@@ -3501,7 +3647,12 @@ impl EffectWindow {
         | ActivationOrigin::SelectedCostWithTargets { mut objects, .. }
         | ActivationOrigin::SlotTargets { mut objects, .. } = origin
             && (selected.source_cost.power_cost().is_some()
-                || matches!(selected.source_cost, SourceCost::TapPermanents { .. }))
+                || matches!(selected.source_cost, SourceCost::TapPermanents { .. })
+                || (restriction
+                    .as_ref()
+                    .and_then(|r| r.tap_to_pay_mana_filter())
+                    .is_some()
+                    && !objects.is_empty()))
         {
             if matches!(
                 selected.source_cost,
@@ -3974,6 +4125,7 @@ impl EffectWindow {
             | ActivationRestriction::Exhaust
             | ActivationRestriction::PowerUp
             | ActivationRestriction::ExtraGenericMana(_)
+            | ActivationRestriction::TapToPayMana(_)
             | ActivationRestriction::XNonZero => {}
         }
         Ok(())

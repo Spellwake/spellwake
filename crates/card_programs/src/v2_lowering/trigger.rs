@@ -2534,6 +2534,7 @@ struct ExtractedTriggerHeaderConds {
     not_put_by_this_ability: bool,
     dealt_damage_by_source_filter: Option<v2::ObjectFilter>,
     spell_cast_keywords: Vec<v2::KeywordKind>,
+    spell_or_ability_has_x_in_cost: bool,
     remaining: Option<v2::ConditionExpr>,
 }
 
@@ -2848,6 +2849,25 @@ fn extract_trigger_header_conds(
         }
     }
 
+    let all_spell_or_ability_cast = !events.is_empty()
+        && events.iter().all(|ev| {
+            matches!(
+                ev,
+                v2::TriggerEvent::SpellCast { .. } | v2::TriggerEvent::AbilityActivated { .. }
+            )
+        });
+    let mut spell_or_ability_has_x_in_cost = false;
+    if all_spell_or_ability_cast {
+        let (hit_x, next_rem) = extract_conjunct(rem, &|c| {
+            matches!(
+                c,
+                v2::ConditionExpr::Flag(v2::ConditionFlag::SpellOrAbilityHasXInCost)
+            )
+        });
+        spell_or_ability_has_x_in_cost = hit_x.is_some();
+        rem = next_rem;
+    }
+
     let all_leaves_battlefield = !events.is_empty()
         && events.iter().all(|ev| {
             matches!(
@@ -2924,6 +2944,7 @@ fn extract_trigger_header_conds(
         not_put_by_this_ability,
         dealt_damage_by_source_filter,
         spell_cast_keywords,
+        spell_or_ability_has_x_in_cost,
         remaining: rem,
     }
 }
@@ -2955,7 +2976,7 @@ fn lower_single_trigger_event(
             spell,
             from_outside_hand,
         } => {
-            let spec = lower_spell_cast_event(
+            let mut spec = lower_spell_cast_event(
                 *caster,
                 spell.as_ref(),
                 *from_outside_hand,
@@ -2964,6 +2985,11 @@ fn lower_single_trigger_event(
                 is_attachment,
                 ctx,
             )?;
+            if extracted.spell_or_ability_has_x_in_cost
+                && let EngineTriggerEvent::SpellCast { ref mut filter, .. } = spec.event
+            {
+                filter.object = filter.object.with_flags(ObjectFilterFlags::HAS_X_IN_COST);
+            }
             Ok((vec![spec], TriggerGrouping::EachOccurrence))
         }
         v2::TriggerEvent::SpellCopied { caster, spell } => {
@@ -3363,6 +3389,8 @@ fn lower_single_trigger_event(
             }
             let kind = if extracted.ability_mana_only {
                 ActivatedAbilityKindFilter::ManaAbility
+            } else if extracted.spell_or_ability_has_x_in_cost {
+                ActivatedAbilityKindFilter::HasXInCost
             } else {
                 ActivatedAbilityKindFilter::Any
             };

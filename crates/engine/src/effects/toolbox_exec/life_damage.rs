@@ -1871,6 +1871,16 @@ impl EffectWindow {
                     .or_insert_with(|| 0.into());
                 *value = value.plus(&1.into());
             }
+            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalLoyaltyActivationForSource) => {
+                if let Some(source_id) = self.entry_source_object(Some(entry)) {
+                    let value = self
+                        .characteristics
+                        .extra_loyalty_activations_for_object
+                        .entry(source_id)
+                        .or_insert_with(|| 0.into());
+                    *value = value.plus(&1.into());
+                }
+            }
             PlayerMutation::TurnFlow(TurnFlowOp::ControlPlayerTurn {
                 controller: ctrl_sel,
                 scope,
@@ -2119,6 +2129,24 @@ impl EffectWindow {
                             }
                         }
                     },
+                }
+            }
+            PlayerMutation::KeywordAction(PlayerKeywordAction::DoubleTriggerSpellX) => {
+                let trigger_objects: Vec<ObjectId> = self
+                    .execution_bindings(entry.id())
+                    .and_then(|b| b.trigger.as_ref())
+                    .map(|t| {
+                        t.causes
+                            .members()
+                            .iter()
+                            .filter_map(|cause| cause.subject_object_id())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                for obj_id in trigger_objects {
+                    if self.window.double_spell_chosen_x(obj_id) {
+                        break;
+                    }
                 }
             }
             PlayerMutation::KeywordAction(PlayerKeywordAction::Proliferate) => {

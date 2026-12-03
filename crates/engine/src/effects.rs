@@ -4806,6 +4806,9 @@ impl EffectWindow {
         next.characteristics.loyalty_used.clear();
         next.characteristics.loyalty_activators.clear();
         next.characteristics.extra_loyalty_activations.clear();
+        next.characteristics
+            .extra_loyalty_activations_for_object
+            .clear();
         next.characteristics.extra_loyalty_used.clear();
         next.cards_drawn_this_turn.clear();
         next.encore_attack_targets.clear();
