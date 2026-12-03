@@ -1112,7 +1112,7 @@ impl EffectWindow {
                     && active.resolved_players.contains(&caster)
                     && (matches!(
                         active.rule,
-                        crate::program::TemporaryRuleKind::CantPlayLands { .. }
+                        crate::program::TemporaryRuleKind::CantPlayLands { filter: None, .. }
                     ) || (matches!(
                         active.rule,
                         crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
@@ -1120,7 +1120,8 @@ impl EffectWindow {
                             ..
                         }
                     ) && matches!(card.zone(), ObjectZone::Hand(_))))
-            });
+            }) || self
+                .land_play_prohibited_by_temp_rule(evaluated, card_id, caster);
             if cant_play {
                 return Ok(false);
             }

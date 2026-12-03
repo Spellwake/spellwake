@@ -11221,6 +11221,7 @@ fn lower_rule_restriction_into_program(
                             selector: Box::new(sel.clone()),
                             auras_only: spec.auras_only,
                             colors: spec.colors,
+                            spells_only: false,
                         },
                     },
                     cond.clone(),
@@ -18279,6 +18280,7 @@ fn lower_temp_next_spell_modifier(
                         controller_only: true,
                         next_only: true,
                         target_spell: false,
+                        spells_only: false,
                     },
                     duration,
                 ),
@@ -18660,6 +18662,7 @@ fn lower_temp_rule_restriction(
                         controller_only,
                         next_only: false,
                         target_spell: false,
+                        spells_only: false,
                     },
                     duration,
                 ),
@@ -18939,6 +18942,7 @@ fn lower_temp_rule_restriction(
                         controller_only,
                         next_only: false,
                         target_spell: false,
+                        spells_only: false,
                     },
                     duration,
                 ),
@@ -19011,6 +19015,7 @@ fn lower_temp_rule_restriction(
                                 selector: Box::new(sel.clone()),
                                 auras_only: spec.auras_only,
                                 colors: spec.colors,
+                                spells_only: false,
                             },
                         }),
                         duration.clone(),
@@ -19253,7 +19258,10 @@ fn lower_temp_player_restriction(
                 rule: StaticModifierRule::ConvertUnspentMana(mt),
             })
         }
-        v2::PlayerRestrictionKind::CantPlayLands => TemporaryRuleKind::CantPlayLands { players },
+        v2::PlayerRestrictionKind::CantPlayLands => TemporaryRuleKind::CantPlayLands {
+            players,
+            filter: None,
+        },
         v2::PlayerRestrictionKind::CantActivateLoyaltyAbilities => {
             TemporaryRuleKind::TemporaryPlayerRestriction {
                 players,

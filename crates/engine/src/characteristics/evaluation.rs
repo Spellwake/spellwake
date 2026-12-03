@@ -360,6 +360,7 @@ pub(crate) fn evaluate(
             cannot_be_targeted_by_auras: false,
             cannot_be_targeted_by_colors: crate::program::ColorMask::EMPTY,
             cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask::EMPTY,
+            cannot_be_targeted_by_players: BTreeSet::new(),
             cannot_be_targeted_by_spells: false,
             cannot_be_targeted_by_activated_abilities: false,
             cannot_be_targeted_by_non_colors: Vec::new(),
@@ -1131,6 +1132,7 @@ pub(crate) fn evaluate(
             CantBeTargetedBy {
                 auras_only: bool,
                 colors: crate::program::ColorMask,
+                spells_only: bool,
             },
             CantBeTargetedByExtended {
                 source_id: ObjectId,
@@ -1178,11 +1180,13 @@ pub(crate) fn evaluate(
                     selector: sel,
                     auras_only,
                     colors,
+                    spells_only,
                 } => (
                     sel.as_ref(),
                     RestrictionFlag::CantBeTargetedBy {
                         auras_only: *auras_only,
                         colors: *colors,
+                        spells_only: *spells_only,
                     },
                 ),
                 StaticRestriction::CantBeTargetedByExtended {
@@ -1244,9 +1248,15 @@ pub(crate) fn evaluate(
                     RestrictionFlag::ActivateAsHaste => RestrictionFlag::ActivateAsHaste,
                     RestrictionFlag::CannotBeSacrificed => RestrictionFlag::CannotBeSacrificed,
                     RestrictionFlag::CannotBeUntapped => RestrictionFlag::CannotBeUntapped,
-                    RestrictionFlag::CantBeTargetedBy { auras_only, colors } => {
-                        RestrictionFlag::CantBeTargetedBy { auras_only, colors }
-                    }
+                    RestrictionFlag::CantBeTargetedBy {
+                        auras_only,
+                        colors,
+                        spells_only,
+                    } => RestrictionFlag::CantBeTargetedBy {
+                        auras_only,
+                        colors,
+                        spells_only,
+                    },
                     RestrictionFlag::CantBeTargetedByExtended {
                         source_id,
                         any_spell,
@@ -1344,12 +1354,21 @@ pub(crate) fn evaluate(
                     RestrictionFlag::CannotBeUntapped => {
                         target.cannot_be_untapped = true;
                     }
-                    RestrictionFlag::CantBeTargetedBy { auras_only, colors } => {
+                    RestrictionFlag::CantBeTargetedBy {
+                        auras_only,
+                        colors,
+                        spells_only,
+                    } => {
                         if auras_only {
                             target.cannot_be_targeted_by_auras = true;
                         }
-                        target.cannot_be_targeted_by_colors =
-                            target.cannot_be_targeted_by_colors.union(colors);
+                        if spells_only {
+                            target.cannot_be_targeted_by_spells_of_colors =
+                                target.cannot_be_targeted_by_spells_of_colors.union(colors);
+                        } else {
+                            target.cannot_be_targeted_by_colors =
+                                target.cannot_be_targeted_by_colors.union(colors);
+                        }
                     }
                     RestrictionFlag::CantBeTargetedByExtended {
                         source_id,
@@ -4828,6 +4847,11 @@ fn apply_part(
             object.cannot_be_targeted_by_spells_of_colors =
                 object.cannot_be_targeted_by_spells_of_colors.union(*colors);
         }
+        ResolvedPart::CannotBeTargetedByPlayers(players) => {
+            object
+                .cannot_be_targeted_by_players
+                .extend(players.iter().copied());
+        }
         ResolvedPart::GrantRestriction(restriction) => {
             object.granted_restrictions.push((**restriction).clone());
         }
@@ -4930,6 +4954,7 @@ fn apply_part(
             }
             object.doesnt_untap_during_untap_step |= change.doesnt_untap;
             object.cant_phase_out |= change.cant_phase_out;
+            object.cannot_be_sacrificed |= change.cannot_be_sacrificed;
             if let Some(cap) = change.grant_max_attackers_at_self {
                 object.abilities.combat_limits.max_attackers_at_self =
                     crate::program::CombatDeclarationLimits::merge_min(

@@ -1296,6 +1296,8 @@ pub(crate) struct ActiveTemporaryRule {
     pub(crate) second_target: Option<TargetRef>,
     pub(crate) consumed: bool,
     pub(crate) spell_cast_baselines: BTreeMap<SeatId, u16>,
+    /// Card name chosen during resolution of the spell/ability that installed this temporary rule (CR 400.7).
+    pub(crate) chosen_card_name: Option<String>,
 }
 
 /// Resolution facts captured when `Instruction::EmitReflexiveTrigger` fires so the resulting
@@ -3287,6 +3289,92 @@ impl EffectWindow {
             .and_then(|table| table.get(index).cloned())
     }
 
+    /// True if an active temporary rule matches `target` under `filter`, honoring
+    /// `active.chosen_card_name` for `ObjectFilterFlags::MATCHES_CHOSEN_NAME` even after
+    /// the installing spell leaves the stack (CR 400.7).
+    pub(super) fn matches_temp_rule_filter(
+        &self,
+        active: &ActiveTemporaryRule,
+        mut filter: crate::program::ObjectFilter,
+        target: &crate::characteristics::ObjectCharacteristics,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        let clause_matches = |c: &mut crate::program::ObjectClause| -> bool {
+            if c.flags
+                .contains(crate::program::ObjectFilterFlags::MATCHES_CHOSEN_NAME)
+                && let Some(chosen) = active.chosen_card_name.as_deref()
+            {
+                let name_ok = spellwake_contracts::names::EnglishCardName::new(chosen.to_owned())
+                    .ok()
+                    .is_some_and(|card_name| {
+                        self.name_rules.has_name(&target.current_names, &card_name)
+                    })
+                    || target
+                        .current_names
+                        .iter()
+                        .any(|name| name.as_str() == chosen);
+                if !name_ok {
+                    return false;
+                }
+                c.flags = c
+                    .flags
+                    .without(crate::program::ObjectFilterFlags::MATCHES_CHOSEN_NAME);
+            }
+            true
+        };
+        let ok = match &mut filter {
+            crate::program::ObjectFilter::Clause(c) => clause_matches(c),
+            crate::program::ObjectFilter::Either(a, b) => {
+                let a_ok = clause_matches(a);
+                let b_ok = clause_matches(b);
+                a_ok || b_ok
+            }
+            crate::program::ObjectFilter::AnyOf { clauses, len } => {
+                let mut any_ok = false;
+                for c in clauses.iter_mut().take(usize::from(*len).min(4)) {
+                    if clause_matches(c) {
+                        any_ok = true;
+                    }
+                }
+                any_ok
+            }
+        };
+        if !ok {
+            return false;
+        }
+        self.matches_object_filter(
+            filter,
+            target,
+            active.controller,
+            active.source_object,
+            &BTreeSet::new(),
+            evaluated,
+        )
+    }
+
+    /// True if an active filtered `CantPlayLands` temporary rule prohibits `actor` from playing `land`.
+    pub(super) fn land_play_prohibited_by_temp_rule(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        land: ObjectId,
+        actor: SeatId,
+    ) -> bool {
+        let Some(target) = evaluated.get(land) else {
+            return false;
+        };
+        self.temporary_rules.iter().any(|active| {
+            if active.consumed || !active.resolved_players.contains(&actor) {
+                return false;
+            }
+            match &active.rule {
+                crate::program::TemporaryRuleKind::CantPlayLands {
+                    filter: Some(f), ..
+                } => self.matches_temp_rule_filter(active, *f, target, evaluated),
+                _ => false,
+            }
+        })
+    }
+
     /// True if `names` matches the card name chosen during resolution or as `source` entered.
     pub(super) fn object_matches_chosen_name(
         &self,
@@ -3402,11 +3490,22 @@ impl EffectWindow {
                 filter,
                 controller_only,
                 next_only,
+                spells_only,
                 ..
             } = &active.rule
             else {
                 return false;
             };
+            if *spells_only
+                && !countering.is_some_and(|c| {
+                    matches!(
+                        c.kind(),
+                        StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
+                    )
+                })
+            {
+                return false;
+            }
             if !colors.is_empty()
                 && !counter_colors
                     .as_ref()
@@ -6698,11 +6797,8 @@ impl EffectWindow {
             if active.consumed {
                 return false;
             }
-            if matches!(
-                active.rule,
-                crate::program::TemporaryRuleKind::CantPlayLands { .. }
-            ) {
-                return active.resolved_players.contains(&actor);
+            if let crate::program::TemporaryRuleKind::CantPlayLands { filter, .. } = &active.rule {
+                return filter.is_none() && active.resolved_players.contains(&actor);
             }
             let Some(ab) = self.active_temporary_static(active, &current) else {
                 return false;
@@ -7918,7 +8014,9 @@ impl EffectWindow {
         let mut pre = self.clone();
         if destination == crate::program::PublicZoneDestination::Battlefield {
             let evaluated_before = pre.evaluated_characteristics()?;
-            if pre.entry_prohibited_by_static(&evaluated_before, land, actor) {
+            if pre.entry_prohibited_by_static(&evaluated_before, land, actor)
+                || pre.land_play_prohibited_by_temp_rule(&evaluated_before, land, actor)
+            {
                 return Err(EffectError::CastingFromZoneProhibited);
             }
             let land_face = if use_modal_back_land {
@@ -8457,6 +8555,12 @@ impl EffectWindow {
             && !self.graveyard_land_play_permitted(land, actor)?
         {
             return Err(EffectError::NotOwnHand);
+        }
+        if self
+            .evaluated_characteristics()
+            .is_ok_and(|eval| self.land_play_prohibited_by_temp_rule(&eval, land, actor))
+        {
+            return Err(EffectError::CastingFromZoneProhibited);
         }
         if source.zone() == ObjectZone::Hand(actor)
             && self.temporary_rules.iter().any(|active| {

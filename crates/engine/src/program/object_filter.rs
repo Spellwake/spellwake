@@ -1398,6 +1398,14 @@ impl ObjectFilterFlags {
     }
 
     #[must_use]
+    pub const fn without(self, other: Self) -> Self {
+        Self {
+            lo: self.lo & !other.lo,
+            hi: self.hi & !other.hi,
+        }
+    }
+
+    #[must_use]
     pub const fn union(self, other: Self) -> Self {
         Self {
             lo: self.lo | other.lo,

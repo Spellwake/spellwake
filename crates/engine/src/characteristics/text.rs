@@ -329,6 +329,7 @@ fn parts(change: CreatureTypeTextChange, value: &mut ResolvedPartsSpec) {
             | ResolvedPartSpec::DynamicProtection(_)
             | ResolvedPartSpec::CannotBeTargetedByColors(_)
             | ResolvedPartSpec::CannotBeTargetedBySpellsOfColors(_)
+            | ResolvedPartSpec::CannotBeTargetedByOpponents
             | ResolvedPartSpec::MustBlockSubject(_)
             | ResolvedPartSpec::SetPT(_)
             | ResolvedPartSpec::ModifyPT(_)

@@ -232,6 +232,7 @@ impl EffectWindow {
                         second_target: second_bound_target,
                         consumed: false,
                         spell_cast_baselines: BTreeMap::new(),
+                        chosen_card_name: None,
                     });
                 }
             }

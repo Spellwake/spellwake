@@ -1228,7 +1228,6 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
     match rule {
         TemporaryRuleKind::PlayerCantGainLife { players }
         | TemporaryRuleKind::TemporaryPlayerRestriction { players, .. }
-        | TemporaryRuleKind::CantPlayLands { players }
         | TemporaryRuleKind::CantActivateAbilities { players, .. }
         | TemporaryRuleKind::PlayerGrantKeyword { players, .. }
         | TemporaryRuleKind::CastMaxMoreSpellsThisTurn { players, .. } => {
@@ -1239,7 +1238,8 @@ fn collect_temporary_rule_bindings(rule: &super::TemporaryRuleKind, out: &mut BT
         }
         TemporaryRuleKind::CantCastSpells {
             players, filter, ..
-        } => {
+        }
+        | TemporaryRuleKind::CantPlayLands { players, filter } => {
             collect_affected_players_bindings(players, out);
             if let Some(f) = filter {
                 collect_object_filter_bindings(f, out);

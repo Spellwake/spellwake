@@ -1047,11 +1047,24 @@ impl EffectWindow {
                 })
                 .map(|object| object.object)
                 .collect::<Vec<_>>();
-            let locked_phased: BTreeSet<ObjectId> = next
+            let mut locked_phased: BTreeSet<ObjectId> = next
                 .phased_out_until_source_leaves
                 .values()
                 .flat_map(|entries| entries.iter().map(|(id, _)| *id))
                 .collect();
+            for active in &next.temporary_rules {
+                if !active.consumed
+                    && matches!(
+                        active.rule,
+                        crate::program::TemporaryRuleKind::TemporaryPlayerRestriction {
+                            kind: crate::program::TempPlayerRestrictionKind::CantPhaseIn,
+                            ..
+                        }
+                    )
+                {
+                    locked_phased.extend(active.resolved_objects.iter().copied());
+                }
+            }
             let allow_phase_in = !before_phasing
                 .view()
                 .evaluated

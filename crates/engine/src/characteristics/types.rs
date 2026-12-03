@@ -812,6 +812,8 @@ pub struct AbilityChange {
     pub doesnt_untap: bool,
     /// This permanent can't phase out while this effect lasts (e.g. Spatial Binding, Ertai's Familiar).
     pub cant_phase_out: bool,
+    /// This permanent can't be sacrificed while this effect lasts (e.g. Slicer, Hired Muscle).
+    pub cannot_be_sacrificed: bool,
     /// Separate instances of the triggered ability, each with its own stack entry.
     pub granted_exalted: u16,
     /// Grants the static ability that this creature cannot be blocked.
@@ -1176,6 +1178,8 @@ pub enum ResolvedPart {
     CannotBeTargetedByColors(crate::program::ColorMask),
     /// Layer 6 targeting restriction preventing spells (but not abilities) of the specified colors from targeting this permanent.
     CannotBeTargetedBySpellsOfColors(crate::program::ColorMask),
+    /// Layer 6 targeting restriction preventing spells or abilities controlled by any of these players from targeting this permanent.
+    CannotBeTargetedByPlayers(BTreeSet<SeatId>),
     /// Layer 6 effect granting a static restriction to this permanent.
     GrantRestriction(Box<StaticRestriction>),
     /// Layer 6 effect granting a static continuous ability to this permanent (CR 613.1f).
@@ -1213,6 +1217,7 @@ impl ResolvedPart {
             | Self::CombatDeclarationTax(_)
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
+            | Self::CannotBeTargetedByPlayers(_)
             | Self::GrantRestriction(_)
             | Self::GrantStatic(_)
             | Self::GrantZoneReplacement(_)
@@ -1297,6 +1302,8 @@ pub enum ResolvedPartSpec {
     CannotBeTargetedByColors(crate::program::ColorMask),
     /// Layer 6 targeting restriction preventing spells (but not abilities) of `ColorMask` from targeting affected permanents.
     CannotBeTargetedBySpellsOfColors(crate::program::ColorMask),
+    /// Layer 6 targeting restriction preventing spells or abilities controlled by the resolving controller's opponents from targeting affected permanents (e.g. Vines of Vastwood).
+    CannotBeTargetedByOpponents,
     /// Materializes `BlockingRestriction::MustBlockObject(id)` for a subject resolved during resolution (e.g. CreatedTokens).
     MustBlockSubject(crate::program::MoveSubjectRef),
     /// Layer 6 effect inheriting abilities from donor object(s) resolved at execution time
@@ -1348,6 +1355,7 @@ impl ResolvedPartSpec {
             | Self::DynamicProtection(_)
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
+            | Self::CannotBeTargetedByOpponents
             | Self::MustBlockSubject(_)
             | Self::InheritAbilitiesFrom { .. } => CharacteristicBucket::Abilities,
             Self::SetPT(_) | Self::SetPTExpr { .. } | Self::SetPower(_) | Self::SetToughness(_) => {
@@ -2645,6 +2653,9 @@ impl ResolvedPartsSpec {
                     ResolvedPartSpec::CannotBeTargetedBySpellsOfColors(mask) => {
                         ResolvedPart::CannotBeTargetedBySpellsOfColors(*mask)
                     }
+                    ResolvedPartSpec::CannotBeTargetedByOpponents => {
+                        ResolvedPart::CannotBeTargetedByPlayers(opponents.iter().copied().collect())
+                    }
                     ResolvedPartSpec::MustBlockSubject(_) => {
                         let target_id = subject_object
                             .ok_or(CharacteristicInvariantError::NoEligibleComponent)?;
@@ -3524,6 +3535,8 @@ pub struct ObjectCharacteristics {
     pub cannot_be_targeted_by_colors: crate::program::ColorMask,
     /// Active restriction prevents spells (but not abilities) of any color in this mask from targeting this permanent.
     pub cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask,
+    /// Active restriction prevents spells or abilities controlled by any of these players from targeting this permanent.
+    pub cannot_be_targeted_by_players: BTreeSet<SeatId>,
     /// Active restriction prevents any spell from targeting this permanent (Spectral Shield, Anti-Magic Aura).
     pub cannot_be_targeted_by_spells: bool,
     /// Active restriction prevents any activated ability from targeting this permanent (Peace Talks).

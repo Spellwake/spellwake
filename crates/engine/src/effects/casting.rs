@@ -1267,14 +1267,7 @@ impl EffectWindow {
                 }
                 return match filter {
                     None => true,
-                    Some(f) => self.matches_object_filter(
-                        *f,
-                        current_spell,
-                        active.controller,
-                        active.source_object,
-                        &BTreeSet::new(),
-                        &current,
-                    ),
+                    Some(f) => self.matches_temp_rule_filter(active, *f, current_spell, &current),
                 };
             }
             let Some(crate::characteristics::StaticContinuousAbility::Restriction {
