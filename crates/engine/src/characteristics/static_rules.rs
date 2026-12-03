@@ -1442,6 +1442,8 @@ pub enum TriggerMultiplierEvent {
     },
     /// A room ability of a dungeon you own triggers (CR 309.4c; Hama Pashar, Dungeon Delver).
     DungeonRoom,
+    /// A player drawing a card causes a triggered ability to trigger (CR 603.2d; Krang, the All-Powerful).
+    PlayerDraw,
     /// Disjunction of multiplier cause events (Gandalf the White: enters OR leaves).
     AnyOf(Vec<TriggerMultiplierEvent>),
 }
@@ -1449,7 +1451,7 @@ pub enum TriggerMultiplierEvent {
 impl TriggerMultiplierEvent {
     pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
         match self {
-            Self::Any | Self::DealsDamage { .. } | Self::DungeonRoom => {}
+            Self::Any | Self::DealsDamage { .. } | Self::DungeonRoom | Self::PlayerDraw => {}
             Self::Enters(f) | Self::Dies(f) | Self::LeavesBattlefield(f) | Self::Attacks(f) => {
                 f.rewrite_creature_type(from, to)
             }
@@ -1467,7 +1469,7 @@ impl TriggerMultiplierEvent {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), CharacteristicDefinitionError> {
         match self {
-            Self::Any | Self::DealsDamage { .. } | Self::DungeonRoom => Ok(()),
+            Self::Any | Self::DealsDamage { .. } | Self::DungeonRoom | Self::PlayerDraw => Ok(()),
             Self::Enters(f) | Self::Dies(f) | Self::LeavesBattlefield(f) | Self::Attacks(f) => f
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType),
