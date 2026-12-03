@@ -8011,7 +8011,15 @@ fn lower_temp_grant_ability(
         parts.push(ResolvedPartSpec::GrantTrigger(Box::new(trig)));
     }
     for zr in granted.zone_replacements {
-        parts.push(ResolvedPartSpec::GrantZoneReplacement(Box::new(zr)));
+        let extra = granted
+            .zone_replacement_extras
+            .get(&zr.id)
+            .cloned()
+            .map(Box::new);
+        parts.push(ResolvedPartSpec::GrantZoneReplacement {
+            ability: Box::new(zr),
+            extra,
+        });
     }
     for mut act in granted.activated {
         act.id = ActivatedAbilityId(0);
@@ -9693,7 +9701,15 @@ fn lower_granted_face_into_selector(
         parts.push(StaticPart::GrantMana(Box::new(mana_ab.output)));
     }
     for zr in granted.zone_replacements {
-        parts.push(StaticPart::GrantZoneReplacement(Box::new(zr)));
+        let extra = granted
+            .zone_replacement_extras
+            .get(&zr.id)
+            .cloned()
+            .map(Box::new);
+        parts.push(StaticPart::GrantZoneReplacement {
+            ability: Box::new(zr),
+            extra,
+        });
     }
     for st in granted.statics {
         match st {

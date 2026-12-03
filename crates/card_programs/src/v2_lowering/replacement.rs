@@ -9546,8 +9546,13 @@ fn try_lower_zone_replacement(
     };
 
     let first = &inner_effects[0];
+    let self_is_replaced = matches!(subject_ir, v2::SubjectRef::SelfObject);
     let matches_replaced = |s: &v2::SubjectRef| {
-        matches!(s, v2::SubjectRef::SelfObject) || is_replaced_event_anaphora(s)
+        if matches!(s, v2::SubjectRef::SelfObject) {
+            self_is_replaced
+        } else {
+            is_replaced_event_anaphora(s)
+        }
     };
     let (replace_with, exile_counters, library_placement) = match first {
         v2::Effect::ZoneOp {
@@ -9658,6 +9663,20 @@ fn try_lower_zone_replacement(
         (v2::TriggerEvent::ForcedDiscard { .. }, v2::SubjectRef::SelfObject) => {
             ZoneReplacementSubject::SourceSelfDiscardByOpponent
         }
+        (
+            v2::TriggerEvent::ForcedDiscard {
+                player: v2::PlayerRef::You,
+                ..
+            },
+            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
+        ) if {
+            let mut stripped = f.clone();
+            stripped.any_card = false;
+            stripped.is_empty()
+        } =>
+        {
+            ZoneReplacementSubject::ControllerDiscardByOpponent
+        }
         (_, v2::SubjectRef::SelfObject) => ZoneReplacementSubject::SourceSelf,
         (_, v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) => {
             if f.is_empty() {
@@ -9717,14 +9736,27 @@ fn try_lower_zone_replacement(
             "v2:zone-replacement-nonpermanent-scope",
         ));
     }
-    if actions == ZoneActionPredicate::Any && choice != ZoneReplacementChoice::Mandatory {
+    let optional_self_library_any = actions == ZoneActionPredicate::Any
+        && choice == ZoneReplacementChoice::OptionalAffectedPlayer
+        && z_subject == ZoneReplacementSubject::SourceSelf
+        && orig_dest == PublicZoneDestination::Graveyard
+        && replace_with == PublicZoneDestination::Library;
+    if actions == ZoneActionPredicate::Any
+        && choice != ZoneReplacementChoice::Mandatory
+        && !optional_self_library_any
+    {
         return Err(LoweringError::Unsupported(
             "v2:zone-replacement-optional-any-action",
         ));
     }
+    let optional_discard_to_library = choice == ZoneReplacementChoice::OptionalAffectedPlayer
+        && orig_dest == PublicZoneDestination::Graveyard
+        && actions == ZoneActionPredicate::OneOf(BTreeSet::from([ZoneActionKind::EffectDiscard]));
     if replace_with == PublicZoneDestination::Library
         && !(orig_dest == PublicZoneDestination::Graveyard
-            && choice == ZoneReplacementChoice::Mandatory)
+            && (choice == ZoneReplacementChoice::Mandatory
+                || optional_discard_to_library
+                || optional_self_library_any))
     {
         return Err(LoweringError::Unsupported(
             "v2:zone-replacement-library-scope",

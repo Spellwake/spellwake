@@ -767,7 +767,15 @@ pub(crate) fn lower_object_mutation(
                 parts.push(ResolvedPartSpec::GrantMana(Box::new(mana.output)));
             }
             for zr in granted.zone_replacements {
-                parts.push(ResolvedPartSpec::GrantZoneReplacement(Box::new(zr)));
+                let extra = granted
+                    .zone_replacement_extras
+                    .get(&zr.id)
+                    .cloned()
+                    .map(Box::new);
+                parts.push(ResolvedPartSpec::GrantZoneReplacement {
+                    ability: Box::new(zr),
+                    extra,
+                });
             }
             let is_non_bf_query = matches!(
                 &query,

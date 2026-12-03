@@ -6619,6 +6619,7 @@ pub(crate) fn apply_granted_static_to_object(
 pub(crate) fn apply_granted_zone_replacement_to_object(
     object: &mut ObjectCharacteristics,
     replacement: &crate::program::ZoneReplacementAbility,
+    extra: Option<&crate::program::ZoneReplacementExtra>,
 ) -> crate::program::ZoneReplacementAbilityId {
     let seq = u64::try_from(object.printed_text.zone_replacements.len())
         .unwrap_or(u64::MAX - 1)
@@ -6628,6 +6629,12 @@ pub(crate) fn apply_granted_zone_replacement_to_object(
     let mut granted = replacement.clone();
     granted.id = gid;
     object.printed_text.zone_replacements.push(granted);
+    if let Some(extra) = extra {
+        object
+            .printed_text
+            .zone_replacement_extras
+            .insert(gid, extra.clone());
+    }
     object.abilities.zone_replacements.push(gid);
     gid
 }

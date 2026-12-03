@@ -138,6 +138,8 @@ pub enum ZoneReplacementSubject {
     },
     /// The source card itself when an opponent's spell or ability causes its owner to discard it (Loxodon Smiter).
     SourceSelfDiscardByOpponent,
+    /// Any card discarded by the replacement source's controller when caused by an opponent's spell or ability (Nephalia Academy).
+    ControllerDiscardByOpponent,
     /// The source card itself entering the battlefield when it wasn't cast or no mana was spent to cast it (CR 614.1c, CR 614.12, Primeval Spawn).
     SourceSelfNotCastOrNoManaSpent,
     /// Creatures dealt damage by the replacement source earlier this turn (CR 614.6).
@@ -238,7 +240,11 @@ pub(super) fn validate_ability(
                 | PublicZoneDestination::Library
                 | PublicZoneDestination::Hand
         )
-        && ability.choice == ZoneReplacementChoice::Mandatory
+        && (ability.choice == ZoneReplacementChoice::Mandatory
+            || (ability.choice == ZoneReplacementChoice::OptionalAffectedPlayer
+                && ability.actions == ZoneActionPredicate::Any
+                && ability.subject == ZoneReplacementSubject::SourceSelf
+                && ability.replace_with == PublicZoneDestination::Library))
     {
         return Ok(());
     }

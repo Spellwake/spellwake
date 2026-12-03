@@ -1191,7 +1191,10 @@ pub enum ResolvedPart {
     /// Layer 6 effect granting a static continuous ability to this permanent (CR 613.1f).
     GrantStatic(Box<StaticContinuousAbility>),
     /// Layer 6 effect granting a zone-change replacement ability to this permanent (CR 613.1f).
-    GrantZoneReplacement(Box<crate::program::ZoneReplacementAbility>),
+    GrantZoneReplacement {
+        ability: Box<crate::program::ZoneReplacementAbility>,
+        extra: Option<Box<crate::program::ZoneReplacementExtra>>,
+    },
     /// CR 702.16n: Protection granted by the source Aura `ObjectId` does not detach that Aura.
     RetainSourceAttachmentOnProtection(ObjectId),
     /// Multiple Layer 6 ability parts bundled by characteristic evaluation for a single effect.
@@ -1226,7 +1229,7 @@ impl ResolvedPart {
             | Self::CannotBeTargetedByPlayers(_)
             | Self::GrantRestriction(_)
             | Self::GrantStatic(_)
-            | Self::GrantZoneReplacement(_)
+            | Self::GrantZoneReplacement { .. }
             | Self::RetainSourceAttachmentOnProtection(_)
             | Self::CompoundAbilities(_) => CharacteristicBucket::Abilities,
             Self::SetPT(_) | Self::SetPower(_) | Self::SetToughness(_) => {
@@ -1301,7 +1304,10 @@ pub enum ResolvedPartSpec {
     /// Layer 6 effect granting a static continuous ability to affected permanents (CR 613.1f).
     GrantStatic(Box<StaticContinuousAbility>),
     /// Layer 6 effect granting a zone-change replacement ability to affected permanents (CR 613.1f).
-    GrantZoneReplacement(Box<crate::program::ZoneReplacementAbility>),
+    GrantZoneReplacement {
+        ability: Box<crate::program::ZoneReplacementAbility>,
+        extra: Option<Box<crate::program::ZoneReplacementExtra>>,
+    },
     /// Layer 6 dynamic protection resolved at effect resolution time (CR 702.16, 613.1f).
     DynamicProtection(DynamicProtectionKind),
     /// Layer 6 targeting restriction preventing spells/abilities of `ColorMask` from targeting affected permanents.
@@ -1357,7 +1363,7 @@ impl ResolvedPartSpec {
             | Self::CannotAttackResolvingPlayer(_)
             | Self::CombatDeclarationTax(_)
             | Self::GrantStatic(_)
-            | Self::GrantZoneReplacement(_)
+            | Self::GrantZoneReplacement { .. }
             | Self::DynamicProtection(_)
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
@@ -2030,7 +2036,10 @@ pub enum StaticPart {
     /// Layer 6 effect granting a static continuous ability to affected permanents (CR 613.1f).
     GrantStatic(Box<StaticContinuousAbility>),
     /// Layer 6 effect granting a zone-change replacement ability to affected permanents (CR 613.1f).
-    GrantZoneReplacement(Box<crate::program::ZoneReplacementAbility>),
+    GrantZoneReplacement {
+        ability: Box<crate::program::ZoneReplacementAbility>,
+        extra: Option<Box<crate::program::ZoneReplacementExtra>>,
+    },
     /// Set each recipient’s base power and toughness to its own mana value.
     SetPTToOwnManaValue,
     SetPT(NumericPair),
@@ -2076,7 +2085,7 @@ impl StaticPart {
             | Self::CombatDeclarationTax(_)
             | Self::GrantRestriction(_)
             | Self::GrantStatic(_)
-            | Self::GrantZoneReplacement(_) => CharacteristicBucket::Abilities,
+            | Self::GrantZoneReplacement { .. } => CharacteristicBucket::Abilities,
             Self::SetPT(_)
             | Self::SetPower(_)
             | Self::SetToughness(_)
@@ -2379,7 +2388,10 @@ impl ResolvedPartsSpec {
             if let ResolvedPartSpec::GrantStatic(ability) = part {
                 super::world_eval::validate_granted_static_ability(ability, vocabulary)?;
             }
-            if let ResolvedPartSpec::GrantZoneReplacement(replacement) = part
+            if let ResolvedPartSpec::GrantZoneReplacement {
+                ability: replacement,
+                ..
+            } = part
                 && let crate::program::ZoneReplacementSubject::Matching { filter, .. } =
                     &replacement.subject
             {
@@ -2916,8 +2928,11 @@ impl ResolvedPartsSpec {
                     ResolvedPartSpec::GrantStatic(ability) => {
                         ResolvedPart::GrantStatic(ability.clone())
                     }
-                    ResolvedPartSpec::GrantZoneReplacement(replacement) => {
-                        ResolvedPart::GrantZoneReplacement(replacement.clone())
+                    ResolvedPartSpec::GrantZoneReplacement { ability, extra } => {
+                        ResolvedPart::GrantZoneReplacement {
+                            ability: ability.clone(),
+                            extra: extra.clone(),
+                        }
                     }
                     ResolvedPartSpec::ModifyPT(pair) => ResolvedPart::ModifyPT(pair.clone()),
                     ResolvedPartSpec::ModifyPTExpr { power, toughness } => {
