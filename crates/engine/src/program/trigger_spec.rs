@@ -567,6 +567,8 @@ pub enum TriggerEvent {
     Exiled {
         subject: ObjectFilter,
         from_zone: TriggerFromZone,
+        /// When true, only matches exiles caused by a spell or ability controlled by the trigger's controller.
+        by_controller_spell_or_ability: bool,
     },
     /// An object matching `subject` is returned/put into a player's hand from `from_zone`.
     ReturnedToHand {

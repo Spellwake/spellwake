@@ -1551,6 +1551,7 @@ fn extract_self_exile_replacement(rep: &v2::Replacement) -> Option<SelfExileRepl
                     to: None,
                     subject:
                         v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                    ..
                 } => Some(SelfExileReplacementKind::LeavesBattlefield),
                 _ => None,
             }
@@ -1571,6 +1572,7 @@ fn build_exile_replacement_effect(
             exclude_from: None,
             to: None,
             subject,
+            by_controller_spell_or_ability: false,
         },
     };
     let exile_op = v2::Effect::ZoneOp {

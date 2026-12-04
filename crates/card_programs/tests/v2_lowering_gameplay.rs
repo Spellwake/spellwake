@@ -112204,3 +112204,502 @@ fn wave_a52_exterminator_magmarch_copies_and_retargets_to_other_opponent() {
         "Carol's Hexproof Troll Ascetic could not be targeted and must survive"
     );
 }
+
+#[test]
+fn wave_b63_ranar_first_foretell_zero_and_exile_triggers() {
+    let vocab = test_vocab();
+    let ranar = compile_card(
+        &vocab,
+        "Ranar the Ever-Watchful",
+        "Legendary Creature — Spirit Warrior",
+        Some("{2}{W}{U}"),
+        Some(("2", "3")),
+        "Flying, vigilance\nThe first card you foretell each turn costs {0} to foretell.\nWhenever one or more cards are put into exile from your hand or a spell or ability you control exiles one or more permanents from the battlefield, create a 1/1 white Spirit creature token with flying.",
+    );
+    let foretell_a = compile_card(
+        &vocab,
+        "Saw It Coming",
+        "Instant",
+        Some("{1}{U}{U}"),
+        None,
+        "Counter target spell.\nForetell {1}{U}",
+    );
+    let foretell_b = compile_card(
+        &vocab,
+        "Behold the Multiverse",
+        "Instant",
+        Some("{3}{U}"),
+        None,
+        "Scry 2, then draw two cards.\nForetell {1}{U}",
+    );
+    let alice_exile_spell = compile_card(
+        &vocab,
+        "Swords to Plowshares",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Exile target creature. Its controller gains life equal to its power.",
+    );
+    let bob_exile_spell = alice_exile_spell.clone();
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ranar,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: foretell_a,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: foretell_b,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: alice_exile_spell,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bob_exile_spell,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 2),
+            (BOB, ManaType::White, 1),
+        ],
+    );
+
+    let count_alice_tokens = |g: &GameState| -> usize {
+        g.execution()
+            .evaluated_characteristics()
+            .expect("eval")
+            .objects
+            .values()
+            .filter(|o| {
+                o.zone == ObjectZone::Battlefield && o.controller == Some(ALICE) && o.is_token
+            })
+            .count()
+    };
+
+    // 1. First card Alice foretells this turn costs {0} (succeeds with empty ManaPayment)
+    // and triggers Ranar to create a 1/1 white Spirit token with flying.
+    let card2 = object(&game, 2).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::Foretell {
+            source: card2,
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(object(&game, 2).zone(), ObjectZone::Exile);
+    game = resolve_top(&game);
+    assert_eq!(
+        count_alice_tokens(&game),
+        1,
+        "First foretell from Alice's hand must cost {{0}} and trigger Ranar for 1 Spirit token"
+    );
+
+    // 2. Second card Alice foretells the SAME turn must NOT cost {0} (empty payment rejected).
+    let card3 = object(&game, 3).id();
+    let err_second_free = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::Foretell {
+            source: card3,
+            payment: None,
+        },
+    });
+    assert!(
+        err_second_free.is_err(),
+        "Second card foretold in the same turn must still cost {{2}}"
+    );
+
+    // Paying {2} for the second foretell succeeds and triggers Ranar again (2 Spirits total).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::Foretell {
+            source: card3,
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    assert_eq!(object(&game, 3).zone(), ObjectZone::Exile);
+    game = resolve_top(&game);
+    assert_eq!(
+        count_alice_tokens(&game),
+        2,
+        "Second foretell must also trigger Ranar for a 2nd Spirit token"
+    );
+
+    // 3. A spell Alice controls exiles a permanent from the battlefield -> triggers Ranar (3 Spirits).
+    let alice_swords = object(&game, 4).id();
+    let bob_bear1 = object(&game, 5).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: alice_swords,
+            target: Some(TargetRef::Object(bob_bear1)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // resolves Swords to Plowshares -> puts Ranar's trigger on stack
+    game = resolve_top(&game); // resolves Ranar's trigger -> 3rd Spirit
+    assert_eq!(
+        count_alice_tokens(&game),
+        3,
+        "Alice's Swords to Plowshares exiling a permanent must trigger Ranar"
+    );
+
+    // 4. Negative: Bob's spell exiling a permanent from the battlefield must NOT trigger Ranar!
+    game = pass(&game); // Alice passes priority to Bob
+    let bob_swords = object(&game, 7).id();
+    let bob_bear2 = object(&game, 6).id();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: bob_swords,
+            target: Some(TargetRef::Object(bob_bear2)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.execution().window().entries().is_empty(),
+        "Opponent's spell exiling a permanent must NOT trigger Ranar"
+    );
+    assert_eq!(count_alice_tokens(&game), 3);
+}
+
+#[test]
+fn wave_b63_fugitive_codebreaker_disguise_cost_reduction() {
+    let vocab = test_vocab();
+    let codebreaker = compile_card(
+        &vocab,
+        "Fugitive Codebreaker",
+        "Creature — Goblin Rogue",
+        Some("{1}{R}"),
+        Some(("2", "1")),
+        "Prowess, haste\nDisguise {5}{R}. This cost is reduced by {1} for each instant and sorcery card in your graveyard. (You may cast this card face down for {3} as a 2/2 creature with ward {2}. Turn it face up any time for its disguise cost.)\nWhen this creature is turned face up, discard your hand, then draw three cards.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let divination = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: codebreaker,
+            },
+            // 3 instants/sorceries in Alice's graveyard -> {5}{R} reduced by {3} = {2}{R}
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: divination,
+            },
+            // Extra card in hand to be discarded on turn-face-up trigger
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mountain.clone(),
+            },
+            // 3 cards in library to draw
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mountain,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 5), (ALICE, ManaType::Red, 1)],
+    );
+
+    let cb_id = object(&game, 1).id();
+    // Cast face down via Disguise for {3}.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastFaceDown {
+            spell: cb_id,
+            kind: spellwake_engine::face_down::FaceDownKind::Disguise,
+            payment: pay_mana(&[(ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let cb_bf = object(&game, 1).id();
+
+    // Negative: paying only {1}{R} with 3 instants/sorceries in graveyard (cost is {2}{R}) must fail.
+    let err_underpay = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::TurnFaceUp {
+            permanent: cb_bf,
+            ability: 0,
+            payment: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Red, 1)]),
+            selected_objects: Vec::new(),
+        },
+    });
+    assert!(
+        err_underpay.is_err(),
+        "Paying {{1}}{{R}} when Disguise {{5}}{{R}} is reduced by 3 to {{2}}{{R}} must be rejected"
+    );
+
+    // Positive: paying {2}{R} succeeds and triggers discard hand + draw 3!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::TurnFaceUp {
+            permanent: cb_bf,
+            ability: 0,
+            payment: pay_mana(&[(ManaType::Colourless, 2), (ManaType::Red, 1)]),
+            selected_objects: Vec::new(),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Turned-face-up trigger must discard Alice's hand"
+    );
+    assert_eq!(
+        game.execution()
+            .window()
+            .cards()
+            .iter()
+            .filter(|o| o.zone() == ObjectZone::Hand(ALICE))
+            .count(),
+        3,
+        "Turned-face-up trigger must draw 3 cards after discarding hand"
+    );
+}
+
+#[test]
+fn wave_b63_fractured_powerstone_planar_die_roll() {
+    let vocab = test_vocab();
+    let powerstone = compile_card(
+        &vocab,
+        "Fractured Powerstone",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{T}: Add {C}.\n{T}: Roll the planar die. Activate only as a sorcery.",
+    );
+    assert_eq!(
+        powerstone.mana.len(),
+        1,
+        "First ability must be a CR 605 mana ability"
+    );
+    assert_eq!(
+        powerstone.activated.len(),
+        1,
+        "Second ability must be a non-mana activated ability"
+    );
+
+    // 1. Non-Planechase game: sorcery-speed activation resolves cleanly as a no-op (CR 901.9).
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: powerstone.clone(),
+        }],
+        &[],
+    );
+    let ps_id = object(&game, 1).id();
+    let roll_ab = powerstone.activated[0].id;
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: ps_id,
+            ability: roll_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(game.execution().planechase().is_none());
+
+    // 2. Planechase game: activating Fractured Powerstone rolls the planar die and increments rolls_this_turn.
+    let planechase = spellwake_engine::variants::PlanechaseState::new(vec![
+        spellwake_engine::variants::PlaneCard {
+            object_id: ps_id,
+            name: "Bant".to_string(),
+            is_phenomenon: false,
+        },
+        spellwake_engine::variants::PlaneCard {
+            object_id: ps_id,
+            name: "Esper".to_string(),
+            is_phenomenon: false,
+        },
+    ])
+    .expect("planechase");
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "v2-lowering-gameplay".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "v2-lowering-gameplay-v1".into(),
+        "v2-lowering-gameplay".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut seed = GameSeed::with_uniform_life(
+        vec![ALICE, BOB],
+        ALICE,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: powerstone,
+        }],
+        vec![CardId(1)],
+        vec![],
+        20.into(),
+        CombatRules::UnrestrictedFreeForAll,
+        Arc::clone(&vocab),
+        names,
+    );
+    seed.planechase = Some(planechase);
+    let mut pc_game = GameState::initialize_scheduled(
+        GameId(1),
+        context,
+        seed,
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("start planechase")
+    .into_state();
+    assert_eq!(
+        pc_game
+            .execution()
+            .planechase()
+            .expect("pc")
+            .rolls_this_turn(),
+        0
+    );
+    let pc_ps = object(&pc_game, 1).id();
+    pc_game = advance(
+        &pc_game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: pc_ps,
+            ability: roll_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    pc_game = resolve_top(&pc_game);
+    assert_eq!(
+        pc_game
+            .execution()
+            .planechase()
+            .expect("pc")
+            .rolls_this_turn(),
+        1,
+        "Resolving Fractured Powerstone's ability in Planechase must roll the planar die"
+    );
+}

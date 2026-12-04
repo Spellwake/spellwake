@@ -3268,6 +3268,8 @@ pub(crate) fn lower_static_into_program(
                             delta: delta_u8,
                             less: *less,
                             any_players_turn: *any_players_turn,
+                            first_each_turn: false,
+                            set_cost: None,
                         },
                     },
                     None,
@@ -4299,9 +4301,30 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::FirstCardForetellCost(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-first-card-foretell-cost",
-        )),
+        v2::StaticAbility::FirstCardForetellCost(cost) => {
+            let (set_cost, x_count, hybrids) = super::atoms::lower_mana_cost(cost)?;
+            if x_count != 0 || !hybrids.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:static-first-card-foretell-cost",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CostModifier {
+                    id: ctx.alloc_static_id(),
+                    modifier: SpellCostModifier::KeywordCastCost {
+                        keyword: spellwake_engine::characteristics::CastKeywordCostKind::Foretell,
+                        controller: PlayerRelation::Controller,
+                        delta: 0,
+                        less: false,
+                        any_players_turn: false,
+                        first_each_turn: true,
+                        set_cost: Some(Box::new(set_cost)),
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::FirstSpellWithManaSourceGainsKeyword { source, keyword } => {
             if *keyword != v2::KeywordKind::Cascade {
                 return Err(LoweringError::Unsupported(
@@ -10756,6 +10779,8 @@ fn lower_cost_modifier_into_program(
                     delta: generic_u8,
                     less,
                     any_players_turn: false,
+                    first_each_turn: false,
+                    set_cost: None,
                 },
             },
             cond,
@@ -20315,6 +20340,89 @@ fn lower_activation_cost_modifier_into_program(
                         },
                         cond,
                     );
+                }
+                if matches!(scope, v2::ActivationCostScope::ThisAbility)
+                    && program.activated.is_empty()
+                    && !program.face_up_abilities.is_empty()
+                    && less
+                    && min_mana.is_none()
+                    && activator.is_none()
+                    && effective_target_filter.is_none()
+                    && delta_u8 > 0
+                {
+                    let base_reduction = match scale_expr {
+                        None => EngineValueExpr::Literal(RulesInteger::from(i64::from(delta_u8))),
+                        Some(ve) => {
+                            if delta_u8 > 1 {
+                                EngineValueExpr::Scale {
+                                    expr: ve,
+                                    factor: RulesInteger::from(i64::from(delta_u8)),
+                                }
+                            } else {
+                                *ve
+                            }
+                        }
+                    };
+                    let reduction_expr = match remaining_cond {
+                        None => base_reduction,
+                        Some(cond) => {
+                            let rc = lower_resolution_condition(cond, ctx)?;
+                            if !rc.left.is_world_evaluable() || !rc.right.is_world_evaluable() {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:static-activation-cost-self-ability",
+                                ));
+                            }
+                            EngineValueExpr::Conditional {
+                                left: Box::new(rc.left),
+                                comparison: rc.comparison,
+                                right: Box::new(rc.right),
+                                then_value: Box::new(base_reduction),
+                                else_value: Box::new(EngineValueExpr::Literal(RulesInteger::from(
+                                    0,
+                                ))),
+                            }
+                        }
+                    };
+                    let mut updated = Vec::with_capacity(program.face_up_abilities.len());
+                    for ab in &program.face_up_abilities {
+                        match ab {
+                            spellwake_engine::face_down::FaceUpAbility::Morph(mana) => {
+                                updated.push(spellwake_engine::face_down::FaceUpAbility::Reduced {
+                                    kind: spellwake_engine::face_down::FaceDownKind::Morph,
+                                    mana: mana.clone(),
+                                    reduction: Box::new(reduction_expr.clone()),
+                                });
+                            }
+                            spellwake_engine::face_down::FaceUpAbility::Disguise(mana) => {
+                                updated.push(spellwake_engine::face_down::FaceUpAbility::Reduced {
+                                    kind: spellwake_engine::face_down::FaceDownKind::Disguise,
+                                    mana: mana.clone(),
+                                    reduction: Box::new(reduction_expr.clone()),
+                                });
+                            }
+                            spellwake_engine::face_down::FaceUpAbility::Reduced {
+                                kind,
+                                mana,
+                                reduction: prev,
+                            } => {
+                                updated.push(spellwake_engine::face_down::FaceUpAbility::Reduced {
+                                    kind: *kind,
+                                    mana: mana.clone(),
+                                    reduction: Box::new(EngineValueExpr::Add(
+                                        prev.clone(),
+                                        Box::new(reduction_expr.clone()),
+                                    )),
+                                });
+                            }
+                            _ => {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:static-activation-cost-self-ability",
+                                ));
+                            }
+                        }
+                    }
+                    program.face_up_abilities = updated;
+                    return Ok(());
                 }
                 return Err(LoweringError::Unsupported(
                     "v2:static-activation-cost-self-ability",

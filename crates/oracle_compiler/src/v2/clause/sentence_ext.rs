@@ -2983,6 +2983,7 @@ fn try_parse_inline_if_would(ts: &mut TokenStream<'_>) -> Option<Vec<Effect>> {
                         exclude_from: None,
                         to: Some(crate::v2::ir::ZoneKind::Battlefield),
                         subject: SubjectRef::Group(Box::new(flt)),
+                        by_controller_spell_or_ability: false,
                     },
                     instead: vec![mutate_obj(
                         SubjectRef::Anaphora(AnaphoraRef::It),

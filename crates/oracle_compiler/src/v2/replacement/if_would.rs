@@ -3095,6 +3095,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             exclude_from: None,
                             to: Some(ZoneKind::Graveyard),
                             subject: SubjectRef::Group(Box::new(flt)),
+                            by_controller_spell_or_ability: false,
                         },
                         instead,
                     });
@@ -3256,6 +3257,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             exclude_from: None,
                             to: Some(ZoneKind::Battlefield),
                             subject: subj,
+                            by_controller_spell_or_ability: false,
                         },
                         instead,
                     };
@@ -3291,6 +3293,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                 exclude_from: None,
                                 to: Some(ZoneKind::Battlefield),
                                 subject: subj,
+                                by_controller_spell_or_ability: false,
                             },
                             instead: vec![crate::v2::ir::Effect::ZoneOp {
                                 actor,
@@ -3323,6 +3326,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                     exclude_from: None,
                     to: Some(crate::v2::ir::ZoneKind::Battlefield),
                     subject: subj,
+                    by_controller_spell_or_ability: false,
                 },
                 instead,
             };
@@ -3367,6 +3371,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             exclude_from: None,
                             to: Some(ZoneKind::Graveyard),
                             subject: subj2,
+                            by_controller_spell_or_ability: false,
                         },
                         instead,
                     },
@@ -3398,6 +3403,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 exclude_from: None,
                 to: None,
                 subject: subj,
+                by_controller_spell_or_ability: false,
             },
             instead,
         });
@@ -3437,6 +3443,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             exclude_from: None,
                             to: Some(ZoneKind::Graveyard),
                             subject: subj,
+                            by_controller_spell_or_ability: false,
                         },
                         instead,
                     },

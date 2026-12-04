@@ -360,6 +360,7 @@ fn build_zone_change_events(
                 exclude_from: single_excl,
                 to,
                 subject,
+                by_controller_spell_or_ability: false,
             }]
         } else {
             from_zones
@@ -369,6 +370,7 @@ fn build_zone_change_events(
                     exclude_from: single_excl,
                     to,
                     subject: subject.clone(),
+                    by_controller_spell_or_ability: false,
                 })
                 .collect()
         }
@@ -546,6 +548,7 @@ pub(super) fn parse_subject_trigger_verb(
                     exclude_from: None,
                     to: None,
                     subject,
+                    by_controller_spell_or_ability: false,
                 }],
                 extra,
             ));
@@ -557,6 +560,7 @@ pub(super) fn parse_subject_trigger_verb(
                     exclude_from: None,
                     to: None,
                     subject,
+                    by_controller_spell_or_ability: false,
                 }],
                 None,
             ));
@@ -911,6 +915,7 @@ pub(super) fn parse_subject_trigger_verb(
                 exclude_from: None,
                 to: Some(ZoneKind::Stack),
                 subject,
+                by_controller_spell_or_ability: false,
             }],
             None,
         ));
@@ -927,7 +932,22 @@ pub(super) fn parse_subject_trigger_verb(
         } else {
             parse_zone_ref(ts)?
         };
+        let from_cp = ts.checkpoint();
+        let from_owner = if ts.eat_word("from") {
+            try_parse(ts, parse_zone_ref).ok().map(|zr| zr.owner)
+        } else {
+            None
+        };
+        ts.restore(from_cp);
         let (from_zones, exclude_from) = eat_optional_from_zones(ts, true);
+        let mut subject = subject;
+        if from_zones.len() == 1
+            && from_owner == Some(ZoneOwner::You)
+            && let SubjectRef::Group(ref mut flt) = subject
+            && flt.owner.is_none()
+        {
+            flt.owner = Some(ControllerRelation::OwnerYou);
+        }
         return Ok((
             build_zone_change_events(from_zones, exclude_from, Some(z.zone), subject),
             None,
