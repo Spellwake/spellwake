@@ -136,7 +136,7 @@ fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticR
         StaticRestriction::OthersEnterTapped(sel)
         | StaticRestriction::PreventControlledTransform { selector: sel, .. }
         | StaticRestriction::PreventMatchingActivations { selector: sel, .. }
-        | StaticRestriction::PreventMatchingNonManaActivations(sel)
+        | StaticRestriction::PreventMatchingNonManaActivations { selector: sel, .. }
         | StaticRestriction::IgnoreOpponentsHexproof { selector: sel, .. }
         | StaticRestriction::ActivateAbilitiesAsThoughHaste(sel)
         | StaticRestriction::CannotBeSacrificed(sel)

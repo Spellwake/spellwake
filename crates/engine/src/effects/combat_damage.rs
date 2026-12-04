@@ -160,6 +160,10 @@ impl EffectWindow {
                 .contains(&crate::characteristics::BlockingRestriction::AssignDamageByToughness)
             {
                 attacker_pt.derived.toughness.clone()
+            } else if attacker_pt.derived.power < 0.into()
+                && self.assigns_combat_damage_as_positive_power(evaluated, source.object())
+            {
+                RulesInteger::from(0).minus(&attacker_pt.derived.power)
             } else {
                 attacker_pt.derived.power.clone()
             };
@@ -459,6 +463,10 @@ impl EffectWindow {
                 .contains(&crate::characteristics::BlockingRestriction::AssignDamageByToughness)
             {
                 blocker_pt.derived.toughness.clone()
+            } else if blocker_pt.derived.power < 0.into()
+                && self.assigns_combat_damage_as_positive_power(evaluated, source.object())
+            {
+                RulesInteger::from(0).minus(&blocker_pt.derived.power)
             } else {
                 blocker_pt.derived.power.clone()
             };
@@ -726,5 +734,56 @@ impl EffectWindow {
             }],
             append,
         )
+    }
+}
+
+impl EffectWindow {
+    /// Whether `object` assigns combat damage as though its negative power were positive
+    /// via `CombatTargetRule::AssignCombatDamageAsPositivePower` (CR 510.1a, e.g. Loot, the Anomaly).
+    fn assigns_combat_damage_as_positive_power(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        object: ObjectId,
+    ) -> bool {
+        evaluated.objects.values().any(|perm| {
+            perm.zone == ObjectZone::Battlefield
+                && perm.controller.is_some_and(|ctrl| {
+                    perm.active_battlefield_rules().any(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                                selector,
+                                rule: crate::characteristics::CombatTargetRule::AssignCombatDamageAsPositivePower,
+                                ..
+                            } if crate::characteristics::selector_matches_permanent(
+                                self.window.cards(),
+                                evaluated,
+                                perm.object,
+                                ctrl,
+                                selector,
+                                object,
+                                &self.name_rules,
+                            )
+                        )
+                    })
+                })
+        }) || self.temporary_rules.iter().any(|active| {
+            matches!(
+                self.active_temporary_static(active, evaluated),
+                Some(crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    selector,
+                    rule: crate::characteristics::CombatTargetRule::AssignCombatDamageAsPositivePower,
+                    ..
+                }) if crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    evaluated,
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    selector,
+                    object,
+                    &self.name_rules,
+                )
+            )
+        })
     }
 }

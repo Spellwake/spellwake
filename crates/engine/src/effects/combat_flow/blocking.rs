@@ -603,6 +603,9 @@ impl EffectWindow {
         defenders_lands: &BTreeSet<KeywordAbility>,
     ) -> Result<bool, CombatError> {
         use KeywordAbility::*;
+        let virtual_keywords = self.block_as_though_keywords(evaluated, attacker, blocker);
+        let blocker_has =
+            |kw: KeywordAbility| blocker.has_keyword(kw) || virtual_keywords.contains(&kw);
         if blocker
             .blocking_restrictions
             .iter()
@@ -715,7 +718,7 @@ impl EffectWindow {
                     return Ok(false);
                 }
                 BlockingRestriction::OnlyBlockedByFlyingOrReach
-                    if !blocker.has_keyword(Flying) && !blocker.has_keyword(Reach) =>
+                    if !blocker_has(Flying) && !blocker_has(Reach) =>
                 {
                     return Ok(false);
                 }
@@ -856,12 +859,14 @@ impl EffectWindow {
         }
         let flying_blocked = attacker.has_keyword(Flying)
             && !keyword_ignored_for_blocking(attacker, blocker, BlockingKeywordIgnore::Flying)
-            && !(blocker.has_keyword(Flying) || blocker.has_keyword(Reach));
+            && !(blocker_has(Flying) || blocker_has(Reach));
         let shadow_blocked =
             if keyword_ignored_for_blocking(attacker, blocker, BlockingKeywordIgnore::Shadow) {
                 !attacker.has_keyword(Shadow) && blocker.has_keyword(Shadow)
+            } else if attacker.has_keyword(Shadow) {
+                !blocker_has(Shadow)
             } else {
-                attacker.has_keyword(Shadow) != blocker.has_keyword(Shadow)
+                blocker.has_keyword(Shadow)
             };
         let horsemanship_blocked = attacker.has_keyword(Horsemanship)
             && !keyword_ignored_for_blocking(
@@ -869,7 +874,7 @@ impl EffectWindow {
                 blocker,
                 BlockingKeywordIgnore::Horsemanship,
             )
-            && !blocker.has_keyword(Horsemanship);
+            && !blocker_has(Horsemanship);
         if flying_blocked || shadow_blocked || horsemanship_blocked {
             return Ok(false);
         }
@@ -899,5 +904,90 @@ impl EffectWindow {
             return Ok(blocker_pt.derived.power <= attacker_pt.derived.power);
         }
         Ok(true)
+    }
+}
+
+impl EffectWindow {
+    /// Collect keywords `blocker` is treated as having when blocking `attacker` via
+    /// `CombatTargetRule::CanBlockAsThoughKeyword` (CR 509.1a, e.g. Dragon Hunter).
+    fn block_as_though_keywords(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        attacker: &ObjectCharacteristics,
+        blocker: &ObjectCharacteristics,
+    ) -> BTreeSet<KeywordAbility> {
+        let mut keywords = BTreeSet::new();
+        let excluded = BTreeSet::new();
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(perm_ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    selector,
+                    rule:
+                        crate::characteristics::CombatTargetRule::CanBlockAsThoughKeyword {
+                            filter,
+                            keyword,
+                        },
+                    ..
+                } = ab
+                    && crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        perm.object,
+                        perm_ctrl,
+                        selector,
+                        blocker.object,
+                        &self.name_rules,
+                    )
+                    && self.matches_object_filter(
+                        **filter,
+                        attacker,
+                        perm_ctrl,
+                        Some(perm.object),
+                        &excluded,
+                        evaluated,
+                    )
+                {
+                    keywords.insert(*keyword);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                selector,
+                rule:
+                    crate::characteristics::CombatTargetRule::CanBlockAsThoughKeyword {
+                        filter,
+                        keyword,
+                    },
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    evaluated,
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    selector,
+                    blocker.object,
+                    &self.name_rules,
+                )
+                && self.matches_object_filter(
+                    **filter,
+                    attacker,
+                    active.controller,
+                    active.source_object,
+                    &excluded,
+                    evaluated,
+                )
+            {
+                keywords.insert(*keyword);
+            }
+        }
+        keywords
     }
 }

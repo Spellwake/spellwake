@@ -3035,7 +3035,10 @@ pub(crate) fn lower_static_into_program(
                 program,
                 StaticContinuousAbility::Modifier {
                     id: ctx.alloc_static_id(),
-                    rule: StaticModifierRule::TwiceLoyaltyPerTurn { self_only },
+                    rule: StaticModifierRule::TwiceLoyaltyPerTurn {
+                        self_only,
+                        boast_selector: None,
+                    },
                 },
                 None,
             )
@@ -3187,9 +3190,37 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::DontDieForZeroLoyalty(_) => Err(LoweringError::Unsupported(
             "v2:static-dont-die-for-zero-loyalty",
         )),
-        v2::StaticAbility::BlockAsThoughKeyword { .. } => Err(LoweringError::Unsupported(
-            "v2:static-block-as-though-keyword",
-        )),
+        v2::StaticAbility::BlockAsThoughKeyword {
+            subject,
+            filter,
+            keyword,
+        } => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let engine_filter = lower_object_filter(filter, ctx)?;
+            let engine_kw = match keyword {
+                v2::KeywordKind::Reach => KeywordAbility::Reach,
+                v2::KeywordKind::Flying => KeywordAbility::Flying,
+                v2::KeywordKind::Shadow => KeywordAbility::Shadow,
+                v2::KeywordKind::Horsemanship => KeywordAbility::Horsemanship,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-block-as-though-keyword",
+                    ));
+                }
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CombatTargetRule {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    rule: spellwake_engine::characteristics::CombatTargetRule::CanBlockAsThoughKeyword {
+                        filter: Box::new(engine_filter),
+                        keyword: engine_kw,
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::KeywordCostModifier {
             keyword,
             delta,
@@ -3393,9 +3424,31 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::HasAllNonlegendaryCreatureNames(_) => Err(LoweringError::Unsupported(
             "v2:static-has-all-nonlegendary-creature-names",
         )),
-        v2::StaticAbility::CanAttackPlayersAsThoughNoDefender { .. } => Err(
-            LoweringError::Unsupported("v2:static-can-attack-players-as-though-no-defender"),
-        ),
+        v2::StaticAbility::CanAttackPlayersAsThoughNoDefender { subject, condition } => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let attacked_controller_last_turn = match condition {
+                v2::ConditionExpr::PlayerCheck {
+                    player: v2::PlayerRef::DefendingPlayer,
+                    kind: v2::PlayerConditionKind::AttackedYouLastTurn,
+                } => true,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-can-attack-players-as-though-no-defender",
+                    ));
+                }
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CombatTargetRule {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    rule: spellwake_engine::characteristics::CombatTargetRule::CanAttackPlayersAsThoughNoDefender {
+                        attacked_controller_last_turn,
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::EachPlayerMustRedirectTarget {
             player,
             source_filter,
@@ -4224,9 +4277,28 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::LoyaltyAbilitiesCostAdditionalDelta(_) => Err(
-            LoweringError::Unsupported("v2:stage4c:static-loyalty-abilities-cost-additional-delta"),
-        ),
+        v2::StaticAbility::LoyaltyAbilitiesCostAdditionalDelta(delta) => {
+            let loyalty_delta = *delta;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ActivatedAbilityCost {
+                        scope: ActivatedCostScope::Loyalty,
+                        controller: PlayerRelation::Controller,
+                        delta: 0,
+                        less: false,
+                        scale: None,
+                        minimum_total_mana: 0,
+                        except_mana: false,
+                        first_each_turn: false,
+                        zero_cost: false,
+                        loyalty_delta,
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::FirstCardForetellCost(_) => Err(LoweringError::Unsupported(
             "v2:stage4c:static-first-card-foretell-cost",
         )),
@@ -5656,7 +5728,10 @@ pub(crate) fn lower_temporary_static(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
                         id: ctx.alloc_static_id(),
-                        rule: StaticModifierRule::TwiceLoyaltyPerTurn { self_only: false },
+                        rule: StaticModifierRule::TwiceLoyaltyPerTurn {
+                            self_only: false,
+                            boast_selector: None,
+                        },
                     }),
                     duration,
                 ),
@@ -11235,7 +11310,12 @@ fn lower_rule_restriction_into_program(
             };
             let cond = lower_opt_static_cond(condition, ctx)?;
             let restriction = if non_mana_only {
-                StaticRestriction::PreventMatchingNonManaActivations(Box::new(sel))
+                StaticRestriction::PreventMatchingNonManaActivations {
+                    selector: Box::new(sel),
+                    players: None,
+                    enchanted_player: false,
+                    allow_loyalty: false,
+                }
             } else {
                 StaticRestriction::PreventMatchingActivations {
                     selector: Box::new(sel),
@@ -12521,7 +12601,12 @@ fn lower_player_restriction_into_program(
                 ));
             }
             let rule = if except_mana {
-                StaticRestriction::PreventMatchingNonManaActivations(Box::default())
+                StaticRestriction::PreventMatchingNonManaActivations {
+                    selector: Box::default(),
+                    players: None,
+                    enchanted_player: false,
+                    allow_loyalty: false,
+                }
             } else {
                 StaticRestriction::PreventMatchingActivations {
                     selector: Box::default(),
@@ -12826,9 +12911,19 @@ fn lower_player_restriction_into_program(
             ));
         }
         v2::PlayerRestrictionKind::CantActivateNonManaOrLoyalty => {
-            return Err(LoweringError::Unsupported(
-                "v2:static-cant-activate-nonmana-or-loyalty",
-            ));
+            let (players, enchanted_player) = match player {
+                v2::PlayerRef::EnchantedPlayer => (None, true),
+                other => (Some(lower_static_player_relation(other)?), false),
+            };
+            StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::PreventMatchingNonManaActivations {
+                    selector: Box::default(),
+                    players,
+                    enchanted_player,
+                    allow_loyalty: true,
+                },
+            }
         }
         v2::PlayerRestrictionKind::CantBecomeMonarch => {
             return Err(LoweringError::Unsupported("v2:static-cant-become-monarch"));
@@ -14778,6 +14873,7 @@ fn lower_zone_cast_permission_into_program(
                             minimum_total_mana: 0,
                             except_mana: true,
                             first_each_turn: true,
+                            loyalty_delta: 0,
                             zero_cost: true,
                         },
                     },
@@ -17721,9 +17817,18 @@ fn lower_subject_rule_into_program(
                 cond,
             )
         }
-        v2::SubjectStaticRule::CanAttackOpponentsAsThoughHaste => Err(LoweringError::Unsupported(
-            "v2:static-can-attack-opponents-as-though-haste",
-        )),
+        v2::SubjectStaticRule::CanAttackOpponentsAsThoughHaste => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CombatTargetRule {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    rule: spellwake_engine::characteristics::CombatTargetRule::CanAttackOpponentsAsThoughHaste,
+                },
+                cond,
+            )
+        }
         v2::SubjectStaticRule::SetNameAndCreatureTypeLastChosen => Err(LoweringError::Unsupported(
             "v2:static-set-name-and-creature-type-last-chosen",
         )),
@@ -17792,11 +17897,31 @@ fn lower_subject_rule_into_program(
             )
         }
         v2::SubjectStaticRule::BoastTwicePerTurn => {
-            Err(LoweringError::Unsupported("v2:static-boast-twice-per-turn"))
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::TwiceLoyaltyPerTurn {
+                        self_only: false,
+                        boast_selector: Some(Box::new(sel)),
+                    },
+                },
+                cond,
+            )
         }
-        v2::SubjectStaticRule::AssignDamageAsPositivePower => Err(LoweringError::Unsupported(
-            "v2:static-assign-damage-as-positive-power",
-        )),
+        v2::SubjectStaticRule::AssignDamageAsPositivePower => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::CombatTargetRule {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    rule: spellwake_engine::characteristics::CombatTargetRule::AssignCombatDamageAsPositivePower,
+                },
+                cond,
+            )
+        }
         v2::SubjectStaticRule::HasChosenAbilities => {
             if ctx.entry_chosen_ability_combos.is_empty() {
                 return Err(LoweringError::Unsupported("v2:static-has-chosen-abilities"));
@@ -19037,7 +19162,12 @@ fn lower_temp_rule_restriction(
                 return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
             }
             let restriction = if non_mana_only {
-                StaticRestriction::PreventMatchingNonManaActivations(Box::new(sel))
+                StaticRestriction::PreventMatchingNonManaActivations {
+                    selector: Box::new(sel),
+                    players: None,
+                    enchanted_player: false,
+                    allow_loyalty: false,
+                }
             } else {
                 StaticRestriction::PreventMatchingActivations {
                     selector: Box::new(sel),
@@ -20040,6 +20170,7 @@ fn lower_activation_cost_modifier_into_program(
                         except_mana: true,
                         scale: scale_expr,
                         first_each_turn: false,
+                        loyalty_delta: 0,
                         zero_cost: false,
                     };
                     return push_static_ability(
@@ -20427,6 +20558,7 @@ fn lower_activation_cost_modifier_into_program(
                 minimum_total_mana: min_mana.unwrap_or(0),
                 except_mana: rule_except_mana,
                 first_each_turn,
+                loyalty_delta: 0,
                 zero_cost: false,
             },
         },
@@ -24798,6 +24930,7 @@ fn lower_pay_alternative_keyword_cost(
                     minimum_total_mana: 0,
                     except_mana: false,
                     first_each_turn,
+                    loyalty_delta: 0,
                     zero_cost: true,
                 },
             },

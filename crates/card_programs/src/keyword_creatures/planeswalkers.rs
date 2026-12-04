@@ -1016,6 +1016,7 @@ pub(super) fn loyalty_support(
                 id: StaticAbilityId(1),
                 rule: spellwake_engine::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
                     self_only: false,
+                    boast_selector: None,
                 },
             },
         );

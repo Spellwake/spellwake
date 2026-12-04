@@ -14006,7 +14006,10 @@ pub(super) fn lower_activate_loyalty_twice(
             ApplyContinuousSpec::temporary_rule(
                 TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
                     id: ctx.alloc_static_id(),
-                    rule: StaticModifierRule::TwiceLoyaltyPerTurn { self_only },
+                    rule: StaticModifierRule::TwiceLoyaltyPerTurn {
+                        self_only,
+                        boast_selector: None,
+                    },
                 }),
                 ResolvedDuration::UntilEndOfTurn,
             ),

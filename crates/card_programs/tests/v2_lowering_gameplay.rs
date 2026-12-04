@@ -109381,3 +109381,1041 @@ fn wave_a51_timesifter_tie_break_loop_and_extra_turn() {
         );
     }
 }
+
+// ============================================================================
+// Wave B61: Static Loyalty Cost Delta, Combat As-Though & Negative-Power
+// Damage, Boast Twice Per Turn, and Player Non-Mana/Loyalty Activation Ban
+// ============================================================================
+
+#[test]
+fn wave_b61_carth_the_lion_loyalty_cost_delta() {
+    let vocab = test_vocab();
+    let carth = compile_card(
+        &vocab,
+        "Carth the Lion",
+        "Legendary Creature \u{2014} Human Warrior",
+        Some("{2}{B}{G}"),
+        Some(("3", "5")),
+        "Whenever Carth enters or a planeswalker you control dies, look at the top seven cards of your library. You may reveal a planeswalker card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.\nPlaneswalkers' loyalty abilities you activate cost an additional [+1] to activate.",
+    );
+    assert!(
+        carth.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+                rule: spellwake_engine::characteristics::StaticModifierRule::ActivatedAbilityCost {
+                    scope: spellwake_engine::characteristics::ActivatedCostScope::Loyalty,
+                    controller: spellwake_engine::program::PlayerRelation::Controller,
+                    loyalty_delta: 1,
+                    ..
+                },
+                ..
+            }
+        )),
+        "Carth the Lion must lower its loyalty cost delta static: {carth:#?}"
+    );
+    assert_eq!(carth.triggered.len(), 1);
+
+    let walker_input = spellwake_card_programs::custom_card::CustomCardCompileInput {
+        layout: "normal".to_string(),
+        rarity: "mythic".to_string(),
+        faces: vec![spellwake_card_programs::custom_card::CustomCardFaceRules {
+            name: "Test Walker".to_string(),
+            mana_cost: Some("{1}{U}".to_string()),
+            type_line: "Legendary Planeswalker \u{2014} Jace".to_string(),
+            oracle_text: "+1: Draw a card.\n\u{2212}3: You gain 3 life.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: Some("2".to_string()),
+            defense: None,
+            color_indicator: None,
+        }],
+    };
+    let walker = *spellwake_card_programs::custom_card::compile_custom_card(&walker_input, &vocab)
+        .program
+        .expect("Test Walker should compile");
+    let mut ab_ids: Vec<_> = walker.activation_tables.loyalty_costs.iter().collect();
+    ab_ids.sort_by_key(|(_, cost)| **cost);
+    let minus_three_ab = *ab_ids[0].0;
+    let plus_one_ab = *ab_ids[1].0;
+    assert_eq!(walker.activation_tables.loyalty_costs[&minus_three_ab], -3);
+    assert_eq!(walker.activation_tables.loyalty_costs[&plus_one_ab], 1);
+
+    // Case 1: With Carth, Alice's 2-loyalty planeswalker CAN activate -3 (net -2 -> 0 -> SBA dies).
+    let mut game_minus = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: carth.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: walker.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2)],
+    );
+    let walker_hand = object(&game_minus, 2).id();
+    game_minus = advance(
+        &game_minus,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: walker_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_minus = resolve_top(&game_minus);
+    let walker_id = object(&game_minus, 2).id();
+    game_minus = advance(
+        &game_minus,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: walker_id,
+            ability: minus_three_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&game_minus, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "2-loyalty planeswalker paying -3 with Carth (+1) spends 2 loyalty and dies as SBA"
+    );
+
+    // Case 2: With Carth, activating +1 on a 2-loyalty planeswalker adds 2 loyalty (2 -> 4).
+    let mut game_plus = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: carth,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: walker.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2)],
+    );
+    let walker_hand2 = object(&game_plus, 2).id();
+    game_plus = advance(
+        &game_plus,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: walker_hand2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_plus = resolve_top(&game_plus);
+    let walker_plus_id = object(&game_plus, 2).id();
+    game_plus = advance(
+        &game_plus,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: walker_plus_id,
+            ability: plus_one_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        game_plus.execution().counters_of_kind(
+            walker_plus_id,
+            spellwake_engine::effects::CounterKind::Loyalty
+        ),
+        4.into(),
+        "With Carth, activating +1 on a 2-loyalty planeswalker must add 2 loyalty (2 -> 4)"
+    );
+
+    // Case 3 (negative): Without Carth, a 2-loyalty planeswalker CANNOT activate -3.
+    let mut game_nc = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: walker,
+        }],
+        &[(ALICE, ManaType::Blue, 2)],
+    );
+    let walker_nc_hand = object(&game_nc, 2).id();
+    game_nc = advance(
+        &game_nc,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: walker_nc_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_nc = resolve_top(&game_nc);
+    let walker_nc_id = object(&game_nc, 2).id();
+    let err = game_nc.advance(GameInput {
+        basis: game_nc.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: walker_nc_id,
+            ability: minus_three_ab,
+            payment: None,
+        },
+    });
+    assert!(
+        err.is_err(),
+        "Without Carth, activating -3 on a 2-loyalty planeswalker must fail with InsufficientLoyalty"
+    );
+}
+
+#[test]
+fn wave_b61_combat_as_though_haste_and_no_defender() {
+    use spellwake_engine::combat::AttackDeclaration;
+    let vocab = test_vocab();
+    let saddlebrute = compile_card(
+        &vocab,
+        "Frenzied Saddlebrute",
+        "Creature \u{2014} Orc Warrior",
+        Some("{4}{R}"),
+        Some(("5", "4")),
+        "Haste\nAll creatures can attack your opponents and planeswalkers your opponents control as though those creatures had haste.",
+    );
+    assert!(
+        saddlebrute.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                rule: spellwake_engine::characteristics::CombatTargetRule::CanAttackOpponentsAsThoughHaste,
+                ..
+            }
+        )),
+        "Frenzied Saddlebrute must lower CanAttackOpponentsAsThoughHaste: {saddlebrute:#?}"
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // Part A: Frenzied Saddlebrute lets Alice's freshly-cast summoning-sick Bear attack Bob.
+    let mut game_h = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: saddlebrute,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2)],
+    );
+    let alice_bear_hand = object(&game_h, 2).id();
+    game_h = advance(
+        &game_h,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: alice_bear_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_h = resolve_top(&game_h);
+    let alice_bear = object(&game_h, 2).id();
+    let mut attacked_with_sick_bear = false;
+    for _ in 0..40 {
+        if let Some(d) = game_h.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+            && game_h.turn().map(|t| t.position().step) == Some(Step::DeclareAttackers)
+        {
+            let _after_attack = reply(
+                &game_h,
+                DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                    attacker: alice_bear,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                }]),
+            );
+            attacked_with_sick_bear = true;
+            break;
+        }
+        game_h = pass(&game_h);
+    }
+    assert!(
+        attacked_with_sick_bear,
+        "Alice's summoning-sick Bear must be allowed to attack Bob via Frenzied Saddlebrute"
+    );
+
+    // Part B: Weathered Sentinels cannot attack Bob until Bob attacked Alice on Bob's last turn.
+    let sentinels = compile_card(
+        &vocab,
+        "Weathered Sentinels",
+        "Artifact Creature \u{2014} Wall",
+        Some("{3}"),
+        Some(("2", "5")),
+        "Defender, reach, vigilance, trample\nThis creature can attack players who attacked you during their last turn as though it didn't have defender.\nWhenever this creature attacks, it gets +3/+3 and gains indestructible until end of turn.",
+    );
+    assert!(
+        sentinels.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                rule: spellwake_engine::characteristics::CombatTargetRule::CanAttackPlayersAsThoughNoDefender {
+                    attacked_controller_last_turn: true,
+                },
+                ..
+            }
+        )),
+        "Weathered Sentinels must lower CanAttackPlayersAsThoughNoDefender: {sentinels:#?}"
+    );
+    let mut game_w = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sentinels,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[],
+    );
+    let sentinels_id = object(&game_w, 1).id();
+    let bob_bear = object(&game_w, 2).id();
+
+    let mut saw_bob_attack = false;
+    let mut sentinels_attacked_after = false;
+    for _ in 0..160 {
+        if let Some(d) = game_w.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            let step = game_w.turn().map(|t| t.position().step);
+            let active = game_w.execution().window().active_player();
+            if active == ALICE && step == Some(Step::DeclareAttackers) {
+                if !saw_bob_attack {
+                    let err = game_w.advance(GameInput {
+                        basis: game_w.basis().clone(),
+                        actor: ALICE,
+                        command: GameCommand::Reply {
+                            decision: d.id(),
+                            choice: DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                                attacker: sentinels_id,
+                                defender: BOB,
+                                defending_planeswalker: None,
+                            }]),
+                        },
+                    });
+                    assert!(
+                        err.is_err(),
+                        "Weathered Sentinels must NOT attack Bob before Bob attacked Alice"
+                    );
+                    game_w = reply(&game_w, DecisionReply::DeclareAttackers(vec![]));
+                } else {
+                    let _after_sentinels = reply(
+                        &game_w,
+                        DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                            attacker: sentinels_id,
+                            defender: BOB,
+                            defending_planeswalker: None,
+                        }]),
+                    );
+                    sentinels_attacked_after = true;
+                    break;
+                }
+                continue;
+            }
+            if active == BOB && step == Some(Step::DeclareAttackers) {
+                game_w = reply(
+                    &game_w,
+                    DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                        attacker: bob_bear,
+                        defender: ALICE,
+                        defending_planeswalker: None,
+                    }]),
+                );
+                saw_bob_attack = true;
+                continue;
+            }
+            if step == Some(Step::DeclareBlockers) {
+                game_w = reply(&game_w, DecisionReply::DeclareBlockers(vec![]));
+                continue;
+            }
+        }
+        game_w = pass(&game_w);
+    }
+    assert!(
+        saw_bob_attack,
+        "Bob should have attacked Alice on Bob's turn"
+    );
+    assert!(
+        sentinels_attacked_after,
+        "Weathered Sentinels must legally attack Bob after Bob attacked Alice during Bob's last turn"
+    );
+}
+
+#[test]
+fn wave_b61_dragon_hunter_and_loot_negative_power_damage() {
+    use spellwake_engine::combat::{AttackDeclaration, BlockDeclaration};
+    let vocab = test_vocab();
+    let dragon_hunter = compile_card(
+        &vocab,
+        "Dragon Hunter",
+        "Creature \u{2014} Human Warrior",
+        Some("{W}"),
+        Some(("2", "1")),
+        "Protection from Dragons\nThis creature can block Dragons as though it had reach.",
+    );
+    assert!(
+        dragon_hunter.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                rule:
+                    spellwake_engine::characteristics::CombatTargetRule::CanBlockAsThoughKeyword {
+                        keyword: spellwake_engine::characteristics::KeywordAbility::Reach,
+                        ..
+                    },
+                ..
+            }
+        )),
+        "Dragon Hunter must lower CanBlockAsThoughKeyword(Reach): {dragon_hunter:#?}"
+    );
+    let shivan_dragon = compile_card(
+        &vocab,
+        "Flying Dragon",
+        "Creature \u{2014} Dragon",
+        Some("{4}{R}{R}"),
+        Some(("5", "5")),
+        "Flying",
+    );
+    let serra_angel = compile_card(
+        &vocab,
+        "Flying Angel",
+        "Creature \u{2014} Angel",
+        Some("{3}{W}{W}"),
+        Some(("4", "4")),
+        "Flying",
+    );
+
+    // Part A: Dragon Hunter (no Reach/Flying) CAN block Flying Dragon, CANNOT block Flying Angel.
+    let mut game_d = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: shivan_dragon,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: serra_angel,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: dragon_hunter,
+            },
+        ],
+        &[],
+    );
+    let dragon_id = object(&game_d, 1).id();
+    let angel_id = object(&game_d, 2).id();
+    let hunter_id = object(&game_d, 3).id();
+    let mut checked_blocks = false;
+    for _ in 0..120 {
+        if let Some(d) = game_d.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            let step = game_d.turn().map(|t| t.position().step);
+            let active = game_d.execution().window().active_player();
+            if step == Some(Step::DeclareAttackers) && active != ALICE {
+                game_d = reply(&game_d, DecisionReply::DeclareAttackers(vec![]));
+                continue;
+            }
+            if step == Some(Step::DeclareAttackers) {
+                game_d = reply(
+                    &game_d,
+                    DecisionReply::DeclareAttackers(vec![
+                        AttackDeclaration {
+                            attacker: dragon_id,
+                            defender: BOB,
+                            defending_planeswalker: None,
+                        },
+                        AttackDeclaration {
+                            attacker: angel_id,
+                            defender: BOB,
+                            defending_planeswalker: None,
+                        },
+                    ]),
+                );
+                continue;
+            }
+            if step == Some(Step::DeclareBlockers) {
+                let err_angel = game_d.advance(GameInput {
+                    basis: game_d.basis().clone(),
+                    actor: BOB,
+                    command: GameCommand::Reply {
+                        decision: d.id(),
+                        choice: DecisionReply::DeclareBlockers(vec![BlockDeclaration {
+                            blocker: hunter_id,
+                            attacker: angel_id,
+                        }]),
+                    },
+                });
+                assert!(
+                    err_angel.is_err(),
+                    "Dragon Hunter must NOT be able to block a non-Dragon Flyer (Angel)"
+                );
+                let _after_dragon_block = reply(
+                    &game_d,
+                    DecisionReply::DeclareBlockers(vec![BlockDeclaration {
+                        blocker: hunter_id,
+                        attacker: dragon_id,
+                    }]),
+                );
+                checked_blocks = true;
+                break;
+            }
+        }
+        game_d = pass(&game_d);
+    }
+    assert!(
+        checked_blocks,
+        "Dragon Hunter must legally block a Flying Dragon as though it had reach"
+    );
+
+    // Part B: Loot, the Anomaly with negative power (-3/4) assigns 3 combat damage as though positive.
+    let loot = compile_card(
+        &vocab,
+        "Loot, the Anomaly",
+        "Legendary Creature \u{2014} Beast Horror",
+        Some("{1}{U}{B}"),
+        Some(("1", "4")),
+        "If Loot's power is negative, he assigns combat damage as though his power were positive.\nThreshold \u{2014} Sacrifice another creature or planeswalker: Loot gets -2/-0 until end of turn. Activate only if there are seven or more cards in your graveyard.",
+    );
+    assert!(
+        loot.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::CombatTargetRule {
+                rule: spellwake_engine::characteristics::CombatTargetRule::AssignCombatDamageAsPositivePower,
+                ..
+            }
+        )),
+        "Loot, the Anomaly must lower AssignCombatDamageAsPositivePower: {loot:#?}"
+    );
+    let fodder = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut seeds = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: loot,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: fodder.clone(),
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: fodder.clone(),
+        },
+    ];
+    for gy_id in 4..11 {
+        seeds.push(SeedCard {
+            card: CardId(gy_id),
+            owner: ALICE,
+            destination: ObjectDestination::Graveyard,
+            program: fodder.clone(),
+        });
+    }
+    let mut game_l = start_game(Arc::clone(&vocab), seeds, &[]);
+    let loot_id = object(&game_l, 1).id();
+    let fodder1 = object(&game_l, 2).id();
+    let fodder2 = object(&game_l, 3).id();
+    let loot_ab = first_activated_id(&game_l, 1);
+
+    // Advance to Alice's Turn 3 PrecombatMain so Loot does not have summoning sickness.
+    for _ in 0..80 {
+        if game_l.turn().map(|t| t.position().number) == Some(3)
+            && game_l.execution().window().active_player() == ALICE
+            && game_l.turn().map(|t| t.position().step) == Some(Step::PrecombatMain)
+        {
+            break;
+        }
+        if let Some(d) = game_l.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            game_l = reply(&game_l, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        game_l = pass(&game_l);
+    }
+    for sac in [fodder1, fodder2] {
+        game_l = advance(
+            &game_l,
+            ALICE,
+            GameCommand::ActivateWithCostObjects {
+                source: loot_id,
+                ability: loot_ab,
+                granting_effect: None,
+                target: None,
+                objects: vec![sac],
+                payment: None,
+            },
+        )
+        .into_state();
+        game_l = resolve_top(&game_l);
+    }
+
+    let bob_life_before = life(&game_l, BOB);
+    for _ in 0..120 {
+        if let Some(d) = game_l.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            let step = game_l.turn().map(|t| t.position().step);
+            let active = game_l.execution().window().active_player();
+            if step == Some(Step::DeclareAttackers) && active != ALICE {
+                game_l = reply(&game_l, DecisionReply::DeclareAttackers(vec![]));
+                continue;
+            }
+            if step == Some(Step::DeclareAttackers) {
+                game_l = reply(
+                    &game_l,
+                    DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                        attacker: loot_id,
+                        defender: BOB,
+                        defending_planeswalker: None,
+                    }]),
+                );
+                continue;
+            }
+            if step == Some(Step::DeclareBlockers) {
+                game_l = reply(&game_l, DecisionReply::DeclareBlockers(vec![]));
+                continue;
+            }
+        }
+        if life(&game_l, BOB) < bob_life_before {
+            break;
+        }
+        game_l = pass(&game_l);
+    }
+    assert_eq!(
+        life(&game_l, BOB),
+        bob_life_before.minus(&3.into()),
+        "Loot, the Anomaly with -3 power must deal 3 combat damage as though its power were positive"
+    );
+}
+
+#[test]
+fn wave_b61_birgi_boast_twice_and_overwhelming_splendor() {
+    use spellwake_engine::combat::AttackDeclaration;
+    let vocab = test_vocab();
+    let birgi = compile_card(
+        &vocab,
+        "Birgi, God of Storytelling",
+        "Legendary Creature \u{2014} God",
+        Some("{2}{R}"),
+        Some(("3", "3")),
+        "Whenever you cast a spell, add {R}. Until end of turn, you don't lose this mana as steps and phases end.\nCreatures you control can boast twice during each of your turns rather than once.",
+    );
+    assert!(
+        birgi.continuous.iter().any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+                rule: spellwake_engine::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
+                    boast_selector: Some(_),
+                    ..
+                },
+                ..
+            }
+        )),
+        "Birgi must lower BoastTwicePerTurn: {birgi:#?}"
+    );
+    let boaster = compile_card(
+        &vocab,
+        "Fearless Liberator",
+        "Creature \u{2014} Dwarf Berserker",
+        Some("{1}{R}"),
+        Some(("2", "1")),
+        "Boast \u{2014} {1}: Draw a card.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    // Part A: Birgi allows a creature you control to boast twice on your turn, but not three times.
+    let mut game_b = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: birgi,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: boaster,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain.clone(),
+            },
+        ],
+        &[],
+    );
+    let boaster_id = object(&game_b, 2).id();
+    let boast_ab = first_activated_id(&game_b, 2);
+    for _ in 0..100 {
+        if let Some(d) = game_b.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+            && game_b.turn().map(|t| t.position().step) == Some(Step::DeclareAttackers)
+        {
+            if game_b.execution().window().active_player() != ALICE {
+                game_b = reply(&game_b, DecisionReply::DeclareAttackers(vec![]));
+                continue;
+            }
+            game_b = reply(
+                &game_b,
+                DecisionReply::DeclareAttackers(vec![AttackDeclaration {
+                    attacker: boaster_id,
+                    defender: BOB,
+                    defending_planeswalker: None,
+                }]),
+            );
+            break;
+        }
+        game_b = pass(&game_b);
+    }
+    for m_card in [3u64, 4, 5] {
+        let m_id = object(&game_b, m_card).id();
+        let m_ab = game_b
+            .execution()
+            .current_characteristics(m_id)
+            .expect("eval")
+            .expect("mountain")
+            .mana_abilities()
+            .into_iter()
+            .next()
+            .expect("land mana ability");
+        game_b = advance(
+            &game_b,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: m_id,
+                ability: m_ab,
+            },
+        )
+        .into_state();
+    }
+    let hand_before = hand_count(&game_b, ALICE);
+    for _ in 0..2 {
+        game_b = advance(
+            &game_b,
+            ALICE,
+            GameCommand::ActivateUntargetedAbility {
+                source: boaster_id,
+                ability: boast_ab,
+                payment: pay_mana(&[(ManaType::Red, 1)]),
+            },
+        )
+        .into_state();
+        game_b = resolve_top(&game_b);
+    }
+    assert_eq!(
+        hand_count(&game_b, ALICE),
+        hand_before + 2,
+        "With Birgi, creature must be able to boast twice during Alice's turn"
+    );
+    let third = game_b.advance(GameInput {
+        basis: game_b.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: boaster_id,
+            ability: boast_ab,
+            payment: pay_mana(&[(ManaType::Red, 1)]),
+        },
+    });
+    assert!(
+        third.is_err(),
+        "Even with Birgi, a third boast activation in the same turn must fail"
+    );
+
+    // Part B: Overwhelming Splendor stops enchanted player from activating non-mana, non-loyalty
+    // abilities, while still permitting mana abilities and loyalty abilities.
+    let splendor = compile_card(
+        &vocab,
+        "Overwhelming Splendor",
+        "Enchantment \u{2014} Aura Curse",
+        Some("{6}{W}{W}"),
+        None,
+        "Enchant player\nCreatures enchanted player controls lose all abilities and have base power and toughness 1/1.\nEnchanted player can't activate abilities that aren't mana abilities or loyalty abilities.",
+    );
+    assert!(
+        splendor.continuous.iter().chain(&splendor.additional_battlefield_abilities).any(|ab| matches!(
+            ab,
+            spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
+                rule: spellwake_engine::characteristics::StaticRestriction::PreventMatchingNonManaActivations {
+                    enchanted_player: true,
+                    allow_loyalty: true,
+                    ..
+                },
+                ..
+            }
+        )),
+        "Overwhelming Splendor must lower CantActivateNonManaOrLoyalty: {splendor:#?}"
+    );
+    let artifact_ping = compile_card(
+        &vocab,
+        "Test Artifact",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}: You gain 1 life.",
+    );
+    let walker_input = spellwake_card_programs::custom_card::CustomCardCompileInput {
+        layout: "normal".to_string(),
+        rarity: "mythic".to_string(),
+        faces: vec![spellwake_card_programs::custom_card::CustomCardFaceRules {
+            name: "Test Walker".to_string(),
+            mana_cost: Some("{1}{U}".to_string()),
+            type_line: "Legendary Planeswalker \u{2014} Jace".to_string(),
+            oracle_text: "+1: You gain 1 life.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: Some("3".to_string()),
+            defense: None,
+            color_indicator: None,
+        }],
+    };
+    let walker = *spellwake_card_programs::custom_card::compile_custom_card(&walker_input, &vocab)
+        .program
+        .expect("Test Walker should compile");
+
+    let mut game_s = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: splendor,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: artifact_ping,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: walker,
+            },
+        ],
+        &[(ALICE, ManaType::White, 8)],
+    );
+    let splendor_id = object(&game_s, 1).id();
+    let artifact_id = object(&game_s, 2).id();
+    let artifact_ab = first_activated_id(&game_s, 2);
+
+    // Alice casts Overwhelming Splendor enchanting Bob.
+    game_s = advance(
+        &game_s,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: splendor_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 8)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_s = resolve_top(&game_s);
+
+    // Advance to Bob's PrecombatMain.
+    for _ in 0..80 {
+        if game_s.execution().window().active_player() == BOB
+            && game_s.turn().map(|t| t.position().step) == Some(Step::PrecombatMain)
+        {
+            break;
+        }
+        if let Some(d) = game_s.pending_decision()
+            && matches!(d.frame(), RuleFrame::Combat(_))
+        {
+            game_s = reply(&game_s, DecisionReply::DeclareAttackers(vec![]));
+            continue;
+        }
+        game_s = pass(&game_s);
+    }
+    assert_eq!(game_s.execution().window().active_player(), BOB);
+
+    // 1. Bob CANNOT activate non-mana, non-loyalty artifact ability.
+    let err_art = game_s.advance(GameInput {
+        basis: game_s.basis().clone(),
+        actor: BOB,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: artifact_id,
+            ability: artifact_ab,
+            payment: None,
+        },
+    });
+    assert!(
+        err_art.is_err(),
+        "Enchanted player must NOT be able to activate non-mana, non-loyalty abilities under Overwhelming Splendor"
+    );
+
+    // 2. Bob CAN activate mana abilities (Islands) to cast his planeswalker.
+    for i_card in [3u64, 4] {
+        let i_id = object(&game_s, i_card).id();
+        let i_ab = game_s
+            .execution()
+            .current_characteristics(i_id)
+            .expect("eval")
+            .expect("island")
+            .mana_abilities()
+            .into_iter()
+            .next()
+            .expect("land mana ability");
+        game_s = advance(
+            &game_s,
+            BOB,
+            GameCommand::ActivateMana {
+                source: i_id,
+                ability: i_ab,
+            },
+        )
+        .into_state();
+    }
+    let walker_hand = object(&game_s, 5).id();
+    game_s = advance(
+        &game_s,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: walker_hand,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_s = resolve_top(&game_s);
+
+    // 3. Bob CAN activate his planeswalker's loyalty ability under Overwhelming Splendor.
+    let walker_id = object(&game_s, 5).id();
+    let walker_ab = first_activated_id(&game_s, 5);
+    game_s = advance(
+        &game_s,
+        BOB,
+        GameCommand::ActivateUntargetedAbility {
+            source: walker_id,
+            ability: walker_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    game_s = resolve_top(&game_s);
+    assert_eq!(
+        game_s
+            .execution()
+            .counters_of_kind(walker_id, spellwake_engine::effects::CounterKind::Loyalty),
+        4.into(),
+        "Enchanted player must still be able to activate loyalty abilities under Overwhelming Splendor"
+    );
+}

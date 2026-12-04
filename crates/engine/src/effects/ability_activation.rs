@@ -601,27 +601,51 @@ impl EffectWindow {
                     ..
                 }) = self.active_temporary_static(active, &evaluated)
                 {
-                    let matching_selector = match rule {
-                    crate::characteristics::StaticRestriction::PreventMatchingActivations {
-                        selector,
-                        tap_cost_only,
-                    } if !*tap_cost_only || selected.source_cost.taps_source() => Some(selector),
-                    crate::characteristics::StaticRestriction::PreventMatchingNonManaActivations(
-                        selector,
-                    ) => Some(selector),
-                    _ => None,
-                };
-                    matching_selector.is_some_and(|selector| {
-                        crate::characteristics::selector_matches_permanent(
-                            self.window.cards(),
-                            &evaluated,
-                            active.source_object.unwrap_or(ObjectId::SENTINEL),
-                            active.controller,
+                    match rule {
+                        crate::characteristics::StaticRestriction::PreventMatchingActivations {
                             selector,
-                            source,
-                            &self.name_rules,
-                        )
-                    })
+                            tap_cost_only,
+                        } if !*tap_cost_only || selected.source_cost.taps_source() => {
+                            crate::characteristics::selector_matches_permanent(
+                                self.window.cards(),
+                                &evaluated,
+                                active.source_object.unwrap_or(ObjectId::SENTINEL),
+                                active.controller,
+                                selector,
+                                source,
+                                &self.name_rules,
+                            )
+                        }
+                        crate::characteristics::StaticRestriction::PreventMatchingNonManaActivations {
+                            selector,
+                            players,
+                            enchanted_player,
+                            allow_loyalty,
+                        } => {
+                            if *allow_loyalty && loyalty_cost.is_some() {
+                                false
+                            } else if *enchanted_player {
+                                active.source_object.is_some_and(|src| {
+                                    evaluated.get(src).is_some_and(|view| {
+                                        view.attached_to == Some(TargetRef::Player(actor))
+                                    })
+                                })
+                            } else if let Some(rel) = players {
+                                self.static_player_relation_matches(*rel, active.controller, actor)
+                            } else {
+                                crate::characteristics::selector_matches_permanent(
+                                    self.window.cards(),
+                                    &evaluated,
+                                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                                    active.controller,
+                                    selector,
+                                    source,
+                                    &self.name_rules,
+                                )
+                            }
+                        }
+                        _ => false,
+                    }
                 } else {
                     false
                 }
@@ -634,27 +658,47 @@ impl EffectWindow {
                     return false;
                 };
                 Self::permanent_has_restriction(permanent, |rule| {
-                    let matching_selector = match rule {
-                    crate::characteristics::StaticRestriction::PreventMatchingActivations {
-                        selector,
-                        tap_cost_only,
-                    } if !*tap_cost_only || selected.source_cost.taps_source() => Some(selector),
-                    crate::characteristics::StaticRestriction::PreventMatchingNonManaActivations(
-                        selector,
-                    ) => Some(selector),
-                    _ => None,
-                };
-                    matching_selector.is_some_and(|selector| {
-                        crate::characteristics::selector_matches_permanent(
-                            self.window.cards(),
-                            &evaluated,
-                            permanent.object,
-                            perm_ctrl,
+                    match rule {
+                        crate::characteristics::StaticRestriction::PreventMatchingActivations {
                             selector,
-                            source,
-                            &self.name_rules,
-                        )
-                    })
+                            tap_cost_only,
+                        } if !*tap_cost_only || selected.source_cost.taps_source() => {
+                            crate::characteristics::selector_matches_permanent(
+                                self.window.cards(),
+                                &evaluated,
+                                permanent.object,
+                                perm_ctrl,
+                                selector,
+                                source,
+                                &self.name_rules,
+                            )
+                        }
+                        crate::characteristics::StaticRestriction::PreventMatchingNonManaActivations {
+                            selector,
+                            players,
+                            enchanted_player,
+                            allow_loyalty,
+                        } => {
+                            if *allow_loyalty && loyalty_cost.is_some() {
+                                false
+                            } else if *enchanted_player {
+                                permanent.attached_to == Some(TargetRef::Player(actor))
+                            } else if let Some(rel) = players {
+                                self.static_player_relation_matches(*rel, perm_ctrl, actor)
+                            } else {
+                                crate::characteristics::selector_matches_permanent(
+                                    self.window.cards(),
+                                    &evaluated,
+                                    permanent.object,
+                                    perm_ctrl,
+                                    selector,
+                                    source,
+                                    &self.name_rules,
+                                )
+                            }
+                        }
+                        _ => false,
+                    }
                 })
             })
         {
@@ -745,6 +789,7 @@ impl EffectWindow {
                         crate::characteristics::StaticContinuousAbility::Modifier {
                             rule: crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
                                 self_only: false,
+                                boast_selector: None,
                             },
                             ..
                         }
@@ -756,6 +801,7 @@ impl EffectWindow {
                             crate::characteristics::StaticContinuousAbility::Modifier {
                                 rule: crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
                                     self_only: true,
+                                    boast_selector: None,
                                 },
                                 ..
                             }
@@ -771,6 +817,7 @@ impl EffectWindow {
                                             rule:
                                                 crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
                                                     self_only,
+                                                    boast_selector: None,
                                                 },
                                             ..
                                         } => !self_only || active.source_object == Some(source),
@@ -818,9 +865,17 @@ impl EffectWindow {
                 .get(&source)
                 .cloned()
                 .unwrap_or_else(|| 0.into());
-            if chosen_x.as_ref().is_some_and(|x| before < *x)
-                || (cost < 0 && before < (-i64::from(cost)).into())
-            {
+            let extra_loyalty_delta = if walker {
+                self.loyalty_cost_delta(&evaluated, actor)
+            } else {
+                0
+            };
+            let effective_after = if let Some(x) = chosen_x.as_ref() {
+                before.minus(x).plus(&i64::from(extra_loyalty_delta).into())
+            } else {
+                before.plus(&(i64::from(cost) + i64::from(extra_loyalty_delta)).into())
+            };
+            if effective_after < 0.into() {
                 return Err(EffectError::InsufficientLoyalty);
             }
         }
@@ -2231,6 +2286,7 @@ impl EffectWindow {
                                 except_mana: _,
                                 first_each_turn,
                                 zero_cost,
+                                loyalty_delta: _,
                             },
                     } = ability
                     else {
@@ -3474,6 +3530,12 @@ impl EffectWindow {
                 }
             }
         }
+        let extra_loyalty_delta =
+            if loyalty_cost.is_some() && current.has_type(CardType::Planeswalker) {
+                self.loyalty_cost_delta(&evaluated, actor)
+            } else {
+                0
+            };
         let loyalty_change = loyalty_cost.map(|cost| {
             let before = next
                 .characteristics
@@ -3482,9 +3544,9 @@ impl EffectWindow {
                 .cloned()
                 .unwrap_or_else(|| 0.into());
             let after = if let Some(x) = chosen_x.as_ref() {
-                before.minus(x)
+                before.minus(x).plus(&i64::from(extra_loyalty_delta).into())
             } else {
-                before.plus(&i64::from(cost).into())
+                before.plus(&(i64::from(cost) + i64::from(extra_loyalty_delta)).into())
             };
             let value = if uses_extra_loyalty {
                 next.characteristics
@@ -4264,12 +4326,13 @@ impl EffectWindow {
                 if !self.triggers.attacked_this_turn(source) {
                     return Err(EffectError::ActivationConditionNotMet);
                 }
+                let max_boast = self.boast_activation_limit(source, evaluated);
                 if self
                     .activated_this_turn
                     .get(exhausted_id)
                     .copied()
                     .unwrap_or(0)
-                    >= 1
+                    >= max_boast
                 {
                     return Err(EffectError::ActivationConditionNotMet);
                 }
@@ -4351,5 +4414,129 @@ fn extra_cost_requires_explicit_x(cost: &crate::activated::ExtraActivationCost) 
             extra_cost_requires_explicit_x(a) && extra_cost_requires_explicit_x(b)
         }
         other => other.uses_chosen_x(),
+    }
+}
+
+impl EffectWindow {
+    fn static_player_relation_matches(
+        &self,
+        relation: crate::program::PlayerRelation,
+        rule_ctrl: SeatId,
+        actor: SeatId,
+    ) -> bool {
+        match relation {
+            crate::program::PlayerRelation::Controller => actor == rule_ctrl,
+            crate::program::PlayerRelation::Opponent => self
+                .combat_rules
+                .opponents(self.window.participants(), rule_ctrl)
+                .is_ok_and(|ops| ops.contains(&actor)),
+            crate::program::PlayerRelation::AnyParticipant => true,
+        }
+    }
+
+    /// Sum signed additional loyalty cost deltas from active static rules for `actor`
+    /// (CR 606.4, e.g. Carth the Lion).
+    fn loyalty_cost_delta(&self, evaluated: &EvaluatedCharacteristics, actor: SeatId) -> i32 {
+        let mut total: i32 = 0;
+        for perm in evaluated.objects.values() {
+            if perm.zone != ObjectZone::Battlefield {
+                continue;
+            }
+            let Some(perm_ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::ActivatedAbilityCost {
+                            scope: crate::characteristics::ActivatedCostScope::Loyalty,
+                            controller,
+                            loyalty_delta,
+                            ..
+                        },
+                    ..
+                } = ab
+                    && *loyalty_delta != 0
+                    && self.static_player_relation_matches(*controller, perm_ctrl, actor)
+                {
+                    total = total.saturating_add(i32::from(*loyalty_delta));
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::ActivatedAbilityCost {
+                        scope: crate::characteristics::ActivatedCostScope::Loyalty,
+                        controller,
+                        loyalty_delta,
+                        ..
+                    },
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+                && *loyalty_delta != 0
+                && self.static_player_relation_matches(*controller, active.controller, actor)
+            {
+                total = total.saturating_add(i32::from(*loyalty_delta));
+            }
+        }
+        total
+    }
+
+    /// Maximum boast activations permitted this turn for `source` (CR 702.142, e.g. Birgi).
+    fn boast_activation_limit(&self, source: ObjectId, evaluated: &EvaluatedCharacteristics) -> u8 {
+        let active_player = self.window.active_player();
+        let doubled = evaluated.objects.values().any(|perm| {
+            if perm.zone != ObjectZone::Battlefield {
+                return false;
+            }
+            let Some(perm_ctrl) = perm.controller else {
+                return false;
+            };
+            if perm_ctrl != active_player {
+                return false;
+            }
+            perm.active_battlefield_rules().any(|ab| {
+                matches!(
+                    ab,
+                    crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule: crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
+                            boast_selector: Some(sel),
+                            ..
+                        },
+                        ..
+                    } if crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        perm.object,
+                        perm_ctrl,
+                        sel,
+                        source,
+                        &self.name_rules,
+                    )
+                )
+            })
+        }) || self.temporary_rules.iter().any(|active| {
+            active.controller == active_player
+                && matches!(
+                    self.active_temporary_static(active, evaluated),
+                    Some(crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule: crate::characteristics::StaticModifierRule::TwiceLoyaltyPerTurn {
+                            boast_selector: Some(sel),
+                            ..
+                        },
+                        ..
+                    }) if crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        active.controller,
+                        sel,
+                        source,
+                        &self.name_rules,
+                    )
+                )
+        });
+        if doubled { 2 } else { 1 }
     }
 }
