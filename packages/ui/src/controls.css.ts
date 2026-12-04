@@ -429,6 +429,12 @@ export const trigger = style([
         borderColor: t.color.goldEdge,
         background: t.color.hover,
       },
+      '&[data-size="compact"]': {
+        minHeight: "34px",
+        paddingInline: "12px",
+        borderRadius: "10px",
+        fontSize: "13.5px",
+      },
       "&:disabled": { opacity: 0.46, cursor: "default" },
     },
   },
@@ -497,6 +503,11 @@ export const option = style({
   WebkitUserSelect: "none",
   color: t.color.ink,
   selectors: {
+    '&[data-size="compact"]': {
+      minHeight: "34px",
+      paddingInline: "10px",
+      fontSize: "13.5px",
+    },
     '&[data-state="checked"]': {
       background: t.color.emphasis,
       color: "#f6f2e8",
