@@ -1394,19 +1394,35 @@ function buildCardTextures(
       255;
   }
 
-  let stampLumaSum = 0;
-  let stampCount = 0;
-  const sx0 = Math.floor(0.465 * w);
-  const sx1 = Math.floor(0.535 * w);
-  const sy0 = Math.floor(0.916 * h);
-  const sy1 = Math.floor(0.944 * h);
-  for (let y = sy0; y <= sy1; y += 1) {
-    for (let x = sx0; x <= sx1; x += 1) {
-      stampLumaSum += lumaArr[y * w + x] ?? 0;
-      stampCount += 1;
+  // Detect an actual printed M15+/UB holographic security stamp at bottom-center
+  // by comparing the tight stamp band (v = 0.927..0.937) against its immediate
+  // left and right flanking border segments on the same scanlines.
+  // Plain commons/uncommons, pre-M15 borders, and light full-art bottoms have
+  // uniform luma across center & flanks (diff ~0.00-0.03), whereas real printed
+  // foil stamps form a bright metallic island centered between darker flanks
+  // (center ~0.60, diff ~0.45-0.58).
+  const boxMeanLuma = (u0: number, u1: number, v0: number, v1: number): number => {
+    const x0 = Math.max(0, Math.floor(u0 * w));
+    const x1 = Math.min(w - 1, Math.floor(u1 * w));
+    const y0 = Math.max(0, Math.floor(v0 * h));
+    const y1 = Math.min(h - 1, Math.floor(v1 * h));
+    let sum = 0;
+    let count = 0;
+    for (let y = y0; y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        sum += lumaArr[y * w + x] ?? 0;
+        count += 1;
+      }
     }
-  }
-  const hasHoloStamp = stampLumaSum / Math.max(1, stampCount) > 0.16;
+    return sum / Math.max(1, count);
+  };
+  const stampCenterLuma = boxMeanLuma(0.478, 0.522, 0.927, 0.937);
+  const stampLeftFlankLuma = boxMeanLuma(0.39, 0.43, 0.927, 0.937);
+  const stampRightFlankLuma = boxMeanLuma(0.57, 0.61, 0.927, 0.937);
+  const hasHoloStamp =
+    stampCenterLuma > 0.24 &&
+    stampCenterLuma - stampLeftFlankLuma > 0.14 &&
+    stampCenterLuma - stampRightFlankLuma > 0.14;
 
   const maskBytes = new Uint8Array(w * h * 4);
   const normalBytes = new Uint8Array(w * h * 4);
