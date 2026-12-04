@@ -634,7 +634,19 @@ fn replacement_chooses_card_type(rep: &v2::Replacement) -> bool {
 }
 
 fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
-    if face
+    if face.statics.iter().any(|s| {
+        let inner = match s {
+            v2::StaticAbility::Conditional { inner, .. } => inner.as_ref(),
+            other => other,
+        };
+        matches!(
+            inner,
+            v2::StaticAbility::HasStatsAndTypesOf {
+                source: v2::SubjectRef::Group(f),
+                ..
+            } if f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+        )
+    }) || face
         .keywords
         .iter()
         .any(|k| k.kind == v2::KeywordKind::Hideaway)

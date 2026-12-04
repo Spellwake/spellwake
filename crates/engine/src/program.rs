@@ -8402,6 +8402,7 @@ impl ExecutableBody {
                                             | StaticContinuousAbility::DeckMaxCopies { .. }
                                             | StaticContinuousAbility::AlternativePowerCost { .. }
                                             | StaticContinuousAbility::PayLifeAsManaAbility { .. }
+                                            | StaticContinuousAbility::DynamicCardCopy { .. }
                                             | StaticContinuousAbility::GraveyardCountAsNamed { .. } => {
                                                 false
                                             }
@@ -10653,6 +10654,7 @@ impl ExecutableBody {
                     | StaticContinuousAbility::CostSacrificeRestriction { .. }
                     | StaticContinuousAbility::CastTargetRestriction { .. }
                     | StaticContinuousAbility::PayLifeAsManaAbility { .. }
+                    | StaticContinuousAbility::DynamicCardCopy { .. }
                     | StaticContinuousAbility::AsYouCascade { .. } => true,
                     StaticContinuousAbility::ControlChangeProhibition { selector, .. }
                     | StaticContinuousAbility::CombatTargetRule { selector, .. }

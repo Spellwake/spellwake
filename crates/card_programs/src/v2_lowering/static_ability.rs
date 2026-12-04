@@ -1499,6 +1499,110 @@ pub(crate) fn lower_static_into_program(
                 });
                 return Ok(());
             }
+            // "As long as a card exiled with this creature is a creature card, this creature has
+            // the power, toughness, and creature types of the last creature card exiled with it.
+            // It's still a Shapeshifter." (CR 613.1d / 613.4b / 607.2a; e.g. Duplicant)
+            if let v2::ConditionExpr::SubjectMatches {
+                subject: cond_subj,
+                filter: cond_filter,
+            } = condition
+                && let v2::SubjectRef::Group(cond_src_filter) = cond_subj.as_ref()
+                && cond_src_filter
+                    .flags
+                    .contains(v2::FilterFlags::EXILED_WITH_SELF)
+                && cond_filter.any_types == AstCardTypeMask::CREATURE
+                && let v2::StaticAbility::HasStatsAndTypesOf {
+                    subject: v2::SubjectRef::SelfObject,
+                    source: v2::SubjectRef::Group(src_filter),
+                    keep_subtypes,
+                    last_only: true,
+                } = inner.as_ref()
+                && src_filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                && src_filter.any_types == AstCardTypeMask::CREATURE
+            {
+                let mut kept = Vec::with_capacity(keep_subtypes.len());
+                for name in keep_subtypes {
+                    let Some(ct) = ctx.vocab.resolve_label(name) else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:stage4c:static-has-stats-and-types-of",
+                        ));
+                    };
+                    kept.push(ct);
+                }
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::DynamicCardCopy {
+                        id: ctx.alloc_static_id(),
+                        source: spellwake_engine::characteristics::DynamicCardCopySource::LastExiledWithSourceCreature,
+                        mode: spellwake_engine::characteristics::DynamicCardCopyMode::StatsAndCreatureTypes {
+                            keep_subtypes: kept,
+                        },
+                    },
+                    None,
+                );
+            }
+            // "As long as the top card of your graveyard is a creature card, this creature has the
+            // full text of that card and has the text '{2}: Discard a card.'" (CR 613.1a / 707.2;
+            // e.g. Volrath's Shapeshifter)
+            if let v2::ConditionExpr::TopCardMatches { zone, filter } = condition
+                && zone.zone == v2::ZoneKind::Graveyard
+                && matches!(zone.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+                && filter.any_types == AstCardTypeMask::CREATURE
+                && let v2::StaticAbility::HasFullTextOf {
+                    subject: v2::SubjectRef::SelfObject,
+                    source: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard),
+                    extra_ability,
+                } = inner.as_ref()
+            {
+                let mut extra_activated = Vec::new();
+                if let Some(extra_face) = extra_ability {
+                    if !extra_face.keywords.is_empty()
+                        || !extra_face.statics.is_empty()
+                        || !extra_face.replacements.is_empty()
+                        || !extra_face.spell_effects.is_empty()
+                    {
+                        return Err(LoweringError::Unsupported(
+                            "v2:stage4c:static-has-full-text-of",
+                        ));
+                    }
+                    let start = program.activated.len();
+                    for ab in &extra_face.abilities {
+                        let v2::Ability::Activated {
+                            cost,
+                            body,
+                            restrictions,
+                        } = ab
+                        else {
+                            program.activated.truncate(start);
+                            return Err(LoweringError::Unsupported(
+                                "v2:stage4c:static-has-full-text-of",
+                            ));
+                        };
+                        if let Err(err) = crate::v2_lowering::cost::lower_activated_ability(
+                            cost,
+                            body,
+                            restrictions,
+                            program,
+                            ctx,
+                        ) {
+                            program.activated.truncate(start);
+                            return Err(err);
+                        }
+                    }
+                    extra_activated = program.activated.drain(start..).collect();
+                }
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::DynamicCardCopy {
+                        id: ctx.alloc_static_id(),
+                        source: spellwake_engine::characteristics::DynamicCardCopySource::TopOfControllerGraveyardCreature,
+                        mode: spellwake_engine::characteristics::DynamicCardCopyMode::FullText {
+                            extra_activated,
+                        },
+                    },
+                    None,
+                );
+            }
             // "Prevent all damage that would be dealt to a creature by another creature if they
             // share a color." (Well-Laid Plans)
             if let v2::ConditionExpr::SharesTypeWith {
@@ -6105,6 +6209,7 @@ fn temporary_static_allowed_in_context(
         | StaticContinuousAbility::DeckMaxCopies { .. }
         | StaticContinuousAbility::AlternativePowerCost { .. }
         | StaticContinuousAbility::PayLifeAsManaAbility { .. }
+        | StaticContinuousAbility::DynamicCardCopy { .. }
         | StaticContinuousAbility::AsYouCascade { .. }
         | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
     }
@@ -9914,6 +10019,7 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::DeckMaxCopies { .. }
         | StaticContinuousAbility::AlternativePowerCost { .. }
         | StaticContinuousAbility::PayLifeAsManaAbility { .. }
+        | StaticContinuousAbility::DynamicCardCopy { .. }
         | StaticContinuousAbility::AsYouCascade { .. }
         | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
     }

@@ -6766,6 +6766,7 @@ pub(crate) fn validate_granted_static_ability(
         | super::StaticContinuousAbility::DeckMaxCopies { .. }
         | super::StaticContinuousAbility::AlternativePowerCost { .. }
         | super::StaticContinuousAbility::PayLifeAsManaAbility { .. }
+        | super::StaticContinuousAbility::DynamicCardCopy { .. }
         | super::StaticContinuousAbility::GraveyardCountAsNamed { .. } => {
             return Err(super::CharacteristicDefinitionError::UnsupportedTypeOperation);
         }

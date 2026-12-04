@@ -10473,6 +10473,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         } => {
             return json!({"tag":"CastTargetRestriction","id":id.0,"forbidden_filter":format!("{forbidden_filter:?}")});
         }
+        StaticContinuousAbility::DynamicCardCopy { id, source, mode } => {
+            return json!({"tag":"DynamicCardCopy","id":id.0,"source":format!("{source:?}"),"mode":format!("{mode:?}")});
+        }
         StaticContinuousAbility::AsYouCascade { id, body } => {
             return json!({"tag":"AsYouCascade","id":id.0,"body":format!("{body:?}")});
         }
