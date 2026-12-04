@@ -353,6 +353,43 @@ pub fn evaluate_catalog_support(
     Ok((report, current_state, next_cache))
 }
 
+/// Stage 1 + Stage 2 support verdict for a single card during dynamic Scryfall sync.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SingleCardSupportVerdict {
+    pub stage1_parsed: bool,
+    pub stage2_playable: bool,
+    pub compiler_revision: String,
+    pub blocker_reason: Option<String>,
+}
+
+/// Evaluate a single card through Stage 1 (`spellwake-oracle-compiler` v2) and
+/// Stage 2 (`compile_current_card_for_refresh` / `v2_lowering` + `Program::validate`).
+///
+/// Never panics on unsupported or malformed card text; returns `stage2_playable: false`
+/// with the blocker reason so callers can silently exclude unsupported cards.
+#[must_use]
+pub fn evaluate_single_card_support(
+    card: &InventoryCard,
+    inventory: &Inventory,
+    vocabulary: &CreatureTypeVocabulary,
+    oracle_vocab: &OracleVocabulary,
+    nonland_names: &mut Option<std::sync::Arc<spellwake_engine::land::NonlandCardNames>>,
+) -> SingleCardSupportVerdict {
+    let stage1_parsed = eval_stage1_ast(card, oracle_vocab);
+    let (stage2_playable, blocker_reason) =
+        match compile_current_card_for_refresh(card, inventory, vocabulary, nonland_names) {
+            Ok(()) => (true, None),
+            Err(reason) => (false, Some(reason)),
+        };
+    SingleCardSupportVerdict {
+        stage1_parsed,
+        stage2_playable,
+        compiler_revision: SUPPORT_COMPILER_REVISION.to_owned(),
+        blocker_reason,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -188,3 +188,26 @@ jobs:
             sleep 3
           done
           exit 1
+
+  reconcile-prod-catalogue:
+    name: Auto-recheck prod card support after main push
+    needs: catalog-refresh
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger prod scryfall_catalog reconcile if secrets are configured
+        env:
+          API_URL: ${{ secrets.SPELLWAKE_APPLICATION_API_URL }}
+          RECONCILE_SECRET: ${{ secrets.SPELLWAKE_RECONCILE_SECRET }}
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$RECONCILE_SECRET" ]; then
+            echo "Prod reconcile secrets not configured; skipping automatic prod card recheck."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error \
+            -X POST "${API_URL%/}/v1/internal/reconcile" \
+            -H "content-type: application/json" \
+            -H "x-spellwake-reconcile: ${RECONCILE_SECRET}" \
+            -d '{"domains":["scryfall_catalog"]}'
+          echo ""

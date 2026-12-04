@@ -143,12 +143,16 @@ pub enum NativeProgramPool {
     ResolutionSelectionNaturalMana,
     /// Complete-face keyword compiler and the mana sources used in its games.
     KeywordGameplay,
+    /// Rolling dynamic Scryfall catalog compiler accepting any validated snapshot
+    /// (including newly spoiled/preview cards) and silently omitting unsupported cards.
+    DynamicCatalog,
 }
 impl NativeProgramPool {
     /// Canonical source materialization profile, not a table/release approval.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::KeywordGameplay => spellwake_card_programs::CURRENT_KEYWORD_PROFILE,
+            Self::DynamicCatalog => spellwake_card_programs::DYNAMIC_CATALOG_PROFILE,
             Self::ResolutionSelection => spellwake_card_programs::RESOLUTION_SELECTION_PROFILE,
             Self::ResolutionSelectionNaturalMana => {
                 spellwake_card_programs::RESOLUTION_SELECTION_NATURAL_MANA_PROFILE
@@ -317,7 +321,9 @@ impl NativeProgramSource {
         let metadata_identity = blob(metadata)?;
         let snapshot_identity = blob(&snapshot)?;
         let vocabulary_identity = blob(vocabulary)?;
-        if snapshot_identity.sha256.hex() != spellwake_card_programs::TEACHING_SOURCE_SHA256 {
+        if pool != NativeProgramPool::DynamicCatalog
+            && snapshot_identity.sha256.hex() != spellwake_card_programs::TEACHING_SOURCE_SHA256
+        {
             return Err(NativeInitialError::ForeignSource);
         }
         let native = decode_vocabulary_input(vocabulary)?;
@@ -326,6 +332,9 @@ impl NativeProgramSource {
         let registry = match pool {
             NativeProgramPool::KeywordGameplay => {
                 Registry::from_current_keyword_inventory(&inventory, &native)?
+            }
+            NativeProgramPool::DynamicCatalog => {
+                Registry::from_dynamic_inventory(&inventory, &native)?
             }
             NativeProgramPool::ResolutionSelection => {
                 Registry::from_resolution_selection_inventory(&inventory, &native)?
@@ -336,7 +345,11 @@ impl NativeProgramSource {
         };
         let meld_results = std::collections::BTreeMap::new();
         let catalogue = catalogue::retain(&inventory.cards, &registry)?;
-        let commander_inventory = (pool == NativeProgramPool::KeywordGameplay).then_some(inventory);
+        let commander_inventory = matches!(
+            pool,
+            NativeProgramPool::KeywordGameplay | NativeProgramPool::DynamicCatalog
+        )
+        .then_some(inventory);
         let names = Arc::new(NameRules::literal_names());
         let identity = SourceIdentity {
             version: "native-program-source-v1".into(),
