@@ -274,6 +274,8 @@ pub enum SpellCostModifier {
         self_only: bool,
         scale: AdditionalCostScale,
     },
+    /// Spells that would cost less than `minimum` total mana cost `minimum` mana instead (CR 601.2f: Trinisphere).
+    MinimumTotalCost { minimum: NonZeroU8 },
 }
 
 /// Scaling mode for [`SpellCostModifier::AdditionalExtraCost`].
@@ -301,8 +303,10 @@ pub enum CastPermissionRule {
     SeeLibraryTop { public: bool },
     /// Every player plays with the top card of their library revealed (Field of Dreams, Lantern of Insight).
     AllPlayersRevealLibraryTop,
-    /// Players play with their hands revealed (`opponents_only`: Telepathy; false: Revelation / Wandering Eye).
-    RevealHands { opponents_only: bool },
+    /// Players matching `players` play with their hands revealed (CR 701.16: Telepathy, Revelation, Enduring Renewal).
+    RevealHands {
+        players: crate::program::PlayerRelation,
+    },
     /// Play qualifying cards from the top of controller's library.
     PlayLibraryTop(LibraryTopPermission),
     /// Play qualifying cards matching an orthogonal object filter from the top of controller's library.
@@ -1205,6 +1209,7 @@ pub enum StaticRestriction {
     PreventMatchingActivations {
         selector: Box<PermanentSelector>,
         tap_cost_only: bool,
+        player_condition: Option<Box<crate::program::ResolutionCondition>>,
     },
     RestrictOpponentsDuringOwnTurn,
     EnchantedPlayerCastLimit,
@@ -1239,12 +1244,12 @@ pub enum StaticRestriction {
     },
     /// Each player can't cast more than one spell each turn (CR 101.2 / Rule of Law).
     OneSpellPerTurn,
-    /// Matching permanents entering the battlefield don't cause abilities of matching permanents to trigger (Torpor Orb, Doorkeeper Thrull, Elesh Norn),
-    /// or when `ward_only` is true, ward abilities of permanents matching `entering` don't trigger (CR 702.21, Nowhere to Run).
+    /// Matching permanents entering (or dying, or ward abilities of matching permanents) don't cause abilities to trigger
+    /// (CR 603.2 / 603.6a / 603.6c / 702.21: Torpor Orb, Hushbringer, Doorkeeper Thrull, Elesh Norn, Nowhere to Run).
     SuppressEntersTriggers {
         entering: Box<PermanentSelector>,
         source: Option<Box<PermanentSelector>>,
-        ward_only: bool,
+        kind: TriggerSuppressionKind,
     },
     /// Players matching `player` cannot cast spells matching `filter` (optionally gated by a per-player condition),
     /// or when `cant_spend_mana_self` is true, mana cannot be spent to cast the source spell itself (CR 101.2 / 601.2h, e.g. Hogaak).
@@ -1431,13 +1436,8 @@ pub enum StaticModifierRule {
     IgnoreLegendForSelector(Box<PermanentSelector>),
     /// The "legend rule" doesn't apply to permanents any player controls (Mirror Gallery).
     IgnoreLegendRule,
-    RetainMana {
-        colors: crate::program::ColorMask,
-        include_colorless: bool,
-        players: crate::program::PlayerRelation,
-    },
-    /// Unspent mana becomes `ManaType` instead of emptying as steps and phases end (Kruphix, Horizon Stone).
-    ConvertUnspentMana(ManaType),
+    /// Unspent mana policy as steps and phases end (CR 500.4: Omnath, Kruphix, Horizon Stone, Yurlok).
+    UnspentMana(UnspentManaPolicy),
     /// Modify the number of tokens matching `filter` created by players matching `controller` (Ojer Taq, Kaya).
     ModifyTokensFiltered {
         filter: Box<crate::program::ObjectFilter>,
@@ -2237,8 +2237,7 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::BonusTokenOnCreate { .. }
                         | StaticModifierRule::ModifyLifeGain { .. }
                         | StaticModifierRule::ConditionalModifyLifeGain { .. }
-                        | StaticModifierRule::RetainMana { .. }
-                        | StaticModifierRule::ConvertUnspentMana(_)
+                        | StaticModifierRule::UnspentMana(_)
                         | StaticModifierRule::ModifyTokensFiltered { .. }
                         | StaticModifierRule::BonusTokenFiltered { .. }
                         | StaticModifierRule::StealCreatedTokens { .. }
@@ -2638,7 +2637,8 @@ impl StaticContinuousAbility {
                 | SpellCostModifier::FreeColorlessHandSpellOnce
                 | SpellCostModifier::PayLifeForEnchantmentOwnTurnOnce
                 | SpellCostModifier::NonartifactSpellsHaveImprovise
-                | SpellCostModifier::HighManaValueProtected { .. } => return Ok(()),
+                | SpellCostModifier::HighManaValueProtected { .. }
+                | SpellCostModifier::MinimumTotalCost { .. } => return Ok(()),
             },
             Self::CastPermission { permission, .. } => match permission {
                 CastPermissionRule::Flash { matching, .. } => {
@@ -3762,6 +3762,32 @@ fn validate_static_restriction(
     }
 }
 
+/// Trigger event family suppressed by [`StaticRestriction::SuppressEntersTriggers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TriggerSuppressionKind {
+    /// Suppress enters-the-battlefield triggers (CR 603.6a: Torpor Orb, Doorkeeper Thrull, Elesh Norn).
+    Enters,
+    /// Suppress both enters-the-battlefield and dies triggers (CR 603.6a / 603.6c: Hushbringer).
+    EntersOrDies,
+    /// Suppress ward triggers of matching permanents (CR 702.21: Nowhere to Run).
+    Ward,
+}
+
+/// Unspent mana expiration policy as steps and phases end (CR 500.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnspentManaPolicy {
+    /// Retain unspent mana of the specified colors and/or colorless for matching players (Omnath, Leyline Tyrant).
+    Retain {
+        colors: crate::program::ColorMask,
+        include_colorless: bool,
+        players: crate::program::PlayerRelation,
+    },
+    /// Convert unspent mana into `ManaType` instead of emptying (Kruphix, Horizon Stone).
+    Convert(ManaType),
+    /// A player losing unspent mana loses that much life (Yurlok of Scorch Thrash).
+    LoseLife,
+}
+
 impl StaticModifierRule {
     /// Construct a single-mana-type retention rule for the controller.
     #[must_use]
@@ -3774,11 +3800,11 @@ impl StaticModifierRule {
             ManaType::Green => (crate::program::ColorMask::GREEN, false),
             ManaType::Colourless => (crate::program::ColorMask::EMPTY, true),
         };
-        Self::RetainMana {
+        Self::UnspentMana(UnspentManaPolicy::Retain {
             colors,
             include_colorless,
             players: crate::program::PlayerRelation::Controller,
-        }
+        })
     }
 }
 

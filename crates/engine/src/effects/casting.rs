@@ -4793,6 +4793,41 @@ impl EffectWindow {
                     .max(0.into());
             }
         }
+        // CR 601.2f: after applying cost increases and cost reductions, enforce any active
+        // minimum total spell cost floor (e.g. Trinisphere) by adding generic mana.
+        let mut min_total_cost: u8 = 0;
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier: crate::characteristics::SpellCostModifier::MinimumTotalCost { minimum },
+                ..
+            }) = self.active_temporary_static(active, &current)
+            {
+                min_total_cost = min_total_cost.max(minimum.get());
+            }
+        }
+        for permanent in current
+            .objects
+            .values()
+            .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
+        {
+            for rule in permanent.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                    modifier:
+                        crate::characteristics::SpellCostModifier::MinimumTotalCost { minimum },
+                    ..
+                } = rule
+                {
+                    min_total_cost = min_total_cost.max(minimum.get());
+                }
+            }
+        }
+        if min_total_cost > 0 {
+            let floor = RulesInteger::from(i64::from(min_total_cost));
+            let total = cost.total();
+            if total < floor {
+                cost.generic = cost.generic.plus(&floor.minus(&total));
+            }
+        }
         let mut unpaid_mana = cost.clone();
         self.allocate_cast_resources(
             &mut unpaid_mana,

@@ -3348,11 +3348,13 @@ fn lower_player_mutation_inner(
                     ApplyContinuousSpec::temporary_rule(
                         TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
                             id,
-                            rule: StaticModifierRule::RetainMana {
-                                colors: atoms::lower_color_mask(*mask),
-                                include_colorless: mask.is_empty(),
-                                players,
-                            },
+                            rule: StaticModifierRule::UnspentMana(
+                                spellwake_engine::characteristics::UnspentManaPolicy::Retain {
+                                    colors: atoms::lower_color_mask(*mask),
+                                    include_colorless: mask.is_empty(),
+                                    players,
+                                },
+                            ),
                         }),
                         dur,
                     ),
@@ -10559,7 +10561,7 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
                 | StaticModifierRule::StealCreatedTokens { .. }
                 | StaticModifierRule::CrewAndSaddlePowerBonus { .. }
                 | StaticModifierRule::ModifyMaxHandSize { .. }
-                | StaticModifierRule::ConvertUnspentMana { .. }
+                | StaticModifierRule::UnspentMana(_)
                 | StaticModifierRule::BonusTokenOnCreate { .. }
                 | StaticModifierRule::HalveOpponentCounters
                 | StaticModifierRule::ModifyLifeGain { .. }
@@ -10567,7 +10569,6 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
                 | StaticModifierRule::IgnoreLegendRule
                 | StaticModifierRule::IgnoreLegendForSelector(_)
                 | StaticModifierRule::AttachmentRestriction(_)
-                | StaticModifierRule::RetainMana { .. }
                 | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
         ),

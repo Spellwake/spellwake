@@ -10608,7 +10608,7 @@ impl ExecutableBody {
                             | StaticModifierRule::StealCreatedTokens { .. }
                             | StaticModifierRule::CrewAndSaddlePowerBonus { .. }
                             | StaticModifierRule::ModifyMaxHandSize { .. }
-                            | StaticModifierRule::ConvertUnspentMana { .. }
+                            | StaticModifierRule::UnspentMana(_)
                             | StaticModifierRule::BonusTokenOnCreate { .. }
                             | StaticModifierRule::HalveOpponentCounters
                             | StaticModifierRule::ModifyLifeGain { .. }
@@ -10616,7 +10616,6 @@ impl ExecutableBody {
                             | StaticModifierRule::IgnoreLegendRule
                             | StaticModifierRule::IgnoreLegendForSelector(_)
                             | StaticModifierRule::AttachmentRestriction(_)
-                            | StaticModifierRule::RetainMana { .. }
                             | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
                             | StaticModifierRule::AdditionalCreatureDeathTrigger
                             | StaticModifierRule::SpendManaAsAnyColor { .. }
@@ -10641,6 +10640,7 @@ impl ExecutableBody {
                             | SpellCostModifier::HighManaValueProtected { .. }
                             | SpellCostModifier::FirstSpellRule { .. }
                             | SpellCostModifier::AlternativeForMatching { .. }
+                            | SpellCostModifier::MinimumTotalCost { .. }
                     ),
                     StaticContinuousAbility::CastPermission { permission, .. } => !matches!(
                         permission,
