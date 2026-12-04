@@ -91,7 +91,8 @@ fn lower_inline_restriction_cond(
         | v2::ActivationRestriction::Once
         | v2::ActivationRestriction::AllowedPlayer(_)
         | v2::ActivationRestriction::ControlledContinuously
-        | v2::ActivationRestriction::Boast => {
+        | v2::ActivationRestriction::Boast
+        | v2::ActivationRestriction::PowerUp => {
             Err(LoweringError::Unsupported("v2:trigger-inline-restriction"))
         }
     }

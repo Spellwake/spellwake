@@ -4,64 +4,108 @@ use crate::program::Supertype;
 use spellwake_contracts::names::EnglishCardName;
 
 impl EffectWindow {
+    pub(super) fn permanent_sba_exempt(
+        &self,
+        current: &EvaluatedCharacteristics,
+        kind: crate::characteristics::SbaExemptionKind,
+        target: ObjectId,
+    ) -> bool {
+        for (&src_id, source) in current
+            .objects
+            .iter()
+            .filter(|(_, o)| o.zone == ObjectZone::Battlefield)
+        {
+            for rule in source
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&source.printed_text.additional_battlefield_abilities)
+            {
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    id,
+                    rule:
+                        crate::characteristics::StaticModifierRule::SbaExemption {
+                            kind: rule_kind,
+                            selector,
+                        },
+                } = rule
+                else {
+                    continue;
+                };
+                if *rule_kind != kind {
+                    continue;
+                }
+                let active = source.abilities.continuous == Some(*id)
+                    || source
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(id);
+                if !active {
+                    continue;
+                }
+                match selector {
+                    None => return true,
+                    Some(sel) => {
+                        if let Some(src_ctrl) = source.controller
+                            && crate::characteristics::selector_matches_permanent(
+                                self.window.cards(),
+                                current,
+                                src_id,
+                                src_ctrl,
+                                sel,
+                                target,
+                                &self.name_rules,
+                            )
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            let Some(crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::SbaExemption {
+                        kind: rule_kind,
+                        selector,
+                    },
+                ..
+            }) = self.active_temporary_static(active, current)
+            else {
+                continue;
+            };
+            if *rule_kind != kind {
+                continue;
+            }
+            match selector {
+                None => return true,
+                Some(sel) => {
+                    if crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        current,
+                        active.source_object.unwrap_or(ObjectId::SENTINEL),
+                        active.controller,
+                        sel,
+                        target,
+                        &self.name_rules,
+                    ) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     pub(super) fn collect_legend_conflicts(
         &self,
         current: &EvaluatedCharacteristics,
         event: CheckEventId,
     ) -> Result<Vec<StagedLegend>, EffectError> {
         let mut conflicts = Vec::new();
-        let global_legend_exempt = current.objects.values().any(|source| {
-            source.zone == ObjectZone::Battlefield
-                && source.has_battlefield_rule(|rule| {
-                    matches!(
-                        rule,
-                        crate::characteristics::StaticContinuousAbility::Modifier {
-                            rule: crate::characteristics::StaticModifierRule::IgnoreLegendRule,
-                            ..
-                        }
-                    )
-                })
-        });
-        if global_legend_exempt {
-            return Ok(conflicts);
-        }
         for controller in self.window.apnap_players()? {
             let mut by_name: BTreeMap<EnglishCardName, BTreeSet<ObjectId>> = BTreeMap::new();
-            let exempt_selectors: Vec<(ObjectId, SeatId, &crate::characteristics::PermanentSelector)> =
-                current
-                    .objects
-                    .iter()
-                    .filter(|(_, o)| o.zone == ObjectZone::Battlefield)
-                    .filter_map(|(&src_id, source)| {
-                        let src_ctrl = source.controller?;
-                        Some((src_id, src_ctrl, source))
-                    })
-                    .flat_map(|(src_id, src_ctrl, source)| {
-                        source
-                            .printed_text
-                            .continuous
-                            .iter()
-                            .chain(&source.printed_text.additional_battlefield_abilities)
-                            .filter_map(move |rule| {
-                                let crate::characteristics::StaticContinuousAbility::Modifier {
-                                    id,
-                                    rule:
-                                        crate::characteristics::StaticModifierRule::IgnoreLegendForSelector(
-                                            selector,
-                                        ),
-                                } = rule
-                                else {
-                                    return None;
-                                };
-                                (source.abilities.continuous == Some(*id)
-                                    || source
-                                        .abilities
-                                        .additional_battlefield_abilities
-                                        .contains(id))
-                                .then_some((src_id, src_ctrl, selector.as_ref()))
-                            })
-                    })
-                    .collect();
             for (id, traits) in &current.objects {
                 if traits.zone != ObjectZone::Battlefield
                     || traits.controller != Some(controller)
@@ -69,20 +113,11 @@ impl EffectWindow {
                 {
                     continue;
                 }
-                if exempt_selectors
-                    .iter()
-                    .any(|&(src_id, src_ctrl, selector)| {
-                        crate::characteristics::selector_matches_permanent(
-                            self.window.cards(),
-                            current,
-                            src_id,
-                            src_ctrl,
-                            selector,
-                            *id,
-                            &self.name_rules,
-                        )
-                    })
-                {
+                if self.permanent_sba_exempt(
+                    current,
+                    crate::characteristics::SbaExemptionKind::LegendRule,
+                    *id,
+                ) {
                     continue;
                 }
                 for name in self.name_rules.comparison_forms(&traits.current_names) {

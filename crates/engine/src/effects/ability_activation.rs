@@ -3097,7 +3097,16 @@ impl EffectWindow {
             *count = count.saturating_add(1);
         }
         if restriction.as_ref().is_some_and(|r| r.has_exhaust()) {
-            next.characteristics.exhausted.insert(exhausted_id);
+            let count = next
+                .characteristics
+                .exhausted
+                .entry(exhausted_id)
+                .or_insert(0);
+            *count = count.saturating_add(1);
+            if restriction.as_ref().is_some_and(|r| r.is_exhaust_keyword()) {
+                next.characteristics
+                    .record_exhaust_activated_this_turn(actor);
+            }
         }
         let (mut body, fixed_segments) = match (modal_activation, fixed_activation) {
             (Some((body, segments, _, _)), _) => (body, segments),
@@ -4299,6 +4308,116 @@ impl EffectWindow {
     }
 
     // Recursive helper forwards activation context references rather than cloning into a wrapper struct.
+    fn can_activate_exhaust_as_though_not_activated(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        actor: SeatId,
+    ) -> bool {
+        evaluated.objects.values().any(|perm| {
+            perm.zone == ObjectZone::Battlefield
+                && perm.controller == Some(actor)
+                && perm.has_battlefield_rule(|rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule: crate::characteristics::StaticModifierRule::ActivationLimitModifier(
+                                crate::characteristics::ActivationLimitRule::ActivateExhaustAsThoughNotActivated,
+                            ),
+                            ..
+                        }
+                    )
+                })
+        }) || self.temporary_rules.iter().any(|active| {
+            active.controller == actor
+                && matches!(
+                    self.active_temporary_static(active, evaluated),
+                    Some(crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule: crate::characteristics::StaticModifierRule::ActivationLimitModifier(
+                            crate::characteristics::ActivationLimitRule::ActivateExhaustAsThoughNotActivated,
+                        ),
+                        ..
+                    })
+                )
+        })
+    }
+
+    fn extra_power_up_activations(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        source: ObjectId,
+    ) -> u16 {
+        let mut bonus: u16 = 0;
+        for (&perm_id, perm) in evaluated
+            .objects
+            .iter()
+            .filter(|(_, p)| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if !active {
+                    continue;
+                }
+                if let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::ActivationLimitModifier(
+                            crate::characteristics::ActivationLimitRule::ExtraPowerUpActivation(
+                                selector,
+                            ),
+                        ),
+                    ..
+                } = ab
+                    && crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        perm_id,
+                        ctrl,
+                        selector,
+                        source,
+                        &self.name_rules,
+                    )
+                {
+                    bonus = bonus.saturating_add(1);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::ActivationLimitModifier(
+                        crate::characteristics::ActivationLimitRule::ExtraPowerUpActivation(
+                            selector,
+                        ),
+                    ),
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    evaluated,
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    selector,
+                    source,
+                    &self.name_rules,
+                )
+            {
+                bonus = bonus.saturating_add(1);
+            }
+        }
+        bonus
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn check_activation_restriction_with_x(
         &self,
@@ -4388,10 +4507,25 @@ impl EffectWindow {
             ActivationRestriction::DuringYourTurn if self.window.active_player() != actor => {
                 return Err(TimingError::NotActivePlayer.into());
             }
-            ActivationRestriction::Exhaust | ActivationRestriction::PowerUp
-                if self.characteristics.exhausted.contains(exhausted_id) =>
-            {
-                return Err(EffectError::AlreadyExhausted);
+            ActivationRestriction::Exhaust => {
+                if self.characteristics.exhausted.contains_key(exhausted_id)
+                    && !self.can_activate_exhaust_as_though_not_activated(evaluated, actor)
+                {
+                    return Err(EffectError::AlreadyExhausted);
+                }
+            }
+            ActivationRestriction::PowerUp => {
+                let used = self
+                    .characteristics
+                    .exhausted
+                    .get(exhausted_id)
+                    .copied()
+                    .unwrap_or(0);
+                let allowed =
+                    1u16.saturating_add(self.extra_power_up_activations(evaluated, source));
+                if used >= allowed {
+                    return Err(EffectError::AlreadyExhausted);
+                }
             }
             ActivationRestriction::Condition(cond) => {
                 let met = if cond.is_world_evaluable() {
@@ -4509,8 +4643,6 @@ impl EffectWindow {
             | ActivationRestriction::OnlySpendEntryChosenColor
             | ActivationRestriction::MaxPerTurn(_)
             | ActivationRestriction::DuringYourTurn
-            | ActivationRestriction::Exhaust
-            | ActivationRestriction::PowerUp
             | ActivationRestriction::ExtraGenericMana(_)
             | ActivationRestriction::TapToPayMana(_)
             | ActivationRestriction::XNonZero

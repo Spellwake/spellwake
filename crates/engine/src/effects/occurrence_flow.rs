@@ -2904,8 +2904,18 @@ impl EffectWindow {
             .collect::<Vec<_>>();
         values.extend(reveals);
         let mut derived_keyword_actions = Vec::new();
-        let exhaust_grew =
-            self.characteristics.exhausted.len() > before.characteristics.exhausted.len();
+        let exhaust_grew = self
+            .characteristics
+            .exhausted
+            .values()
+            .map(|&n| u32::from(n))
+            .sum::<u32>()
+            > before
+                .characteristics
+                .exhausted
+                .values()
+                .map(|&n| u32::from(n))
+                .sum::<u32>();
         for value in &values {
             match value {
                 RulesOccurrence::CastCompleted(cast) => {

@@ -2479,12 +2479,13 @@ pub(crate) fn lower_static_into_program(
             Ok(())
         }
         v2::StaticAbility::LegendRuleDoesntApply(opt_filter) => {
-            let rule = match opt_filter {
-                None => StaticModifierRule::IgnoreLegendRule,
-                Some(f) => {
-                    let sel = lower_filter_to_permanent_selector(f, false, ctx)?;
-                    StaticModifierRule::IgnoreLegendForSelector(Box::new(sel))
-                }
+            let selector = match opt_filter {
+                None => None,
+                Some(f) => Some(Box::new(lower_filter_to_permanent_selector(f, false, ctx)?)),
+            };
+            let rule = StaticModifierRule::SbaExemption {
+                kind: spellwake_engine::characteristics::SbaExemptionKind::LegendRule,
+                selector,
             };
             push_static_ability(
                 program,
@@ -3312,9 +3313,20 @@ pub(crate) fn lower_static_into_program(
             program,
             ctx,
         ),
-        v2::StaticAbility::DontDieForZeroLoyalty(_) => Err(LoweringError::Unsupported(
-            "v2:static-dont-die-for-zero-loyalty",
-        )),
+        v2::StaticAbility::DontDieForZeroLoyalty(filter) => {
+            let sel = lower_filter_to_permanent_selector(filter, false, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::SbaExemption {
+                        kind: spellwake_engine::characteristics::SbaExemptionKind::ZeroLoyalty,
+                        selector: Some(Box::new(sel)),
+                    },
+                },
+                None,
+            )
+        }
         v2::StaticAbility::BlockAsThoughKeyword {
             subject,
             filter,
@@ -5798,15 +5810,19 @@ pub(crate) fn lower_temporary_static(
             Ok(())
         }
         v2::StaticAbility::LegendRuleDoesntApply(opt_filter) => {
-            let rule = match opt_filter {
-                None => StaticModifierRule::IgnoreLegendRule,
+            let selector = match opt_filter {
+                None => None,
                 Some(f) => {
                     let sel = lower_filter_to_permanent_selector(f, false, ctx)?;
                     if !selector_allowed_in_temp_static(&sel, ctx.is_spell_body) {
                         return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
                     }
-                    StaticModifierRule::IgnoreLegendForSelector(Box::new(sel))
+                    Some(Box::new(sel))
                 }
+            };
+            let rule = StaticModifierRule::SbaExemption {
+                kind: spellwake_engine::characteristics::SbaExemptionKind::LegendRule,
+                selector,
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
@@ -6288,8 +6304,8 @@ fn temporary_static_allowed_in_context(
                 | StaticModifierRule::HalveOpponentCounters
                 | StaticModifierRule::ModifyLifeGain { .. }
                 | StaticModifierRule::ConditionalModifyLifeGain { .. }
-                | StaticModifierRule::IgnoreLegendRule
-                | StaticModifierRule::IgnoreLegendForSelector(_)
+                | StaticModifierRule::SbaExemption { .. }
+                | StaticModifierRule::ActivationLimitModifier(_)
                 | StaticModifierRule::AttachmentRestriction(_)
                 | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
@@ -18653,9 +18669,21 @@ fn lower_subject_rule_into_program(
                 cond,
             )
         }
-        v2::SubjectStaticRule::ExtraPowerUpActivation => Err(LoweringError::Unsupported(
-            "v2:static-extra-power-up-activation",
-        )),
+        v2::SubjectStaticRule::ExtraPowerUpActivation => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::ActivationLimitModifier(
+                        spellwake_engine::characteristics::ActivationLimitRule::ExtraPowerUpActivation(
+                            Box::new(sel),
+                        ),
+                    ),
+                },
+                cond,
+            )
+        }
     }
 }
 
@@ -18884,9 +18912,15 @@ fn lower_global_flag_into_program(
             },
             None,
         ),
-        v2::StaticFlagKind::AttackingPlayerChoosesBlockers => Err(LoweringError::Unsupported(
-            "v2:static-flag-attacking-player-chooses-blockers",
-        )),
+        v2::StaticFlagKind::AttackingPlayerChoosesBlockers => push_static_ability(
+            program,
+            StaticContinuousAbility::CombatTargetRule {
+                id: ctx.alloc_static_id(),
+                selector: PermanentSelector::default(),
+                rule: spellwake_engine::characteristics::CombatTargetRule::AttackingPlayerChoosesBlockers,
+            },
+            None,
+        ),
         v2::StaticFlagKind::DeckMaxCopies(_) => {
             Err(LoweringError::Unsupported("v2:static-flag-deck-max-copies"))
         }
@@ -18929,12 +18963,33 @@ fn lower_global_flag_into_program(
         v2::StaticFlagKind::GainLifeFromRadiation => Err(LoweringError::Unsupported(
             "v2:static-flag-gain-life-from-radiation",
         )),
-        v2::StaticFlagKind::ChangeAllColorWordsToChosen => Err(LoweringError::Unsupported(
-            "v2:static-flag-change-all-color-words-to-chosen",
-        )),
-        v2::StaticFlagKind::ActivateExhaustAsThoughNotActivated => Err(LoweringError::Unsupported(
-            "v2:static-flag-activate-exhaust-as-though-not-activated",
-        )),
+        v2::StaticFlagKind::ChangeAllColorWordsToChosen => push_static_ability(
+            program,
+            StaticContinuousAbility::Battlefield {
+                id: ctx.alloc_static_id(),
+                selector: PermanentSelector {
+                    zone_scope: SelectorZoneScope::MultiZone {
+                        zones: SelectorZoneScope::ZONE_BATTLEFIELD | SelectorZoneScope::ZONE_STACK,
+                        owner: ControllerSelector::Any,
+                    },
+                    ..PermanentSelector::default()
+                },
+                parts: StaticParts(vec![StaticPart::Text(
+                    spellwake_engine::characteristics::StaticTextChange::AllColorWordsToSourceEntryColor,
+                )]),
+            },
+            None,
+        ),
+        v2::StaticFlagKind::ActivateExhaustAsThoughNotActivated => push_static_ability(
+            program,
+            StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::ActivationLimitModifier(
+                    spellwake_engine::characteristics::ActivationLimitRule::ActivateExhaustAsThoughNotActivated,
+                ),
+            },
+            None,
+        ),
         v2::StaticFlagKind::XCantBeZero => {
             let restriction = CastTimingRestriction::XNonZero;
             program.cast_timing = Some(match program.cast_timing.take() {

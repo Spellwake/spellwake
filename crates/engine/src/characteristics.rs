@@ -170,12 +170,15 @@ pub(crate) struct CharacteristicState {
     >,
     mutated_entry_faces: BTreeMap<ObjectId, crate::program::Program>,
     pub(crate) commander_chosen_colors: BTreeMap<CardId, Color>,
-    pub(crate) exhausted: BTreeSet<(
-        ObjectId,
-        Option<CharacteristicTimestamp>,
-        crate::activated::ActivatedAbilityId,
-        ActivationOriginPath,
-    )>,
+    pub(crate) exhausted: BTreeMap<
+        (
+            ObjectId,
+            Option<CharacteristicTimestamp>,
+            crate::activated::ActivatedAbilityId,
+            ActivationOriginPath,
+        ),
+        u16,
+    >,
     pub(crate) attachments: BTreeMap<ObjectId, crate::targets::TargetRef>,
     pub(crate) paired_creatures: BTreeMap<ObjectId, ObjectId>,
     pub(crate) suspend_haste:
@@ -640,7 +643,7 @@ impl Default for CharacteristicState {
             mutated_copies: BTreeMap::new(),
             mutated_entry_faces: BTreeMap::new(),
             commander_chosen_colors: BTreeMap::new(),
-            exhausted: BTreeSet::new(),
+            exhausted: BTreeMap::new(),
             attachments: BTreeMap::new(),
             paired_creatures: BTreeMap::new(),
             saddled: BTreeSet::new(),
@@ -2501,7 +2504,7 @@ impl CharacteristicState {
         self.exerted_objects_this_turn
             .retain(|object| live.contains(object));
         self.exhausted
-            .retain(|(object, _, _, _)| live.contains(object));
+            .retain(|(object, _, _, _), _| live.contains(object));
         self.counters
             .retain(|object, _| live.contains(object) || linked_counter_sources.contains(object));
         self.controlled_continuously_since_turn_start

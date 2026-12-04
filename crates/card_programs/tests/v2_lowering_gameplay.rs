@@ -124099,3 +124099,696 @@ fn wave_b71_blue_loyal_raptor_copies_each_counter_kind_onto_entering_dinosaurs()
             .contains(&spellwake_engine::characteristics::KeywordAbility::Flying)
     );
 }
+
+#[test]
+fn wave_b72_invasion_plans_attacking_player_chooses_blockers() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b72-invasion".to_string(),
+            [0u8; 32],
+            vec!["Bear".into(), "Beast".into(), "Elf".into()],
+        )
+        .expect("vocab"),
+    );
+    let invasion_plans = compile_card(
+        &vocab,
+        "Invasion Plans",
+        "Enchantment",
+        Some("{2}{R}"),
+        None,
+        "All creatures block each combat if able.\nThe attacking player chooses how each creature blocks each combat.",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Beast",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "Haste",
+    );
+    let elf = compile_card(
+        &vocab,
+        "Llanowar Bear",
+        "Creature — Elf",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: invasion_plans,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: beast,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: elf,
+            },
+        ],
+        &[],
+    );
+    let beast_id = object(&g, 2).id();
+    let elf_id = object(&g, 3).id();
+
+    for _ in 0..10 {
+        if g.pending_decision().is_some() {
+            break;
+        }
+        g = pass(&g);
+    }
+    let atk_pending = g
+        .pending_decision()
+        .expect("expected DeclareAttackers decision");
+    assert_eq!(atk_pending.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: beast_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+
+    for _ in 0..10 {
+        if g.pending_decision().is_some() {
+            break;
+        }
+        g = pass(&g);
+    }
+    let blk_pending = g
+        .pending_decision()
+        .expect("expected DeclareBlockers decision");
+    assert_eq!(
+        blk_pending.chooser(),
+        ALICE,
+        "Invasion Plans must make the attacking player (Alice) choose blockers"
+    );
+    assert!(matches!(
+        blk_pending.frame(),
+        RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Blockers(_))
+    ));
+    g = reply(
+        &g,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: elf_id,
+            attacker: beast_id,
+        }]),
+    );
+    assert!(
+        g.execution()
+            .combat()
+            .is_some_and(|c| c.blockers().any(|b| b.combatant().object() == elf_id)),
+        "Alice's blocker assignment for Bob's Elf must be recorded in combat"
+    );
+}
+
+#[test]
+fn wave_b72_sanctum_lurker_zero_loyalty_sba_exemption() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b72-sanctum".to_string(),
+            [0u8; 32],
+            vec!["Horror".into()],
+        )
+        .expect("vocab"),
+    );
+    let sanctum_lurker = compile_card(
+        &vocab,
+        "Sanctum Lurker",
+        "Creature — Horror",
+        Some("{2}{B}"),
+        Some(("3", "2")),
+        "When this creature enters, empower Jace 1.\nPlaneswalkers you control aren't put into their owners' graveyards for having 0 loyalty.\nPlaneswalkers you control have \"[+2]: This planeswalker deals 1 damage to each opponent and you gain 1 life.\"",
+    );
+    let walker_a = wave_b52_compile_planeswalker(
+        &vocab,
+        "Jace, Test Walker",
+        "Legendary Planeswalker — Jace",
+        "{1}{U}",
+        "1",
+        "-1: Draw a card.",
+    );
+    let walker_b = wave_b52_compile_planeswalker(
+        &vocab,
+        "Chandra, Test Walker",
+        "Legendary Planeswalker — Chandra",
+        "{1}{R}",
+        "1",
+        "-1: Each opponent loses 1 life.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let mtn_mana_id = mountain.mana[0].id;
+    let walker_a_ab = walker_a.activated[0].id;
+    let walker_b_ab = walker_b.activated[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: sanctum_lurker,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: walker_a,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: walker_b,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2)],
+    );
+
+    // Turn 1 (Alice): Cast Jace (enters with 1 loyalty), then activate -1 to drop to 0 loyalty.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let walker_a_id = object(&g, 2).id();
+    assert_eq!(
+        g.execution()
+            .loyalty_counters()
+            .get(&walker_a_id)
+            .cloned()
+            .unwrap_or_else(|| 0.into()),
+        1.into()
+    );
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: walker_a_id,
+            ability: walker_a_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 2).zone(),
+        ObjectZone::Battlefield,
+        "Alice's planeswalker must survive at 0 loyalty while Alice controls Sanctum Lurker"
+    );
+    assert_eq!(
+        g.execution()
+            .loyalty_counters()
+            .get(&walker_a_id)
+            .cloned()
+            .unwrap_or_else(|| 0.into()),
+        0.into()
+    );
+
+    // Advance to Bob's Turn 2 PrecombatMain.
+    let mut safety = 0;
+    while !(g.execution().window().active_player() == BOB
+        && g.turn()
+            .is_some_and(|t| t.position().step == Step::PrecombatMain)
+        && matches!(
+            g.execution().window().phase(),
+            WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == BOB
+        ))
+    {
+        safety += 1;
+        assert!(safety < 100, "failed to reach Bob's PrecombatMain");
+        if let Some(pending) = g.pending_decision() {
+            g = match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    reply(&g, DecisionReply::DeclareAttackers(Vec::new()))
+                }
+                _ => panic!("unexpected decision: {:?}", pending.frame()),
+            };
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    // Bob taps 2 Mountains, casts Chandra (enters with 1 loyalty), activates -1 -> 0 loyalty -> DIES to CR 704.5i!
+    for cnum in [4u64, 5] {
+        let land_id = object(&g, cnum).id();
+        g = advance(
+            &g,
+            BOB,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(mtn_mana_id),
+            },
+        )
+        .into_state();
+    }
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    let walker_b_id = object(&g, 3).id();
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::ActivateUntargetedAbility {
+            source: walker_b_id,
+            ability: walker_b_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        object(&g, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Bob's planeswalker must still die to CR 704.5i at 0 loyalty"
+    );
+    // And Alice's planeswalker is STILL on the battlefield at 0 loyalty!
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Battlefield);
+}
+
+#[test]
+fn wave_b72_elvish_refueler_exhaust_reactivation() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b72-refueler".to_string(),
+            [0u8; 32],
+            vec!["Druid".into(), "Elf".into()],
+        )
+        .expect("vocab"),
+    );
+    let refueler = compile_card(
+        &vocab,
+        "Elvish Refueler",
+        "Creature — Elf Druid",
+        Some("{2}{G}"),
+        Some(("2", "3")),
+        "During your turn, as long as you haven't activated an exhaust ability this turn, you may activate exhaust abilities as though they haven't been activated.\nExhaust \u{2014} {1}{G}: Put a +1/+1 counter on this creature.",
+    );
+    let exhaust_id = refueler.activated[0].id;
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land — Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let forest_mana_id = forest.mana[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: refueler,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 4)],
+    );
+    let refueler_id = object(&g, 1).id();
+
+    // Turn 1 (Alice): First exhaust activation succeeds (+1/+1 counter).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: refueler_id,
+            ability: exhaust_id,
+            payment: pay_mana(&[(ManaType::Green, 2)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .current_characteristics(refueler_id)
+            .expect("eval")
+            .expect("refueler")
+            .plus_one_counters,
+        1.into()
+    );
+
+    // Same turn: second activation MUST fail with AlreadyExhausted because Alice already
+    // activated an exhaust ability this turn.
+    let second_same_turn = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: refueler_id,
+            ability: exhaust_id,
+            payment: pay_mana(&[(ManaType::Green, 2)]),
+        },
+    });
+    assert!(
+        second_same_turn.is_err(),
+        "Second exhaust activation on the same turn must be rejected"
+    );
+
+    // Advance to Alice's next turn (PrecombatMain) so ExhaustActivatedThisTurn resets to 0.
+    let mut safety = 0;
+    while !(g.execution().window().active_player() == ALICE
+        && g.turn()
+            .is_some_and(|t| t.position().number >= 3 && t.position().step == Step::PrecombatMain)
+        && matches!(
+            g.execution().window().phase(),
+            WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == ALICE
+        ))
+    {
+        safety += 1;
+        assert!(safety < 120, "failed to reach Alice's turn 3 PrecombatMain");
+        if let Some(pending) = g.pending_decision() {
+            g = match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    reply(&g, DecisionReply::DeclareAttackers(Vec::new()))
+                }
+                _ => panic!(
+                    "unexpected decision while advancing turns: {:?}",
+                    pending.frame()
+                ),
+            };
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    // Tap 4 Forests for {G}{G}{G}{G} on Turn 3.
+    for card_num in 2..=5 {
+        let land_id = object(&g, card_num).id();
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(forest_mana_id),
+            },
+        )
+        .into_state();
+    }
+
+    // Turn 3 (Alice): Elvish Refueler's static allows activating the already-exhausted ability again!
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: refueler_id,
+            ability: exhaust_id,
+            payment: pay_mana(&[(ManaType::Green, 2)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .current_characteristics(refueler_id)
+            .expect("eval")
+            .expect("refueler")
+            .plus_one_counters,
+        2.into(),
+        "Elvish Refueler must allow reactivating an exhausted ability on a new turn"
+    );
+
+    // And a second activation on Turn 3 must again be rejected.
+    let second_turn3 = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: refueler_id,
+            ability: exhaust_id,
+            payment: pay_mana(&[(ManaType::Green, 2)]),
+        },
+    });
+    assert!(
+        second_turn3.is_err(),
+        "Second exhaust activation on Turn 3 must be rejected once exhaust was activated this turn"
+    );
+}
+
+#[test]
+fn wave_b72_wonder_man_extra_power_up_activation() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b72-wonderman".to_string(),
+            [0u8; 32],
+            vec!["Hero".into(), "Human".into(), "Performer".into()],
+        )
+        .expect("vocab"),
+    );
+    let wonder_man = compile_card(
+        &vocab,
+        "Wonder Man, Hollywood Hero",
+        "Legendary Creature — Human Performer Hero",
+        Some("{3}{R}{R}"),
+        Some(("4", "4")),
+        "Flying\nEach power-up ability of permanents you control can be activated an additional time.\nPower-up \u{2014} {5}{R}{R}: Put two +1/+1 counters on Wonder Man.",
+    );
+    let power_up_id = wonder_man.activated[0].id;
+
+    let mut g = start_game(
+        vocab,
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: wonder_man,
+        }],
+        &[(ALICE, ManaType::Red, 21)],
+    );
+    let wm_id = object(&g, 1).id();
+
+    // First Power-up activation succeeds (+2/+2 counters).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: wm_id,
+            ability: power_up_id,
+            payment: pay_mana(&[(ManaType::Red, 7)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .current_characteristics(wm_id)
+            .expect("eval")
+            .expect("wonder man")
+            .plus_one_counters,
+        2.into()
+    );
+
+    // Second Power-up activation ALSO succeeds thanks to Wonder Man's static (+4/+4 counters total).
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: wm_id,
+            ability: power_up_id,
+            payment: pay_mana(&[(ManaType::Red, 7)]),
+        },
+    )
+    .into_state();
+    g = resolve_top(&g);
+    assert_eq!(
+        g.execution()
+            .current_characteristics(wm_id)
+            .expect("eval")
+            .expect("wonder man")
+            .plus_one_counters,
+        4.into(),
+        "Wonder Man must allow activating his power-up ability a second time"
+    );
+
+    // Third Power-up activation MUST fail (cap is 1 base + 1 extra = 2).
+    let third = g.advance(GameInput {
+        basis: g.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: wm_id,
+            ability: power_up_id,
+            payment: pay_mana(&[(ManaType::Red, 7)]),
+        },
+    });
+    assert!(
+        third.is_err(),
+        "Third power-up activation must be rejected after exhausting the 1 + 1 cap"
+    );
+}
+
+#[test]
+fn wave_b72_swirl_the_mists_changes_all_color_words_to_chosen() {
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-b72-swirl".to_string(),
+            [0u8; 32],
+            vec!["Human".into(), "Knight".into()],
+        )
+        .expect("vocab"),
+    );
+    let swirl = compile_card(
+        &vocab,
+        "Swirl the Mists",
+        "Enchantment",
+        Some("{2}{U}{U}"),
+        None,
+        "As this enchantment enters, choose a color word.\nAll instances of color words in the text of spells and permanents are changed to the chosen color word.",
+    );
+    let knight = compile_card(
+        &vocab,
+        "White Knight",
+        "Creature — Human Knight",
+        Some("{W}{W}"),
+        Some(("2", "2")),
+        "First strike, protection from black",
+    );
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: swirl,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: knight,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4)],
+    );
+    let knight_id = object(&g, 2).id();
+    assert!(
+        g.execution()
+            .current_characteristics(knight_id)
+            .expect("eval")
+            .expect("knight")
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::ProtectionFromBlack)
+    );
+
+    // Cast Swirl the Mists and choose Red as it enters.
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g = pass(&g);
+    g = pass(&g);
+    let pending = g
+        .pending_decision()
+        .expect("expected Swirl the Mists ChooseColor entry choice");
+    assert!(matches!(pending.frame(), RuleFrame::EntryChoice(_)));
+    g = reply(
+        &g,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Color(ManaType::Red)),
+    );
+    assert_eq!(object(&g, 1).zone(), ObjectZone::Battlefield);
+
+    let knight_after = g
+        .execution()
+        .current_characteristics(knight_id)
+        .expect("eval")
+        .expect("knight");
+    assert!(
+        knight_after
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::ProtectionFromRed),
+        "Swirl the Mists (Red) must change White Knight's protection from black to protection from red"
+    );
+    assert!(
+        !knight_after
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::ProtectionFromBlack),
+        "White Knight must no longer have protection from black while Swirl the Mists (Red) is active"
+    );
+}

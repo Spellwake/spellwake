@@ -2641,6 +2641,11 @@ impl EffectWindow {
                     .loyalty
                     .get(&object)
                     .is_some_and(RulesInteger::is_positive)
+                && !self.permanent_sba_exempt(
+                    &current,
+                    crate::characteristics::SbaExemptionKind::ZeroLoyalty,
+                    object,
+                )
             {
                 dead.entry(object)
                     .and_modify(|causes| causes.insert(StateBasedMoveReason::ZeroLoyalty))

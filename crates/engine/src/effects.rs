@@ -5226,7 +5226,7 @@ impl EffectWindow {
             .characteristics
             .copied_definition(source)
             .map(|(_, stamp)| stamp);
-        self.characteristics.exhausted.contains(&(
+        self.characteristics.exhausted.contains_key(&(
             source,
             stamp,
             ability,
@@ -5243,7 +5243,7 @@ impl EffectWindow {
             .characteristics
             .copied_definition(source)
             .map(|(_, stamp)| stamp);
-        self.characteristics.exhausted.contains(&(
+        self.characteristics.exhausted.contains_key(&(
             source,
             stamp,
             ActivatedAbilityId(0),

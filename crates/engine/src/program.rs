@@ -10614,8 +10614,8 @@ impl ExecutableBody {
                             | StaticModifierRule::HalveOpponentCounters
                             | StaticModifierRule::ModifyLifeGain { .. }
                             | StaticModifierRule::ConditionalModifyLifeGain { .. }
-                            | StaticModifierRule::IgnoreLegendRule
-                            | StaticModifierRule::IgnoreLegendForSelector(_)
+                            | StaticModifierRule::SbaExemption { .. }
+                            | StaticModifierRule::ActivationLimitModifier(_)
                             | StaticModifierRule::AttachmentRestriction(_)
                             | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
                             | StaticModifierRule::AdditionalCreatureDeathTrigger
@@ -14978,18 +14978,6 @@ impl Program {
                     [Instruction::MutateObject(spec)]
                         if spec.op == crate::toolbox::ObjectMutation::ResolvePowerAbility(kind)
                 ) || ability.mana_cost != ManaCost::free()
-                {
-                    return Err(DefinitionError::InvalidInstruction);
-                }
-            } else if self.activation_tables.restrictions.get(&ability.id)
-                == Some(&crate::activated::ActivationRestriction::PowerUp)
-            {
-                if ability.body.target != BodyTarget::None
-                    || !matches!(
-                        ability.body.instructions.as_slice(),
-                        [Instruction::MutateObject(_)]
-                            | [Instruction::MutateObject(_), Instruction::DrawCards(_)]
-                    )
                 {
                     return Err(DefinitionError::InvalidInstruction);
                 }

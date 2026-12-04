@@ -2689,6 +2689,7 @@ pub(crate) fn lower_activation_restrictions(
                 EngineActivationRestriction::MaxPerTurn(*n)
             }
             v2::ActivationRestriction::Once => EngineActivationRestriction::Exhaust,
+            v2::ActivationRestriction::PowerUp => EngineActivationRestriction::PowerUp,
             v2::ActivationRestriction::DuringCombatStep(step) => match step {
                 v2::CombatStepKind::DeclareAttackers => EngineActivationRestriction::condition(
                     spellwake_engine::toolbox::ConditionExpr::during_step(Step::DeclareAttackers),

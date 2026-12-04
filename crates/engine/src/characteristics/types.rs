@@ -431,7 +431,19 @@ pub enum WordTextChange {
         from: crate::land::BasicLandType,
         to: crate::land::BasicLandType,
     },
+    /// CR 612.2: Replace all instances of color words with `to` (no-op when `None`, e.g. Swirl the Mists).
+    AllColorsTo(Option<Color>),
     ReplaceTextBox(Box<TextBoxSnapshot>),
+}
+
+/// Layer-3 static text change applied by [`StaticPart::Text`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StaticTextChange {
+    /// Replace one creature type word with another.
+    CreatureType(CreatureTypeTextChange),
+    /// CR 612.2: Replace all instances of color words with the color chosen as the source entered
+    /// (e.g. Swirl the Mists).
+    AllColorWordsToSourceEntryColor,
 }
 /// Resolution-authored color or basic-land-type text change bound to `PromptChoice` slots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1977,7 +1989,7 @@ pub enum StaticPart {
     ControlSourceController {
         monarch: bool,
     },
-    Text(CreatureTypeTextChange),
+    Text(StaticTextChange),
     Names(NameOperation<StaticNameOperand>),
     Type(StaticTypeChange),
     TypeWithSubtypes {

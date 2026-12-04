@@ -1081,9 +1081,19 @@ impl EffectWindow {
             .iter()
             .any(crate::activated::ActivationRestriction::has_exhaust)
         {
-            next.characteristics
+            let count = next
+                .characteristics
                 .exhausted
-                .insert(mana_exhaust_key.clone());
+                .entry(mana_exhaust_key.clone())
+                .or_insert(0);
+            *count = count.saturating_add(1);
+            if activation_conditions
+                .iter()
+                .any(crate::activated::ActivationRestriction::is_exhaust_keyword)
+            {
+                next.characteristics
+                    .record_exhaust_activated_this_turn(actor);
+            }
         }
         let storage_change =
             if selected == ManaOutput::CounterBased(CounterManaYield::RemoveStorageCounters) {

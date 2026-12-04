@@ -11329,4 +11329,68 @@ When this creature enters, target instant or sorcery card in your graveyard gain
             }
         }
     }
+
+    #[test]
+    #[ignore = "uses saved dated Scryfall bulk corpus and creature vocabulary"]
+    fn wave_b72_corpus_unlocks() {
+        let (inventory, vocabulary, _registry) =
+            crate::keyword_creatures::tests::current_catalogue();
+        for name in [
+            "Invasion Plans",
+            "Sanctum Lurker",
+            "Elvish Refueler",
+            "Wonder Man, Hollywood Hero",
+            "Swirl the Mists",
+        ] {
+            let card = inventory
+                .cards
+                .iter()
+                .find(|c| c.name == name)
+                .unwrap_or_else(|| panic!("missing card {name}"));
+            let prog = compile_v2_with_inventory(card, Some(inventory), &vocabulary, true)
+                .unwrap_or_else(|err| {
+                    panic!("{name} failed lowering: {} ({err:?})", err.reason_code())
+                });
+            let dbg = format!("{prog:?}");
+            match name {
+                "Invasion Plans" => {
+                    assert!(
+                        dbg.contains("AllDefendingCreaturesMustBlock")
+                            && dbg.contains("AttackingPlayerChoosesBlockers"),
+                        "Invasion Plans: expected AllDefendingCreaturesMustBlock + AttackingPlayerChoosesBlockers"
+                    );
+                }
+                "Sanctum Lurker" => {
+                    assert!(
+                        dbg.contains("SbaExemption")
+                            && dbg.contains("ZeroLoyalty")
+                            && dbg.contains("GrantLoyalty"),
+                        "Sanctum Lurker: expected SbaExemption(ZeroLoyalty) + GrantLoyalty"
+                    );
+                }
+                "Elvish Refueler" => {
+                    assert!(
+                        dbg.contains("ActivateExhaustAsThoughNotActivated")
+                            && dbg.contains("ExhaustActivatedThisTurn")
+                            && dbg.contains("Exhaust"),
+                        "Elvish Refueler: expected Exhaust restriction + conditional ActivateExhaustAsThoughNotActivated"
+                    );
+                }
+                "Wonder Man, Hollywood Hero" => {
+                    assert!(
+                        dbg.contains("ExtraPowerUpActivation") && dbg.contains("PowerUp"),
+                        "Wonder Man, Hollywood Hero: expected PowerUp restriction + ExtraPowerUpActivation"
+                    );
+                }
+                "Swirl the Mists" => {
+                    assert!(
+                        dbg.contains("ChooseColor")
+                            && dbg.contains("AllColorWordsToSourceEntryColor"),
+                        "Swirl the Mists: expected ChooseColor + AllColorWordsToSourceEntryColor"
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
 }

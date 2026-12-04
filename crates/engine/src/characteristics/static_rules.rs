@@ -1196,6 +1196,26 @@ pub enum SourceCounterCopyMode {
     OneOfEachSourceKind(Box<PermanentSelector>),
 }
 
+/// State-based action exempted by [`StaticModifierRule::SbaExemption`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SbaExemptionKind {
+    /// CR 704.5j: The "legend rule" doesn't apply (Mirror Gallery, Mirror Box, Cadric).
+    LegendRule,
+    /// CR 704.5i: Matching planeswalkers aren't put into their owners' graveyards for having 0 loyalty (Sanctum Lurker).
+    ZeroLoyalty,
+}
+
+/// Activation-limit modification applied by [`StaticModifierRule::ActivationLimitModifier`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ActivationLimitRule {
+    /// CR 702.180: Controller may activate exhaust abilities as though they haven't been activated
+    /// (e.g. Elvish Refueler).
+    ActivateExhaustAsThoughNotActivated,
+    /// CR 702.193: Each power-up ability of permanents matching `selector` can be activated
+    /// an additional time (e.g. Wonder Man, Hollywood Hero).
+    ExtraPowerUpActivation(Box<PermanentSelector>),
+}
+
 /// Scope of cost payments prohibited by [`StaticRestriction::ProhibitLifeAndCreatureCosts`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProhibitedCostScope {
@@ -1461,10 +1481,11 @@ pub enum StaticModifierRule {
     AdditionalTrigger(Box<TriggerMultiplierRule>),
     EnterControlledCreaturesAsEnchantedCopy,
     EnterControlledCreaturesAsSourceCopy,
-    /// The "legend rule" doesn't apply to permanents matching `selector` (Mirror Box, Cadric, The Master Multiplied, etc.).
-    IgnoreLegendForSelector(Box<PermanentSelector>),
-    /// The "legend rule" doesn't apply to permanents any player controls (Mirror Gallery).
-    IgnoreLegendRule,
+    /// Exempt matching permanents (or all permanents when `selector` is `None`) from the given SBA.
+    SbaExemption {
+        kind: SbaExemptionKind,
+        selector: Option<Box<PermanentSelector>>,
+    },
     /// Unspent mana policy as steps and phases end (CR 500.4: Omnath, Kruphix, Horizon Stone, Yurlok).
     UnspentMana(UnspentManaPolicy),
     /// Modify the number of tokens matching `filter` created by players matching `controller` (Ojer Taq, Kaya).
@@ -1533,6 +1554,8 @@ pub enum StaticModifierRule {
     },
     /// This Equipment/Fortification can be attached only to permanents matching `filter` (Gate Smasher, O-Naginata, Konda's Banner).
     AttachmentRestriction(Box<crate::program::ObjectFilter>),
+    /// Modify per-incarnation activation limits on exhaust or power-up abilities (CR 702.180 / 702.193).
+    ActivationLimitModifier(ActivationLimitRule),
 }
 
 /// Scope of activated abilities affected by [`StaticModifierRule::ActivatedAbilityCost`].
@@ -1955,6 +1978,8 @@ pub enum CombatTargetRule {
     /// Matching creatures cannot attack a player unless that player cast a spell or put a
     /// nontoken permanent onto the battlefield during their last turn (CR 508.1c, e.g. Arboria).
     CannotBeAttackedUnlessCastOrPutNontokenLastTurn,
+    /// The attacking player chooses how each creature blocks each combat (CR 509.1, e.g. Invasion Plans).
+    AttackingPlayerChoosesBlockers,
 }
 
 /// Target player for [`CombatTargetRule::MustAttackPlayer`].
@@ -2249,8 +2274,7 @@ impl StaticContinuousAbility {
                     ..
                 }
                 | Self::Modifier {
-                    rule: StaticModifierRule::IgnoreLegendForSelector(_)
-                        | StaticModifierRule::IgnoreLegendRule
+                    rule: StaticModifierRule::SbaExemption { .. }
                         | StaticModifierRule::AttachmentRestriction(_)
                         | StaticModifierRule::ThresholdDesignation(_)
                         | StaticModifierRule::DoublePlacedCounters
@@ -2519,7 +2543,13 @@ impl StaticContinuousAbility {
                 ) => {
                     crate::characteristics::text::rewrite_selector_creature_type(change, sel);
                 }
-                StaticModifierRule::IgnoreLegendForSelector(sel) => {
+                StaticModifierRule::SbaExemption {
+                    selector: Some(sel),
+                    ..
+                }
+                | StaticModifierRule::ActivationLimitModifier(
+                    ActivationLimitRule::ExtraPowerUpActivation(sel),
+                ) => {
                     crate::characteristics::text::rewrite_selector_creature_type(change, sel);
                 }
                 StaticModifierRule::AttachmentRestriction(filter) => {
@@ -3197,7 +3227,13 @@ impl StaticContinuousAbility {
                     ) => {
                         selector.validate(vocabulary)?;
                     }
-                    StaticModifierRule::IgnoreLegendForSelector(selector) => {
+                    StaticModifierRule::SbaExemption {
+                        selector: Some(selector),
+                        ..
+                    }
+                    | StaticModifierRule::ActivationLimitModifier(
+                        ActivationLimitRule::ExtraPowerUpActivation(selector),
+                    ) => {
                         selector.validate(vocabulary)?;
                     }
                     StaticModifierRule::AttachmentRestriction(filter) => {
@@ -3662,9 +3698,10 @@ impl StaticContinuousAbility {
                         .validate_body(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;
                 }
-                StaticPart::Text(change) => {
+                StaticPart::Text(super::StaticTextChange::CreatureType(change)) => {
                     validate_subtypes(&BTreeSet::from([change.from, change.to]), vocabulary)?;
                 }
+                StaticPart::Text(super::StaticTextChange::AllColorWordsToSourceEntryColor) => {}
                 StaticPart::Type(change) | StaticPart::TypeWithSubtypes { base: change, .. } => {
                     validate_battlefield_types(&change.types)?;
                     match &change.subtypes {
