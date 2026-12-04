@@ -6315,6 +6315,7 @@ fn temporary_static_allowed_in_context(
         | StaticContinuousAbility::PayLifeAsManaAbility { .. }
         | StaticContinuousAbility::DynamicCardCopy { .. }
         | StaticContinuousAbility::AsYouCascade { .. }
+        | StaticContinuousAbility::InstantSpecialAction { .. }
         | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
     }
 }
@@ -10125,6 +10126,7 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         | StaticContinuousAbility::PayLifeAsManaAbility { .. }
         | StaticContinuousAbility::DynamicCardCopy { .. }
         | StaticContinuousAbility::AsYouCascade { .. }
+        | StaticContinuousAbility::InstantSpecialAction { .. }
         | StaticContinuousAbility::GraveyardCountAsNamed { .. } => false,
     }
 }

@@ -1810,6 +1810,14 @@ pub enum StaticContinuousAbility {
         source: DynamicCardCopySource,
         mode: DynamicCardCopyMode,
     },
+    /// Duration-scoped instant-speed special action installed via `TemporaryRuleKind::TemporaryStatic`
+    /// (CR 116.2 / CR 611.2a, e.g. Guardian Angel). Activated via `GameCommand::ActivateGranted`
+    /// with `effect: EffectInstanceKey::TemporaryStatic(rule_id)` whenever the player has priority.
+    InstantSpecialAction {
+        id: StaticAbilityId,
+        cost: crate::mana::ManaCost,
+        body: Box<crate::program::ExecutableBody>,
+    },
 }
 
 /// Referenced donor card for [`StaticContinuousAbility::DynamicCardCopy`].
@@ -1910,6 +1918,7 @@ impl StaticContinuousAbility {
             | Self::PayLifeAsManaAbility { id, .. }
             | Self::DynamicCardCopy { id, .. }
             | Self::AsYouCascade { id, .. }
+            | Self::InstantSpecialAction { id, .. }
             | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
@@ -1950,6 +1959,7 @@ impl StaticContinuousAbility {
             | Self::PayLifeAsManaAbility { id, .. }
             | Self::DynamicCardCopy { id, .. }
             | Self::AsYouCascade { id, .. }
+            | Self::InstantSpecialAction { id, .. }
             | Self::GraveyardCountAsNamed { id, .. }
             | Self::ZoneEntryProhibition { id, .. }
             | Self::EventReplacement { id, .. }
@@ -1998,6 +2008,7 @@ impl StaticContinuousAbility {
             | Self::ManaSpendConversion { .. }
             | Self::IgnorableStatic { .. }
             | Self::AsYouCascade { .. }
+            | Self::InstantSpecialAction { .. }
             | Self::AsBecomesAttachedChoice { .. }
             | Self::AdditionalVotes { .. }
             | Self::CombatTargetRule { .. }
@@ -2107,6 +2118,7 @@ impl StaticContinuousAbility {
                 | Self::PayLifeAsManaAbility { .. }
                 | Self::DynamicCardCopy { .. }
                 | Self::AsYouCascade { .. }
+                | Self::InstantSpecialAction { .. }
                 | Self::GraveyardCountAsNamed { .. }
                 | Self::DrawRule {
                     rule: StaticDrawRule::NoMaximumHandSize
@@ -2999,7 +3011,7 @@ impl StaticContinuousAbility {
                 }
                 return Ok(());
             }
-            Self::AsYouCascade { body, .. } => {
+            Self::AsYouCascade { body, .. } | Self::InstantSpecialAction { body, .. } => {
                 if body.instructions.is_empty() {
                     return Err(CharacteristicDefinitionError::EmptyParts);
                 }
@@ -3041,8 +3053,8 @@ impl StaticContinuousAbility {
                 return selector.validate(vocabulary);
             }
             Self::IgnoreOpponentsPlayerHexproof { .. }
-            | Self::ManaSpendConversion { .. }
             | Self::AsBecomesAttachedChoice { .. }
+            | Self::ManaSpendConversion { .. }
             | Self::AdditionalVotes { .. }
             | Self::OpponentEffectProhibition { .. }
             | Self::CountersRemainOnZoneChange { .. } => {

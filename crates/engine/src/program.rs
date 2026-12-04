@@ -10667,7 +10667,8 @@ impl ExecutableBody {
                     | StaticContinuousAbility::CastTargetRestriction { .. }
                     | StaticContinuousAbility::PayLifeAsManaAbility { .. }
                     | StaticContinuousAbility::DynamicCardCopy { .. }
-                    | StaticContinuousAbility::AsYouCascade { .. } => true,
+                    | StaticContinuousAbility::AsYouCascade { .. }
+                    | StaticContinuousAbility::InstantSpecialAction { .. } => true,
                     StaticContinuousAbility::ControlChangeProhibition { selector, .. }
                     | StaticContinuousAbility::CombatTargetRule { selector, .. }
                     | StaticContinuousAbility::FlexibleCombatDamage { selector, .. } => {
@@ -10682,6 +10683,10 @@ impl ExecutableBody {
                 };
                 if !allowed {
                     return Err(DefinitionError::InvalidInstruction);
+                }
+                if let StaticContinuousAbility::InstantSpecialAction { body, .. } = ability.as_ref()
+                {
+                    body.validate_in(vocabulary, context)?;
                 }
                 if let StaticContinuousAbility::EventReplacement { event, action, .. } =
                     ability.as_ref()

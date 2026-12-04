@@ -39,6 +39,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Azra".to_string(),
         "Assassin".to_string(),
         "Bear".to_string(),
+        "Ogre".to_string(),
         "Boar".to_string(),
         "Dog".to_string(),
         "Faerie".to_string(),
@@ -119072,4 +119073,663 @@ fn wave_b67_dinosaur_headdress_craft_attach_copy_live_gameplay() {
         "After Dinosaur Headdress leaves, Grizzly Bears must revert to 2/2"
     );
     assert!(!bears_after.keywords.contains(&KeywordAbility::Flying));
+}
+
+// =========================================================================
+// Wave A55: Temporary instant-speed special action, multiplayer seating-neighbor
+// object choice, as-becomes-attached linked-exile copy, and counter-kind absence
+// =========================================================================
+
+#[test]
+fn wave_a55_guardian_angel_instant_special_action_prevents_damage() {
+    let vocab = test_vocab();
+    let angel = compile_card(
+        &vocab,
+        "Guardian Angel",
+        "Instant",
+        Some("{X}{W}"),
+        None,
+        "Prevent the next X damage that would be dealt to any target this turn. Until end of turn, you may pay {1} any time you could cast an instant. If you do, prevent the next 1 damage that would be dealt to that permanent or player this turn.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+
+    let g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: angel,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Colourless, 3),
+            (BOB, ManaType::Red, 1),
+        ],
+    );
+
+    // Cast Guardian Angel with X = 1 targeting ALICE (paying {1}{W})
+    let mut g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g, 1).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                chosen_x: Some(1.into()),
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    // Verify Guardian Angel installed a reusable instant-speed special action costing {1}
+    let actions = g.active_instant_special_actions(ALICE);
+    assert_eq!(
+        actions.len(),
+        1,
+        "Guardian Angel must install one active instant special action for Alice"
+    );
+    let (src_id, effect_key, cost) = actions[0].clone();
+    assert_eq!(cost.generic, 1.into());
+
+    // Activate the special action TWICE (pays {1} each time, resolves immediately without using the stack)
+    for _ in 0..2 {
+        g = advance(
+            &g,
+            ALICE,
+            GameCommand::ActivateGranted {
+                source: src_id,
+                effect: effect_key,
+                target: None,
+                payment: pay_mana(&[(ManaType::Colourless, 1)]),
+            },
+        )
+        .into_state();
+        assert!(
+            g.execution().window().entries().is_empty(),
+            "Guardian Angel's special action must resolve immediately without using the stack"
+        );
+    }
+
+    // Pass priority to Bob; Bob casts Lightning Bolt (3 damage) targeting Alice
+    g = pass(&g);
+    g = advance(
+        &g,
+        BOB,
+        GameCommand::CastPaid {
+            spell: object(&g, 2).id(),
+            target: TargetRef::Player(ALICE),
+            payment: pay_mana(&[(ManaType::Red, 1)]).unwrap(),
+        },
+    )
+    .into_state();
+    while !g.execution().window().entries().is_empty() || g.pending_decision().is_some() {
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Damage(spellwake_engine::effects::DamageDecision::Order(ord)) => {
+                    g = reply(&g, DecisionReply::DamageOrder(ord.applications()[0]));
+                }
+                other => panic!("Unexpected pending frame in Guardian Angel: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    assert_eq!(
+        life(&g, ALICE),
+        20.into(),
+        "All 3 damage from Lightning Bolt must be prevented by Guardian Angel (X=1 + two {{1}} shields)"
+    );
+}
+
+#[test]
+fn wave_a55_grenzos_rebuttal_seating_neighbor_multi_choice() {
+    let vocab = test_vocab();
+    let rebuttal = compile_card(
+        &vocab,
+        "Grenzo's Rebuttal",
+        "Sorcery",
+        Some("{4}{R}{R}"),
+        None,
+        "Create a 4/4 red Ogre creature token. Starting with you, each player chooses an artifact, a creature, and a land from among the permanents controlled by the player to their left. Destroy each permanent chosen this way.",
+    );
+    let artifact = compile_card(&vocab, "Sol Ring", "Artifact", Some("{1}"), None, "");
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let lions = compile_card(
+        &vocab,
+        "Savannah Lions",
+        "Creature — Cat",
+        Some("{W}"),
+        Some(("2", "1")),
+        "",
+    );
+    let land = compile_card(&vocab, "Mountain", "Basic Land — Mountain", None, None, "");
+
+    let mut g = start_game(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rebuttal,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: artifact.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: land.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: artifact,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: lions,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: land,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2), (ALICE, ManaType::Colourless, 4)],
+    );
+
+    let alice_ring = object(&g, 2).id();
+    let alice_bear = object(&g, 3).id();
+    let alice_land = object(&g, 4).id();
+    let bob_ring = object(&g, 5).id();
+    let bob_giant = object(&g, 6).id();
+    let bob_lions = object(&g, 7).id();
+    let bob_land = object(&g, 8).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 4)]),
+        },
+    )
+    .into_state();
+
+    let mut safety = 0;
+    while (!g.execution().window().entries().is_empty() || g.pending_decision().is_some())
+        && safety < 32
+    {
+        safety += 1;
+        if let Some(dec) = g.pending_decision() {
+            let chooser = dec.chooser();
+            match dec.frame() {
+                RuleFrame::PromptChoice(p) => {
+                    if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates,
+                        ..
+                    } = &p.domain
+                    {
+                        let pick = if chooser == ALICE && candidates.contains(&bob_giant) {
+                            bob_giant
+                        } else if chooser == BOB && candidates.contains(&alice_bear) {
+                            alice_bear
+                        } else {
+                            candidates[0]
+                        };
+                        g = reply(
+                            &g,
+                            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pick])),
+                        );
+                    } else {
+                        panic!("Unexpected prompt domain: {:?}", p.domain);
+                    }
+                }
+                other => panic!("Unexpected pending frame: {other:?}"),
+            }
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    assert_eq!(object(&g, 5).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(object(&g, 6).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(object(&g, 8).zone(), ObjectZone::Graveyard(BOB));
+    assert_eq!(
+        object(&g, 7).zone(),
+        ObjectZone::Battlefield,
+        "Unchosen Savannah Lions must survive"
+    );
+    assert_eq!(object(&g, 2).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&g, 3).zone(), ObjectZone::Graveyard(ALICE));
+    assert_eq!(object(&g, 4).zone(), ObjectZone::Graveyard(ALICE));
+    let _ = (alice_ring, alice_land, bob_ring, bob_lions, bob_land);
+}
+
+#[test]
+fn wave_a55_order_of_succession_directional_seating_control_transfer() {
+    let vocab = test_vocab();
+    let order = compile_card(
+        &vocab,
+        "Order of Succession",
+        "Sorcery",
+        Some("{3}{U}"),
+        None,
+        "Choose left or right. Starting with you and proceeding in the chosen direction, each player chooses a creature controlled by the next player in that direction. Each player gains control of the creature they chose.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let ogre = compile_card(
+        &vocab,
+        "Gray Ogre",
+        "Creature — Ogre",
+        Some("{2}{R}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    const CHARLIE: SeatId = SeatId(2);
+    let cards = vec![
+        SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: order,
+        },
+        SeedCard {
+            card: CardId(2),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: bear,
+        },
+        SeedCard {
+            card: CardId(3),
+            owner: BOB,
+            destination: ObjectDestination::Battlefield { controller: BOB },
+            program: giant,
+        },
+        SeedCard {
+            card: CardId(4),
+            owner: CHARLIE,
+            destination: ObjectDestination::Battlefield {
+                controller: CHARLIE,
+            },
+            program: ogre,
+        },
+    ];
+    let names = Arc::new(NameRules::literal_names());
+    let context = GameContext::new(
+        "wave-a55-order".into(),
+        vocab.rules_revision().into(),
+        "0000000000000000000000000000000000000000000000000000000000000000".into(),
+        "wave-a55-order-v1".into(),
+        "wave-a55-order".into(),
+        vocab.id(),
+        names.id(),
+    )
+    .expect("context");
+    let mut g = GameState::initialize_scheduled(
+        GameId(5503),
+        context,
+        GameSeed::with_uniform_life(
+            vec![ALICE, BOB, CHARLIE],
+            ALICE,
+            cards,
+            vec![CardId(2), CardId(3), CardId(4)],
+            vec![
+                FloatingMana {
+                    player: ALICE,
+                    mana_type: ManaType::Blue,
+                    amount: 1.into(),
+                },
+                FloatingMana {
+                    player: ALICE,
+                    mana_type: ManaType::Colourless,
+                    amount: 3.into(),
+                },
+            ],
+            20.into(),
+            CombatRules::UnrestrictedFreeForAll,
+            vocab,
+            names,
+        ),
+        TurnStart {
+            number: 1,
+            step: Step::PrecombatMain,
+        },
+    )
+    .expect("init 3-player game")
+    .into_state();
+
+    let bear_id = object(&g, 2).id();
+    let giant_id = object(&g, 3).id();
+    let ogre_id = object(&g, 4).id();
+
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastUntargeted {
+            spell: object(&g, 1).id(),
+            payment: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 3)]),
+        },
+    )
+    .into_state();
+
+    while g.pending_decision().is_none() && !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    // Choose "Right" (option 1): Alice takes Charlie's Ogre, Bob takes Alice's Bear, Charlie takes Bob's Giant
+    let dec = g
+        .pending_decision()
+        .expect("Order of Succession must prompt for Left or Right");
+    assert_eq!(dec.chooser(), ALICE);
+    g = reply(
+        &g,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+    );
+
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    assert_eq!(
+        eval.get(ogre_id).unwrap().controller,
+        Some(ALICE),
+        "Choosing Right: Alice must gain control of Charlie's Gray Ogre"
+    );
+    assert_eq!(
+        eval.get(bear_id).unwrap().controller,
+        Some(BOB),
+        "Choosing Right: Bob must gain control of Alice's Grizzly Bears"
+    );
+    assert_eq!(
+        eval.get(giant_id).unwrap().controller,
+        Some(CHARLIE),
+        "Choosing Right: Charlie must gain control of Bob's Hill Giant"
+    );
+}
+
+#[test]
+fn wave_a55_aven_courier_choose_counter_kind_missing_only() {
+    let vocab = test_vocab();
+    let courier = compile_card(
+        &vocab,
+        "Aven Courier",
+        "Creature — Bird Advisor",
+        Some("{2}{U}{U}"),
+        Some(("1", "4")),
+        "Flying\nWhenever this creature attacks, choose a counter on a permanent you control. Put a counter of that kind on target permanent you control if it doesn't have a counter of that kind on it.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let put_plus = compile_card(
+        &vocab,
+        "Put Plus",
+        "Sorcery",
+        Some("{G}"),
+        None,
+        "Put a +1/+1 counter on target creature.",
+    );
+    let put_flying = compile_card(
+        &vocab,
+        "Put Flying",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Put a flying counter on target creature.",
+    );
+
+    let mut g = start_game_at(
+        vocab,
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: courier,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: put_plus.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: put_plus,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: put_flying,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 2), (ALICE, ManaType::Blue, 1)],
+        8,
+        Step::PrecombatMain,
+    );
+
+    let courier_id = object(&g, 1).id();
+    let bear_id = object(&g, 2).id();
+    let giant_id = object(&g, 3).id();
+
+    // Put a +1/+1 counter and a flying counter on Grizzly Bears, and a +1/+1 counter on Hill Giant
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: object(&g, 4).id(),
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Green, 1)]).unwrap(),
+        },
+    )
+    .into_state();
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: object(&g, 5).id(),
+            target: TargetRef::Object(giant_id),
+            payment: pay_mana(&[(ManaType::Green, 1)]).unwrap(),
+        },
+    )
+    .into_state();
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+    g = advance(
+        &g,
+        ALICE,
+        GameCommand::CastPaid {
+            spell: object(&g, 6).id(),
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Blue, 1)]).unwrap(),
+        },
+    )
+    .into_state();
+    while !g.execution().window().entries().is_empty() {
+        g = pass(&g);
+    }
+
+    // Advance into DeclareAttackers and attack with Aven Courier
+    let mut attacked = false;
+    let mut prompted_options = false;
+    let mut safety = 0;
+    while safety < 48 {
+        safety += 1;
+        if let Some(dec) = g.pending_decision() {
+            match dec.frame() {
+                RuleFrame::Combat(_) => {
+                    attacked = true;
+                    g = reply(
+                        &g,
+                        DecisionReply::DeclareAttackers(vec![
+                            spellwake_engine::combat::AttackDeclaration {
+                                attacker: courier_id,
+                                defender: BOB,
+                                defending_planeswalker: None,
+                            },
+                        ]),
+                    );
+                }
+                RuleFrame::TriggerTarget(_) => {
+                    g = reply(
+                        &g,
+                        DecisionReply::TriggerTarget(TargetRef::Object(giant_id)),
+                    );
+                }
+                RuleFrame::PromptChoice(p) => {
+                    if let spellwake_engine::toolbox::ResolvedPromptDomain::Options {
+                        labels, ..
+                    } = &p.domain
+                    {
+                        prompted_options = true;
+                        let fly_idx = labels
+                            .iter()
+                            .position(|l| l.contains("Flying"))
+                            .expect("Flying counter must be an option");
+                        g = reply(
+                            &g,
+                            DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![
+                                u8::try_from(fly_idx).unwrap(),
+                            ])),
+                        );
+                    } else {
+                        panic!("Unexpected prompt domain: {:?}", p.domain);
+                    }
+                }
+                _ => break,
+            }
+        } else if attacked && g.execution().window().entries().is_empty() {
+            break;
+        } else {
+            g = pass(&g);
+        }
+    }
+
+    assert!(attacked, "Aven Courier must have declared as an attacker");
+    assert!(
+        prompted_options,
+        "Aven Courier must prompt to choose a counter kind"
+    );
+    let eval = g.execution().evaluated_characteristics().unwrap();
+    let giant_view = eval.get(giant_id).unwrap();
+    assert!(
+        giant_view
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Hill Giant must now have Flying from the copied flying counter"
+    );
+    assert_eq!(
+        giant_view.plus_one_counters,
+        1.into(),
+        "Hill Giant must still have exactly 1 +1/+1 counter"
+    );
 }
