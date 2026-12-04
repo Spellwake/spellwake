@@ -7094,10 +7094,17 @@ fn lower_condition_flag(
         | v2::ConditionFlag::AllExiledCardsChosen
         | v2::ConditionFlag::CanMakeExchange
         | v2::ConditionFlag::CastAnotherSpellWithSameNameThisGame
-        | v2::ConditionFlag::AllDefendingCreaturesBlockSelf
-        | v2::ConditionFlag::BentAllFourElementsThisTurn => Err(LoweringError::Unsupported(
+        | v2::ConditionFlag::AllDefendingCreaturesBlockSelf => Err(LoweringError::Unsupported(
             "v2:cond:flag:unsupported-pillar5",
         )),
+        v2::ConditionFlag::BentAllFourElementsThisTurn => Ok(ResolutionCondition {
+            left: EngineValueExpr::PlayerStat(PlayerStatExpr::TrackedStat(
+                ResolvingPlayer::Controller,
+                spellwake_engine::program::TrackedPlayerStat::DistinctElementsBentThisTurn,
+            )),
+            comparison: Comparison::GreaterOrEqual,
+            right: EngineValueExpr::literal(4),
+        }),
         v2::ConditionFlag::HaventAddedManaWithThisAbility => Ok(ResolutionCondition {
             left: EngineValueExpr::SourceState(
                 spellwake_engine::program::SourceStateExpr::AbilityResolvedCountThisTurn,

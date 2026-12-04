@@ -552,7 +552,7 @@ pub use spell_filter::{
 pub use trigger_spec::{
     ActivatedAbilityKindFilter, AttackTriggerMode, BlockTriggerKind, CastEntryKind,
     CounterTriggerKind, DamageTriggerRecipient, DieRollTriggerFilter, DiesTriggerMode,
-    KeywordCostKind, PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind,
+    ElementbendKind, KeywordCostKind, PlanarTriggerEvent, PlayerTriggerAction, StateThresholdKind,
     StatusTriggerKind, TargetSourceKind, TriggerEvent, TriggerFromZone, TriggerKeywordEvent,
     TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbilityCause,
 };

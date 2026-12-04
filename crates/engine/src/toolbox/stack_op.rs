@@ -223,6 +223,7 @@ pub enum StackOpKind {
     RetargetAtRandom {
         exclude_controller_and_controlled: bool,
         include_recent_copies: bool,
+        single_target_only: bool,
     },
     /// Controller of the resolving effect gains control of the targeted spell on the stack.
     GainControl,

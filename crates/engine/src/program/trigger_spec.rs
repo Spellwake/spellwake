@@ -365,15 +365,36 @@ pub enum PlayerTriggerAction {
     Trained,
     KickedSpell,
     ScryToBottom,
-    Waterbended,
+    /// Player performed an elementbending keyword action (waterbend, earthbend, firebend, or airbend).
+    Elementbended(ElementbendKind),
     /// Players finish voting (CR 701.32).
     FinishedVoting,
     /// A spell cast by `player` is countered.
     OwnSpellCountered,
-    /// Player earthbends a land.
-    Earthbent,
     /// Player created one or more tokens matching `ObjectFilter`.
     TokenCreatedFiltered(Box<ObjectFilter>),
+}
+
+/// Elementbending keyword action family (Avatar: The Last Airbender).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ElementbendKind {
+    Water,
+    Earth,
+    Fire,
+    Air,
+}
+
+impl ElementbendKind {
+    /// Single-bit mask identifying this element within a per-turn 4-bit bitmask.
+    #[must_use]
+    pub const fn bit(self) -> u8 {
+        match self {
+            Self::Water => 1 << 0,
+            Self::Earth => 1 << 1,
+            Self::Fire => 1 << 2,
+            Self::Air => 1 << 3,
+        }
+    }
 }
 
 /// Status or physical-transition trigger on a permanent.
@@ -436,6 +457,8 @@ pub enum TriggeredAbilityCause {
     Entering,
     Attacking,
     TurningFaceUp,
+    /// Any triggered ability placed onto the stack (used by generic stack-entry triggers).
+    Other,
 }
 
 /// Keyword-owned trigger event with specialized rules semantics.
@@ -509,6 +532,9 @@ pub enum ActivatedAbilityKindFilter {
     Unearth,
     /// An encore activated ability (CR 702.141).
     Encore,
+    /// Any spell, spell copy, activated ability, or triggered ability put onto the stack
+    /// (optionally restricted to stack entries with a single target, e.g. Grip of Chaos).
+    AnyStackEntry { single_target_only: bool },
     /// An outlast activated ability (CR 702.107).
     Outlast,
     /// A mana ability that resolved and produced mana (CR 605.1 / 605.3).

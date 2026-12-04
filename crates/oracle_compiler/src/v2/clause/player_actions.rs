@@ -953,7 +953,7 @@ pub(super) fn parse_keyword_action_verb(
     if ts.eat_any_word(&["airbend", "airbends"]) {
         let any_number = ts.eat_phrase(&["any", "number", "of"]);
         let subject = parse_subject_ref(ts)?;
-        return Ok(exile_zone_op(
+        let mut eff = exile_zone_op(
             actor,
             subject,
             Vec::new(),
@@ -964,7 +964,11 @@ pub(super) fn parse_keyword_action_verb(
                 up_to: false,
                 any_number: true,
             }),
-        ));
+        );
+        if let Effect::ZoneOp { modifiers, .. } = &mut eff {
+            modifiers.airbend = true;
+        }
+        return Ok(eff);
     }
     if ts.eat_any_word(&["cloak", "cloaks"]) {
         let (subject, from, count) = if ts.eat_phrase(&["the", "top", "card", "of"]) {
@@ -995,6 +999,7 @@ pub(super) fn parse_keyword_action_verb(
             crate::v2::ir::EntryModifiers {
                 face_down: true,
                 cloak: true,
+                airbend: false,
                 ..crate::v2::ir::EntryModifiers::default()
             },
             count,

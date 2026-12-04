@@ -53,6 +53,33 @@ pub(crate) fn lower_zone_op(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    let start_len = acc.instructions.len();
+    lower_zone_op_inner(
+        actor, op, subject, from, to, modifiers, except, count, acc, ctx,
+    )?;
+    if modifiers.airbend {
+        for instr in &mut acc.instructions[start_len..] {
+            if let Instruction::ZoneOp(spec) = instr {
+                spec.emit_elementbend = Some(spellwake_engine::program::ElementbendKind::Air);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_zone_op_inner(
+    actor: v2::PlayerRef,
+    op: &v2::ZoneOpKind,
+    subject: &v2::SubjectRef,
+    from: &[v2::ZoneRef],
+    to: Option<&v2::ZoneDest>,
+    modifiers: &v2::EntryModifiers,
+    except: Option<&v2::SubjectRef>,
+    count: Option<&v2::CountSpec>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
     if matches!(
         actor,
         v2::PlayerRef::ItsOwner | v2::PlayerRef::ItsController

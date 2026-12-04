@@ -3437,6 +3437,7 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::Retarget {
             subject,
             new_target,
+            at_random,
         } => {
             require_instant_duration(duration, "v2:retarget-unexpected-duration")?;
             if player != v2::PlayerRef::You {
@@ -3492,6 +3493,17 @@ fn lower_player_mutation_inner(
                 _ => false,
             };
             if is_anaphoric_stack_subject {
+                if *at_random && new_target.is_none() && ctx.in_trigger && !acc.target_set {
+                    acc.push(Instruction::StackOp(Box::new(StackOpSpec {
+                        target: StackTargetSelector::Triggering,
+                        op: StackOpKind::RetargetAtRandom {
+                            exclude_controller_and_controlled: false,
+                            include_recent_copies: false,
+                            single_target_only: true,
+                        },
+                    })));
+                    return Ok(());
+                }
                 if (acc.target_set
                     && matches!(
                         acc.target,
@@ -12144,6 +12156,7 @@ fn is_optional_copy_retarget(effects: &[v2::Effect]) -> bool {
             mutation: v2::PlayerMutation::Retarget {
                 subject,
                 new_target: None,
+                ..
             },
             ..
         }] if matches!(
@@ -14969,6 +14982,7 @@ pub(super) fn try_lower_scaled_x_retarget(
                 v2::PlayerMutation::Retarget {
                     subject: retarget_subj,
                     new_target,
+                    ..
                 },
             duration: v2::Duration::Instant,
         },
@@ -15022,4 +15036,64 @@ pub(super) fn try_lower_scaled_x_retarget(
         },
     })));
     Ok(true)
+}
+
+/// Lower `BindVariable(X, Count(filter in an opponent's graveyard))` by choosing an opponent
+/// (`PromptChoice` -> `ResolvingPlayer::ChosenPlayer`) and binding `X` to the matching card
+/// count in that opponent's graveyard (CR 107.3b / 601.2b, e.g. Spoils of War).
+pub(crate) fn try_lower_chosen_opponent_graveyard_bind_x(
+    expr: &v2::ValueExpr,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    let v2::ValueExpr::Count(flt) = expr else {
+        return Ok(false);
+    };
+    if flt.zones.as_slice()
+        != [v2::ZoneRef {
+            zone: v2::ZoneKind::Graveyard,
+            owner: v2::ZoneOwner::Opponent,
+        }]
+    {
+        return Ok(false);
+    }
+    let mut cleaned = (**flt).clone();
+    cleaned.zones.clear();
+    let engine_flt = filter::lower_object_filter(&cleaned, ctx)?;
+    effect::emit_choose_any_opponent(acc, ctx)?;
+    acc.push(Instruction::MutatePlayer(Box::new(
+        MutatePlayerSpec::bind_resolution_x(EngineValueExpr::Count {
+            zone: spellwake_engine::program::ValueZone::Graveyard(ResolvingPlayer::ChosenPlayer),
+            filter: Box::new(engine_flt),
+            controller_scope: None,
+        }),
+    )));
+    Ok(true)
+}
+
+pub(crate) fn effect_mentions_the_voter(eff: &v2::Effect) -> bool {
+    match eff {
+        v2::Effect::PromptChoice { chooser, .. } => *chooser == v2::PlayerRef::TheVoter,
+        v2::Effect::ZoneOp { actor, .. } => *actor == v2::PlayerRef::TheVoter,
+        v2::Effect::MutatePlayer { player, .. } | v2::Effect::AdjustLife { player, .. } => {
+            *player == v2::PlayerRef::TheVoter
+        }
+        v2::Effect::CreateToken { controller, .. } => *controller == v2::PlayerRef::TheVoter,
+        v2::Effect::Optional { actor, body } => {
+            *actor == v2::PlayerRef::TheVoter || body.iter().any(effect_mentions_the_voter)
+        }
+        v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::BindVariable { body, .. }
+        | v2::Effect::ForEach { body, .. } => body.iter().any(effect_mentions_the_voter),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            then_body.iter().any(effect_mentions_the_voter)
+                || else_body.iter().any(effect_mentions_the_voter)
+        }
+        _ => false,
+    }
 }

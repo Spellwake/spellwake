@@ -2253,7 +2253,9 @@ impl EffectWindow {
                             |_, _, _| {
                                 Ok(vec![RulesOccurrence::KeywordActionPerformed {
                                     player: payer,
-                                    action: crate::program::PlayerTriggerAction::Waterbended,
+                                    action: crate::program::PlayerTriggerAction::Elementbended(
+                                        crate::program::ElementbendKind::Water,
+                                    ),
                                 }])
                             },
                         )?;
