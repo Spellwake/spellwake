@@ -87,6 +87,10 @@ pub const KEYWORD_GAMEPLAY_V6_PROFILE: &str = "keyword-gameplay-v6";
 /// Rolling source compiler for the newest supported abilities.
 pub const CURRENT_KEYWORD_PROFILE: &str = "keyword-gameplay-current";
 /// Combined profile for source-guarded cards with executable keyword mechanics.
+/// Dynamic rolling catalog profile accepting any validated Scryfall snapshot (including newly
+/// spoiled/preview cards), silently omitting cards that fail Stage 1/Stage 2 validation.
+pub const DYNAMIC_CATALOG_PROFILE: &str = "dynamic-catalog-current";
+/// Third keyword gameplay profile.
 pub const KEYWORD_GAMEPLAY_V3_PROFILE: &str = "keyword-gameplay-v3";
 /// Second keyword gameplay profile.
 pub const KEYWORD_GAMEPLAY_PROFILE: &str = "keyword-gameplay-v2";
@@ -168,6 +172,90 @@ impl Registry {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<Self, RegistryError> {
         Self::compile_keyword_inventory(inventory, vocabulary, Profile::Current)
+    }
+    /// Build a rolling dynamic registry from any validated Scryfall snapshot (including newly
+    /// spoiled or preview cards) without pinning to a dated snapshot hash.
+    ///
+    /// Every `CataloguePolicy` engine-supported card (`Collectible` + `InGameOnly`) is compiled
+    /// through the current Stage 1 + Stage 2 (`v2_lowering` + `Program::validate`) pipeline.
+    /// Cards that fail parsing, lowering, or validation are silently omitted from `bindings`
+    /// and recorded as `BindingStatus::Blocked` in `coverage`.
+    ///
+    /// # Errors
+    /// Returns an encoding error only if semantic signature hashing fails.
+    pub fn from_dynamic_inventory(
+        inventory: &Inventory,
+        vocabulary: &CreatureTypeVocabulary,
+    ) -> Result<Self, RegistryError> {
+        let mut nonland_names = None;
+        let mut bindings = BTreeMap::new();
+        let mut cards = Vec::with_capacity(inventory.cards.len());
+        for (index, card) in inventory.cards.iter().enumerate() {
+            if !inventory.is_engine_supported_at(index) {
+                continue;
+            }
+            let Some(id) = card
+                .oracle_id
+                .clone()
+                .and_then(|raw| OracleId::try_from(raw).ok())
+            else {
+                cards.push(CardCoverage {
+                    name: card.name.clone(),
+                    oracle_id: card.oracle_id.clone(),
+                    required: card.required_by_base_formats,
+                    binding: BindingStatus::Blocked {
+                        reason: "missing-oracle-id",
+                    },
+                    behavior_evidence: "not-evaluated-by-registry",
+                });
+                continue;
+            };
+            let binding =
+                match compile_current_card_program(card, inventory, vocabulary, &mut nonland_names)
+                {
+                    Ok(program) => {
+                        let semantic_sha256 = signature(card, &id)?;
+                        let key = ProgramKey::KeywordGameplayV7;
+                        let scope = Scope::KeywordGameplayV7;
+                        bindings.insert(
+                            id,
+                            BoundProgram {
+                                key,
+                                scope,
+                                instruction: *program,
+                            },
+                        );
+                        BindingStatus::Partial {
+                            program: key,
+                            scope,
+                            semantic_sha256,
+                        }
+                    }
+                    Err(_) => BindingStatus::Blocked {
+                        reason: "dynamic-unsupported",
+                    },
+                };
+            cards.push(CardCoverage {
+                name: card.name.clone(),
+                oracle_id: card.oracle_id.clone(),
+                required: card.required_by_base_formats,
+                binding,
+                behavior_evidence: "not-evaluated-by-registry",
+            });
+        }
+        let coverage = Coverage {
+            source_sha256: inventory.compressed_sha256.clone(),
+            source_records: inventory.cards.len(),
+            required_records: cards.len(),
+            required_partial_bindings: bindings.len(),
+            required_without_binding: cards.len().saturating_sub(bindings.len()),
+            fully_qualified_cards: 0,
+            behavior_evidence: "not-evaluated-by-registry",
+            registry_version: 19,
+            creature_vocabulary_id: vocabulary.id(),
+            cards,
+        };
+        Ok(Self { bindings, coverage })
     }
     /// Compile the fourth profile, retaining its original registry keys and source admissions.
     /// # Errors

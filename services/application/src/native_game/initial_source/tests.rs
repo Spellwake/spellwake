@@ -80,9 +80,11 @@ fn original_vocabulary_bytes_survive_source_construction() {
 pub(in crate::native_game) fn source(pool: NativeProgramPool) -> &'static NativeProgramSource {
     static NINE: OnceLock<NativeProgramSource> = OnceLock::new();
     static KEYWORDS: OnceLock<NativeProgramSource> = OnceLock::new();
+    static DYNAMIC: OnceLock<NativeProgramSource> = OnceLock::new();
     static TWELVE: OnceLock<NativeProgramSource> = OnceLock::new();
     let cell = match pool {
         NativeProgramPool::KeywordGameplay => &KEYWORDS,
+        NativeProgramPool::DynamicCatalog => &DYNAMIC,
         NativeProgramPool::ResolutionSelection => &NINE,
         NativeProgramPool::ResolutionSelectionNaturalMana => &TWELVE,
     };

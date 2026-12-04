@@ -76,6 +76,7 @@ impl NativeGameRuntime {
     ) -> Result<Self, ConfigError> {
         let pool = match pool {
             spellwake_card_programs::CURRENT_KEYWORD_PROFILE => NativeProgramPool::KeywordGameplay,
+            spellwake_card_programs::DYNAMIC_CATALOG_PROFILE => NativeProgramPool::DynamicCatalog,
             "resolution-selection" => NativeProgramPool::ResolutionSelection,
             "resolution-selection-natural-mana" => {
                 NativeProgramPool::ResolutionSelectionNaturalMana

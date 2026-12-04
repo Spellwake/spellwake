@@ -10,6 +10,8 @@ use crate::{
         DEFAULT_CANLANDER_POINTS_SOURCE_URL, build_validated_canlander_manifest,
         parse_canlander_points_json, parse_canlander_points_text,
     },
+    catalogue_source::is_universes_beyond_json,
+    custom_cards::load_custom_card_vocabulary_from_env,
     event_calendar::{
         AutomatedReleasePhase, IncomingReleaseScheduleInput, evaluate_automated_release_phase,
     },
@@ -17,9 +19,21 @@ use crate::{
     price_collector::{CollectorConfig, PriceCollector},
 };
 use chrono::{NaiveDate, Utc};
+use flate2::read::GzDecoder;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use spellwake_card_programs::catalog_support::{
+    SUPPORT_COMPILER_REVISION, evaluate_single_card_support,
+};
+use spellwake_content::{CatalogFace, Inventory, InventoryCard};
+use spellwake_contracts::{
+    catalogue_policy::{CardBucket, CataloguePolicy},
+    creature_types::CreatureTypeVocabulary,
+};
+use spellwake_oracle_compiler::Vocabulary as OracleVocabulary;
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, Read};
+use std::sync::Arc;
 use std::time::Duration;
 
 const MAX_EXTRACTION_PASSES: usize = 20;
@@ -85,49 +99,528 @@ fn sync_daily_prices() -> Result<Option<String>, String> {
     Ok(Some(today.format("%Y-%m-%d").to_string()))
 }
 
+const ALLOWED_DEFAULT_CARDS_PREFIX: &str = "https://data.scryfall.io/default-cards/";
+const MAX_DEFAULT_CARDS_BYTES: u64 = 512 * 1024 * 1024;
+const SYNC_COMPILER_STACK_BYTES: usize = 64 * 1024 * 1024;
+
+/// Result of evaluating a batch of Scryfall card JSON records through `CataloguePolicy`,
+/// Stage 1 (`spellwake-oracle-compiler` v2), and Stage 2 (`v2_lowering` + `Program::validate`).
+#[derive(Debug, Default)]
+pub struct DynamicCatalogueBatch {
+    pub definitions: Vec<Value>,
+    pub printings: Vec<Value>,
+    pub supported_count: usize,
+    pub unsupported_count: usize,
+    /// `(oracle_id, card_name, stage1_parsed, blocker_reason)` for every card that failed Stage 2.
+    pub blockers: Vec<(String, String, bool, Option<String>)>,
+}
+
+fn json_str_array(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
+    let scryfall_id = raw
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or(oracle_id)
+        .to_owned();
+    let name = raw
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let layout = raw
+        .get("layout")
+        .and_then(Value::as_str)
+        .unwrap_or("normal")
+        .to_owned();
+
+    let mut faces = Vec::new();
+    let mut loyalties = Vec::new();
+    let mut defenses = Vec::new();
+    let mut back_indicator = None;
+
+    if let Some(card_faces) = raw.get("card_faces").and_then(Value::as_array) {
+        for (idx, face) in card_faces.iter().enumerate() {
+            faces.push(CatalogFace {
+                name: face
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&name)
+                    .to_owned(),
+                type_line: face
+                    .get("type_line")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                oracle_text: face
+                    .get("oracle_text")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                mana_cost: face
+                    .get("mana_cost")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                power: face.get("power").and_then(Value::as_str).map(str::to_owned),
+                toughness: face
+                    .get("toughness")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            });
+            loyalties.push(
+                face.get("loyalty")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            );
+            defenses.push(
+                face.get("defense")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            );
+            if idx == 1 {
+                let ci = json_str_array(face.get("color_indicator"));
+                if !ci.is_empty() {
+                    back_indicator = Some(ci);
+                }
+            }
+        }
+    } else {
+        faces.push(CatalogFace {
+            name: name.clone(),
+            type_line: raw
+                .get("type_line")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            oracle_text: raw
+                .get("oracle_text")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            mana_cost: raw
+                .get("mana_cost")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            power: raw.get("power").and_then(Value::as_str).map(str::to_owned),
+            toughness: raw
+                .get("toughness")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        });
+        loyalties.push(
+            raw.get("loyalty")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        );
+        defenses.push(
+            raw.get("defense")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        );
+    }
+
+    let color_identity = json_str_array(raw.get("color_identity"));
+    let card = InventoryCard {
+        scryfall_id,
+        oracle_id: Some(oracle_id.to_owned()),
+        name,
+        layout,
+        faces,
+        legalities: BTreeMap::new(),
+        eligible_formats: Vec::new(),
+        required_by_base_formats: false,
+        program_evidence: "dynamic-scryfall-sync",
+    };
+    Inventory::single_custom(card, loyalties, defenses, back_indicator, color_identity)
+}
+
+fn evaluate_and_prepare_scryfall_cards(
+    cards: &[Value],
+    vocabulary: &CreatureTypeVocabulary,
+) -> DynamicCatalogueBatch {
+    let policy = CataloguePolicy::canonical();
+    let oracle_vocab = OracleVocabulary::from_creature_members(vocabulary.members());
+    let mut nonland_names = None;
+    let mut seen_oracles: BTreeMap<String, (bool, bool)> = BTreeMap::new();
+    let mut batch = DynamicCatalogueBatch::default();
+
+    for raw in cards {
+        let Some(scryfall_id) = raw.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(oracle_id) = raw.get("oracle_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(name) = raw.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let set_code = raw.get("set").and_then(Value::as_str).unwrap_or("");
+        let set_name = raw.get("set_name").and_then(Value::as_str).unwrap_or("");
+        let set_type = raw.get("set_type").and_then(Value::as_str);
+        let digital = raw.get("digital").and_then(Value::as_bool).unwrap_or(false);
+        let layout = raw
+            .get("layout")
+            .and_then(Value::as_str)
+            .unwrap_or("normal");
+        let games = json_str_array(raw.get("games"));
+        let has_paper = games.iter().any(|g| g.eq_ignore_ascii_case("paper"));
+
+        let bucket =
+            policy.classify_printing(set_code, set_name, set_type, digital, has_paper, layout);
+        if bucket != CardBucket::Collectible {
+            continue;
+        }
+
+        let is_ub = is_universes_beyond_json(raw);
+        let oracle_ref = format!("scryfall:oracle:{oracle_id}");
+
+        if !seen_oracles.contains_key(oracle_id) {
+            let inventory = build_single_card_inventory(raw, oracle_id);
+            let verdict = evaluate_single_card_support(
+                &inventory.cards[0],
+                &inventory,
+                vocabulary,
+                &oracle_vocab,
+                &mut nonland_names,
+            );
+            if verdict.stage2_playable {
+                batch.supported_count += 1;
+            } else {
+                batch.unsupported_count += 1;
+                batch.blockers.push((
+                    oracle_id.to_owned(),
+                    name.to_owned(),
+                    verdict.stage1_parsed,
+                    verdict.blocker_reason.clone(),
+                ));
+            }
+            seen_oracles.insert(
+                oracle_id.to_owned(),
+                (verdict.stage1_parsed, verdict.stage2_playable),
+            );
+
+            let colors = raw
+                .get("colors")
+                .or_else(|| {
+                    raw.get("card_faces")
+                        .and_then(Value::as_array)
+                        .and_then(|faces| faces.first())
+                        .and_then(|f| f.get("colors"))
+                })
+                .map(|v| json_str_array(Some(v)))
+                .unwrap_or_default();
+            let color_identity = json_str_array(raw.get("color_identity"));
+            let type_line = raw.get("type_line").and_then(Value::as_str).or_else(|| {
+                raw.get("card_faces")
+                    .and_then(Value::as_array)
+                    .and_then(|faces| faces.first())
+                    .and_then(|f| f.get("type_line"))
+                    .and_then(Value::as_str)
+            });
+            let mana_value = raw.get("cmc").and_then(Value::as_f64);
+            let edhrec_rank = raw.get("edhrec_rank").and_then(Value::as_i64);
+            let is_game_changer = raw
+                .get("game_changer")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+
+            batch.definitions.push(json!({
+                "oracleRef": oracle_ref,
+                "name": name,
+                "isGameChanger": is_game_changer,
+                "ubOnlyOracle": is_ub,
+                "typeLine": type_line,
+                "manaValue": mana_value,
+                "colors": colors,
+                "colorIdentity": color_identity,
+                "edhrecRank": edhrec_rank,
+                "stage1Parsed": verdict.stage1_parsed,
+                "stage2Playable": verdict.stage2_playable,
+                "compilerRevision": verdict.compiler_revision,
+            }));
+        }
+
+        let rarity = raw
+            .get("rarity")
+            .and_then(Value::as_str)
+            .filter(|r| {
+                matches!(
+                    *r,
+                    "common" | "uncommon" | "rare" | "mythic" | "special" | "bonus"
+                )
+            })
+            .unwrap_or("common");
+        let image_ref = raw
+            .get("image_uris")
+            .and_then(|u| u.get("normal"))
+            .and_then(Value::as_str)
+            .or_else(|| {
+                raw.get("card_faces")
+                    .and_then(Value::as_array)
+                    .and_then(|faces| faces.first())
+                    .and_then(|f| f.get("image_uris"))
+                    .and_then(|u| u.get("normal"))
+                    .and_then(Value::as_str)
+            });
+        let back_image_ref = raw
+            .get("card_faces")
+            .and_then(Value::as_array)
+            .and_then(|faces| faces.get(1))
+            .and_then(|f| f.get("image_uris"))
+            .and_then(|u| u.get("normal"))
+            .and_then(Value::as_str);
+        let collector_number = raw.get("collector_number").and_then(Value::as_str);
+        let language = raw.get("lang").and_then(Value::as_str).unwrap_or("en");
+        let promo_types = json_str_array(raw.get("promo_types"));
+        let border_color = raw.get("border_color").and_then(Value::as_str);
+        let frame_effects = json_str_array(raw.get("frame_effects"));
+        let square_corners = policy.is_square_corner_set(set_code);
+        let prices = raw.get("prices");
+
+        let finishes: Vec<String> = json_str_array(raw.get("finishes"))
+            .into_iter()
+            .filter(|f| matches!(f.as_str(), "nonfoil" | "foil" | "etched"))
+            .collect();
+        let finishes = if finishes.is_empty() {
+            vec!["nonfoil".to_owned()]
+        } else {
+            finishes
+        };
+        let ext_printing_ref = format!("scryfall:{scryfall_id}");
+
+        for finish in finishes {
+            let price_key = match finish.as_str() {
+                "foil" => "usd_foil",
+                "etched" => "usd_etched",
+                _ => "usd",
+            };
+            let ref_price = prices
+                .and_then(|p| p.get(price_key))
+                .and_then(Value::as_str);
+
+            batch.printings.push(json!({
+                "oracleRef": oracle_ref,
+                "setCode": set_code.to_ascii_uppercase(),
+                "externalPrintingRef": ext_printing_ref,
+                "rarity": rarity,
+                "finish": finish,
+                "imageRef": image_ref,
+                "collectorNumber": collector_number,
+                "language": language,
+                "isUniversesBeyond": is_ub,
+                "promoTypes": promo_types,
+                "borderColor": border_color,
+                "layout": layout,
+                "squareCorners": square_corners,
+                "backImageRef": back_image_ref,
+                "frameEffects": frame_effects,
+                "referencePriceUsd": ref_price,
+            }));
+        }
+    }
+
+    batch
+}
+
+fn fetch_default_cards(
+    client: &reqwest::blocking::Client,
+    download_uri: &str,
+) -> Result<Vec<Value>, String> {
+    if !download_uri.starts_with(ALLOWED_DEFAULT_CARDS_PREFIX) {
+        return Err("untrusted_scryfall_bulk_uri".to_owned());
+    }
+    let resp = client
+        .get(download_uri)
+        .header("Accept", "*/*")
+        .send()
+        .map_err(|_| "scryfall_bulk_download_failed".to_owned())?;
+    if !resp.status().is_success() {
+        return Err(format!("scryfall_bulk_http_{}", resp.status().as_u16()));
+    }
+    let mut limited = resp.take(MAX_DEFAULT_CARDS_BYTES + 1);
+    let mut raw_bytes = Vec::new();
+    limited
+        .read_to_end(&mut raw_bytes)
+        .map_err(|_| "scryfall_bulk_read_failed".to_owned())?;
+    if raw_bytes.len() as u64 > MAX_DEFAULT_CARDS_BYTES {
+        return Err("scryfall_bulk_exceeded_size_bound".to_owned());
+    }
+
+    if download_uri.ends_with(".gz") {
+        let reader = BufReader::new(GzDecoder::new(raw_bytes.as_slice()));
+        let mut out = Vec::new();
+        for line in reader.lines() {
+            let line = line.map_err(|_| "scryfall_bulk_gzip_decode_failed".to_owned())?;
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                out.push(val);
+            }
+        }
+        Ok(out)
+    } else {
+        serde_json::from_slice::<Vec<Value>>(&raw_bytes)
+            .map_err(|_| "scryfall_bulk_json_decode_failed".to_owned())
+    }
+}
+
+/// Evaluate a batch of Scryfall card JSON objects through `CataloguePolicy`, Stage 1
+/// (`spellwake-oracle-compiler` v2), and Stage 2 (`v2_lowering` + `Program::validate`)
+/// on a dedicated 64 MiB-stack compiler thread.
+///
+/// # Errors
+/// Returns an error string if the creature vocabulary cannot be loaded or the compiler thread fails.
+pub fn evaluate_scryfall_cards_on_compiler_thread(
+    cards: Vec<Value>,
+) -> Result<DynamicCatalogueBatch, String> {
+    let vocabulary = load_custom_card_vocabulary_from_env()
+        .map_err(|_| "creature_vocabulary_load_failed".to_owned())?;
+    let vocab_for_thread = Arc::clone(&vocabulary);
+    std::thread::Builder::new()
+        .name("spellwake-scryfall-sync-compiler".to_owned())
+        .stack_size(SYNC_COMPILER_STACK_BYTES)
+        .spawn(move || evaluate_and_prepare_scryfall_cards(&cards, &vocab_for_thread))
+        .map_err(|_| "sync_compiler_thread_spawn_failed".to_owned())?
+        .join()
+        .map_err(|_| "sync_compiler_thread_panicked".to_owned())
+}
+
+/// Download Scryfall's latest `default-cards` bulk export with size and origin validation.
+///
+/// # Errors
+/// Returns an error string if the Scryfall bulk metadata or archive cannot be fetched/decoded.
+pub fn fetch_scryfall_default_cards(
+    client: &reqwest::blocking::Client,
+) -> Result<Vec<Value>, String> {
+    let bulk = fetch_json(client, "https://api.scryfall.com/bulk-data/default-cards")?;
+    let download_uri = bulk
+        .get("jsonl_download_uri")
+        .or_else(|| bulk.get("download_uri"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing_scryfall_default_cards_uri".to_owned())?;
+    fetch_default_cards(client, download_uri)
+}
+
+fn scryfall_sync_fingerprint(bulk_updated: &str) -> String {
+    format!("scryfall:{bulk_updated}|compiler:{SUPPORT_COMPILER_REVISION}")
+}
+
 fn sync_scryfall_catalog(
     client: &reqwest::blocking::Client,
     backend: &BackendClient,
 ) -> Result<Option<String>, String> {
-    let bulk = fetch_json(client, "https://api.scryfall.com/bulk-data/all-cards")?;
-    let rulings = fetch_json(client, "https://api.scryfall.com/bulk-data/rulings")?;
-    let sets = fetch_json(client, "https://api.scryfall.com/sets")?;
-
+    let bulk = fetch_json(client, "https://api.scryfall.com/bulk-data/default-cards")?;
     let bulk_updated = bulk
         .get("updated_at")
         .and_then(Value::as_str)
         .unwrap_or("unknown");
+
+    // Fast-path: if neither Scryfall's bulk export timestamp nor our compiler revision changed
+    // since the last successful sync, exit immediately (~150ms, zero download, zero DB writes).
+    let fingerprint = scryfall_sync_fingerprint(bulk_updated);
+    if let Ok(Some(prev)) = backend.rpc::<Option<String>>(
+        "read_automation_sync_revision",
+        &json!({ "p_domain": "scryfall_catalog" }),
+    ) && (prev == fingerprint || prev.starts_with(&format!("{fingerprint}|")))
+    {
+        return Ok(Some(prev));
+    }
+
+    let rulings = fetch_json(client, "https://api.scryfall.com/bulk-data/rulings")?;
+    let sets = fetch_json(client, "https://api.scryfall.com/sets")?;
     let rulings_updated = rulings
         .get("updated_at")
         .and_then(Value::as_str)
         .unwrap_or("unknown");
 
+    let policy = CataloguePolicy::canonical();
     let empty = Vec::new();
     let set_items = sets.get("data").and_then(Value::as_array).unwrap_or(&empty);
-    let mut payload = Vec::with_capacity(set_items.len());
+    let mut set_payload = Vec::with_capacity(set_items.len());
     for item in set_items {
-        if let (Some(id), Some(code)) = (
+        let (Some(id), Some(code), Some(name)) = (
             item.get("id").and_then(Value::as_str),
             item.get("code").and_then(Value::as_str),
-        ) {
-            payload.push(json!({
-                "externalSetRef": id,
-                "code": code.to_ascii_uppercase(),
-                "setType": item.get("set_type").and_then(Value::as_str),
-                "releasedAt": item.get("released_at").and_then(Value::as_str),
-                "iconSvgUrl": item.get("icon_svg_uri").and_then(Value::as_str),
-            }));
+            item.get("name").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        let set_type = item.get("set_type").and_then(Value::as_str);
+        let digital = item
+            .get("digital")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if policy.classify_set(code, name, set_type, digital) != CardBucket::Collectible {
+            continue;
         }
+        set_payload.push(json!({
+            "externalSetRef": format!("scryfall:set:{}", code.to_ascii_lowercase()),
+            "code": code.to_ascii_uppercase(),
+            "name": name,
+            "setType": set_type,
+            "releasedAt": item.get("released_at").and_then(Value::as_str),
+            "iconSvgUrl": item.get("icon_svg_uri").and_then(Value::as_str),
+            "cardCount": item.get("card_count").and_then(Value::as_i64),
+            "scryfallSetId": id,
+        }));
     }
-    for chunk in payload.chunks(200) {
+    for chunk in set_payload.chunks(200) {
         let _: i32 = backend
             .rpc("upsert_card_sets_metadata", &json!({ "p_sets": chunk }))
             .map_err(|_| "rpc_upsert_card_sets_metadata_failed".to_owned())?;
     }
 
+    // Download default-cards and run every collectible card through the Stage 1 + Stage 2
+    // parser/rules-engine compiler gate on a 16 MiB-stack worker thread.
+    let download_uri = bulk
+        .get("jsonl_download_uri")
+        .or_else(|| bulk.get("download_uri"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing_scryfall_default_cards_uri".to_owned())?;
+    let cards = fetch_default_cards(client, download_uri)?;
+    let vocabulary = load_custom_card_vocabulary_from_env()
+        .map_err(|_| "creature_vocabulary_load_failed".to_owned())?;
+    let vocab_for_thread = Arc::clone(&vocabulary);
+    let batch = std::thread::Builder::new()
+        .name("spellwake-scryfall-sync-compiler".to_owned())
+        .stack_size(SYNC_COMPILER_STACK_BYTES)
+        .spawn(move || evaluate_and_prepare_scryfall_cards(&cards, &vocab_for_thread))
+        .map_err(|_| "sync_compiler_thread_spawn_failed".to_owned())?
+        .join()
+        .map_err(|_| "sync_compiler_thread_panicked".to_owned())?;
+
+    for chunk in batch.definitions.chunks(200) {
+        let _: Value = backend
+            .rpc(
+                "upsert_dynamic_catalogue_cards",
+                &json!({ "p_definitions": chunk, "p_printings": [] }),
+            )
+            .map_err(|_| "rpc_upsert_dynamic_catalogue_definitions_failed".to_owned())?;
+    }
+    for chunk in batch.printings.chunks(500) {
+        let _: Value = backend
+            .rpc(
+                "upsert_dynamic_catalogue_cards",
+                &json!({ "p_definitions": [], "p_printings": chunk }),
+            )
+            .map_err(|_| "rpc_upsert_dynamic_catalogue_printings_failed".to_owned())?;
+    }
+
     Ok(Some(format!(
-        "scryfall:{bulk_updated}|rulings:{rulings_updated}|sets:{}",
-        set_items.len()
+        "{fingerprint}|rulings:{rulings_updated}|sets:{}|supported:{}|unsupported:{}|printings:{}",
+        set_payload.len(),
+        batch.supported_count,
+        batch.unsupported_count,
+        batch.printings.len()
     )))
 }
 
@@ -667,5 +1160,133 @@ mod tests {
         )
         .expect("sanity anchors must validate");
         assert_eq!(manifest.entries.len(), 21);
+    }
+
+    #[test]
+    fn dynamic_scryfall_sync_gates_supported_unsupported_and_policy_excluded_cards() {
+        let vocabulary = load_custom_card_vocabulary_from_env().expect("embedded vocab must load");
+        let sample_cards = vec![
+            // 1. Newly spoiled paper creature that passes Stage 1 + Stage 2
+            json!({
+                "id": "11111111-1111-4111-8111-111111111111",
+                "oracle_id": "22222222-2222-4222-8222-222222222222",
+                "name": "Spoiler Skyhawk",
+                "set": "ecl",
+                "set_name": "Lorwyn Eclipsed",
+                "set_type": "expansion",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Creature — Bird",
+                "mana_cost": "{1}{W}",
+                "cmc": 2.0,
+                "oracle_text": "Flying, vigilance",
+                "power": "2",
+                "toughness": "2",
+                "colors": ["W"],
+                "color_identity": ["W"],
+                "rarity": "uncommon",
+                "finishes": ["nonfoil", "foil"]
+            }),
+            // 2. Paper card with unsupported nonsense rules text -> stage2Playable = false (silently gated)
+            json!({
+                "id": "33333333-3333-4333-8333-333333333333",
+                "oracle_id": "44444444-4444-4444-8444-444444444444",
+                "name": "Broken Mechanic Card",
+                "set": "ecl",
+                "set_name": "Lorwyn Eclipsed",
+                "set_type": "expansion",
+                "digital": false,
+                "layout": "normal",
+                "games": ["paper"],
+                "type_line": "Sorcery",
+                "mana_cost": "{U}",
+                "cmc": 1.0,
+                "oracle_text": "Flibbertigibbet the quantum orb sideways until next Tuesday.",
+                "colors": ["U"],
+                "color_identity": ["U"],
+                "rarity": "rare",
+                "finishes": ["nonfoil"]
+            }),
+            // 3. Digital-only Alchemy card -> Excluded by CataloguePolicy
+            json!({
+                "id": "55555555-5555-4555-8555-555555555555",
+                "oracle_id": "66666666-6666-4666-8666-666666666666",
+                "name": "Alchemy Digital Card",
+                "set": "ydsk",
+                "set_name": "Alchemy: Duskmourn",
+                "set_type": "alchemy",
+                "digital": true,
+                "layout": "normal",
+                "games": ["arena"],
+                "type_line": "Creature — Bear",
+                "mana_cost": "{1}{G}",
+                "cmc": 2.0,
+                "oracle_text": "",
+                "power": "2",
+                "toughness": "2",
+                "colors": ["G"],
+                "color_identity": ["G"],
+                "rarity": "common",
+                "finishes": ["nonfoil"]
+            }),
+            // 4. Token -> InGameOnly (not Collectible)
+            json!({
+                "id": "77777777-7777-4777-8777-777777777777",
+                "oracle_id": "88888888-8888-4888-8888-888888888888",
+                "name": "Bird",
+                "set": "tecl",
+                "set_name": "Lorwyn Eclipsed Tokens",
+                "set_type": "token",
+                "digital": false,
+                "layout": "token",
+                "games": ["paper"],
+                "type_line": "Token Creature — Bird",
+                "cmc": 0.0,
+                "oracle_text": "Flying",
+                "power": "1",
+                "toughness": "1",
+                "colors": ["W"],
+                "color_identity": ["W"],
+                "rarity": "common",
+                "finishes": ["nonfoil"]
+            }),
+        ];
+
+        let batch = std::thread::Builder::new()
+            .stack_size(SYNC_COMPILER_STACK_BYTES)
+            .spawn(move || evaluate_and_prepare_scryfall_cards(&sample_cards, &vocabulary))
+            .expect("spawn compiler thread")
+            .join()
+            .expect("join compiler thread");
+
+        assert_eq!(
+            batch.definitions.len(),
+            2,
+            "only Collectible cards enter definitions"
+        );
+        assert_eq!(batch.supported_count, 1);
+        assert_eq!(batch.unsupported_count, 1);
+        assert_eq!(
+            batch.printings.len(),
+            3,
+            "2 finishes for Spoiler Skyhawk + 1 for Broken"
+        );
+
+        let skyhawk = batch
+            .definitions
+            .iter()
+            .find(|d| d["name"] == "Spoiler Skyhawk")
+            .expect("Spoiler Skyhawk definition");
+        assert_eq!(skyhawk["stage1Parsed"], json!(true));
+        assert_eq!(skyhawk["stage2Playable"], json!(true));
+
+        let broken = batch
+            .definitions
+            .iter()
+            .find(|d| d["name"] == "Broken Mechanic Card")
+            .expect("Broken Mechanic Card definition");
+        assert_eq!(broken["stage1Parsed"], json!(false));
+        assert_eq!(broken["stage2Playable"], json!(false));
     }
 }
