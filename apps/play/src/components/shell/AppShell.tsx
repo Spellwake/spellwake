@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { preloadCubeBoxModel, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import { FeedbackMessages, OverlayPresentation } from "@spellwake/ui";
 import { useLocation, useNavigate, useOutlet } from "react-router-dom";
-import { MotionConfig, motion } from "motion/react";
+import { MotionConfig } from "motion/react";
 import { backdropArt } from "../../lib/backdrop-art";
 import { useRandomNonbasicBackdrop } from "../../lib/random-backdrop-art";
 import {
@@ -10,7 +10,6 @@ import {
   useOrientation,
   useShellLayout,
 } from "../../lib/display-scale";
-import { motionLanguage as m } from "../../lib/motion";
 import { useFrameMode } from "../../routes/frame-mode";
 import {
   NativeAuthReturn,
@@ -194,17 +193,7 @@ export function AppShell(): ReactElement {
               260px and snaps left after an exit fade.
             */}
             {hasRail && destination && (
-              <motion.div
-                key="rail"
-                className={s.railSlot}
-                data-frame="rail"
-                initial={{ opacity: 0, x: -12 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{
-                  duration: 0.18,
-                  ease: m.ease.arrive,
-                }}
-              >
+              <div className={s.railSlot} data-frame="rail">
                 <div key={destination.id} className={s.railSections}>
                   <SectionRail
                     destination={destination}
@@ -213,7 +202,7 @@ export function AppShell(): ReactElement {
                     }
                   />
                 </div>
-              </motion.div>
+              </div>
             )}
             <main
               className={hasDock ? `${s.stage} ${s.stageBesideDock}` : s.stage}
