@@ -331,7 +331,10 @@ pub(super) fn compile(
         program.continuous = Some(
             spellwake_engine::characteristics::StaticContinuousAbility::Restriction {
                 id: spellwake_engine::characteristics::StaticAbilityId(0),
-                rule: spellwake_engine::characteristics::StaticRestriction::OpponentsCannotGainLife,
+                rule: spellwake_engine::characteristics::StaticRestriction::PlayersCannotGainLife {
+                    players: Some(spellwake_engine::program::PlayerRelation::Opponent),
+                    enchanted_player: false,
+                },
             },
         );
         return Some(program);

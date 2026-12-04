@@ -3645,6 +3645,22 @@ pub struct ObjectCharacteristics {
     pub power_toughness: Option<PowerToughnessEvaluation>,
 }
 impl ObjectCharacteristics {
+    /// Iterates over all static continuous abilities currently active on this object
+    /// after Layer 6 ability removal and `static_conditions` evaluation.
+    pub(crate) fn active_static_abilities(&self) -> impl Iterator<Item = &StaticContinuousAbility> {
+        self.printed_text
+            .continuous
+            .iter()
+            .chain(&self.printed_text.additional_battlefield_abilities)
+            .filter(|ab| {
+                self.abilities.continuous == Some(ab.id())
+                    || self
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id())
+            })
+    }
+
     /// Whether this object currently has at least one activated ability (CR 602.1).
     #[must_use]
     pub fn has_activated_ability(&self) -> bool {

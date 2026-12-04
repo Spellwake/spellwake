@@ -13,24 +13,35 @@ impl EffectWindow {
         for active in &self.temporary_rules {
             if let crate::program::TemporaryRuleKind::PlayerCantGainLife { .. } = &active.rule {
                 prohibited.extend(active.resolved_players.iter().copied());
-            } else if let Some(ability) = self.active_temporary_static(active, current) {
-                match ability {
-                    crate::characteristics::StaticContinuousAbility::Restriction {
-                        rule: crate::characteristics::StaticRestriction::PlayersCannotGainLife,
-                        ..
-                    } => {
-                        prohibited.extend(self.window.participants().iter().copied());
+            } else if let Some(crate::characteristics::StaticContinuousAbility::Restriction {
+                rule:
+                    crate::characteristics::StaticRestriction::PlayersCannotGainLife {
+                        players,
+                        enchanted_player,
+                    },
+                ..
+            }) = self.active_temporary_static(active, current)
+            {
+                if let Some(rel) = players {
+                    match rel {
+                        crate::program::PlayerRelation::Controller => {
+                            prohibited.insert(active.controller);
+                        }
+                        crate::program::PlayerRelation::Opponent => {
+                            prohibited.extend(
+                                self.combat_rules
+                                    .opponents(self.window.participants(), active.controller)?,
+                            );
+                        }
+                        crate::program::PlayerRelation::AnyParticipant => {
+                            prohibited.extend(self.window.participants().iter().copied());
+                        }
                     }
-                    crate::characteristics::StaticContinuousAbility::Restriction {
-                        rule: crate::characteristics::StaticRestriction::OpponentsCannotGainLife,
-                        ..
-                    } => {
-                        prohibited.extend(
-                            self.combat_rules
-                                .opponents(self.window.participants(), active.controller)?,
-                        );
-                    }
-                    _ => {}
+                }
+                if *enchanted_player
+                    && let Some(seat) = self.enchanted_player_of(active.source_object)
+                {
+                    prohibited.insert(seat);
                 }
             }
         }
@@ -39,26 +50,40 @@ impl EffectWindow {
             .values()
             .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
         {
-            let forbids_all = Self::permanent_has_restriction(source, |rule| {
-                matches!(
-                    rule,
-                    crate::characteristics::StaticRestriction::PlayersCannotGainLife
-                )
-            });
-            if forbids_all {
-                prohibited.extend(self.window.participants().iter().copied());
-            }
-            let forbids_gain = Self::permanent_has_restriction(source, |rule| {
-                matches!(
-                    rule,
-                    crate::characteristics::StaticRestriction::OpponentsCannotGainLife
-                )
-            });
-            if forbids_gain && let Some(controller) = source.controller {
-                prohibited.extend(
-                    self.combat_rules
-                        .opponents(self.window.participants(), controller)?,
-                );
+            for ability in source.active_static_abilities() {
+                if let crate::characteristics::StaticContinuousAbility::Restriction {
+                    rule:
+                        crate::characteristics::StaticRestriction::PlayersCannotGainLife {
+                            players,
+                            enchanted_player,
+                        },
+                    ..
+                } = ability
+                {
+                    if let Some(rel) = players {
+                        match rel {
+                            crate::program::PlayerRelation::Controller => {
+                                if let Some(controller) = source.controller {
+                                    prohibited.insert(controller);
+                                }
+                            }
+                            crate::program::PlayerRelation::Opponent => {
+                                if let Some(controller) = source.controller {
+                                    prohibited.extend(
+                                        self.combat_rules
+                                            .opponents(self.window.participants(), controller)?,
+                                    );
+                                }
+                            }
+                            crate::program::PlayerRelation::AnyParticipant => {
+                                prohibited.extend(self.window.participants().iter().copied());
+                            }
+                        }
+                    }
+                    if *enchanted_player && let Some(TargetRef::Player(seat)) = source.attached_to {
+                        prohibited.insert(seat);
+                    }
+                }
             }
         }
         Ok(prohibited)

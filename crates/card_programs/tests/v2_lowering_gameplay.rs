@@ -121200,3 +121200,600 @@ fn wave_b69_worms_of_the_earth_upkeep_any_player_choice() {
         "Alice must not take damage when she chose to sacrifice two lands"
     );
 }
+
+#[test]
+fn wave_c58_deal_damage_as_though_wither_and_infect() {
+    let vocab = test_vocab();
+
+    // Part 1: Everlasting Torment ("All damage is dealt as though its source had wither.")
+    let torment = compile_card(
+        &vocab,
+        "Everlasting Torment",
+        "Enchantment",
+        Some("{2}{B/R}"),
+        None,
+        "Players can't gain life.\nDamage can't be prevented.\nAll damage is dealt as though its source had wither.",
+    );
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature — Giant",
+        Some("{3}{R}"),
+        Some(("4", "4")),
+        "",
+    );
+    let bolt1 = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bolt2 = bolt1.clone();
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: torment,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hill_giant,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt1,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt2,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+    );
+    let giant_id = object(&game, 2).id();
+    let bolt1_id = object(&game, 3).id();
+    let bolt2_id = object(&game, 4).id();
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt1_id,
+            target: Some(TargetRef::Object(giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    assert_eq!(
+        game.execution()
+            .power_toughness_counters(giant_id)
+            .expect("Giant P/T counters")
+            .minus_one,
+        3.into(),
+        "Everlasting Torment must convert creature damage into -1/-1 counters (CR 120.3d / 702.80a)"
+    );
+    assert_eq!(
+        game.execution().battlefield_marked_damage(giant_id),
+        Some(0.into()),
+        "Wither damage must not leave marked damage on the creature"
+    );
+
+    // Wither does not change damage dealt to players (still life loss).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bolt2_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(life(&game, BOB), 17.into());
+    assert_eq!(game.execution().poison_counters(BOB), 0.into());
+
+    // Part 2: Phyrexian Unlife ("You don't lose the game for having 0 or less life.
+    // As long as you have 0 or less life, all damage is dealt to you as though its source had infect.")
+    let unlife = compile_card(
+        &vocab,
+        "Phyrexian Unlife",
+        "Enchantment",
+        Some("{2}{W}"),
+        None,
+        "You don't lose the game for having 0 or less life.\nAs long as you have 0 or less life, all damage is dealt to you as though its source had infect.",
+    );
+    let big_burn = compile_card(
+        &vocab,
+        "Big Burn",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Big Burn deals 22 damage to any target.",
+    );
+    let small_burn = compile_card(
+        &vocab,
+        "Small Burn",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Small Burn deals 3 damage to any target.",
+    );
+    let mut g2 = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: unlife,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: big_burn,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: small_burn,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 2)],
+    );
+    let big_id = object(&g2, 2).id();
+    let small_id = object(&g2, 3).id();
+
+    // Above 0 life: taking 22 damage drops Alice to -2 life with 0 poison counters, and Alice survives.
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: big_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(life(&g2, ALICE), (-2).into());
+    assert_eq!(
+        g2.execution().poison_counters(ALICE),
+        0.into(),
+        "Damage while above 0 life must reduce life, not give poison counters (CR 120.3b)"
+    );
+    assert!(
+        g2.execution().window().participants().contains(&ALICE),
+        "Phyrexian Unlife must prevent losing the game at -2 life"
+    );
+
+    // Now at -2 life (<= 0): subsequent 3 damage gives 3 poison counters instead of life loss.
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: small_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+    assert_eq!(
+        life(&g2, ALICE),
+        (-2).into(),
+        "At <= 0 life, damage to controller must not cause further life loss"
+    );
+    assert_eq!(
+        g2.execution().poison_counters(ALICE),
+        3.into(),
+        "At <= 0 life, Phyrexian Unlife must deal damage to controller as poison counters (CR 120.3b)"
+    );
+}
+
+#[test]
+fn wave_c58_static_draw_rules_players_at_most_one_and_draw_from_bottom() {
+    let vocab = test_vocab();
+
+    // Part 1: Spirit of the Labyrinth ("Each player can't draw more than one card each turn.")
+    let spirit = compile_card(
+        &vocab,
+        "Spirit of the Labyrinth",
+        "Enchantment Creature — Spirit",
+        Some("{1}{W}"),
+        Some(("3", "1")),
+        "Each player can't draw more than one card each turn.",
+    );
+    let div1 = compile_card(
+        &vocab,
+        "Divination",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw two cards.",
+    );
+    let div2 = div1.clone();
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: spirit,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: div1,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: div2,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 6)],
+        6,
+    );
+    let div1_id = object(&game, 2).id();
+    let div2_id = object(&game, 3).id();
+
+    // First draw-2 spell on turn 1: Spirit caps Alice (its own controller!) to 1 card drawn.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: div1_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        2,
+        "Spirit of the Labyrinth must cap controller's Divination to 1 card drawn (1 remaining in hand + 1 drawn = 2)"
+    );
+
+    // Second draw-2 spell on same turn: Alice already drew 1 card, so draws 0.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: div2_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        1,
+        "Spirit of the Labyrinth must prevent drawing any additional cards this turn"
+    );
+
+    // Part 2: River Song ("You draw cards from the bottom of your library rather than the top.")
+    let river_song = compile_card(
+        &vocab,
+        "River Song",
+        "Legendary Creature — Human Time Lord Rogue",
+        Some("{1}{U}{R}"),
+        Some(("2", "2")),
+        "Meet in Reverse — You draw cards from the bottom of your library rather than the top.",
+    );
+    let draw_one = compile_card(
+        &vocab,
+        "Reach Through Mists",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+    let filler = compile_card(&vocab, "Island", "Basic Land — Island", None, None, "");
+    let mut g2 = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: river_song,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: draw_one,
+            },
+            // Seed Alice's library in order: CardId(10) top, CardId(11) middle, CardId(12) bottom.
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: filler,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1)],
+        0,
+    );
+    let draw_id = object(&g2, 2).id();
+    g2 = advance(
+        &g2,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: draw_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g2 = resolve_top(&g2);
+
+    assert_eq!(
+        object(&g2, 12).zone(),
+        ObjectZone::Hand(ALICE),
+        "River Song must draw the bottom card of controller's library (CardId 12)"
+    );
+    assert_eq!(
+        object(&g2, 10).zone(),
+        ObjectZone::Library(ALICE),
+        "Top card of controller's library (CardId 10) must remain in library"
+    );
+}
+
+#[test]
+fn wave_c58_token_conditional_not_legendary() {
+    let vocab = test_vocab();
+
+    // Aeve, Progenitor Ooze: "Aeve isn't legendary if it's a token."
+    let aeve = compile_card(
+        &vocab,
+        "Aeve, Progenitor Ooze",
+        "Legendary Creature — Ooze",
+        Some("{2}{G}{G}{G}"),
+        Some(("2", "2")),
+        "Storm\nAeve isn't legendary if it's a token.\nAeve enters with a +1/+1 counter on it for each other Ooze you control.",
+    );
+    let clone_token = compile_card(
+        &vocab,
+        "Cackling Counterpart",
+        "Instant",
+        Some("{1}{U}{U}"),
+        None,
+        "Create a token that's a copy of target creature you control.",
+    );
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: aeve,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: clone_token,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 3)],
+    );
+    let aeve_id = object(&game, 1).id();
+    let copy_spell_id = object(&game, 2).id();
+
+    let eval_before = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics before copy");
+    assert!(
+        eval_before
+            .get(aeve_id)
+            .expect("nontoken Aeve")
+            .current_supertypes
+            .contains(&spellwake_engine::program::Supertype::Legendary),
+        "Nontoken Aeve must remain Legendary"
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: copy_spell_id,
+            target: Some(TargetRef::Object(aeve_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let eval_after = game
+        .execution()
+        .evaluated_characteristics()
+        .expect("evaluated characteristics after copy");
+    let battlefield_aeves: Vec<_> = eval_after
+        .objects
+        .values()
+        .filter(|o| o.zone == ObjectZone::Battlefield && o.controller == Some(ALICE))
+        .collect();
+    assert_eq!(
+        battlefield_aeves.len(),
+        2,
+        "Both nontoken Aeve and token copy of Aeve must coexist without legend rule sacrifice (CR 704.5j)"
+    );
+    let token_aeve = battlefield_aeves
+        .iter()
+        .find(|o| o.object != aeve_id)
+        .expect("token Aeve on battlefield");
+    assert!(
+        !token_aeve
+            .current_supertypes
+            .contains(&spellwake_engine::program::Supertype::Legendary),
+        "Token copy of Aeve must not have supertype Legendary (CR 205.4a / 613.1d)"
+    );
+}
+
+#[test]
+fn wave_c58_enchanted_player_cannot_gain_life() {
+    let vocab = test_vocab();
+
+    // Grievous Wound: "Enchant player | Enchanted player can't gain life. | Whenever enchanted player is dealt damage, they lose half their life, rounded up."
+    let wound = compile_card(
+        &vocab,
+        "Grievous Wound",
+        "Enchantment — Aura",
+        Some("{3}{B}{B}"),
+        None,
+        "Enchant player\nEnchanted player can't gain life.\nWhenever enchanted player is dealt damage, they lose half their life, rounded up.",
+    );
+    let gain_life_bob = compile_card(
+        &vocab,
+        "Healing Salve",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Target player gains 3 life.",
+    );
+    let gain_life_alice = gain_life_bob.clone();
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wound,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gain_life_bob,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gain_life_alice,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 5), (ALICE, ManaType::White, 2)],
+    );
+    let wound_id = object(&game, 1).id();
+    let salve_bob_id = object(&game, 2).id();
+    let salve_alice_id = object(&game, 3).id();
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: wound_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    // Enchanted player (Bob) cannot gain life (CR 119.7).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: salve_bob_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        20.into(),
+        "Grievous Wound must prevent enchanted player (Bob) from gaining life"
+    );
+
+    // Unenchanted controller (Alice) can still gain life normally.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: salve_alice_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        23.into(),
+        "Grievous Wound must not prevent unenchanted players (Alice) from gaining life"
+    );
+}

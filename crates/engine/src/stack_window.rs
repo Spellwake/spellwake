@@ -317,6 +317,7 @@ pub(crate) struct DrawBatch<'a> {
     cards: GameObjects,
     player: SeatId,
     remaining: RulesInteger,
+    from_bottom: bool,
     journal: DrawJournal,
 }
 
@@ -345,7 +346,12 @@ impl<'a> DrawBatch<'a> {
     pub(crate) fn next_draw(mut self) -> Result<DrawBatchProgress<'a>, StackWindowError> {
         if self.remaining > 0.into() {
             let before = self.cards().clone();
-            if let Some(movement) = self.cards.draw_card_in_place(self.player)? {
+            let drawn = if self.from_bottom {
+                self.cards.draw_bottom_card_in_place(self.player)?
+            } else {
+                self.cards.draw_card_in_place(self.player)?
+            };
+            if let Some(movement) = drawn {
                 self.journal.record_draw(self.player, &movement);
                 self.remaining = self.remaining.minus(&1.into());
                 return Ok(DrawBatchProgress::Drawn {
@@ -1250,11 +1256,21 @@ impl StackWindow {
     /// Reserve the outer revision once, retaining the existing work/player/count
     /// checks even when no physical card will move. Every advance uses the actual
     /// one-card registry primitive, with no intermediate priority or check work.
+    #[cfg(test)]
     pub(crate) fn begin_draw_batch(
         &self,
         expected: u64,
         player: SeatId,
         amount: RulesInteger,
+    ) -> Result<DrawBatch<'_>, StackWindowError> {
+        self.begin_draw_batch_with_bottom(expected, player, amount, false)
+    }
+    pub(crate) fn begin_draw_batch_with_bottom(
+        &self,
+        expected: u64,
+        player: SeatId,
+        amount: RulesInteger,
+        from_bottom: bool,
     ) -> Result<DrawBatch<'_>, StackWindowError> {
         let revision = self.validate_draw(expected, player, &amount)?;
         Ok(DrawBatch {
@@ -1263,6 +1279,7 @@ impl StackWindow {
             cards: self.cards.clone(),
             player,
             remaining: amount,
+            from_bottom,
             journal: DrawJournal::default(),
         })
     }

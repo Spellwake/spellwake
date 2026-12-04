@@ -1850,7 +1850,7 @@ impl EffectWindow {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn damage_recipient_matches_static(
+    pub(super) fn damage_recipient_matches_static(
         &self,
         recipient: crate::characteristics::StaticDamageRecipient,
         target: DamageRecipient,
