@@ -978,7 +978,8 @@ impl ZoneReplacementBatch {
                 ZoneReplacementSubject::Matching { .. }
                 | ZoneReplacementSubject::MatchingNotCast { .. }
                 | ZoneReplacementSubject::DamagedBySourceThisTurn
-                | ZoneReplacementSubject::DamagedByMatchingThisTurn(_) => self
+                | ZoneReplacementSubject::DamagedByMatchingThisTurn(_)
+                | ZoneReplacementSubject::MatchingEnchantedPlayer { .. } => self
                     .matching_subjects
                     .contains(&(application.effect, candidate.before.id())),
             }
@@ -2655,6 +2656,36 @@ impl EffectWindow {
                             &adjusted_view
                         } else {
                             base_view
+                        };
+                        if self.matches_object_filter(
+                            **filter,
+                            view,
+                            source_ctrl,
+                            Some(instance.source),
+                            &empty_excluded,
+                            &evaluated,
+                        ) {
+                            matching_subjects.insert((instance, cid));
+                        }
+                    }
+                }
+                ZoneReplacementSubject::MatchingEnchantedPlayer { filter } => {
+                    let Some(source_view) = evaluated.get(instance.source) else {
+                        continue;
+                    };
+                    let Some(TargetRef::Player(enchanted_player)) = source_view.attached_to else {
+                        continue;
+                    };
+                    let Some(source_ctrl) = source_view.controller else {
+                        continue;
+                    };
+                    for candidate in candidates.values() {
+                        let cid = candidate.before.id();
+                        if candidate.before.owner() != enchanted_player {
+                            continue;
+                        }
+                        let Some(view) = evaluated.get(cid) else {
+                            continue;
                         };
                         if self.matches_object_filter(
                             **filter,

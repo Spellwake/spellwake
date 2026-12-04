@@ -1094,6 +1094,12 @@ impl EffectWindow {
                     }
                     if matches!(
                         op,
+                        crate::characteristics::StaticDamageOp::HealPreviousDamage
+                    ) {
+                        continue;
+                    }
+                    if matches!(
+                        op,
                         crate::characteristics::StaticDamageOp::ReplaceWithMinusOneCounters
                     ) && !matches!(attempt.target, DamageRecipient::Creature(_))
                     {
@@ -1493,6 +1499,12 @@ impl EffectWindow {
                             crate::characteristics::StaticDamageKind::OtherPermanentSharingColor
                         ) && !Self::damage_attempt_other_permanent_shares_color(
                             attempt, evaluated,
+                        ) {
+                            continue;
+                        }
+                        if matches!(
+                            op,
+                            crate::characteristics::StaticDamageOp::HealPreviousDamage
                         ) {
                             continue;
                         }
@@ -2728,6 +2740,7 @@ impl EffectWindow {
                             allocations,
                         })
                     }
+                    crate::characteristics::StaticDamageOp::HealPreviousDamage => None,
                     crate::characteristics::StaticDamageOp::ReplaceWithMinusOneCounters => {
                         let DamageRecipient::Creature(creature_id) = target_recipient else {
                             return Err(DamageError::InapplicableEffect.into());
@@ -3465,6 +3478,7 @@ impl EffectWindow {
                             allocations,
                         })
                     }
+                    crate::characteristics::StaticDamageOp::HealPreviousDamage => None,
                     crate::characteristics::StaticDamageOp::ReplaceWithMinusOneCounters => {
                         let DamageRecipient::Creature(creature_id) = target_recipient else {
                             return Err(DamageError::InapplicableEffect.into());

@@ -1754,6 +1754,119 @@ impl EffectWindow {
         }
     }
 
+    fn has_heal_previous_damage_replacement(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        creature_id: ObjectId,
+        kind: DamageKind,
+    ) -> bool {
+        let Some(target_perm) = evaluated.get(creature_id) else {
+            return false;
+        };
+        let excluded_subtypes = BTreeSet::new();
+        let matches_rule = |rule: &crate::characteristics::StaticDamageRule,
+                            src_id: Option<ObjectId>,
+                            src_ctrl: SeatId|
+         -> bool {
+            let (cond, recipient, req_kind, op) = match rule {
+                crate::characteristics::StaticDamageRule::ModifyDamage {
+                    recipient,
+                    kind: req_kind,
+                    op,
+                    ..
+                } => (None, recipient, req_kind, op),
+                crate::characteristics::StaticDamageRule::ConditionalModifyDamage {
+                    condition,
+                    recipient,
+                    kind: req_kind,
+                    op,
+                    ..
+                } => (Some(condition.as_ref()), recipient, req_kind, op),
+                _ => return false,
+            };
+            if !matches!(
+                op,
+                crate::characteristics::StaticDamageOp::HealPreviousDamage
+            ) {
+                return false;
+            }
+            let kind_ok = match req_kind {
+                crate::characteristics::StaticDamageKind::Any => true,
+                crate::characteristics::StaticDamageKind::CombatOnly => kind == DamageKind::Combat,
+                crate::characteristics::StaticDamageKind::NoncombatOnly => {
+                    kind == DamageKind::Noncombat
+                }
+                _ => false,
+            };
+            if !kind_ok {
+                return false;
+            }
+            let rec_ok = match recipient {
+                crate::characteristics::StaticDamageRecipient::SelfObject => {
+                    src_id == Some(creature_id)
+                }
+                crate::characteristics::StaticDamageRecipient::AttachedHost => src_id
+                    .and_then(|s| evaluated.get(s))
+                    .is_some_and(|s| s.attached_to == Some(TargetRef::Object(creature_id))),
+                crate::characteristics::StaticDamageRecipient::MatchingPermanent(filter) => self
+                    .matches_object_filter(
+                        *filter,
+                        target_perm,
+                        src_ctrl,
+                        src_id,
+                        &excluded_subtypes,
+                        evaluated,
+                    ),
+                _ => false,
+            };
+            if !rec_ok {
+                return false;
+            }
+            cond.is_none_or(|c| {
+                self.eval_static_source_condition_at(evaluated, c, src_id, src_ctrl, None)
+            })
+        };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if !active {
+                    continue;
+                }
+                if let crate::characteristics::StaticContinuousAbility::DamageRule { rule, .. } = ab
+                    && matches_rule(rule, Some(perm.object), ctrl)
+                {
+                    return true;
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::DamageRule {
+                rule, ..
+            }) = self.active_temporary_static(active, evaluated)
+                && matches_rule(rule, active.source_object, active.controller)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     fn commit_damage_results(
         &mut self,
         journal: &mut DamageJournal,
@@ -2263,6 +2376,39 @@ impl EffectWindow {
                     after,
                 });
             }
+        }
+        // CR 614.1a / 120.3: Apply HealPreviousDamage replacement before marking positive
+        // incoming damage on a creature (e.g. Wolverine, Fierce Fighter).
+        let healed_creatures: BTreeSet<ObjectId> = applied
+            .iter()
+            .filter_map(|fact| {
+                if !fact.amount.is_positive() {
+                    return None;
+                }
+                match fact.target {
+                    DamageRecipient::Creature(id)
+                    | DamageRecipient::Planeswalker(id)
+                    | DamageRecipient::Battle(id)
+                        if before
+                            .view()
+                            .evaluated
+                            .get(id)
+                            .is_some_and(|perm| perm.is_creature())
+                            && self.has_heal_previous_damage_replacement(
+                                &before.view().evaluated,
+                                id,
+                                kind,
+                            ) =>
+                    {
+                        Some(id)
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        for object in healed_creatures {
+            self.damage.remove(&object);
+            self.deathtouch_damage.remove(&object);
         }
         self.deathtouch_damage.extend(deathtouch);
         for (&object, amount) in &marks {

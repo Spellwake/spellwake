@@ -631,6 +631,9 @@ pub enum StaticDamageOp {
         round_up: bool,
     },
     ReplaceWithMinusOneCounters,
+    /// Non-prevention damage replacement (CR 614.1a / 120.3): before marking new positive damage
+    /// on a creature, heal (remove) all previously marked damage on it (e.g. Wolverine, Fierce Fighter).
+    HealPreviousDamage,
     /// Non-prevention damage replacement (CR 614.1 / 615.1): replaces the damage event with an inline body
     /// (bypassing "damage can't be prevented").
     ReplaceWithBody(Box<crate::program::ExecutableBody>),
@@ -1753,6 +1756,10 @@ pub enum CombatTargetRule {
     ControllerCantBeAttackedExceptBy {
         filter: Box<crate::program::ObjectFilter>,
     },
+    /// Matching tapped creatures may be declared as blockers as though they were untapped (CR 509.1a, e.g. Masako the Humorless).
+    CanBlockAsThoughUntapped,
+    /// Matching creatures may block an additional number of creatures each combat equal to the evaluated expression (CR 509.1a, e.g. Kemba's Legion).
+    CanBlockAdditionalExpr(Box<crate::program::ValueExpr>),
 }
 
 /// Target player for [`CombatTargetRule::MustAttackPlayer`].

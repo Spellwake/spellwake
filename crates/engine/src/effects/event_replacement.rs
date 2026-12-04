@@ -1129,6 +1129,12 @@ impl EffectWindow {
         let is_first_in_draw_step = self.current_step == Some(crate::turn::Step::Draw)
             && is_first_draw_this_turn
             && self.window.active_player() == player;
+        let is_first_extra_draw_this_turn = !self
+            .extra_draws_this_turn
+            .get(&player)
+            .cloned()
+            .unwrap_or_else(|| 0.into())
+            .is_positive();
         let active_player = self.window.active_player();
         let excluded_subtypes = BTreeSet::new();
         let matches_event = |event: &ReplaceableEvent,
@@ -1151,7 +1157,16 @@ impl EffectWindow {
                         only_on_opponent_turn,
                     },
                 ) => {
-                    if (*except_first_in_draw_step && is_first_in_draw_step)
+                    if *except_first_in_draw_step && *only_first_each_turn {
+                        if is_first_in_draw_step
+                            || !is_first_extra_draw_this_turn
+                            || (*only_on_opponent_turn && !opponents.contains(&active_player))
+                        {
+                            None
+                        } else {
+                            Some(*rel)
+                        }
+                    } else if (*except_first_in_draw_step && is_first_in_draw_step)
                         || (*only_first_each_turn && !is_first_draw_this_turn)
                         || (*only_on_opponent_turn && !opponents.contains(&active_player))
                     {

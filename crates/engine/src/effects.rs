@@ -1336,6 +1336,7 @@ pub struct EffectWindow {
     pending_work: Option<PendingWork>,
     /// Players who successfully drew at least one card in the current turn.
     cards_drawn_this_turn: BTreeMap<SeatId, RulesInteger>,
+    extra_draws_this_turn: BTreeMap<SeatId, RulesInteger>,
     encore_attack_targets: BTreeMap<ObjectId, SeatId>,
     departed_quest_counts: BTreeMap<ObjectId, RulesInteger>,
     spell_ordinals: Option<BTreeMap<SeatId, RulesInteger>>,
@@ -2753,6 +2754,7 @@ impl EffectWindow {
             triggers: Box::new(crate::occurrence::TriggerState::default()),
             pending_work: None,
             cards_drawn_this_turn: BTreeMap::new(),
+            extra_draws_this_turn: BTreeMap::new(),
             encore_attack_targets:BTreeMap::new(),
             departed_quest_counts:BTreeMap::new(),
             next_turn_attack_targets:BTreeMap::new(),
@@ -5019,6 +5021,7 @@ impl EffectWindow {
             .clear();
         next.characteristics.extra_loyalty_used.clear();
         next.cards_drawn_this_turn.clear();
+        next.extra_draws_this_turn.clear();
         next.encore_attack_targets.clear();
         next.characteristics.life_lost_this_turn.clear();
         next.characteristics.life_gained_this_turn.clear();

@@ -7,6 +7,171 @@ use crate::{
 };
 
 impl EffectWindow {
+    fn can_block_as_though_untapped(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        blocker_id: ObjectId,
+    ) -> bool {
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if !active {
+                    continue;
+                }
+                if let crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    selector,
+                    rule: crate::characteristics::CombatTargetRule::CanBlockAsThoughUntapped,
+                    ..
+                } = ab
+                    && crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        perm.object,
+                        ctrl,
+                        selector,
+                        blocker_id,
+                        &self.name_rules,
+                    )
+                {
+                    return true;
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                selector,
+                rule: crate::characteristics::CombatTargetRule::CanBlockAsThoughUntapped,
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    evaluated,
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    selector,
+                    blocker_id,
+                    &self.name_rules,
+                )
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn additional_blockers_from_combat_rules(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        blocker_id: ObjectId,
+    ) -> usize {
+        let mut total = 0usize;
+        let eval_expr =
+            |src_id: Option<ObjectId>, ctrl: SeatId, expr: &crate::program::ValueExpr| {
+                let ctx = crate::characteristics::WorldEvalCtx {
+                    active_player: self.window.active_player(),
+                    step: self.current_step,
+                    participants: self.window.participants(),
+                    life: Some(&self.life),
+                    combat: self.combat.as_ref(),
+                    cards: self.window.cards(),
+                    programs: &self.programs,
+                    state: &self.characteristics,
+                    objects: &evaluated.objects,
+                    source: src_id.unwrap_or(ObjectId::SENTINEL),
+                    controller: ctrl,
+                    name_rules: &self.name_rules,
+                    trigger_subject: None,
+                    related_player: None,
+                    defending_player: None,
+                    mana: Some(&self.mana),
+                };
+                let val = crate::characteristics::eval_world_value_expr(&ctx, expr);
+                if val.is_positive() {
+                    val.to_usize().unwrap_or(0)
+                } else {
+                    0
+                }
+            };
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if !active {
+                    continue;
+                }
+                if let crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                    selector,
+                    rule: crate::characteristics::CombatTargetRule::CanBlockAdditionalExpr(expr),
+                    ..
+                } = ab
+                    && crate::characteristics::selector_matches_permanent(
+                        self.window.cards(),
+                        evaluated,
+                        perm.object,
+                        ctrl,
+                        selector,
+                        blocker_id,
+                        &self.name_rules,
+                    )
+                {
+                    total = total.saturating_add(eval_expr(Some(perm.object), ctrl, expr));
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                selector,
+                rule: crate::characteristics::CombatTargetRule::CanBlockAdditionalExpr(expr),
+                ..
+            }) = self.active_temporary_static(active, evaluated)
+                && crate::characteristics::selector_matches_permanent(
+                    self.window.cards(),
+                    evaluated,
+                    active.source_object.unwrap_or(ObjectId::SENTINEL),
+                    active.controller,
+                    selector,
+                    blocker_id,
+                    &self.name_rules,
+                )
+            {
+                total =
+                    total.saturating_add(eval_expr(active.source_object, active.controller, expr));
+            }
+        }
+        total
+    }
+
     pub(super) fn blocking_domain(&self, actor: SeatId) -> Result<BlockersDecision, EffectError> {
         let combat = self.combat.as_ref().ok_or(CombatError::InvalidContext)?;
         let evaluated = self.evaluated_characteristics()?;
@@ -29,7 +194,8 @@ impl EffectWindow {
             .filter(|card| {
                 card.zone() == ObjectZone::Battlefield
                     && card.controller() == Some(actor)
-                    && card.tapped() == Some(false)
+                    && (card.tapped() == Some(false)
+                        || self.can_block_as_though_untapped(&evaluated, card.id()))
             })
             .filter_map(|card| evaluated.get(card.id()))
             .filter(|current| {
@@ -154,7 +320,8 @@ impl EffectWindow {
                 && blocker.printed_text.continuous.iter().chain(&blocker.printed_text.additional_battlefield_abilities)
                     .any(|ability| matches!(ability, crate::characteristics::StaticContinuousAbility::Modifier { id, rule: crate::characteristics::StaticModifierRule::AdditionalBlockWhileMonarch }
                         if blocker.abilities.continuous == Some(*id) || blocker.abilities.additional_battlefield_abilities.contains(id)));
-            let raw = granted + usize::from(monarch);
+            let dynamic_extra = self.additional_blockers_from_combat_rules(&evaluated, blocker.object);
+            let raw = granted + usize::from(monarch) + dynamic_extra;
             let count = max_blocks.map_or(raw, |m| raw.min(m.saturating_sub(1)));
             (count > 0).then_some((blocker.object, count))
         }).collect();

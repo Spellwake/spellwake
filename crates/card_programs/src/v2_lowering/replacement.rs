@@ -1993,10 +1993,58 @@ fn lower_replacement_with_condition(
         v2::Replacement::RollDicePlusOneOpponentIgnores { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:replacement-roll-dice-plus-one-opponent-ignores",
         )),
-        v2::Replacement::GraveyardToLibraryBottomRevealed { .. } => {
-            Err(LoweringError::Unsupported(
-                "v2:stage4c:replacement-graveyard-to-library-bottom-revealed",
-            ))
+        v2::Replacement::GraveyardToLibraryBottomRevealed { player, filter } => {
+            if condition.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:replacement-graveyard-to-library-bottom-revealed",
+                ));
+            }
+            let ef = crate::v2_lowering::filter::lower_object_filter(filter, ctx)?;
+            let subject = match player {
+                v2::PlayerRef::EnchantedPlayer => ZoneReplacementSubject::MatchingEnchantedPlayer {
+                    filter: Box::new(ef),
+                },
+                _ => {
+                    let owner_relation = match player {
+                        v2::PlayerRef::You => Some(PlayerRelation::Controller),
+                        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                            Some(PlayerRelation::Opponent)
+                        }
+                        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => None,
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:stage4c:replacement-graveyard-to-library-bottom-revealed",
+                            ));
+                        }
+                    };
+                    ZoneReplacementSubject::Matching {
+                        filter: Box::new(ef),
+                        owner_relation,
+                    }
+                }
+            };
+            let id = ctx.alloc_replacement_id();
+            program.zone_replacements.push(ZoneReplacementAbility {
+                id,
+                actions: ZoneActionPredicate::Any,
+                objects: ZoneObjectKind::Card,
+                subject,
+                destination: PublicZoneDestination::Graveyard,
+                replace_with: PublicZoneDestination::Library,
+                choice: ZoneReplacementChoice::Mandatory,
+                from_zone: None,
+                exclude_from_zone: None,
+                cast_from_exile: false,
+            });
+            program.zone_replacement_extras.insert(
+                id,
+                spellwake_engine::program::ZoneReplacementExtra {
+                    exile_counters: None,
+                    library_placement: Some(spellwake_engine::program::LibraryPlacement::Bottom),
+                    followup_body: None,
+                },
+            );
+            Ok(())
         }
         v2::Replacement::CyclingDrawInstead { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:replacement-cycling-draw-instead",
@@ -2025,9 +2073,23 @@ fn lower_replacement_with_condition(
                 cond,
             )
         }
-        v2::Replacement::DamageHealsPreviousDamage { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:replacement-damage-heals-previous-damage",
-        )),
+        v2::Replacement::DamageHealsPreviousDamage { target } => {
+            let recipient = lower_damage_recipient(target, ctx)?;
+            let cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            let ability = build_modify_damage_ability(
+                cond,
+                None,
+                PlayerRelation::AnyParticipant,
+                recipient,
+                StaticDamageKind::Any,
+                StaticDamageOp::HealPreviousDamage,
+                ctx,
+            );
+            push_static_ability(program, ability, None)
+        }
         v2::Replacement::DamageCombatMultiplyToOpponent { .. } => {
             let ability = lower_replacement_to_static_ability(rep, ctx)?;
             let cond = match condition {
@@ -2078,9 +2140,38 @@ fn lower_replacement_with_condition(
             );
             push_static_ability(program, ability, None)
         }
-        v2::Replacement::FirstExtraDrawEachTurnInstead { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:replacement-first-extra-draw-each-turn-instead",
-        )),
+        v2::Replacement::FirstExtraDrawEachTurnInstead { player, count } => {
+            if *count == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:replacement-first-extra-draw-each-turn-instead",
+                ));
+            }
+            let affected = lower_world_affected_players(*player, ctx)?;
+            let cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::EventReplacement {
+                    id: ctx.alloc_static_id(),
+                    event: ReplaceableEvent::DrawFiltered {
+                        player: affected,
+                        except_first_in_draw_step: true,
+                        only_first_each_turn: true,
+                        only_on_opponent_turn: false,
+                    },
+                    condition: cond.map(Box::new),
+                    action: StaticReplacementAction::ModifyAmount {
+                        add: Box::new(spellwake_engine::program::ValueExpr::Literal(
+                            RulesInteger::from(i64::from(count.saturating_sub(1))),
+                        )),
+                        multiply: 1,
+                    },
+                },
+                None,
+            )
+        }
         v2::Replacement::EntersFromExileShuffleInstead { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:replacement-enters-from-exile-shuffle-instead",
         )),
