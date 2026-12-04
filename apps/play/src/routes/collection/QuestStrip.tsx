@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactElement } from "react";
+import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import {
   Check,
   Mountain,
@@ -13,6 +13,7 @@ import { toast, useAllowsControlMotion } from "@spellwake/ui";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
 import { questManaSymbols } from "../../play/quests";
 import type { DailyQuest, QuestsSource } from "../../play/quest-sources";
+import { PhoenixSwapCanvas, type PhoenixPhase } from "./PhoenixSwapCanvas";
 import * as s from "./quest-strip.css";
 
 const RING_RADIUS = 66;
@@ -92,12 +93,18 @@ function QuestMedallion({
   index,
   onReroll,
   rerolling,
+  phoenixPhase,
+  onPhoenixBurnPeak,
+  onPhoenixComplete,
 }: {
   quest: DailyQuest;
   index: number;
   /** Present only on quests today's 1 free daily swap may be spent on. */
   onReroll?: (() => void) | undefined;
   rerolling: boolean;
+  phoenixPhase?: PhoenixPhase | undefined;
+  onPhoenixBurnPeak?: (() => void) | undefined;
+  onPhoenixComplete?: (() => void) | undefined;
 }): ReactElement {
   const animate = useAllowsControlMotion();
   const share = Math.min(1, quest.progress / Math.max(1, quest.target));
@@ -111,6 +118,7 @@ function QuestMedallion({
       className={s.medallion}
       data-done={quest.done}
       data-tier={isHighTier ? "high" : "standard"}
+      data-phoenix={phoenixPhase}
       aria-busy={rerolling}
       initial={animate ? { opacity: 0, y: 12, scale: 0.92 } : false}
       animate={
@@ -120,13 +128,18 @@ function QuestMedallion({
       }
       exit={
         animate
-          ? { opacity: 0, scale: 0.72, y: -14, transition: { duration: 0.42, ease: [0.22, 1, 0.36, 1] } }
+          ? {
+              opacity: 0,
+              scale: 0.72,
+              y: -14,
+              transition: { duration: 0.42, ease: [0.22, 1, 0.36, 1] },
+            }
           : { opacity: 0 }
       }
       transition={{
         duration: quest.done ? 0.55 : 0.28,
         ease: [0.22, 1, 0.36, 1],
-        delay: quest.done ? 0 : index * 0.05,
+        delay: phoenixPhase || quest.done ? 0 : index * 0.05,
       }}
     >
       <div
@@ -137,6 +150,14 @@ function QuestMedallion({
         aria-valuemax={quest.target}
         aria-valuenow={quest.progress}
       >
+        {phoenixPhase && animate && (
+          <PhoenixSwapCanvas
+            phase={phoenixPhase}
+            onBurnPeak={onPhoenixBurnPeak}
+            onComplete={onPhoenixComplete}
+          />
+        )}
+
         <svg className={s.ringSvg} viewBox="0 0 148 148" aria-hidden="true">
           <defs>
             <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -225,6 +246,66 @@ function QuestMedallion({
   );
 }
 
+type SlotEntry = {
+  /** Stable React key that survives in-place quest swaps without remounting. */
+  slotKey: string;
+  questId: string;
+};
+
+type PhoenixSwapState = {
+  slotKey: string;
+  oldQuest: DailyQuest;
+  phase: PhoenixPhase;
+  burnPeakReached: boolean;
+};
+
+/**
+ * Reconcile incoming quests into stable slot positions. Because the server
+ * orders quest rows by random UUID, swapping a quest would otherwise shuffle
+ * the row and trigger layout jumps. When an active swap replaces `oldQuestId`
+ * with a newly arrived quest ID, the new quest inherits the exact same slot
+ * and React key in place.
+ */
+function reconcileSlots(
+  prev: readonly SlotEntry[],
+  visibleQuests: readonly DailyQuest[],
+  swappingOldId: string | null,
+): SlotEntry[] {
+  const presentIds = new Set(visibleQuests.map((q) => q.id));
+  const prevIds = new Set(prev.map((s) => s.questId));
+  const addedIds = visibleQuests
+    .map((q) => q.id)
+    .filter((id) => !prevIds.has(id));
+
+  let addedCursor = 0;
+  const next: SlotEntry[] = [];
+
+  for (const entry of prev) {
+    if (presentIds.has(entry.questId)) {
+      next.push(entry);
+    } else if (
+      swappingOldId !== null &&
+      entry.questId === swappingOldId &&
+      addedCursor < addedIds.length
+    ) {
+      // Replace the swapped quest in place, preserving its slot position and React key.
+      next.push({
+        slotKey: entry.slotKey,
+        questId: addedIds[addedCursor]!,
+      });
+      addedCursor += 1;
+    }
+  }
+
+  while (addedCursor < addedIds.length) {
+    const id = addedIds[addedCursor]!;
+    next.push({ slotKey: id, questId: id });
+    addedCursor += 1;
+  }
+
+  return next;
+}
+
 /**
  * Celestial Brass Astrolabe Medallions along the bottom of the Collection Play
  * deck shelf. Uses official Scryfall mana SVGs, Font Awesome 7 icons, and
@@ -242,8 +323,46 @@ export function QuestStrip({
   const [celebratedIds, setCelebratedIds] = useState<Set<string>>(() =>
     readCelebratedIds(),
   );
+  const animate = useAllowsControlMotion();
+  const [phoenixSlot, setPhoenixSlot] = useState<PhoenixSwapState | null>(null);
+  const slotsRef = useRef<SlotEntry[]>([]);
 
   const quests = source.status === "ready" ? source.quests : [];
+  const swappingId = source.status === "ready" ? source.swappingId : null;
+
+  const visibleQuests = quests.filter(
+    (q) => !q.done || !celebratedIds.has(q.id),
+  );
+  const questById = new Map(visibleQuests.map((q) => [q.id, q]));
+
+  // Keep slot order and React keys stable across random-UUID quest swaps.
+  const slots = reconcileSlots(
+    slotsRef.current,
+    visibleQuests,
+    phoenixSlot?.oldQuest.id ?? swappingId,
+  );
+  slotsRef.current = slots;
+
+  useEffect(() => {
+    if (!phoenixSlot || phoenixSlot.phase !== "burning") return;
+    const matchedSlot = slots.find((entry) => entry.slotKey === phoenixSlot.slotKey);
+    const hasReplaced =
+      matchedSlot !== undefined &&
+      matchedSlot.questId !== phoenixSlot.oldQuest.id;
+
+    if (hasReplaced && phoenixSlot.burnPeakReached) {
+      setPhoenixSlot((prev) =>
+        prev ? { ...prev, phase: "rebirth" } : null,
+      );
+      return;
+    }
+
+    // If the swap request finished without replacing the quest (e.g. failed/rejected),
+    // cleanly extinguish the burn state once the burn sweep reaches its peak.
+    if (!hasReplaced && swappingId === null && phoenixSlot.burnPeakReached) {
+      setPhoenixSlot(null);
+    }
+  }, [phoenixSlot, slots, swappingId]);
 
   useEffect(() => {
     const newlyDone = quests.filter(
@@ -268,11 +387,7 @@ export function QuestStrip({
   }, [quests, celebratedIds]);
 
   if (source.status !== "ready") return null;
-
-  const visibleQuests = quests.filter(
-    (q) => !q.done || !celebratedIds.has(q.id),
-  );
-  if (visibleQuests.length === 0) return null;
+  if (slots.length === 0) return null;
 
   return (
     <section
@@ -288,17 +403,58 @@ export function QuestStrip({
 
       <div className={s.railWrap}>
         <ul className={s.list}>
-          <AnimatePresence mode="popLayout">
-            {visibleQuests.map((quest, index) => {
-              const canSwap = source.swappableIds.has(quest.id);
+          <AnimatePresence initial={false}>
+            {slots.map((entry, index) => {
+              const liveQuest = questById.get(entry.questId);
+              if (!liveQuest) return null;
+
+              const isPhoenixSlot = phoenixSlot?.slotKey === entry.slotKey;
+              const displayQuest =
+                isPhoenixSlot && phoenixSlot.phase === "burning"
+                  ? phoenixSlot.oldQuest
+                  : liveQuest;
+              const canSwap =
+                source.swappableIds.has(displayQuest.id) && !isPhoenixSlot;
+
               return (
                 <QuestMedallion
-                  key={quest.id}
-                  quest={quest}
+                  key={entry.slotKey}
+                  quest={displayQuest}
                   index={index}
-                  rerolling={source.swappingId === quest.id}
+                  rerolling={
+                    source.swappingId === displayQuest.id ||
+                    (isPhoenixSlot && phoenixSlot.phase === "burning")
+                  }
+                  phoenixPhase={isPhoenixSlot ? phoenixSlot.phase : undefined}
+                  onPhoenixBurnPeak={
+                    isPhoenixSlot
+                      ? () =>
+                          setPhoenixSlot((prev) =>
+                            prev ? { ...prev, burnPeakReached: true } : null,
+                          )
+                      : undefined
+                  }
+                  onPhoenixComplete={
+                    isPhoenixSlot
+                      ? () => {
+                          setPhoenixSlot(null);
+                        }
+                      : undefined
+                  }
                   onReroll={
-                    canSwap ? () => source.swap(quest.id) : undefined
+                    canSwap
+                      ? () => {
+                          if (animate) {
+                            setPhoenixSlot({
+                              slotKey: entry.slotKey,
+                              oldQuest: liveQuest,
+                              phase: "burning",
+                              burnPeakReached: false,
+                            });
+                          }
+                          source.swap(liveQuest.id);
+                        }
+                      : undefined
                   }
                 />
               );

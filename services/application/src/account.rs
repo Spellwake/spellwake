@@ -116,6 +116,9 @@ pub struct DeckSummary {
     /// True when the deck's current revision contains one or more Open Play custom cards.
     #[serde(default)]
     pub has_custom_cards: bool,
+    /// Union of WUBRG color identities across non-considering cards in the current revision.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_identity: Vec<String>,
 }
 /// A deck's face card: official catalogue printing or Open Play custom card revision.
 ///

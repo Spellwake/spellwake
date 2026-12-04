@@ -1,9 +1,3 @@
-/**
- * UI_STATUS: NEEDS REWORK — POOR DESIGN (DO NOT USE AS A DESIGN REFERENCE).
- * User review: Clicking the Cubes tab currently drops straight into the full builder inside the
- * shell instead of a Cube Shelf (matching DeckShelfPage's atmospheric 3D boxes) opening into a
- * DeckBuilderPage-quality editor.
- */
 import {
   useDeferredValue,
   useEffect,
@@ -43,6 +37,7 @@ import {
 } from "@spellwake/ui";
 import type { CubeMode, CubeRules } from "@spellwake/application-contracts";
 import { CardSearchPane } from "../../components/CardSearchPane";
+import { WorkbenchEmptyCard } from "../../components/stage";
 import {
   PrintingPicker,
   type PrintingChoice,
@@ -228,10 +223,6 @@ export function CubeBuilderPage({
   if (source.status === "loading") {
     return (
       <section className={s.page} aria-label="Cube builder">
-        <TaskHeader
-          back={{ label: "Cubes", onActivate: () => void navigate(-1) }}
-          title="Cube"
-        />
         <div className={s.quiet} style={{ flex: 1 }}>
           <EmblemLoader label="Loading cube" />
         </div>
@@ -705,7 +696,12 @@ function ReadyCubeBuilder({
               leading: <Upload />,
               dividerBefore: true,
             },
-            { id: "export", label: "Export list", leading: <Download /> },
+            {
+              id: "export",
+              label: "Export list",
+              leading: <Download />,
+              disabled: entries.length === 0,
+            },
             {
               id: "archive",
               label: "Archive cube",
@@ -928,22 +924,7 @@ function ReadyCubeBuilder({
                   )}
                 </div>
               ) : (
-                <div className={s.inspectorEmpty}>
-                  <div className={s.inspectorEmptyContent}>
-                    <div className={s.inspectorCardGhost} aria-hidden="true">
-                      <div className={s.inspectorGhostTitleBar} />
-                      <div className={s.inspectorGhostArt} />
-                      <div className={s.inspectorGhostTypeBar} />
-                      <div className={s.inspectorGhostRules}>
-                        <div className={s.inspectorGhostLine} />
-                        <div className={s.inspectorGhostLine} />
-                      </div>
-                    </div>
-                    <p className={s.inspectorEmptyLabel}>
-                      Select a card to inspect
-                    </p>
-                  </div>
-                </div>
+                <WorkbenchEmptyCard />
               )}
             </div>
           </aside>

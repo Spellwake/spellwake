@@ -576,6 +576,10 @@ export const deckSummarySchema = z.strictObject({
    */
   faceCard: deckFaceCardSchema.nullable().optional(),
   hasCustomCards: z.boolean().optional().default(false),
+  colorIdentity: z
+    .array(z.enum(["W", "U", "B", "R", "G"]))
+    .max(5)
+    .optional(),
 });
 export type DeckSummary = z.infer<typeof deckSummarySchema>;
 export const deckDetailSchema = z

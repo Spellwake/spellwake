@@ -197,8 +197,9 @@ export async function mountBoxMotion(
   };
   const setAppearance = (appearance: BoxAppearance): void => {
     if (disposed) return;
-    textures?.repaint(appearance);
-    draw();
+    if (textures?.repaint(appearance)) {
+      draw();
+    }
   };
   const setOpen = (open: boolean): void => {
     if (disposed) return;
@@ -326,9 +327,9 @@ export async function mountBoxMotion(
     draw();
   };
   controls.addEventListener("change", draw);
-  const resize = new ResizeObserver(() => {
-    if (disposed) return;
+  const applyHostSize = (): void => {
     const { width, height } = host.getBoundingClientRect();
+    if (width <= 0 || height <= 0) return;
     surface.setSize(width, height);
     camera.aspect = width / Math.max(height, 1);
     const nextScale = Math.max(1, 1.35 / camera.aspect);
@@ -340,10 +341,15 @@ export async function mountBoxMotion(
     controls.minDistance = 2.3 * framingScale;
     controls.maxDistance = 9 * framingScale * poseScale;
     camera.updateProjectionMatrix();
+  };
+  const resize = new ResizeObserver(() => {
+    if (disposed) return;
+    applyHostSize();
     draw();
   });
   resize.observe(host);
   reset();
+  applyHostSize();
   options.signal?.addEventListener("abort", dispose, { once: true });
   try {
     // Load the shared GLB model and shared leather PBR maps/glyphs in parallel.

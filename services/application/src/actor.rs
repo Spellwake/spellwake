@@ -1416,13 +1416,9 @@ impl ActorClient {
         let mut header = HeaderValue::from_str(&format!("Bearer {bearer}"))
             .map_err(|_| ActorError::Unauthorized)?;
         header.set_sensitive(true);
-        let url = self
-            .http
-            .url(relative_path_and_query)
-            .map_err(ActorError::caused)?;
         let response = self
             .http
-            .request(reqwest::Method::GET, url)
+            .table_get(relative_path_and_query)
             .map_err(ActorError::caused)?
             .header("Authorization", header)
             .header("Accept-Profile", "app")

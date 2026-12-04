@@ -17,7 +17,6 @@ import {
   lookupFormatLegality,
   matchesBuilderColorFilter,
   matchesBuilderTypeFilter,
-  parseCardCharacteristics,
 } from "../data/card-metadata-adapter";
 import {
   acquireCustomArtUrl,
@@ -176,118 +175,27 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         .filter((deck) => deck.mode === mode),
     [library.data, mode],
   );
-  const owner =
-    state.status === "ready" && state.session.accountId ? state.session : null;
-  const deckIdentityKey = useMemo(
-    () =>
-      modeDecks
-        .map((d) => `${d.id}:${d.currentRevisionId ?? "none"}`)
-        .join(","),
-    [modeDecks],
-  );
-  const deckColors = useQuery({
-    queryKey: [
-      "deck-shelf-color-identities",
-      owner?.accountId,
-      owner?.sessionId,
-      mode,
-      deckIdentityKey,
-    ],
-    enabled: Boolean(owner && services && modeDecks.length > 0),
-    staleTime: 5 * 60_000,
-    retry: 0,
-    queryFn: async ({ signal }): Promise<ReadonlyMap<string, readonly ManaColor[]>> => {
-      if (!owner || !services || modeDecks.length === 0) return new Map();
-      const bearer = await ownerBearer(services, owner);
-      const details = await Promise.all(
-        modeDecks.map(async (d) => {
-          const res = await services.api.deck(bearer, d.id, signal);
-          return res.status === "success" ? res.data : null;
-        }),
-      );
-      const allDefIds = new Set<string>();
-      for (const detail of details) {
-        for (const entry of detail?.revision?.entries ?? []) {
-          if (entry.section !== "considering") {
-            allDefIds.add(entry.definitionId);
-          }
-        }
-      }
-      const identityByDefId = new Map<string, readonly string[]>();
-      const defList = [...allDefIds];
-      for (let at = 0; at < defList.length; at += 100) {
-        const res = await services.api.cardMetadata(
-          bearer,
-          { definitionIds: defList.slice(at, at + 100) },
-          signal,
-        );
-        if (res.status !== "success") continue;
-        for (const meta of res.data.definitions) {
-          const chars = parseCardCharacteristics(meta);
-          const derived = new Set<string>(
-            (chars.colorIdentity ?? chars.colors ?? []).map((c) =>
-              c.toUpperCase(),
-            ),
-          );
-          // Also inspect non-reminder oracle text mana pips and basic land subtypes for full Commander color identity (CR 903.4c).
-          if (chars.rulesText) {
-            const withoutReminder = chars.rulesText.replace(/\([^)]*\)/g, "");
-            for (const match of withoutReminder.matchAll(/\{([^}]+)\}/g)) {
-              const sym = (match[1] ?? "").toUpperCase();
-              for (const color of WUBRG_ORDER) {
-                if (sym.includes(color)) derived.add(color);
-              }
-            }
-          }
-          if (chars.typeLine) {
-            const sub = chars.typeLine.split(" — ")[1] ?? "";
-            if (/\bPlains\b/.test(sub)) derived.add("W");
-            if (/\bIsland\b/.test(sub)) derived.add("U");
-            if (/\bSwamp\b/.test(sub)) derived.add("B");
-            if (/\bMountain\b/.test(sub)) derived.add("R");
-            if (/\bForest\b/.test(sub)) derived.add("G");
-          }
-          identityByDefId.set(meta.definitionId, [...derived]);
-        }
-      }
-      const result = new Map<string, readonly ManaColor[]>();
-      for (const detail of details) {
-        if (!detail) continue;
-        const found = new Set<string>();
-        for (const entry of detail.revision?.entries ?? []) {
-          if (entry.section === "considering") continue;
-          for (const color of identityByDefId.get(entry.definitionId) ?? []) {
-            found.add(color.toUpperCase());
-          }
-        }
-        result.set(
-          detail.deck.id,
-          WUBRG_ORDER.filter((c) => found.has(c)),
-        );
-      }
-      return result;
-    },
-  });
   const decks = useMemo(
     () =>
       modeDecks.map((deck) => ({
         id: deck.id,
         name: deck.name,
         format: { id: deck.format.id, name: deck.format.name },
-        // Deck colors are inferred from the union of card commander color identities (WUBRG order).
+        // Deck colors are computed server-side in `app.read_my_deck_library` (WUBRG order)
+        // so the shelf renders immediately without an N+1+M client waterfall.
         appearance: {
-          colors: deckColors.data?.get(deck.id) ?? [],
+          colors: (deck.colorIdentity ?? []) as readonly ManaColor[],
           faceArt:
             deck.faceCard?.kind === "official"
               ? toArtCropUrl(deck.faceCard.artUrl)
               : null,
         },
       })),
-    [modeDecks, deckColors.data],
+    [modeDecks],
   );
   if (accountGap) return { status: accountGap };
   if (library.isError) return { status: "unavailable" };
-  if (library.isPending || hasNextPage || (modeDecks.length > 0 && deckColors.isPending)) {
+  if (library.isPending || hasNextPage) {
     return { status: "loading" };
   }
   if (formatGap) return { status: formatGap };
