@@ -261,10 +261,12 @@ fn text_parts_validate_singular_words_local_scope_and_strict_wire_context() {
     let live = static_program(
         &[],
         &[],
-        vec![StaticPart::Text(CreatureTypeTextChange {
-            from: elf,
-            to: vampire,
-        })],
+        vec![StaticPart::Text(
+            crate::characteristics::StaticTextChange::CreatureType(CreatureTypeTextChange {
+                from: elf,
+                to: vampire,
+            }),
+        )],
     );
     assert_eq!(codec::decode(codec::view(&live), &v).unwrap(), live);
     let mut bad_live = codec::view(&live);

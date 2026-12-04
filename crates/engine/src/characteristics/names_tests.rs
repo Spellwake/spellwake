@@ -206,10 +206,12 @@ fn proper_name_literals_are_protected_from_creature_type_word_changes() {
     let text = source(
         "rewriter",
         NameFilter::Any,
-        vec![StaticPart::Text(CreatureTypeTextChange {
-            from: elf,
-            to: vampire,
-        })],
+        vec![StaticPart::Text(
+            crate::characteristics::StaticTextChange::CreatureType(CreatureTypeTextChange {
+                from: elf,
+                to: vampire,
+            }),
+        )],
     );
     let fixture = Fixture::new(
         v,

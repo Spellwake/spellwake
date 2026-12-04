@@ -2710,10 +2710,14 @@ impl PartWire<StaticOperand, Expression> {
             }
             Self::Names { change } => StaticPart::Names(change.native(NameOperandWire::live)?),
             Self::Color { change } => StaticPart::Color(change.native(ColorOperand::live)?),
-            Self::Text { from, to } => StaticPart::Text(CreatureTypeTextChange {
-                from: from.literal(vocabulary)?,
-                to: to.literal(vocabulary)?,
-            }),
+            Self::Text { from, to } => StaticPart::Text(
+                spellwake_engine::characteristics::StaticTextChange::CreatureType(
+                    CreatureTypeTextChange {
+                        from: from.literal(vocabulary)?,
+                        to: to.literal(vocabulary)?,
+                    },
+                ),
+            ),
             Self::ControlSourceController {} => {
                 StaticPart::ControlSourceController { monarch: false }
             }
@@ -3738,11 +3742,14 @@ impl StaticAbility {
             }
             Self::IgnoreLegendForSubtype { id, subtype } => StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(id),
-                rule: StaticModifierRule::IgnoreLegendForSelector(Box::new(PermanentSelector {
-                    controller: ControllerSelector::SourceController,
-                    creature_subtype: Some(creature_types::id(subtype, vocabulary)?),
-                    ..PermanentSelector::default()
-                })),
+                rule: StaticModifierRule::SbaExemption {
+                    kind: spellwake_engine::characteristics::SbaExemptionKind::LegendRule,
+                    selector: Some(Box::new(PermanentSelector {
+                        controller: ControllerSelector::SourceController,
+                        creature_subtype: Some(creature_types::id(subtype, vocabulary)?),
+                        ..PermanentSelector::default()
+                    })),
+                },
             },
             Self::ChosenTypeSpellsCostOneLessOfEachColor { id } => {
                 StaticContinuousAbility::CostModifier {
@@ -10313,11 +10320,11 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticModifierRule::EnterControlledCreaturesAsSourceCopy => {
                     json!({"tag":"EnterControlledCreaturesAsSourceCopy","id":id.0})
                 }
-                StaticModifierRule::IgnoreLegendForSelector(selector) => {
-                    json!({"tag":"IgnoreLegendForSelector","id":id.0,"selector":format!("{selector:?}")})
+                StaticModifierRule::SbaExemption { kind, selector } => {
+                    json!({"tag":"SbaExemption","id":id.0,"kind":format!("{kind:?}"),"selector":format!("{selector:?}")})
                 }
-                StaticModifierRule::IgnoreLegendRule => {
-                    json!({"tag":"IgnoreLegendRule","id":id.0})
+                StaticModifierRule::ActivationLimitModifier(limit) => {
+                    json!({"tag":"ActivationLimitModifier","id":id.0,"limit":format!("{limit:?}")})
                 }
                 StaticModifierRule::AttachmentRestriction(filter) => {
                     json!({"tag":"AttachmentRestriction","id":id.0,"filter":format!("{filter:?}")})
@@ -10596,7 +10603,10 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
         StaticPart::ControlSourceController { .. } => json!({"tag":"ControlSourceController"}),
         StaticPart::Names(change) => name_part(change, name_static),
         StaticPart::Color(change) => color_part(change, color_static),
-        StaticPart::Text(change) => text_change(*change),
+        StaticPart::Text(spellwake_engine::characteristics::StaticTextChange::CreatureType(change)) => text_change(*change),
+        StaticPart::Text(
+            spellwake_engine::characteristics::StaticTextChange::AllColorWordsToSourceEntryColor,
+        ) => json!({"tag":"AllColorWordsToSourceEntryColor"}),
         StaticPart::Type(change) => type_part(
                     &change.supertypes,
             &change.types,

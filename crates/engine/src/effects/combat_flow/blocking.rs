@@ -7,6 +7,53 @@ use crate::{
 };
 
 impl EffectWindow {
+    fn attacking_player_chooses_blockers(&self, evaluated: &EvaluatedCharacteristics) -> bool {
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            for ab in perm
+                .printed_text
+                .continuous
+                .iter()
+                .chain(&perm.printed_text.additional_battlefield_abilities)
+            {
+                let active = perm.abilities.continuous == Some(ab.id())
+                    || perm
+                        .abilities
+                        .additional_battlefield_abilities
+                        .contains(&ab.id());
+                if active
+                    && matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                            rule: crate::characteristics::CombatTargetRule::AttackingPlayerChoosesBlockers,
+                            ..
+                        }
+                    )
+                {
+                    return true;
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if matches!(
+                self.active_temporary_static(active, evaluated),
+                Some(
+                    crate::characteristics::StaticContinuousAbility::CombatTargetRule {
+                        rule:
+                            crate::characteristics::CombatTargetRule::AttackingPlayerChoosesBlockers,
+                        ..
+                    }
+                )
+            ) {
+                return true;
+            }
+        }
+        false
+    }
+
     fn can_block_as_though_untapped(
         &self,
         evaluated: &EvaluatedCharacteristics,
@@ -479,6 +526,10 @@ impl EffectWindow {
                     combat
                         .blocking_chooser
                         .or(self.turn_blocking_chooser)
+                        .or_else(|| {
+                            self.attacking_player_chooses_blockers(&evaluated)
+                                .then_some(self.window.active_player())
+                        })
                         .unwrap_or(actor),
                 )
                 .with_single_blocker(single_blocker)

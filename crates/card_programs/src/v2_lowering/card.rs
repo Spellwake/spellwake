@@ -5445,7 +5445,8 @@ fn lower_single_cast_timing_restriction(
         | v2::ActivationRestriction::AllowedPlayer(_)
         | v2::ActivationRestriction::AsInstant
         | v2::ActivationRestriction::ControlledContinuously
-        | v2::ActivationRestriction::Boast => Err(LoweringError::Unsupported(
+        | v2::ActivationRestriction::Boast
+        | v2::ActivationRestriction::PowerUp => Err(LoweringError::Unsupported(
             "v2:spell:cast-timing-restriction",
         )),
     }

@@ -5610,13 +5610,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     ),
             )
             .into(),
-            PlayerStatExpr::ExhaustActivatedThisTurn => i64::from(
-                ctx.state
-                    .exhausted
-                    .iter()
-                    .any(|(obj, _, _, _)| *obj == ctx.source),
-            )
-            .into(),
+            PlayerStatExpr::ExhaustActivatedThisTurn => {
+                i64::from(ctx.state.exhaust_activated_this_turn(ctx.controller)).into()
+            }
             PlayerStatExpr::CompletedDungeons => i64::from(
                 ctx.state
                     .dungeons

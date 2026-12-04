@@ -3706,7 +3706,12 @@ fn generate(
                                 | StaticColorOperand::SourceEntryColor => BTreeSet::new(),
                             }))
                         }
-                        StaticPart::Text(change) => ResolvedPart::Text(*change),
+                        StaticPart::Text(StaticTextChange::CreatureType(change)) => {
+                            ResolvedPart::Text(*change)
+                        }
+                        StaticPart::Text(StaticTextChange::AllColorWordsToSourceEntryColor) => {
+                            ResolvedPart::WordTextChange(WordTextChange::AllColorsTo(None))
+                        }
                         StaticPart::Names(change) => {
                             let resolve = |operand: &StaticNameOperand| match operand {
                                 StaticNameOperand::Literal(names) => names.clone(),
@@ -4385,7 +4390,14 @@ fn generate(
                                     .collect(),
                             }
                         })),
-                        StaticPart::Text(change) => ResolvedPart::Text(*change),
+                        StaticPart::Text(StaticTextChange::CreatureType(change)) => {
+                            ResolvedPart::Text(*change)
+                        }
+                        StaticPart::Text(StaticTextChange::AllColorWordsToSourceEntryColor) => {
+                            ResolvedPart::WordTextChange(WordTextChange::AllColorsTo(
+                                objects.get(&source).and_then(|object| object.entry_color),
+                            ))
+                        }
                         StaticPart::Names(change) => {
                             let resolve = |operand: &StaticNameOperand| match operand {
                                 StaticNameOperand::Literal(names) => names.clone(),

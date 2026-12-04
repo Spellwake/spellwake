@@ -91,9 +91,15 @@ fn compile_face_v2_inner(
     let mut i = 0;
     while i < lines.len() {
         let raw_line = &lines[i];
-        let is_boast_line = raw_line
+        let ability_word_prefix = raw_line
             .split_once(" \u{2014} ")
-            .is_some_and(|(prefix, _)| prefix.trim().eq_ignore_ascii_case("boast"));
+            .map(|(prefix, _)| prefix.trim());
+        let is_boast_line =
+            ability_word_prefix.is_some_and(|prefix| prefix.eq_ignore_ascii_case("boast"));
+        let is_exhaust_line =
+            ability_word_prefix.is_some_and(|prefix| prefix.eq_ignore_ascii_case("exhaust"));
+        let is_power_up_line =
+            ability_word_prefix.is_some_and(|prefix| prefix.eq_ignore_ascii_case("power-up"));
         let line_owned = strip_ability_word_prefix(raw_line);
         let line = line_owned.as_str();
 
@@ -634,6 +640,14 @@ fn compile_face_v2_inner(
                         if is_boast_line {
                             restrictions.push(ActivationRestriction::Boast);
                         }
+                        if is_exhaust_line && !restrictions.contains(&ActivationRestriction::Once) {
+                            restrictions.push(ActivationRestriction::Once);
+                        }
+                        if is_power_up_line
+                            && !restrictions.contains(&ActivationRestriction::PowerUp)
+                        {
+                            restrictions.push(ActivationRestriction::PowerUp);
+                        }
                         body.retain(|eff| match eff {
                             Effect::Restriction(rs) => {
                                 restrictions.extend(rs.iter().cloned());
@@ -667,6 +681,16 @@ fn compile_face_v2_inner(
                             let mut restrictions = Vec::new();
                             if is_boast_line {
                                 restrictions.push(ActivationRestriction::Boast);
+                            }
+                            if is_exhaust_line
+                                && !restrictions.contains(&ActivationRestriction::Once)
+                            {
+                                restrictions.push(ActivationRestriction::Once);
+                            }
+                            if is_power_up_line
+                                && !restrictions.contains(&ActivationRestriction::PowerUp)
+                            {
+                                restrictions.push(ActivationRestriction::PowerUp);
                             }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
@@ -707,6 +731,16 @@ fn compile_face_v2_inner(
                             if is_boast_line {
                                 restrictions.push(ActivationRestriction::Boast);
                             }
+                            if is_exhaust_line
+                                && !restrictions.contains(&ActivationRestriction::Once)
+                            {
+                                restrictions.push(ActivationRestriction::Once);
+                            }
+                            if is_power_up_line
+                                && !restrictions.contains(&ActivationRestriction::PowerUp)
+                            {
+                                restrictions.push(ActivationRestriction::PowerUp);
+                            }
                             body.retain(|eff| match eff {
                                 Effect::Restriction(rs) => {
                                     restrictions.extend(rs.iter().cloned());
@@ -737,6 +771,16 @@ fn compile_face_v2_inner(
                                 let mut restrictions = Vec::new();
                                 if is_boast_line {
                                     restrictions.push(ActivationRestriction::Boast);
+                                }
+                                if is_exhaust_line
+                                    && !restrictions.contains(&ActivationRestriction::Once)
+                                {
+                                    restrictions.push(ActivationRestriction::Once);
+                                }
+                                if is_power_up_line
+                                    && !restrictions.contains(&ActivationRestriction::PowerUp)
+                                {
+                                    restrictions.push(ActivationRestriction::PowerUp);
                                 }
                                 body.retain(|eff| match eff {
                                     Effect::Restriction(rs) => {

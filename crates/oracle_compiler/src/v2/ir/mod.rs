@@ -401,6 +401,7 @@ pub enum ActivationRestriction {
     BeforeAttackers,
     OnceEachTurn,
     Boast,
+    PowerUp,
     MaxTimesPerTurn(u8),
     Once,
     OnlyIf(Box<ConditionExpr>),

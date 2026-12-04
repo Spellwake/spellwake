@@ -197,10 +197,12 @@ fn creature_word_rewriting_preserves_populated_supertype_operations_and_filters(
             required_types: BTreeSet::from([CardType::Creature]),
             ..PermanentSelector::default()
         },
-        vec![StaticPart::Text(CreatureTypeTextChange {
-            from: elf,
-            to: vampire,
-        })],
+        vec![StaticPart::Text(
+            crate::characteristics::StaticTextChange::CreatureType(CreatureTypeTextChange {
+                from: elf,
+                to: vampire,
+            }),
+        )],
     );
     let fixture = Fixture::new(
         v,
