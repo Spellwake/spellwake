@@ -3045,6 +3045,10 @@ fn eval_recipient_metric(
                     })
             },
         ),
+        RecipientMetric::CounterCount(kind) => match kind {
+            Some(k) => world.state.permanent_counter_count(recipient, *k),
+            None => world.state.total_permanent_counters(recipient),
+        },
     }
 }
 

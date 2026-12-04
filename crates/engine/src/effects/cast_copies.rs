@@ -32,6 +32,10 @@ pub(crate) struct CastCopySource {
     target_division: BTreeMap<TargetId, u16>,
     sacrificed_permanent_mana_value: Option<RulesInteger>,
     revealed_cost_card: Option<RevealedCostCard>,
+    discarded_cost_card: Option<(
+        RulesInteger,
+        Box<crate::characteristics::ObjectCharacteristics>,
+    )>,
     body: Option<ExecutableBody>,
     permanent: Option<Box<Program>>,
     target_controllers: BTreeMap<TargetId, SeatId>,
@@ -326,6 +330,7 @@ impl EffectWindow {
                 .map(|payload| payload.target_division.clone())
                 .unwrap_or_default(),
             revealed_cost_card: payload.and_then(|p| p.revealed_cost_card.clone()),
+            discarded_cost_card: payload.and_then(|p| p.discarded_cost_card.clone()),
             modes: self.stack_modes(original).to_vec(),
             entry,
             body,
@@ -884,6 +889,8 @@ impl EffectWindow {
             p.paid_creature_taps = source.paid_creature_taps;
             p.target_division.clone_from(&source.target_division);
             p.revealed_cost_card.clone_from(&source.revealed_cost_card);
+            p.discarded_cost_card
+                .clone_from(&source.discarded_cost_card);
         }
         self.payloads.insert(id, payload);
         Ok(RulesOccurrence::CopyCreated {

@@ -1299,12 +1299,21 @@ impl AppearanceFilterExt for ObjectFilter {
                     .cards
                     .get(object.object.id())
                     .is_some_and(|card| card.zone() == ObjectZone::Battlefield);
-                if !live_bf
-                    || !after
+                let has_counter = if live_bf {
+                    after
                         .characteristics
                         .permanent_counter_count(object.object.id(), kind)
                         .is_positive()
-                {
+                } else if object.object.zone() == ObjectZone::Battlefield {
+                    // CR 603.10a: leaves-the-battlefield triggers inspect pre-event counters.
+                    stat_view
+                        .characteristics
+                        .permanent_counter_count(object.object.id(), kind)
+                        .is_positive()
+                } else {
+                    false
+                };
+                if !has_counter {
                     return false;
                 }
                 clause.required_counter_kind = None;
@@ -1319,12 +1328,20 @@ impl AppearanceFilterExt for ObjectFilter {
                     .cards
                     .get(object.object.id())
                     .is_some_and(|card| card.zone() == ObjectZone::Battlefield);
-                if !live_bf
-                    || after
+                let has_counter = if live_bf {
+                    after
                         .characteristics
                         .permanent_counter_count(object.object.id(), kind)
                         .is_positive()
-                {
+                } else if object.object.zone() == ObjectZone::Battlefield {
+                    stat_view
+                        .characteristics
+                        .permanent_counter_count(object.object.id(), kind)
+                        .is_positive()
+                } else {
+                    return false;
+                };
+                if has_counter {
                     return false;
                 }
                 clause.forbidden_counter_kind = None;

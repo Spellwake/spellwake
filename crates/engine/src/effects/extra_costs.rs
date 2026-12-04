@@ -929,6 +929,19 @@ impl EffectWindow {
                     return Err(EffectError::InvalidCastResource);
                 }
                 if !ids.is_empty() {
+                    if let Some(&first_id) = ids.first()
+                        && let Some(view) = evaluated.get(first_id).cloned()
+                    {
+                        let mana_value = self
+                            .copiable_program(first_id)
+                            .map(Program::mana_value)
+                            .unwrap_or_else(|| 0.into());
+                        if let Some(StackPayload::Instructions(payload)) =
+                            self.payloads.get_mut(&entry)
+                        {
+                            payload.discarded_cost_card = Some((mana_value, Box::new(view)));
+                        }
+                    }
                     let moves: Vec<_> = ids
                         .iter()
                         .map(|&id| (id, crate::object_identity::ObjectDestination::Graveyard))

@@ -4690,6 +4690,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .and_then(|o| eval_world_object_stat(ctx, o, *stat))
                 .unwrap_or_else(|| 0.into()),
             ValueObjectRef::TriggerSubject
+            | ValueObjectRef::TargetObject
             | ValueObjectRef::DyingCreature
             | ValueObjectRef::EnteringPermanent
             | ValueObjectRef::TriggeringSpell => ctx
@@ -5343,10 +5344,14 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .is_some_and(|c| c.attackers().any(|a| a.defender() == ctx.controller)),
             )
             .into(),
-            PlayerStatExpr::PlayerSpeed(player) => resolve_world_player(ctx, *player).map_or_else(
-                || 0.into(),
-                |seat| i64::from(ctx.state.speed.get(&seat).copied().unwrap_or(0)).into(),
-            ),
+            PlayerStatExpr::PlayerSpeed(players) => {
+                let max_speed = resolve_world_affected_players(ctx, *players)
+                    .into_iter()
+                    .map(|seat| ctx.state.speed.get(&seat).copied().unwrap_or(0))
+                    .max()
+                    .unwrap_or(0);
+                i64::from(max_speed).into()
+            }
             PlayerStatExpr::GraveyardDistinctCardTypes(players) => {
                 let seats: BTreeSet<SeatId> = resolve_world_affected_players(ctx, *players)
                     .into_iter()

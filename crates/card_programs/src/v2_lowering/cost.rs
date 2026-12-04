@@ -965,7 +965,12 @@ pub(crate) fn lower_activated_ability(
             return modal_res;
         }
 
+        let prev_discard_cost = ctx.has_discard_cost_card;
+        ctx.has_discard_cost_card = cost
+            .iter()
+            .any(|c| matches!(c, v2::Cost::Discard { .. } | v2::Cost::DiscardHand));
         let lowered_body_res = lower_effect_body(&exec_effects, ctx);
+        ctx.has_discard_cost_card = prev_discard_cost;
         ctx.self_antecedent = prev_self_antecedent;
         let mut lowered_body = lowered_body_res?;
         crate::v2_lowering::card::patch_missing_add_mana_player_target(

@@ -112703,3 +112703,739 @@ fn wave_b63_fractured_powerstone_planar_die_roll() {
         "Resolving Fractured Powerstone's ability in Planechase must roll the planar die"
     );
 }
+
+#[test]
+fn wave_c55_pyromancy_discarded_cost_card_mana_value_damage() {
+    // Pyromancy (CR 601.2h / 602.2b / 400.7):
+    // "{3}, Discard a card at random: This enchantment deals damage to any target equal to the mana value of the discarded card."
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c55-pyromancy".to_string(),
+            [0u8; 32],
+            ["Dragon"].into_iter().map(str::to_string).collect(),
+        )
+        .expect("vocab"),
+    );
+    let pyromancy = compile_card(
+        &vocab,
+        "Pyromancy",
+        "Enchantment",
+        Some("{2}{R}{R}"),
+        None,
+        "{3}, Discard a card at random: This enchantment deals damage to any target equal to the mana value of the discarded card.",
+    );
+    assert_eq!(
+        pyromancy.activated.len(),
+        1,
+        "Pyromancy must lower to 1 activated ability"
+    );
+    let pyro_ability_id = pyromancy.activated[0].id;
+    let dragon = compile_card(
+        &vocab,
+        "Shivan Dragon",
+        "Creature — Dragon",
+        Some("{4}{R}{R}"),
+        Some(("5", "5")),
+        "Flying",
+    );
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pyromancy,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: dragon,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 3)],
+        4,
+    );
+
+    let pyro_id = object(&gc, 1).id();
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: pyro_id,
+            ability: pyro_ability_id,
+            target: TargetRef::Player(BOB),
+            payment: pay_mana(&[(ManaType::Red, 3)]),
+        },
+    )
+    .into_state();
+
+    assert_eq!(
+        object(&gc, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Shivan Dragon must be discarded to Alice's graveyard as part of Pyromancy's activation cost"
+    );
+
+    gc = resolve_top(&gc);
+    assert_eq!(
+        life(&gc, BOB),
+        14.into(),
+        "Pyromancy must deal 6 damage (mana value of discarded Shivan Dragon) to Bob (20 -> 14)"
+    );
+}
+
+#[test]
+fn wave_c55_toxrill_per_recipient_slime_counter_pt_scaling() {
+    // Toxrill, the Corrosive (CR 613.4c / 122.1):
+    // "At the beginning of each end step, put a slime counter on each creature you don't control.
+    //  Creatures you don't control get -1/-1 for each slime counter on them.
+    //  Whenever a creature you don't control with a slime counter on it dies, create a 1/1 black Slug creature token.
+    //  {U}{B}, Sacrifice a Slug: Draw a card."
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c55-toxrill".to_string(),
+            [0u8; 32],
+            ["Bear", "Beast", "Horror", "Slug"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let toxrill = compile_card(
+        &vocab,
+        "Toxrill, the Corrosive",
+        "Legendary Creature — Slug Horror",
+        Some("{5}{B}{B}"),
+        Some(("7", "7")),
+        "At the beginning of each end step, put a slime counter on each creature you don't control.\nCreatures you don't control get -1/-1 for each slime counter on them.\nWhenever a creature you don't control with a slime counter on it dies, create a 1/1 black Slug creature token.\n{U}{B}, Sacrifice a Slug: Draw a card.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let beast = compile_card(
+        &vocab,
+        "Rumbling Baloth",
+        "Creature — Beast",
+        Some("{2}{G}{G}"),
+        Some(("4", "4")),
+        "",
+    );
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: toxrill,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: beast,
+            },
+        ],
+        &[],
+        6,
+    );
+
+    let bear_id = object(&gc, 2).id();
+    let beast_id = object(&gc, 3).id();
+
+    // Advance through Turn 1 end step so Toxrill puts 1 slime counter on each opponent creature.
+    let mut turn_advanced = 0;
+    for _ in 0..80 {
+        let evaluated = gc.execution().evaluated_characteristics().unwrap();
+        let bear_pt = evaluated
+            .get(bear_id)
+            .and_then(|o| o.power_toughness.as_ref())
+            .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()));
+        let beast_pt = evaluated
+            .get(beast_id)
+            .and_then(|o| o.power_toughness.as_ref())
+            .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()));
+        if bear_pt == Some((1.into(), 1.into())) && beast_pt == Some((3.into(), 3.into())) {
+            turn_advanced += 1;
+            break;
+        }
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                other => panic!("unexpected frame during Turn 1 Toxrill test: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+    assert_eq!(
+        turn_advanced, 1,
+        "After 1 end step, Grizzly Bears must be 1/1 and Rumbling Baloth must be 3/3"
+    );
+
+    // Advance through Turn 2 end step so Toxrill puts a 2nd slime counter on each:
+    // Grizzly Bears becomes 0/0 and dies (spawning a 1/1 black Slug token for Alice),
+    // while Rumbling Baloth becomes 2/2.
+    for _ in 0..100 {
+        if object(&gc, 2).zone() == ObjectZone::Graveyard(BOB)
+            && gc.execution().window().entries().is_empty()
+            && gc.pending_decision().is_none()
+        {
+            break;
+        }
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareAttackers(vec![]));
+                }
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                other => panic!("unexpected frame during Turn 2 Toxrill test: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    assert_eq!(
+        object(&gc, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Grizzly Bears with 2 slime counters must become 0/0 and die to SBA"
+    );
+    let evaluated = gc.execution().evaluated_characteristics().unwrap();
+    let beast_pt = evaluated
+        .get(beast_id)
+        .and_then(|o| o.power_toughness.as_ref())
+        .map(|pt| (pt.derived.power.clone(), pt.derived.toughness.clone()));
+    assert_eq!(
+        beast_pt,
+        Some((2.into(), 2.into())),
+        "Rumbling Baloth with 2 slime counters must be 2/2"
+    );
+    let slug_tokens = evaluated
+        .objects
+        .values()
+        .filter(|o| {
+            o.zone == ObjectZone::Battlefield
+                && o.controller == Some(ALICE)
+                && o.is_token
+                && o.power_toughness.as_ref().is_some_and(|pt| {
+                    pt.derived.power == 1.into() && pt.derived.toughness == 1.into()
+                })
+        })
+        .count();
+    assert_eq!(
+        slug_tokens, 1,
+        "Toxrill must create a 1/1 Slug token when Grizzly Bears with slime counters dies"
+    );
+}
+
+#[test]
+fn wave_c55_dragonfire_blade_equip_cost_reduction_by_target_colors() {
+    // Dragonfire Blade (CR 602.2b / 702.6a):
+    // "Equipped creature gets +2/+2 and has hexproof from monocolored.
+    //  Equip {4}. This ability costs {1} less to activate for each color of the creature it targets."
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c55-dragonfire".to_string(),
+            [0u8; 32],
+            ["Human", "Monk", "Thopter"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let blade = compile_card(
+        &vocab,
+        "Dragonfire Blade",
+        "Artifact — Equipment",
+        Some("{1}"),
+        None,
+        "Equipped creature gets +2/+2 and has hexproof from monocolored.\nEquip {4}. This ability costs {1} less to activate for each color of the creature it targets.",
+    );
+    assert_eq!(
+        blade.activated.len(),
+        1,
+        "Dragonfire Blade must lower to 1 equip activated ability"
+    );
+    let equip_id = blade.activated[0].id;
+    let tricolor = compile_card(
+        &vocab,
+        "Mantis Rider",
+        "Creature — Human Monk",
+        Some("{U}{R}{W}"),
+        Some(("3", "3")),
+        "",
+    );
+    let colorless = compile_card(
+        &vocab,
+        "Ornithopter",
+        "Artifact Creature — Thopter",
+        Some("{0}"),
+        Some(("0", "2")),
+        "",
+    );
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: blade,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tricolor,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: colorless,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        4,
+    );
+
+    let blade_id = object(&gc, 1).id();
+    let tricolor_id = object(&gc, 2).id();
+    let colorless_id = object(&gc, 3).id();
+
+    // Equipping colorless creature (0 colors -> costs {4}) with only 1 mana must fail.
+    let err = gc.advance(GameInput {
+        basis: gc.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateAbility {
+            source: blade_id,
+            ability: equip_id,
+            target: TargetRef::Object(colorless_id),
+            payment: pay_mana(&[(ManaType::Red, 1)]),
+        },
+    });
+    assert!(
+        err.is_err(),
+        "Equipping a 0-color creature with Dragonfire Blade must cost {{4}} and fail with only 1 mana"
+    );
+
+    // Equipping 3-color creature (3 colors -> costs {4} - {3} = {1}) with 1 mana must succeed!
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: blade_id,
+            ability: equip_id,
+            target: TargetRef::Object(tricolor_id),
+            payment: pay_mana(&[(ManaType::Red, 1)]),
+        },
+    )
+    .into_state();
+
+    gc = resolve_top(&gc);
+    let evaluated = gc.execution().evaluated_characteristics().unwrap();
+    let rider = evaluated.get(tricolor_id).unwrap();
+    let pt = rider.power_toughness.as_ref().unwrap();
+    assert_eq!(
+        (pt.derived.power.clone(), pt.derived.toughness.clone()),
+        (5.into(), 5.into()),
+        "Equipped 3/3 Mantis Rider must become 5/5 from Dragonfire Blade"
+    );
+}
+
+#[test]
+fn wave_c55_spikeshell_harrier_relative_speed_and_reduce_speed_floor() {
+    // Spikeshell Harrier (CR 702.179):
+    // "When this creature enters, return target creature or Vehicle an opponent controls to its owner's hand.
+    //  If that opponent's speed is greater than each other player's speed, reduce that opponent's speed by 1.
+    //  This effect can't reduce their speed below 1."
+    let vocab = Arc::new(
+        CreatureTypeVocabulary::new(
+            "wave-c55-harrier".to_string(),
+            [0u8; 32],
+            ["Bear", "Pilot", "Robot", "Turtle"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )
+        .expect("vocab"),
+    );
+    let harrier = compile_card(
+        &vocab,
+        "Spikeshell Harrier",
+        "Artifact Creature — Robot Turtle",
+        Some("{4}{U}"),
+        Some(("5", "7")),
+        "When this creature enters, return target creature or Vehicle an opponent controls to its owner's hand. If that opponent's speed is greater than each other player's speed, reduce that opponent's speed by 1. This effect can't reduce their speed below 1.",
+    );
+    let starter = compile_card(
+        &vocab,
+        "Start Engine Dummy",
+        "Creature — Pilot",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "Start your engines!",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature — Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land — Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let island_mana = island.mana[0].id;
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land — Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let mountain_mana = mountain.mana[0].id;
+
+    let mut gc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: harrier.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: harrier,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: starter,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: island,
+            },
+        ],
+        &[],
+        8,
+    );
+
+    // Advance to Bob's Turn 2 precombat main phase; Bob's Start Your Engines SBA sets Bob's speed to 1.
+    while !(gc.execution().window().active_player() == BOB
+        && gc
+            .turn()
+            .is_some_and(|t| t.position().step == Step::PrecombatMain))
+    {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected frame advancing to Bob main: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+    assert_eq!(
+        gc.execution().speed(BOB),
+        1,
+        "Bob must have speed 1 from Start your engines!"
+    );
+    assert_eq!(
+        gc.execution().speed(ALICE),
+        0,
+        "Alice must still have speed 0"
+    );
+
+    // Bob taps Mountain and casts Shock targeting Alice -> Bob's speed trigger raises Bob's speed 1 -> 2.
+    let bob_mtn = object(&gc, 6).id();
+    gc = advance(
+        &gc,
+        BOB,
+        GameCommand::ActivateMana {
+            source: bob_mtn,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(mountain_mana),
+        },
+    )
+    .into_state();
+    let shock_id = object(&gc, 4).id();
+    gc = advance(
+        &gc,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: shock_id,
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !gc.execution().window().entries().is_empty() || gc.pending_decision().is_some() {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                other => panic!("unexpected frame resolving Shock / speed trigger: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+    assert_eq!(
+        gc.execution().speed(BOB),
+        2,
+        "Bob's speed must increase from 1 to 2"
+    );
+
+    // Advance to Alice's Turn 3 precombat main phase.
+    while !(gc.execution().window().active_player() == ALICE
+        && gc
+            .turn()
+            .is_some_and(|t| t.position().step == Step::PrecombatMain))
+    {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected frame advancing to Alice Turn 3 main: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+
+    // Cast first Spikeshell Harrier targeting Bob's Grizzly Bears:
+    // Grizzly Bears bounces to Bob's hand, and Bob's speed (2 > Alice's 0) drops 2 -> 1.
+    for cid in [7, 8, 9, 10, 11] {
+        let iid = object(&gc, cid).id();
+        gc = advance(
+            &gc,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: iid,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(island_mana),
+            },
+        )
+        .into_state();
+    }
+    let h1 = object(&gc, 1).id();
+    let bear_id = object(&gc, 5).id();
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: h1,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !gc.execution().window().entries().is_empty() || gc.pending_decision().is_some() {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                RuleFrame::TriggerTarget(_) => {
+                    gc = reply(
+                        &gc,
+                        DecisionReply::TriggerTarget(TargetRef::Object(bear_id)),
+                    );
+                }
+                other => panic!("unexpected frame resolving first Spikeshell Harrier: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+    assert_eq!(
+        object(&gc, 5).zone(),
+        ObjectZone::Hand(BOB),
+        "Spikeshell Harrier must bounce Grizzly Bears to Bob's hand"
+    );
+    assert_eq!(
+        gc.execution().speed(BOB),
+        1,
+        "Bob's speed (2 > Alice's 0) must be reduced by 1 to 1"
+    );
+
+    // Advance to Alice's Turn 5 precombat main phase (so Islands untap) and cast second Spikeshell Harrier
+    // targeting Bob's Start Engine Dummy: Bob's speed (1 > Alice's 0) must NOT drop below 1!
+    for _ in 0..2 {
+        gc = pass(&gc);
+    }
+    while !(gc.execution().window().active_player() == ALICE
+        && gc
+            .turn()
+            .is_some_and(|t| t.position().step == Step::PrecombatMain))
+    {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(spellwake_engine::combat::CombatDecision::Attackers(_)) => {
+                    gc = reply(&gc, DecisionReply::DeclareAttackers(vec![]));
+                }
+                other => panic!("unexpected frame advancing to Alice Turn 5 main: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+    for cid in [7, 8, 9, 10, 11] {
+        let iid = object(&gc, cid).id();
+        gc = advance(
+            &gc,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: iid,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(island_mana),
+            },
+        )
+        .into_state();
+    }
+    let h2 = object(&gc, 2).id();
+    let starter_id = object(&gc, 3).id();
+    gc = advance(
+        &gc,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: h2,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    while !gc.execution().window().entries().is_empty() || gc.pending_decision().is_some() {
+        if let Some(pending) = gc.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    gc = reply(&gc, DecisionReply::OrderTriggers(ids));
+                }
+                RuleFrame::TriggerTarget(_) => {
+                    gc = reply(
+                        &gc,
+                        DecisionReply::TriggerTarget(TargetRef::Object(starter_id)),
+                    );
+                }
+                other => panic!("unexpected frame resolving second Spikeshell Harrier: {other:?}"),
+            }
+        } else {
+            gc = pass(&gc);
+        }
+    }
+    assert_eq!(
+        object(&gc, 3).zone(),
+        ObjectZone::Hand(BOB),
+        "Second Spikeshell Harrier must bounce Bob's creature"
+    );
+    assert_eq!(
+        gc.execution().speed(BOB),
+        1,
+        "Spikeshell Harrier's floor must prevent reducing Bob's speed below 1"
+    );
+}

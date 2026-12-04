@@ -1905,6 +1905,21 @@ impl EffectWindow {
             PlayerMutation::Designation(PlayerDesignationOp::IncreaseSpeed) => {
                 self.resolve_speed(entry, index, ctx.append)?;
             }
+            PlayerMutation::Designation(PlayerDesignationOp::ReduceSpeed { amount, floor }) => {
+                for seat in seats {
+                    let cur = self.speed(seat);
+                    if cur > *floor {
+                        let next = cur.saturating_sub(*amount).max(*floor);
+                        if next != cur {
+                            if next == 0 {
+                                self.characteristics.speed.remove(&seat);
+                            } else {
+                                self.characteristics.speed.insert(seat, next);
+                            }
+                        }
+                    }
+                }
+            }
             PlayerMutation::Designation(PlayerDesignationOp::Planeswalk) => {
                 self.planeswalk_count = self.planeswalk_count.saturating_add(1);
             }
