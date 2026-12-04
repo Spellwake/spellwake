@@ -1004,6 +1004,28 @@ impl EffectWindow {
                 }
             }
         }
+        for input in &inputs {
+            if input.amount.is_positive() {
+                if let crate::damage::DamageSource::Object {
+                    object: src_obj, ..
+                } = &input.source
+                {
+                    let _ = self.window.turn_face_up_before_event(
+                        src_obj.id(),
+                        crate::object_identity::GameObjects::TURN_UP_ON_DAMAGE,
+                    );
+                }
+                if let DamageRecipient::Creature(obj)
+                | DamageRecipient::Planeswalker(obj)
+                | DamageRecipient::Battle(obj) = input.target
+                {
+                    let _ = self.window.turn_face_up_before_event(
+                        obj,
+                        crate::object_identity::GameObjects::TURN_UP_ON_DEALT_DAMAGE,
+                    );
+                }
+            }
+        }
         let evaluated = self.evaluated_characteristics()?;
         if matches!(origin, DamageOrigin::Resolution { .. }) && inputs.len() == 1 {
             let cap = match inputs[0].target {

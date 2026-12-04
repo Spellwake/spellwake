@@ -4156,6 +4156,7 @@ impl EffectWindow {
                                             pay_suspend_cost: false,
                                             exile_if_would_go_to_graveyard: false,
                                             bind_succeeded: None,
+                                            face_down: None,
                                         },
                                     ),
                                 ))

@@ -1018,6 +1018,73 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::Orientation(OrientationOp::PhaseOutUntilAttractionVisitRoll {
+                roller,
+                max_roll,
+            }) => {
+                if !selected.is_empty() {
+                    let roller_seat = self
+                        .eval_player_selector_at(
+                            entry.controller(),
+                            Some(entry),
+                            &crate::toolbox::PlayerSelector::Resolving(*roller),
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next()
+                        .unwrap_or_else(|| entry.controller());
+                    let source_id = match entry.kind() {
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => Some(source.id()),
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    };
+                    let before = self.rules_snapshot(None)?;
+                    let phaseable: Vec<_> = selected
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            before
+                                .view()
+                                .evaluated
+                                .get(*id)
+                                .is_none_or(|o| !o.cant_phase_out)
+                        })
+                        .collect();
+                    let changed = if phaseable.is_empty() {
+                        Vec::new()
+                    } else {
+                        self.window
+                            .phase_out(&phaseable, &self.characteristics.attachments)?
+                    };
+                    if !changed.is_empty() {
+                        if let Some(combat) = &mut self.combat {
+                            combat.reconcile(|combatant, _| {
+                                changed.binary_search(&combatant.object()).is_err()
+                            });
+                        }
+                        for &id in &changed {
+                            self.phased_out_until_visit_roll
+                                .push((id, roller_seat, *max_roll));
+                            if let Some(src) = source_id {
+                                self.characteristics
+                                    .phased_out_with_source
+                                    .entry(src)
+                                    .or_default()
+                                    .insert(id);
+                            }
+                        }
+                        mutated = changed.clone();
+                        succeeded = true;
+                        self.emit_from(cause, &before, None, ctx.append, |_, _, _| {
+                            Ok(vec![RulesOccurrence::Phased {
+                                objects: changed,
+                                out: true,
+                            }])
+                        })?;
+                    }
+                }
+            }
             ObjectMutation::Orientation(OrientationOp::Transform) => {
                 if !selected.is_empty() {
                     self.transform_objects(entry, index, selected.clone(), ctx.append)?;

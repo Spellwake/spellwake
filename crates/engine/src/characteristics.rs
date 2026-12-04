@@ -564,6 +564,8 @@ pub(crate) struct CharacteristicState {
     pub(crate) chosen_attached_copy_card: BTreeMap<ObjectId, ObjectId>,
     pub(crate) ability_donors_in_exile: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) linked_exiles: BTreeMap<ObjectId, Vec<ObjectId>>,
+    /// Permanents previously phased out by each source permanent incarnation (e.g. Ferris Wheel).
+    pub(crate) phased_out_with_source: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
     /// CR 610.3: exiled cards linked via `UntilSourceLeaves` that came from a hand return to hand.
     pub(crate) linked_exile_return_to_hand: BTreeSet<ObjectId>,
     /// Linked-exile objects tied to a source without an automatic Banishing-Light LTB return
@@ -896,6 +898,7 @@ impl Default for CharacteristicState {
             chosen_attached_copy_card: BTreeMap::new(),
             ability_donors_in_exile: BTreeMap::new(),
             linked_exiles: BTreeMap::new(),
+            phased_out_with_source: BTreeMap::new(),
             linked_exile_return_to_hand: BTreeSet::new(),
             linked_exile_no_auto_return: BTreeSet::new(),
             linked_put_onto_battlefield: BTreeMap::new(),

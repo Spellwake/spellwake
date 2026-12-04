@@ -1440,10 +1440,37 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::FirstExtraDrawEachTurnInstead { .. }
         | v2::Replacement::EntersOrTurnedFaceUpAsCopy { .. }
         | v2::Replacement::SpellResolvesToHandInstead { .. }
-        | v2::Replacement::CycledEnoughTimesEnterBattlefield { .. }
-        | v2::Replacement::TurnFaceUpBeforeEvents { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:temp-replacement-unsupported",
-        )),
+        | v2::Replacement::CycledEnoughTimesEnterBattlefield { .. } => Err(
+            LoweringError::Unsupported("v2:stage4c:temp-replacement-unsupported"),
+        ),
+        v2::Replacement::TurnFaceUpBeforeEvents {
+            on_damage,
+            on_dealt_damage,
+            on_tapped,
+            ..
+        } => {
+            let mut patched = false;
+            for ins in acc.instructions.iter_mut().rev() {
+                if let Instruction::StackOp(spec) = ins
+                    && let spellwake_engine::toolbox::StackOpKind::ImmediateCast(cast) =
+                        &mut spec.op
+                    && let Some(fd) = &mut cast.face_down
+                {
+                    fd.turn_up_on_damage = *on_damage;
+                    fd.turn_up_on_dealt_damage = *on_dealt_damage;
+                    fd.turn_up_on_tapped = *on_tapped;
+                    patched = true;
+                    break;
+                }
+            }
+            if patched {
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:stage4c:temp-replacement-unsupported",
+                ))
+            }
+        }
     }
 }
 

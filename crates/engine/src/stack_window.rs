@@ -2393,6 +2393,23 @@ impl StackWindow {
         self.cards.set_orientation(object, kind)?;
         Ok(())
     }
+
+    pub(crate) fn set_turn_up_before_events(
+        &mut self,
+        object: ObjectId,
+        mask: u8,
+    ) -> Result<(), StackWindowError> {
+        self.cards.set_turn_up_before_events(object, mask)?;
+        Ok(())
+    }
+
+    pub(crate) fn turn_face_up_before_event(
+        &mut self,
+        object: ObjectId,
+        event_bit: u8,
+    ) -> Result<bool, StackWindowError> {
+        Ok(self.cards.turn_face_up_before_event(object, event_bit)?)
+    }
     /// Record a non-stack special action (e.g. unlocking a Room door, CR 116.2m) that resets
     /// the priority round to `actor` without placing a stack entry.
     pub(crate) fn record_special_action(&self, actor: SeatId) -> Result<Self, StackWindowError> {

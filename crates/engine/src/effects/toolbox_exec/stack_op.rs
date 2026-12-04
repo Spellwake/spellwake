@@ -1623,7 +1623,22 @@ impl EffectWindow {
             )?
             .into_parts();
         let cast_entry_id = cast_state.window.entries().last().map(StackEntry::id);
+        let cast_spell_obj = cast_state
+            .window
+            .entries()
+            .last()
+            .and_then(|e| match e.kind() {
+                StackKind::CardSpell(obj) => Some(*obj),
+                _ => None,
+            });
         *self = cast_state;
+        if let (Some(fd), Some(spell_obj)) = (spec.face_down, cast_spell_obj) {
+            self.window.set_orientation(spell_obj, Some(fd.kind))?;
+            let mask = fd.turn_up_mask();
+            if mask != 0 {
+                self.window.set_turn_up_before_events(spell_obj, mask)?;
+            }
+        }
         ctx.append.append(journal);
         if let Some(cursor) = self.resolution_cursor_mut() {
             cursor.results.last_action_succeeded = true;

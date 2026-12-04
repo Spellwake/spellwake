@@ -1386,6 +1386,11 @@ impl EffectWindow {
                 .phased_out_until_source_leaves
                 .values()
                 .flat_map(|entries| entries.iter().map(|(id, _)| *id))
+                .chain(
+                    next.phased_out_until_visit_roll
+                        .iter()
+                        .map(|(id, _, _)| *id),
+                )
                 .collect();
             for active in &next.temporary_rules {
                 if !active.consumed
@@ -2282,7 +2287,7 @@ impl EffectWindow {
             );
         }
         let before = self.rules_snapshot(next_turn)?;
-        self.emit_from(cause, &before, next_turn, append, |_, _, _| {
+        self.emit_from(cause.clone(), &before, next_turn, append, |_, _, _| {
             let mut occs = Vec::with_capacity(2 + visited_ids.len());
             occs.push(RulesOccurrence::DieRolled {
                 player,
@@ -2303,6 +2308,41 @@ impl EffectWindow {
             }
             Ok(occs)
         })?;
+        let mut to_phase_in = Vec::new();
+        let mut remaining_holds = Vec::with_capacity(self.phased_out_until_visit_roll.len());
+        for (obj_id, roller, max_roll) in std::mem::take(&mut self.phased_out_until_visit_roll) {
+            if roller == player && result <= max_roll {
+                to_phase_in.push(obj_id);
+            } else {
+                remaining_holds.push((obj_id, roller, max_roll));
+            }
+        }
+        self.phased_out_until_visit_roll = remaining_holds;
+        if !to_phase_in.is_empty() {
+            let still_locked: BTreeSet<ObjectId> = self
+                .phased_out_until_source_leaves
+                .values()
+                .flat_map(|entries| entries.iter().map(|(id, _)| *id))
+                .chain(
+                    self.phased_out_until_visit_roll
+                        .iter()
+                        .map(|(id, _, _)| *id),
+                )
+                .collect();
+            to_phase_in.retain(|id| !still_locked.contains(id));
+            if !to_phase_in.is_empty() {
+                let before_phase = self.rules_snapshot(next_turn)?;
+                let returned = self.window.phase_in(&to_phase_in)?;
+                if !returned.is_empty() {
+                    self.emit_from(cause, &before_phase, next_turn, append, |_, _, _| {
+                        Ok(vec![RulesOccurrence::Phased {
+                            objects: returned,
+                            out: false,
+                        }])
+                    })?;
+                }
+            }
+        }
         Ok(Some(result))
     }
 

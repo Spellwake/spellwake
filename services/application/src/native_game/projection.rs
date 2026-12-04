@@ -1104,7 +1104,7 @@ impl Projection<'_, '_> {
             FaceDownKind::Forest => PlayerFaceDownKind::Forest,
             FaceDownKind::Manifest => PlayerFaceDownKind::Manifest,
             FaceDownKind::Cloak => PlayerFaceDownKind::Cloak,
-            FaceDownKind::Morph => PlayerFaceDownKind::Morph,
+            FaceDownKind::Morph | FaceDownKind::Creature2x2 => PlayerFaceDownKind::Morph,
             FaceDownKind::Disguise => PlayerFaceDownKind::Disguise,
         });
         let foretold = source.execution().foretold_on(id);

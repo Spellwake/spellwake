@@ -145,6 +145,12 @@ pub enum OrientationOp {
     PhaseIn,
     /// Phase out each selected permanent until the ability's source leaves the battlefield (CR 702.26o).
     PhaseOutUntilSourceLeaves { tap_on_phase_in: bool },
+    /// Phase out and remain phased out until `roller` rolls `max_roll` or less while rolling to visit
+    /// their Attractions (e.g. Ferris Wheel).
+    PhaseOutUntilAttractionVisitRoll {
+        roller: crate::program::ResolvingPlayer,
+        max_roll: u8,
+    },
     /// Transform each selected double-faced permanent (CR 701.28).
     Transform,
     /// Turn each selected face-down permanent face up (CR 708).

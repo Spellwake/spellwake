@@ -5311,6 +5311,11 @@ impl EffectWindow {
                 .phased_out_until_source_leaves
                 .values()
                 .flat_map(|entries| entries.iter().map(|(id, _)| *id))
+                .chain(
+                    self.phased_out_until_visit_roll
+                        .iter()
+                        .map(|(id, _, _)| *id),
+                )
                 .collect();
             to_phase_in.retain(|id| !still_locked.contains(id));
             if !to_phase_in.is_empty() {

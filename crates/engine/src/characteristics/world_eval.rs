@@ -1225,7 +1225,10 @@ fn matches_world_clause_with_loop(
 ) -> bool {
     let id = p.object;
     let source_ok = match clause.source_relation {
-        SourceRelation::Any | SourceRelation::MatchesNamedAgendaSlot => true,
+        SourceRelation::Any
+        | SourceRelation::MatchesNamedAgendaSlot
+        | SourceRelation::NotPhasedOutWithAbilitySource
+        | SourceRelation::ManaCostPayableBySpentX => true,
         SourceRelation::SharingNameWithAbilitySource => {
             ctx.objects.get(&ctx.source).is_some_and(|src| {
                 ctx.name_rules

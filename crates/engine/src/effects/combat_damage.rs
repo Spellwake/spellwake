@@ -512,6 +512,19 @@ impl EffectWindow {
         let actors = self.window.apnap_players()?.collect();
         let mut next = self.clone();
         next.revision = revision;
+        if let Some(combat) = &next.combat {
+            let combatant_ids: Vec<ObjectId> = combat
+                .attackers()
+                .map(|row| row.combatant().object())
+                .chain(combat.blockers().map(|row| row.combatant().object()))
+                .collect();
+            for obj_id in combatant_ids {
+                let _ = next.window.turn_face_up_before_event(
+                    obj_id,
+                    crate::object_identity::GameObjects::TURN_UP_ON_DAMAGE,
+                );
+            }
+        }
         if !turn.position().additional_damage {
             let evaluated = self.evaluated_characteristics()?;
             let combat = next.combat.as_mut().ok_or(CombatError::InvalidContext)?;

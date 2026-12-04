@@ -2710,6 +2710,35 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::PhaseOutUntil(phase_dur) => {
+            if let v2::Duration::UntilRollAtMostWhileVisitingAttractions { player, max_roll } =
+                phase_dur
+            {
+                let roller = match player {
+                    v2::PlayerRef::You => ResolvingPlayer::Controller,
+                    v2::PlayerRef::ActivePlayer => ResolvingPlayer::ActivePlayer,
+                    v2::PlayerRef::TargetPlayer | v2::PlayerRef::ThatPlayer => {
+                        ResolvingPlayer::TargetPlayer
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:stage4c:object-mutation-phase-out-until",
+                        ));
+                    }
+                };
+                let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+                return emit_object_mutation_selected(
+                    source,
+                    selection,
+                    EngineObjectMutation::Orientation(
+                        OrientationOp::PhaseOutUntilAttractionVisitRoll {
+                            roller,
+                            max_roll: *max_roll,
+                        },
+                    ),
+                    acc,
+                    ctx,
+                );
+            }
             if !matches!(
                 duration,
                 v2::Duration::Instant
@@ -4735,10 +4764,51 @@ fn lower_player_mutation_inner(
             ))));
             Ok(())
         }
-        v2::PlayerMutation::CastFaceDownAsCreatureWithoutPaying { .. } => {
-            Err(LoweringError::Unsupported(
-                "v2:stage4c:player-mutation-cast-face-down-as-creature-without-paying",
-            ))
+        v2::PlayerMutation::CastFaceDownAsCreatureWithoutPaying {
+            subject,
+            power,
+            toughness,
+            turn_up_replacement,
+        } => {
+            if *power != 2 || *toughness != 2 {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-cast-face-down-as-creature-without-paying",
+                ));
+            }
+            let caster = atoms::lower_player_ref(player, acc, ctx)?;
+            let query = match subject.as_ref() {
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatPermanent,
+                ) => {
+                    if let Some(slot) = ctx.last_moved_binding {
+                        ObjectQuery::Bound(slot)
+                    } else {
+                        return Err(LoweringError::Unsupported(
+                            "v2:stage4c:player-mutation-cast-face-down-as-creature-without-paying",
+                        ));
+                    }
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:player-mutation-cast-face-down-as-creature-without-paying",
+                    ));
+                }
+            };
+            let mut spec = spellwake_engine::toolbox::ImmediateCastSpec::new(
+                query, caster, false, true, false,
+            );
+            spec.face_down = Some(spellwake_engine::toolbox::FaceDownCastSpec {
+                kind: spellwake_engine::face_down::FaceDownKind::Creature2x2,
+                turn_up_on_damage: *turn_up_replacement,
+                turn_up_on_dealt_damage: *turn_up_replacement,
+                turn_up_on_tapped: *turn_up_replacement,
+            });
+            acc.push(Instruction::StackOp(Box::new(
+                spellwake_engine::toolbox::StackOpSpec::immediate_cast(spec),
+            )));
+            Ok(())
         }
         v2::PlayerMutation::BidLife { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-bid-life",
@@ -5381,6 +5451,7 @@ pub(crate) fn lower_grant_play_permission(
                 pay_suspend_cost: false,
                 exile_if_would_go_to_graveyard: false,
                 bind_succeeded: None,
+                face_down: None,
             })));
         acc.push(Instruction::ForEach {
             query: Box::new(ObjectQuery::Bound(chosen_slot)),
@@ -5410,6 +5481,7 @@ pub(crate) fn lower_grant_play_permission(
                     pay_suspend_cost: false,
                     exile_if_would_go_to_graveyard: false,
                     bind_succeeded: None,
+                    face_down: None,
                 },
             ))));
         } else {
@@ -5449,6 +5521,7 @@ pub(crate) fn lower_grant_play_permission(
                     pay_suspend_cost: false,
                     exile_if_would_go_to_graveyard: false,
                     bind_succeeded: None,
+                    face_down: None,
                 })));
             acc.push(Instruction::ForEach {
                 query: Box::new(ObjectQuery::Bound(chosen_slot)),
@@ -5538,6 +5611,7 @@ pub(crate) fn lower_grant_play_permission(
                     pay_suspend_cost: false,
                     exile_if_would_go_to_graveyard: false,
                     bind_succeeded: None,
+                    face_down: None,
                 },
             ))));
         }

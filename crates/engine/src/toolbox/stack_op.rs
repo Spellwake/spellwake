@@ -82,6 +82,32 @@ pub enum CounterDestination {
 }
 
 /// CR 608.2g immediate cast/play specification executed during resolution.
+/// Face-down cast configuration for [`ImmediateCastSpec`] (e.g. Illusionary Mask).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FaceDownCastSpec {
+    pub kind: crate::face_down::FaceDownKind,
+    pub turn_up_on_damage: bool,
+    pub turn_up_on_dealt_damage: bool,
+    pub turn_up_on_tapped: bool,
+}
+
+impl FaceDownCastSpec {
+    #[must_use]
+    pub const fn turn_up_mask(self) -> u8 {
+        let mut mask = 0u8;
+        if self.turn_up_on_damage {
+            mask |= crate::object_identity::GameObjects::TURN_UP_ON_DAMAGE;
+        }
+        if self.turn_up_on_dealt_damage {
+            mask |= crate::object_identity::GameObjects::TURN_UP_ON_DEALT_DAMAGE;
+        }
+        if self.turn_up_on_tapped {
+            mask |= crate::object_identity::GameObjects::TURN_UP_ON_TAPPED;
+        }
+        mask
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImmediateCastSpec {
     pub query: ObjectQuery,
@@ -98,6 +124,8 @@ pub struct ImmediateCastSpec {
     pub exile_if_would_go_to_graveyard: bool,
     /// Optional binding updated with `ExecValue::Bool(true/false)` indicating whether a card was cast/played.
     pub bind_succeeded: Option<crate::toolbox::BindingId>,
+    /// Optional face-down cast configuration (e.g. Illusionary Mask).
+    pub face_down: Option<FaceDownCastSpec>,
 }
 
 impl ImmediateCastSpec {
@@ -122,6 +150,7 @@ impl ImmediateCastSpec {
             pay_suspend_cost: false,
             exile_if_would_go_to_graveyard: false,
             bind_succeeded: None,
+            face_down: None,
         }
     }
 
