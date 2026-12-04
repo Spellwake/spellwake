@@ -49,6 +49,7 @@ import { AppearanceDialog } from "../cosmetics/DefaultSettingsDialog";
 import { saveTextFile, textFileName } from "../../lib/save-text-file";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
+import { UnsavedChangesDialog } from "../../components/UnsavedChangesDialog";
 import { manaSymbolUrl, type BuilderCard } from "../../data/builder-catalogue";
 import {
   evaluateCanlanderDeck,
@@ -1097,6 +1098,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                             activePrinting?.entryId === selectedEntry.id
                           )
                         }
+                        size="builder"
                       />
                     ) : (
                       <EmptyState
@@ -2011,38 +2013,19 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         ))}
       </div>
 
-      <Dialog
+      <UnsavedChangesDialog
         open={blocker.state === "blocked"}
-        size="compact"
-        title="Unsaved changes"
-        busy={isSaving}
+        itemName={draft.name}
+        isSaving={isSaving}
         onClose={() => blocker.reset?.()}
-        actions={
-          <>
-            <ActionButton
-              treatment="compact-form"
-              onClick={() => blocker.proceed?.()}
-            >
-              Discard
-            </ActionButton>
-            <ActionButton
-              treatment="compact-form"
-              emphasis="primary"
-              disabled={isSaving}
-              onClick={() =>
-                // Leave only once the save is accepted. A failed save keeps the draft and this screen.
-                void save().then((isSaved) =>
-                  isSaved ? blocker.proceed?.() : blocker.reset?.(),
-                )
-              }
-            >
-              Save
-            </ActionButton>
-          </>
+        onDiscard={() => blocker.proceed?.()}
+        onSave={() =>
+          // Leave only once the save is accepted. A failed save keeps the draft and this screen.
+          void save().then((isSaved) =>
+            isSaved ? blocker.proceed?.() : blocker.reset?.(),
+          )
         }
-      >
-        Save your changes to {draft.name}?
-      </Dialog>
+      />
       <Dialog
         open={dialog === "export"}
         title="Export deck"

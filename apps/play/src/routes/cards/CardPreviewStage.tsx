@@ -7,7 +7,7 @@ import type {
 import { CardFace, type ArtState } from "./CardFace";
 import * as s from "./card-preview-stage.css";
 
-export type CardPreviewSize = "default" | "compact" | "dialog";
+export type CardPreviewSize = "default" | "compact" | "dialog" | "builder";
 
 /**
  * Canonical centered 3D card preview stage used across Collection, Deck
@@ -48,7 +48,11 @@ export function CardPreviewStage({
   return (
     <div
       className={
-        size === "compact" ? `${s.stage} ${s.stageCompact}` : s.stage
+        size === "compact"
+          ? `${s.stage} ${s.stageCompact}`
+          : size === "builder"
+            ? `${s.stage} ${s.stageBuilder}`
+            : s.stage
       }
     >
       <div

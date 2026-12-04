@@ -43,6 +43,7 @@ import {
   type PrintingChoice,
 } from "../../components/PrintingPicker";
 import { SortSelector } from "../../components/SortSelector";
+import { UnsavedChangesDialog } from "../../components/UnsavedChangesDialog";
 import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
@@ -571,8 +572,8 @@ function ReadyCubeBuilder({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  async function handleSave(): Promise<void> {
-    if (isSaving) return;
+  async function handleSave(): Promise<boolean> {
+    if (isSaving) return false;
     setIsSaving(true);
     try {
       const res = await source.save({
@@ -585,8 +586,10 @@ function ReadyCubeBuilder({
       if (res.ok) {
         setIsDirty(false);
         toast.success("Cube saved.");
+        return true;
       } else {
         toast.error(res.message);
+        return false;
       }
     } finally {
       setIsSaving(false);
@@ -772,7 +775,7 @@ function ReadyCubeBuilder({
                       finish={resolvedPrinting?.finish || "Nonfoil"}
                       promoTypes={resolvedPrinting?.promoTypes ?? null}
                       hideFinishTag={!resolvedPrinting}
-                      size="default"
+                      size="builder"
                     />
                   </div>
                   {selectedEntry && !previewSearchCard && (
@@ -1400,31 +1403,18 @@ function ReadyCubeBuilder({
       </Dialog>
 
       {/* Unsaved Changes Confirmation */}
-      <Dialog
+      <UnsavedChangesDialog
         open={dialog === "leave"}
-        title="Unsaved changes"
-        subtitle="Leave without saving your changes to this cube?"
+        itemName={name.trim() || "Untitled"}
+        isSaving={isSaving}
         onClose={() => setDialog(null)}
-        actions={
-          <>
-            <ActionButton
-              treatment="compact-form"
-              onClick={() => setDialog(null)}
-            >
-              Stay
-            </ActionButton>
-            <ActionButton
-              emphasis="primary"
-              treatment="compact-form"
-              onClick={() => void navigate(shelfPath)}
-            >
-              Leave
-            </ActionButton>
-          </>
+        onDiscard={() => void navigate(shelfPath)}
+        onSave={() =>
+          void handleSave().then((isSaved) =>
+            isSaved ? void navigate(shelfPath) : setDialog(null),
+          )
         }
-      >
-        <AnimatePresence />
-      </Dialog>
+      />
 
       {/* Archive Confirmation */}
       <Dialog
